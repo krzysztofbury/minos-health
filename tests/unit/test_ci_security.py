@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 from typing import cast
 
@@ -131,11 +132,17 @@ def test_ci_scans_nonempty_git_history_for_secrets() -> None:
 
 
 def test_scoped_workflows_keep_reporting_and_manual_publication_serialized() -> None:
+    expected_scope_env = {
+        "CI_EVENT": "${{ github.event_name }}",
+        "CI_BASE": "${{ github.event.pull_request.base.sha || github.event.before || '' }}",
+        "CI_HEAD": "${{ github.sha }}",
+    }
     for name in ("ci.yml", "reference-validation.yml"):
         document = load_workflow(WORKFLOW_DIR / name)
         triggers = cast("dict[str, object]", document["on"])
         # Event-level path filters leave required checks pending indefinitely.
         assert triggers["pull_request"] == ""
+        jobs = cast("dict[str, dict[str, object]]", document["jobs"])
         if name == "ci.yml":
             # Deploy tooling takes a main push success as evidence (#272).
             assert triggers["push"] == {"branches": ["main"]}
@@ -144,25 +151,41 @@ def test_scoped_workflows_keep_reporting_and_manual_publication_serialized() -> 
                 + " && github.sha || github.ref }}",
                 "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
             }
+            assert "if" not in jobs["scope"]
+            assert "if" not in jobs["quality"]
+            scope_steps = cast("list[dict[str, object]]", jobs["scope"]["steps"])
+            scoped = next(step for step in scope_steps if step.get("id") == "scope")
+            assert scoped["env"] == expected_scope_env
+            quality_steps = cast("list[dict[str, object]]", jobs["quality"]["steps"])
+            for step in quality_steps:
+                run = str(step.get("run", ""))
+                if "docker " in run:
+                    assert step.get("if") == "needs.scope.outputs.docs_only != 'true'"
+                if "gitleaks-history" in run:
+                    assert "if" not in step
+            for job_name in ("standalone", "watcher", "deploy-smokes", "kuma-smoke"):
+                assert (
+                    jobs[job_name].get("if")
+                    == "needs.scope.outputs.docs_only != 'true'"
+                )
+            verify_job = jobs["verify"]
+            assert verify_job.get("name") == "Verify"
+            assert verify_job.get("if") == "always()"
+            assert set(cast("list[str]", verify_job["needs"])) == set(jobs) - {"verify"}
         else:
             # Publication stays a deliberate dispatch.
             assert "push" not in triggers
-        jobs = cast("dict[str, dict[str, object]]", document["jobs"])
-        assert "if" not in jobs["verify"]
-        steps = cast("list[dict[str, object]]", jobs["verify"]["steps"])
-        scoped = next(step for step in steps if step.get("id") == "scope")
-        assert scoped["env"] == {
-            "CI_EVENT": "${{ github.event_name }}",
-            "CI_BASE": "${{ github.event.pull_request.base.sha || github.event.before || '' }}",
-            "CI_HEAD": "${{ github.sha }}",
-        }
-        for step in steps:
-            run = str(step.get("run", ""))
-            if "docker " in run:
-                assert step.get("if") == "steps.scope.outputs.docs_only != 'true'"
-            if "gitleaks-history" in run:
-                assert "if" not in step
-        if name == "reference-validation.yml":
+            assert "if" not in jobs["verify"]
+            steps = cast("list[dict[str, object]]", jobs["verify"]["steps"])
+            scoped = next(step for step in steps if step.get("id") == "scope")
+            assert scoped["env"] == expected_scope_env
+            for step in steps:
+                run = str(step.get("run", ""))
+                uses = str(step.get("uses", ""))
+                if "docker " in run or uses.startswith("docker/"):
+                    assert step.get("if") == "steps.scope.outputs.docs_only != 'true'"
+                if "gitleaks-history" in run:
+                    assert "if" not in step
             assert document["concurrency"] == {
                 "group": "reference-validation-${{ github.event_name }}-${{ github.ref }}",
                 "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
@@ -170,16 +193,119 @@ def test_scoped_workflows_keep_reporting_and_manual_publication_serialized() -> 
 
 
 def test_ci_bootstraps_and_preflights_a_clean_watcher_volume_before_start() -> None:
-    ci = (WORKFLOW_DIR / "ci.yml").read_text()
-    build = ci.index("docker build --platform linux/amd64 --target watcher")
-    bootstrap = ci.index("watcher-bootstrap-rsk", build)
-    preflight = ci.index("watcher-preflight", bootstrap)
-    start = ci.index("docker compose --file compose.yaml up --detach", preflight)
+    document = load_workflow(WORKFLOW_DIR / "ci.yml")
+    jobs = cast("dict[str, dict[str, object]]", document["jobs"])
+    watcher_steps = cast("list[dict[str, object]]", jobs["watcher"]["steps"])
+    build_index = next(
+        index
+        for index, step in enumerate(watcher_steps)
+        if str(step.get("uses", "")).startswith("docker/build-push-action@")
+    )
+    build_options = cast("dict[str, object]", watcher_steps[build_index]["with"])
+    assert build_options["target"] == "watcher"
+    assert build_options["platforms"] == "linux/amd64"
+    assert build_options["provenance"] == "false"
+    assert build_options["push"] == "false"
+    assert build_options["load"] == "true"
+    assert build_options["tags"] == "minos-health-watcher:local"
+    exercise_index, exercise_step = next(
+        (index, step)
+        for index, step in enumerate(watcher_steps)
+        if "watcher-bootstrap-rsk" in str(step.get("run", ""))
+    )
+    assert build_index < exercise_index
+    run = str(exercise_step["run"])
+    bootstrap = run.index("watcher-bootstrap-rsk")
+    preflight = run.index("watcher-preflight", bootstrap)
+    start = run.index("docker compose --file compose.yaml up --detach", preflight)
 
-    assert build < bootstrap < preflight < start
-    assert "--profile bootstrap run --rm --no-deps" in ci[build:preflight]
-    assert "--profile preflight run --rm --no-deps" in ci[bootstrap:start]
-    assert '"/var/lib/minos/public"' in ci[start:]
+    assert bootstrap < preflight < start
+    assert "--profile bootstrap run --rm --no-deps" in run[:preflight]
+    assert "--profile preflight run --rm --no-deps" in run[bootstrap:start]
+    assert '"/var/lib/minos/public"' in run[start:]
+
+
+def test_uv_version_is_pinned_consistently_across_project_workflows_and_dockerfiles() -> (
+    None
+):
+    root_pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    standalone_pyproject = tomllib.loads(
+        (ROOT / "packaging/standalone/pyproject.toml").read_text()
+    )
+    required = cast("dict[str, object]", root_pyproject["tool"])["uv"]
+    required_version = cast(
+        "str", cast("dict[str, object]", required)["required-version"]
+    )
+    match = re.fullmatch(r"==([0-9]+\.[0-9]+\.[0-9]+)", required_version)
+    assert match is not None
+    expected_version = match.group(1)
+    standalone_uv = cast(
+        "dict[str, object]",
+        cast("dict[str, object]", standalone_pyproject["tool"])["uv"],
+    )
+    assert standalone_uv["required-version"] == required_version
+
+    workflow_checksums: set[str] = set()
+    setup_uv_steps = 0
+    for workflow in workflows():
+        document = load_workflow(workflow)
+        jobs = cast("dict[str, dict[str, object]]", document["jobs"])
+        for job in jobs.values():
+            for step in cast("list[dict[str, object]]", job.get("steps", [])):
+                if not str(step.get("uses", "")).startswith("astral-sh/setup-uv@"):
+                    continue
+                setup_uv_steps += 1
+                options = cast("dict[str, object]", step["with"])
+                assert options["version"] == expected_version
+                checksum = str(options["checksum"])
+                assert re.fullmatch(r"[0-9a-f]{64}", checksum)
+                workflow_checksums.add(checksum)
+                assert options["enable-cache"] == "true"
+                assert options["cache-dependency-glob"] == "uv.lock"
+    assert setup_uv_steps >= 6
+    assert len(workflow_checksums) == 1
+
+    uv_image_pattern = re.compile(
+        r"ghcr\.io/astral-sh/uv:([0-9]+\.[0-9]+\.[0-9]+)@(sha256:[0-9a-f]{64})"
+    )
+    docker_digests: set[str] = set()
+    for dockerfile in (
+        ROOT / "Dockerfile",
+        ROOT / "packaging/api/Dockerfile",
+        ROOT / "packaging/standalone/Dockerfile",
+    ):
+        found = list(uv_image_pattern.finditer(dockerfile.read_text()))
+        assert len(found) == 1, f"Expected one uv image pin in {dockerfile}"
+        assert found[0].group(1) == expected_version
+        docker_digests.add(found[0].group(2))
+    assert len(docker_digests) == 1
+
+
+def test_trivy_and_build_cache_guards_stay_isolated_and_safe() -> None:
+    trivy_steps = 0
+    build_push_steps = 0
+    for workflow in workflows():
+        document = load_workflow(workflow)
+        jobs = cast("dict[str, dict[str, object]]", document["jobs"])
+        for job in jobs.values():
+            for step in cast("list[dict[str, object]]", job.get("steps", [])):
+                uses = str(step.get("uses", ""))
+                options = cast("dict[str, object]", step.get("with", {}))
+                if uses.startswith("aquasecurity/trivy-action@"):
+                    trivy_steps += 1
+                    assert options.get("cache-dir") == "${{ runner.temp }}/trivy-cache"
+                if uses.startswith("docker/build-push-action@"):
+                    build_push_steps += 1
+                    assert options.get("push") == "false"
+                    cache_to = str(options.get("cache-to", ""))
+                    assert "ignore-error=true" in cache_to
+                    if workflow.name == "ci.yml":
+                        assert "github.event_name == 'push'" in cache_to
+                    else:
+                        assert "github.event_name == 'workflow_dispatch'" in cache_to
+                        assert "github.ref == 'refs/heads/main'" in cache_to
+    assert trivy_steps == 4
+    assert build_push_steps == 4
 
 
 def test_validation_promotion_uses_only_its_verified_immutable_artifact() -> None:

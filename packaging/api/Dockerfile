@@ -1,11 +1,9 @@
 # syntax=docker/dockerfile:1.7
-FROM ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff AS uv
+FROM ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb AS uv
 FROM docker.io/library/python:3.14.10-slim-bookworm@sha256:3fe1a0b6c2d6b2ebb572906cdabeca75aeb558c0c17db5ffefbcf8094871c32b AS builder
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /build
 COPY pyproject.toml uv.lock README.md ./
-COPY src ./src
-COPY database ./database
 # The same uv-managed Python as development and CI, for the same SQLite: query
 # plans differ between versions, and Debian's 3.40 failed search in production
 # while every test passed on 3.53 (#294). scripts/smoke_reference_web.py compares.
@@ -13,8 +11,6 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python UV_PYTHON_PREFERENCE=only-managed
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv python install 3.14.9 && \
     uv sync --frozen --no-dev --extra reference --extra api --no-install-project --python 3.14.9 && \
-    uv build --wheel --no-sources --out-dir /dist && \
-    uv pip install --python .venv/bin/python --no-deps /dist/*.whl && \
     python_home=$(echo /opt/python/cpython-3.14.9-*) && \
     rm -rf "$python_home/lib/python3.14/test" "$python_home/lib/python3.14/idlelib" \
     "$python_home/lib/python3.14/tkinter" "$python_home/lib/python3.14/turtledemo" \
@@ -24,6 +20,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     "$python_home/lib/libtk"* "$python_home/include" && \
     find "$python_home" -name '*.a' -delete && \
     find "$python_home" -name __pycache__ -prune -exec rm -rf {} +
+COPY src ./src
+COPY database ./database
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv build --wheel --no-sources --out-dir /dist && \
+    uv pip install --python .venv/bin/python --no-deps /dist/*.whl
 
 FROM docker.io/library/python:3.14.10-slim-bookworm@sha256:3fe1a0b6c2d6b2ebb572906cdabeca75aeb558c0c17db5ffefbcf8094871c32b
 ARG VCS_REF=unknown

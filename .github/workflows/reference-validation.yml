@@ -28,8 +28,10 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.5"
-          checksum: f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f
+          version: "0.13.12"
+          checksum: 0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
+          enable-cache: true
+          cache-dependency-glob: uv.lock
 
       - name: Install dependencies
         run: uv sync --locked --all-groups --python 3.14.9
@@ -51,23 +53,55 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26.10.0"
+          package-manager-cache: false
 
       - name: Verify browser startup race and failure handling
         if: steps.scope.outputs.docs_only != 'true'
         run: node --test tests/browser/devtools-port.test.mjs
 
-      - name: Build and exercise validation images using synthetic data only
+      - name: Set up Docker Buildx
+        if: steps.scope.outputs.docs_only != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build validation edge static artifacts
+        if: steps.scope.outputs.docs_only != 'true'
+        run: uv run python scripts/build_validation_edge.py "$RUNNER_TEMP/edge-artifacts"
+
+      - name: Build validation API image
+        if: steps.scope.outputs.docs_only != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: packaging/api/Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          push: false
+          load: true
+          tags: minos-reference-api:validation-local
+          build-args: VCS_REF=${{ github.sha }}
+          cache-from: ${{ github.event_name == 'pull_request' && 'type=gha,scope=docker-reference-api,ignore-error=true' || '' }}
+          cache-to: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=docker-reference-api,ignore-error=true' || '' }}
+
+      - name: Build validation edge image
+        if: steps.scope.outputs.docs_only != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: packaging/validation-edge/Dockerfile
+          build-contexts: edge-artifacts=${{ runner.temp }}/edge-artifacts
+          platforms: linux/amd64
+          provenance: false
+          push: false
+          load: true
+          tags: minos-reference-edge:validation-local
+          build-args: VCS_REF=${{ github.sha }}
+          cache-from: ${{ github.event_name == 'pull_request' && 'type=gha,scope=docker-reference-edge,ignore-error=true' || '' }}
+          cache-to: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=docker-reference-edge,ignore-error=true' || '' }}
+
+      - name: Exercise validation images using synthetic data only
         if: steps.scope.outputs.docs_only != 'true'
         run: |
           set -euo pipefail
-          uv run python scripts/build_validation_edge.py "$RUNNER_TEMP/edge-artifacts"
-          docker build --platform linux/amd64 --provenance=false \
-            --file packaging/api/Dockerfile --build-arg "VCS_REF=$GITHUB_SHA" \
-            --tag minos-reference-api:validation-local .
-          docker build --platform linux/amd64 --provenance=false \
-            --file packaging/validation-edge/Dockerfile \
-            --build-context "edge-artifacts=$RUNNER_TEMP/edge-artifacts" \
-            --build-arg "VCS_REF=$GITHUB_SHA" --tag minos-reference-edge:validation-local .
           uv run python scripts/smoke_reference_web.py "$RUNNER_TEMP/reference-smoke" \
             --chromium "$(command -v google-chrome)"
           uv run python scripts/smoke_grouping_web.py "$RUNNER_TEMP/grouping-smoke" \
@@ -81,6 +115,7 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: v0.70.0
+          cache-dir: ${{ runner.temp }}/trivy-cache
           scan-type: image
           image-ref: minos-reference-api:validation-local
           severity: HIGH,CRITICAL
@@ -93,6 +128,8 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: v0.70.0
+          cache: false
+          cache-dir: ${{ runner.temp }}/trivy-cache
           scan-type: image
           image-ref: minos-reference-edge:validation-local
           severity: HIGH,CRITICAL
@@ -133,8 +170,10 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.5"
-          checksum: f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f
+          version: "0.13.12"
+          checksum: 0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
+          enable-cache: true
+          cache-dependency-glob: uv.lock
 
       - name: Install locked publisher dependencies
         run: uv sync --locked --no-dev --python 3.14.9

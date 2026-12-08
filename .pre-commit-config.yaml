@@ -69,7 +69,7 @@ repos:
         files: ^(?:src/|pyproject\.toml$|uv\.lock$)
       - id: pytest
         name: pytest
-        entry: uv run pytest
+        entry: uv run pytest -n auto -q
         language: system
         pass_filenames: false
         files: ^(?:src/|tests/|scripts/|pyproject\.toml$|uv\.lock$)
