@@ -85,7 +85,7 @@ The production Compose project contains:
 - `watcher`: APScheduler, source adapters, and the mutable control SQLite
   database mounted from a dedicated persistent volume, plus write access to a
   separate public-projection root;
-- `uptime-kuma`: self-hosted Uptime Kuma 2.5.11 from the official MIT
+- `uptime-kuma`: self-hosted Uptime Kuma 2.5.12 from the official MIT
   `slim-rootless` image, pinned by its multi-arch digest with Compose selecting
   `linux/amd64`, rootless as `10003:10003`, with a private
   monitoring network, a separate outbound monitor and notification network,
@@ -119,7 +119,7 @@ ghcr.io/krzysztofbury/minos-health-api@sha256:<digest>
 ghcr.io/krzysztofbury/minos-health-web@sha256:<digest>
 ghcr.io/krzysztofbury/minos-health-watcher@sha256:<digest>
 cloudflare/cloudflared@sha256:<digest>
-docker.io/louislam/uptime-kuma@sha256:ebc6299a1bc8bd4a29e0bddcc04f11440e3690b1c52e19558006eeefb5a8b019
+docker.io/louislam/uptime-kuma@sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc
 ```
 
 `latest`, `main`, and other mutable tags are not deployable references.
