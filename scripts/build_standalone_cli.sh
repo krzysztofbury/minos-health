@@ -14,11 +14,16 @@ if [[ "${MINOS_STANDALONE_BUILDER:-}" != bookworm ]]; then
     exit 2
   fi
   mkdir -p -- "$output"
-  docker build --platform linux/amd64 --file "$root/packaging/standalone/Dockerfile" \
-    --iidfile "$output/builder-image-id" "$root"
+  if [[ -n "${MINOS_STANDALONE_BUILDER_IMAGE:-}" ]]; then
+    builder_image="$MINOS_STANDALONE_BUILDER_IMAGE"
+  else
+    docker build --platform linux/amd64 --file "$root/packaging/standalone/Dockerfile" \
+      --iidfile "$output/builder-image-id" "$root"
+    builder_image="$(cat "$output/builder-image-id")"
+  fi
   docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
     --env HOME=/tmp --env MINOS_STANDALONE_BUILDER=bookworm \
-    --volume "$output:/output" "$(cat "$output/builder-image-id")" \
+    --volume "$output:/output" "$builder_image" \
     bash scripts/build_standalone_cli.sh /output/build
   exit 0
 fi

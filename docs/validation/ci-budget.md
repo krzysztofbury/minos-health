@@ -190,6 +190,37 @@ cancelled, since GitHub cancels a queued run in the same group even without
 `cancel-in-progress`. Image publication (`reference-validation.yml`,
 `publish-watcher.yml`) stays a deliberate dispatch.
 
+## Parallel CI and build caching (2026-12-08)
+
+With public-repository runners free (#244), `ci.yml` no longer serializes all
+checks in one job to save per-job rounded minutes. A short `scope` job
+classifies the complete diff and fans out into parallel jobs (`quality`,
+`standalone`, `watcher`, `tunnel-smoke`, `kuma-smoke`) behind a final
+always-running `Verify` gate job so the required status check name stays
+unchanged. Documentation-only PRs still skip the container and deployment
+jobs while `quality` runs changed-document checks and unconditional
+`gitleaks-history`.
+
+Additional runtime cuts applied across the workflows:
+
+- `pytest-xdist` runs the unit and integration suite in parallel (`-n auto -q`),
+  and `ci.yml` drops duplicate standalone pytest and asset checks already run by
+  `pre-commit`.
+- `~/.cache/pre-commit` is cached across runs keyed on `.pre-commit-config.yaml`.
+- `uv` is pinned once at `==0.13.12` via `[tool.uv].required-version` (checked
+  against all workflows and Dockerfiles by `tests/unit/test_ci_security.py`),
+  and `setup-uv` caching is enabled in `reference-validation.yml` and
+  `search-acceptance.yml`.
+- `aquasecurity/trivy-action` stores its cache in `${{ runner.temp }}/trivy-cache`
+  instead of `$GITHUB_WORKSPACE/.cache/trivy`, and `[tool.hatch.build.targets.sdist]`
+  explicitly scopes the sdist so `uv build --no-sources` no longer packs Trivy's
+  database into the source archive (previously 37-55 seconds per CI run).
+- `Dockerfile` and `packaging/api/Dockerfile` install dependencies before
+  copying `src/` and `database/`, and `ci.yml` and `reference-validation.yml`
+  use BuildKit GHA layer caching (`cache-to` gated on `push` in `ci.yml` and
+  manual `main` dispatches in `reference-validation.yml`; manual validation
+  releases build without `cache-from` to keep promoted images cache-free).
+
 ## Measured per-change budget (2026-10-13)
 
 Rounded job minutes from Actions receipts after #178, #183 and #186:

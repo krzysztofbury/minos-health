@@ -13,15 +13,57 @@ permissions:
 
 concurrency:
   # A queued run in the same group is cancelled even without
-  # cancel-in-progress, so each main push gets its own group.
-  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  # cancel-in-progress, so only PR runs share a group; every other event gets
+  # its own per-commit group.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
-    name: Verify
+  scope:
+    name: Classify change scope
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+      base: ${{ steps.scope.outputs.base }}
+      head: ${{ steps.scope.outputs.head }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.12"
+          checksum: 0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python
+        run: uv python install 3.14.9
+
+      - name: Verify dependency lock
+        run: uv lock --check
+
+      - name: Install scope dependencies
+        run: uv sync --locked --no-dev --python 3.14.9
+
+      - name: Classify the complete change set
+        id: scope
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+          CI_HEAD: ${{ github.sha }}
+        run: uv run --no-dev python -m scripts.ci_scope
+
+  quality:
+    name: Quality, tests and security
+    needs: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       SKIP: no-commit-to-branch
     steps:
@@ -34,34 +76,25 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.13.5"
-          checksum: f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f
+          version: "0.13.12"
+          checksum: 0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
           enable-cache: true
           cache-dependency-glob: uv.lock
 
       - name: Install Python
         run: uv python install 3.14.9
 
-      - name: Verify dependency lock
-        run: uv lock --check
-
       - name: Install dependencies
         run: uv sync --locked --all-groups --python 3.14.9
 
-      - name: Classify the complete change set
-        id: scope
-        env:
-          CI_EVENT: ${{ github.event_name }}
-          CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
-          CI_HEAD: ${{ github.sha }}
-        run: uv run python -m scripts.ci_scope
-
-      - name: Validate host materializer safety boundary
-        if: steps.scope.outputs.docs_only != 'true'
-        run: uv run pytest tests/unit/test_materialize_ansible_host.py
+      - name: Cache pre-commit environments
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: ${{ runner.os }}-pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
 
       - name: Syntax-check the production Ansible playbook
-        if: steps.scope.outputs.docs_only != 'true'
+        if: needs.scope.outputs.docs_only != 'true'
         run: |
           uvx --from ansible-core==2.21.4 ansible-playbook \
             infra/ansible/site.yml --syntax-check \
@@ -83,7 +116,7 @@ jobs:
           SYNTHETIC_DIGEST_HEX: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
       - name: Render and validate the production runtime configuration
-        if: steps.scope.outputs.docs_only != 'true'
+        if: needs.scope.outputs.docs_only != 'true'
         run: |
           uvx --from ansible-core==2.21.4 ansible localhost \
             --inventory localhost, --connection local \
@@ -121,42 +154,28 @@ jobs:
             tunnel --config /etc/cloudflared/config.yml ingress validate
 
       - name: Verify the production systemd unit
-        if: steps.scope.outputs.docs_only != 'true'
+        if: needs.scope.outputs.docs_only != 'true'
         run: systemd-analyze verify infra/ansible/files/minos-compose.service
 
-      - name: Simulate deployment schema incompatibility
-        if: steps.scope.outputs.docs_only != 'true'
-        run: >-
-          uv run pytest tests/unit/test_watcher_runtime.py
-          -k deployment_copy_rejects_schema_mismatch
-
       - name: Run pre-commit checks
-        if: steps.scope.outputs.docs_only != 'true'
+        if: needs.scope.outputs.docs_only != 'true'
         run: uv run pre-commit run --all-files --show-diff-on-failure
 
       - name: Check changed documentation
-        if: steps.scope.outputs.docs_only == 'true'
+        if: needs.scope.outputs.docs_only == 'true'
         env:
-          BASE: ${{ steps.scope.outputs.base }}
-          HEAD: ${{ steps.scope.outputs.head }}
+          BASE: ${{ needs.scope.outputs.base }}
+          HEAD: ${{ needs.scope.outputs.head }}
         run: uv run pre-commit run --from-ref "$BASE" --to-ref "$HEAD" --show-diff-on-failure
 
-      - name: Verify pinned catalog search asset
-        if: steps.scope.outputs.docs_only != 'true'
-        run: uv run python scripts/build_catalog_assets.py --check
-
-      - name: Verify rendered site pages
-        if: steps.scope.outputs.docs_only != 'true'
-        run: uv run python scripts/build_site.py --check
-
       - name: Install cosign
-        if: steps.scope.outputs.docs_only != 'true'
+        if: needs.scope.outputs.docs_only != 'true'
         uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
 
       # The owner publishes server.json by hand (docs/v0.0.1/operations.md);
       # CI proves the registry accepts it with the same verified publisher.
       - name: Validate the MCP Registry listing
-        if: steps.scope.outputs.docs_only != 'true'
+        if: needs.scope.outputs.docs_only != 'true'
         env:
           MCP_PUBLISHER_VERSION: v1.8.5
         run: |
@@ -176,14 +195,15 @@ jobs:
         run: uv run pre-commit run gitleaks-history --hook-stage manual --all-files
 
       - name: Audit Python dependencies
-        if: steps.scope.outputs.docs_only != 'true'
+        if: needs.scope.outputs.docs_only != 'true'
         run: uv run pip-audit
 
       - name: Scan infrastructure configuration
-        if: steps.scope.outputs.docs_only != 'true'
+        if: needs.scope.outputs.docs_only != 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: v0.70.0
+          cache-dir: ${{ runner.temp }}/trivy-cache
           scan-type: config
           scan-ref: infra
           severity: HIGH,CRITICAL
@@ -191,11 +211,11 @@ jobs:
           hide-progress: true
 
       - name: Build package
-        if: steps.scope.outputs.docs_only != 'true'
+        if: needs.scope.outputs.docs_only != 'true'
         run: uv build --no-sources
 
       - name: Smoke test built wheel
-        if: steps.scope.outputs.docs_only != 'true'
+        if: needs.scope.outputs.docs_only != 'true'
         run: |
           smoke_dir="$(mktemp -d)"
           uv export --frozen --no-dev --extra reference --no-emit-project \
@@ -283,15 +303,102 @@ jobs:
                       assert len(hit["context"]["edges"]) == 2
           PY
 
+  standalone:
+    name: Standalone CLI
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.12"
+          checksum: 0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python
+        run: uv python install 3.14.9
+
+      - name: Install dependencies
+        run: uv sync --locked --all-groups --python 3.14.9
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build standalone builder image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: packaging/standalone/Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          push: false
+          load: true
+          tags: minos-standalone-builder:local
+          cache-from: type=gha,scope=docker-standalone,ignore-error=true
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-standalone,ignore-error=true' || '' }}
+
       - name: Build and exercise the standalone offline reference CLI
-        if: steps.scope.outputs.docs_only != 'true'
+        env:
+          MINOS_STANDALONE_BUILDER_IMAGE: minos-standalone-builder:local
         run: |
           bash scripts/build_standalone_cli.sh "$RUNNER_TEMP/standalone"
           docker pull debian:bookworm-slim@sha256:7ff6ba31527b9e336162fa061746c366c4b2032f4d2cff2078bea43f78efe3f8
           uv run python scripts/smoke_standalone_cli.py "$RUNNER_TEMP/standalone/build/dist/minos"
 
-      - name: Build and exercise the watcher container and Compose runtime
-        if: steps.scope.outputs.docs_only != 'true'
+  watcher:
+    name: Watcher container and runtime
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.12"
+          checksum: 0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python
+        run: uv python install 3.14.9
+
+      - name: Install dependencies
+        run: uv sync --locked --all-groups --python 3.14.9
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the watcher container image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: watcher
+          platforms: linux/amd64
+          provenance: false
+          push: false
+          load: true
+          tags: minos-health-watcher:local
+          build-args: VCS_REF=${{ github.sha }}
+          cache-from: type=gha,scope=docker-watcher,ignore-error=true
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max,scope=docker-watcher,ignore-error=true' || '' }}
+
+      - name: Exercise the watcher container and Compose runtime
         run: |
           set -euo pipefail
           cleanup() {
@@ -300,10 +407,6 @@ jobs:
           trap cleanup EXIT
 
           docker compose --file compose.yaml config --quiet
-          docker build --platform linux/amd64 --target watcher \
-            --provenance=false \
-            --build-arg VCS_REF="$GITHUB_SHA" \
-            --tag minos-health-watcher:local .
           test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' minos-health-watcher:local)" = "linux/amd64"
           docker run --rm --platform linux/amd64 --network none --read-only \
             --user 10001:10001 --cap-drop ALL \
@@ -365,33 +468,134 @@ jobs:
             "from pathlib import Path; assert not Path('/var/lib/minos/staging/.minos-blob-ci-stale').exists()"
 
       - name: Verify watcher-only activation and partial-failure rollback
-        if: steps.scope.outputs.docs_only != 'true'
         run: |
           smoke_root="$(mktemp -d)"
           trap 'find "$smoke_root" -type d -exec chmod u+rwx {} +; rm -rf "$smoke_root"' EXIT
           uv run python -m scripts.smoke_watcher_deploy "$smoke_root/host"
 
-      - name: Verify tunnel-only recovery and rollback with Docker Compose
-        if: steps.scope.outputs.docs_only != 'true'
-        run: |
-          smoke_root="$(mktemp -d)"
-          trap 'rm -rf "$smoke_root"' EXIT
-          uv run python -m scripts.smoke_tunnel_deploy "$smoke_root/host"
-
-      - name: Verify Uptime Kuma release recovery and data rollback with Docker Compose
-        if: steps.scope.outputs.docs_only != 'true'
-        run: |
-          smoke_root="$(mktemp -d)"
-          trap 'rm -rf "$smoke_root"' EXIT
-          uv run python -m scripts.smoke_kuma_deploy "$smoke_root/host"
-
       - name: Scan the final watcher image
-        if: steps.scope.outputs.docs_only != 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: v0.70.0
+          cache-dir: ${{ runner.temp }}/trivy-cache
           scan-type: image
           image-ref: minos-health-watcher:local
           severity: HIGH,CRITICAL
           exit-code: "1"
           hide-progress: true
+
+  tunnel-smoke:
+    name: Tunnel rollback smoke
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.12"
+          checksum: 0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python
+        run: uv python install 3.14.9
+
+      - name: Install dependencies
+        run: uv sync --locked --all-groups --python 3.14.9
+
+      - name: Verify tunnel-only recovery and rollback with Docker Compose
+        run: |
+          smoke_root="$(mktemp -d)"
+          trap 'rm -rf "$smoke_root"' EXIT
+          uv run python -m scripts.smoke_tunnel_deploy "$smoke_root/host"
+
+  kuma-smoke:
+    name: Uptime Kuma rollback smoke
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.12"
+          checksum: 0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python
+        run: uv python install 3.14.9
+
+      - name: Install dependencies
+        run: uv sync --locked --all-groups --python 3.14.9
+
+      - name: Verify Uptime Kuma release recovery and data rollback with Docker Compose
+        run: |
+          smoke_root="$(mktemp -d)"
+          trap 'rm -rf "$smoke_root"' EXIT
+          uv run python -m scripts.smoke_kuma_deploy "$smoke_root/host"
+
+  verify:
+    name: Verify
+    needs: [scope, quality, standalone, watcher, tunnel-smoke, kuma-smoke]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all applicable verification jobs to succeed
+        env:
+          DOCS_ONLY: ${{ needs.scope.outputs.docs_only }}
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          STANDALONE_RESULT: ${{ needs.standalone.result }}
+          WATCHER_RESULT: ${{ needs.watcher.result }}
+          TUNNEL_SMOKE_RESULT: ${{ needs.tunnel-smoke.result }}
+          KUMA_SMOKE_RESULT: ${{ needs.kuma-smoke.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$SCOPE_RESULT" != "success" || "$QUALITY_RESULT" != "success" ]]; then
+            echo "Required job failed: scope=$SCOPE_RESULT quality=$QUALITY_RESULT" >&2
+            exit 1
+          fi
+          if [[ "$DOCS_ONLY" == "true" ]]; then
+            for pair in \
+              "standalone:$STANDALONE_RESULT" \
+              "watcher:$WATCHER_RESULT" \
+              "tunnel-smoke:$TUNNEL_SMOKE_RESULT" \
+              "kuma-smoke:$KUMA_SMOKE_RESULT"; do
+              name="${pair%%:*}"
+              result="${pair#*:}"
+              if [[ "$result" != "skipped" && "$result" != "success" ]]; then
+                echo "Unexpected status on docs-only path: $name=$result" >&2
+                exit 1
+              fi
+            done
+          else
+            for pair in \
+              "standalone:$STANDALONE_RESULT" \
+              "watcher:$WATCHER_RESULT" \
+              "tunnel-smoke:$TUNNEL_SMOKE_RESULT" \
+              "kuma-smoke:$KUMA_SMOKE_RESULT"; do
+              name="${pair%%:*}"
+              result="${pair#*:}"
+              if [[ "$result" != "success" ]]; then
+                echo "Required verification job did not succeed: $name=$result" >&2
+                exit 1
+              fi
+            done
+          fi

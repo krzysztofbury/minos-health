@@ -2,7 +2,7 @@
 
 ARG TARGETPLATFORM=linux/amd64
 ARG PYTHON_IMAGE=docker.io/library/python:3.14.10-alpine3.23@sha256:373c4d777c20616b78ca24018e710e3fc8c97eac8d4584ef92a57006303e9936
-ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb
 
 FROM --platform=$TARGETPLATFORM ${UV_IMAGE} AS uv
 
@@ -12,11 +12,11 @@ COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_PROJECT_ENVIRONMENT=/app/.venv
 WORKDIR /build
 COPY pyproject.toml uv.lock README.md ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 COPY database ./database
-
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project && \
     uv build --wheel --no-sources --out-dir /dist && \
     uv pip install --python /app/.venv/bin/python --no-deps /dist/*.whl
 
@@ -36,7 +36,14 @@ ENV HOME=/nonexistent \
 
 COPY --from=wheel-builder /app/.venv /app/.venv
 
-RUN addgroup -S -g 10001 minos-watcher && \
+# CVE-2026-140044 (busybox/ssl_client) and CVE-2026-107494/CVE-2026-124709
+# (OpenSSL): pin the fixed Alpine 3.23 packages until upstream python:3.14-alpine
+# refreshes, then drop this upgrade.
+RUN apk add --no-cache \
+      "busybox=1.37.0-r31" "busybox-binsh=1.37.0-r31" \
+      "libcrypto3=3.5.10-r0" "libssl3=3.5.10-r0" \
+      "ssl_client=1.37.0-r31" && \
+    addgroup -S -g 10001 minos-watcher && \
     adduser -S -D -H -u 10001 -G minos-watcher -h /nonexistent \
       -s /sbin/nologin minos-watcher && \
     mkdir -p \

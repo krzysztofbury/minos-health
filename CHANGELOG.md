@@ -13,6 +13,24 @@ These entries include public validation deployments, not a versioned product
 release. No version tags or GitHub Releases have been published; the complete
 signed-release and deployment-acceptance gates remain #41/#27.
 
+### Changed
+
+- Sped up CI and validation workflows: parallelized `pytest` with `pytest-xdist`
+  (`-n auto -q`), cached `~/.cache/pre-commit`, pinned `uv` `0.13.12` across
+  `pyproject.toml`, workflows and Dockerfiles with a drift test, enabled
+  `setup-uv` caching in `reference-validation.yml` and `search-acceptance.yml`,
+  moved Trivy's cache to `${{ runner.temp }}/trivy-cache` and scoped the sdist
+  so `uv build --no-sources` no longer packs Trivy's database, reordered
+  Dockerfile layers with push/dispatch-gated BuildKit GHA caching, dropped
+  duplicate pre-commit/pytest CI steps, and split `ci.yml` into parallel jobs
+  behind the `Verify` gate job.
+- Updated `filelock` to `4.3.3` (CVE fixes), pinned Alpine `busybox`/`ssl_client`
+  `1.37.0-r31` and `libcrypto3`/`libssl3` `3.5.10-r0` in `Dockerfile`, refreshed
+  `packaging/validation-edge/Dockerfile` to `busybox`/`ssl_client` `1.37.0-r32`,
+  `libxml2` `2.13.9-r5`, and `libcrypto3`/`libssl3` `3.5.10-r0`, and pinned
+  Debian `linux-pam`, `libzstd1`, and `zlib1g` security updates in
+  `packaging/api/Dockerfile`.
+
 ### Added
 
 - A test and comment audit: comments that only restated the code are gone,
