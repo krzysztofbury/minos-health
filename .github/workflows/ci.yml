@@ -13,8 +13,9 @@ permissions:
 
 concurrency:
   # A queued run in the same group is cancelled even without
-  # cancel-in-progress, so each main push gets its own group.
-  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  # cancel-in-progress, so only PR runs share a group; every other event gets
+  # its own per-commit group.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

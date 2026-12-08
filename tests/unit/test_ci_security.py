@@ -147,8 +147,8 @@ def test_scoped_workflows_keep_reporting_and_manual_publication_serialized() -> 
             # Deploy tooling takes a main push success as evidence (#272).
             assert triggers["push"] == {"branches": ["main"]}
             assert document["concurrency"] == {
-                "group": "ci-${{ github.workflow }}-${{ github.event_name == 'push'"
-                + " && github.sha || github.ref }}",
+                "group": "ci-${{ github.workflow }}-${{ github.event_name }}-"
+                + "${{ github.event_name == 'pull_request' && github.ref || github.sha }}",
                 "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
             }
             assert "if" not in jobs["scope"]
