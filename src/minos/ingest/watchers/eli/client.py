@@ -1,6 +1,7 @@
 """Read-only bounded Sejm ELI act metadata for the pinned grouping dictionaries."""
 
 import re
+import time
 from contextlib import closing
 from dataclasses import dataclass
 from typing import ClassVar, cast, final, override
@@ -11,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 _HOST = "api.sejm.gov.pl"
 _BASE = f"https://{_HOST}/eli/acts/"
 _MAX_BYTES = 256 * 1024
+_RETRY_DELAYS_SECONDS = (0.5, 1.5)
 _ELI = re.compile(r"DU/(19|20)[0-9]{2}/[1-9][0-9]{0,4}")
 # Referenced acts may also be Monitor Polski entries.
 _REFERENCE = re.compile(r"(DU|MP)/(19|20)[0-9]{2}/[1-9][0-9]{0,4}")
@@ -157,6 +159,15 @@ def fetch_act(client: httpx.Client, eli: str) -> EliResponse:
     if _ELI.fullmatch(eli) is None:
         raise EliSourceError("ELI identifier is invalid")
     url = _BASE + eli
+    for delay in _RETRY_DELAYS_SECONDS:
+        try:
+            return _fetch_act_once(client, eli, url)
+        except httpx.TransportError, EliRetryableError:
+            time.sleep(delay)
+    return _fetch_act_once(client, eli, url)
+
+
+def _fetch_act_once(client: httpx.Client, eli: str, url: str) -> EliResponse:
     with closing(
         client.send(client.build_request("GET", url), stream=True)
     ) as response:

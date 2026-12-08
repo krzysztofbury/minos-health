@@ -15,6 +15,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Added `HEL` to `minos-dane-gov`'s `ALLOWED_COLOS` (`WAW,HEL`) after
+  Cloudflare moved the production host's Worker traffic from `WAW` to `HEL` on
+  2026-11-27, and added bounded per-request retries (3 attempts, 0.5s and 1.5s
+  backoff) on transient transport errors and retryable HTTP statuses in
+  `src/minos/ingest/watchers/eli/client.py` so intermittent Sejm ELI connection
+  resets do not abort the full NFZ watcher run.
 - Updated `cloudflared` to `2026.11.1`, Uptime Kuma to `2.5.12` across the
   runtime pins, Ansible, CI and docs, and took the weekly Python dependency
   updates (`fastapi` `0.165.1`, `uvicorn` `0.55.0`, `httpx` `0.29.0`,

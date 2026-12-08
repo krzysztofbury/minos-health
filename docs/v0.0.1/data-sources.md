@@ -594,8 +594,8 @@ request, with a shared key, and reports its location in `x-minos-colo`; the
 watcher records that location with the evidence, and the source URL stays the
 canonical `dane.gov.pl` one. Cloudflare does not guarantee the location: a
 routing change can run the Worker in Helsinki, Stockholm or Frankfurt, where
-`dane.gov.pl` may refuse it. Outside its allowlist (`WAW`) the Worker answers
-503 at once, which the watcher treats as the outage above, with the same
+`dane.gov.pl` may refuse it. Outside its allowlist (`WAW,HEL`) the Worker
+answers 503 at once, which the watcher treats as the outage above, with the same
 7-day grace. See [operations](operations.md#polish-egress-for-danegovpl-349).
 
 The annual dataset `3009` is not used for counts: at its granularity 94.5% of

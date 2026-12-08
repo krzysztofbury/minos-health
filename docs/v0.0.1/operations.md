@@ -662,14 +662,14 @@ calls `dane.gov.pl` directly, as local runs and tests do.
   without a valid location, and the `jgp_statistics_report` observation
   records `fetched_via: {"proxy": "cloudflare_worker", "colo": "WAW"}`.
 - The Worker calls `dane.gov.pl` only from the locations in its
-  `ALLOWED_COLOS` variable (`WAW`). Elsewhere it answers 503 at once. An
+  `ALLOWED_COLOS` variable (`WAW,HEL`). Elsewhere it answers 503 at once. An
   upstream timeout (20 seconds) or network error answers 504. The watcher
   treats both as the `jgp_statistics_unreachable` outage with its 7-day grace.
 
 When that incident opens while the proxy is configured, run the smoke below
-and read `x-minos-colo`. If it is not `WAW`, Cloudflare moved the host's
-traffic. Check whether `dane.gov.pl` answers from the new location by adding
-it to `ALLOWED_COLOS` and calling again. If it refuses, open an issue for
+and read `x-minos-colo`. If it is outside `ALLOWED_COLOS`, Cloudflare moved the
+host's traffic. Check whether `dane.gov.pl` answers from the new location by
+adding it to `ALLOWED_COLOS` and calling again. If it refuses, open an issue for
 another Polish egress before the grace ends. Workers placement cannot pin a
 Cloudflare city (its hints name cloud regions or probe a host), so it is not
 used.
@@ -710,9 +710,9 @@ key_header | ssh_host "curl -sS -K - -D /dev/stderr -o /dev/null \
   | grep -iE '^(HTTP|x-minos-colo|content-encoding)'"
 ```
 
-Expect 200, `x-minos-colo: WAW` and no `content-encoding`. The watcher
-validates the body on its next NFZ run. The watcher release that installs the
-key and origin is in the
+Expect 200, an allowlisted `x-minos-colo` (`WAW` or `HEL`) and no
+`content-encoding`. The watcher validates the body on its next NFZ run. The
+watcher release that installs the key and origin is in the
 [deployment guide](../validation/validation-deploy.md#danegovpl-egress-349).
 After it, check that the next NFZ run is green with
 `minos watcher status nfz --json`; a read through the Worker also clears the
@@ -725,6 +725,12 @@ covered without a DNS change. The host smoke returned 403, 404, and 200 from
 activated at 19:17:44Z, and the next scheduled NFZ run (2026-11-14 04:00 UTC)
 recorded `fetched_via: {"proxy": "cloudflare_worker", "colo": "WAW"}` and
 cleared `unreachable_since`.
+
+On 2026-11-27 Cloudflare moved the production host's Worker traffic from `WAW`
+to `HEL`; the Worker rejected `HEL` with 503, and after the 7-day grace expired
+on 2026-12-04 the NFZ watcher failed hourly. On 2026-12-08 direct probes from
+the Finnish production host confirmed `dane.gov.pl` answered 200 again, so
+`HEL` was added to `ALLOWED_COLOS` (`WAW,HEL`).
 
 The key file is installed only by a watcher release, and `deploy_watcher`
 refuses an image the watcher already runs, so a rotation rides on the next
