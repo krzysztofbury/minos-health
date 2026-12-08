@@ -366,6 +366,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.12"
+          checksum: 0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python
+        run: uv python install 3.14.9
+
+      - name: Install dependencies
+        run: uv sync --locked --all-groups --python 3.14.9
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -452,6 +466,12 @@ jobs:
             /app/.venv/bin/python -c \
             "from pathlib import Path; assert not Path('/var/lib/minos/staging/.minos-blob-ci-stale').exists()"
 
+      - name: Verify watcher-only activation and partial-failure rollback
+        run: |
+          smoke_root="$(mktemp -d)"
+          trap 'find "$smoke_root" -type d -exec chmod u+rwx {} +; rm -rf "$smoke_root"' EXIT
+          uv run python -m scripts.smoke_watcher_deploy "$smoke_root/host"
+
       - name: Scan the final watcher image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -463,8 +483,8 @@ jobs:
           exit-code: "1"
           hide-progress: true
 
-  deploy-smokes:
-    name: Watcher and tunnel rollback smokes
+  tunnel-smoke:
+    name: Tunnel rollback smoke
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
@@ -489,12 +509,6 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --locked --all-groups --python 3.14.9
-
-      - name: Verify watcher-only activation and partial-failure rollback
-        run: |
-          smoke_root="$(mktemp -d)"
-          trap 'find "$smoke_root" -type d -exec chmod u+rwx {} +; rm -rf "$smoke_root"' EXIT
-          uv run python -m scripts.smoke_watcher_deploy "$smoke_root/host"
 
       - name: Verify tunnel-only recovery and rollback with Docker Compose
         run: |
@@ -537,7 +551,7 @@ jobs:
 
   verify:
     name: Verify
-    needs: [scope, quality, standalone, watcher, deploy-smokes, kuma-smoke]
+    needs: [scope, quality, standalone, watcher, tunnel-smoke, kuma-smoke]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -549,7 +563,7 @@ jobs:
           QUALITY_RESULT: ${{ needs.quality.result }}
           STANDALONE_RESULT: ${{ needs.standalone.result }}
           WATCHER_RESULT: ${{ needs.watcher.result }}
-          DEPLOY_SMOKES_RESULT: ${{ needs.deploy-smokes.result }}
+          TUNNEL_SMOKE_RESULT: ${{ needs.tunnel-smoke.result }}
           KUMA_SMOKE_RESULT: ${{ needs.kuma-smoke.result }}
         run: |
           set -euo pipefail
@@ -561,7 +575,7 @@ jobs:
             for pair in \
               "standalone:$STANDALONE_RESULT" \
               "watcher:$WATCHER_RESULT" \
-              "deploy-smokes:$DEPLOY_SMOKES_RESULT" \
+              "tunnel-smoke:$TUNNEL_SMOKE_RESULT" \
               "kuma-smoke:$KUMA_SMOKE_RESULT"; do
               name="${pair%%:*}"
               result="${pair#*:}"
@@ -574,7 +588,7 @@ jobs:
             for pair in \
               "standalone:$STANDALONE_RESULT" \
               "watcher:$WATCHER_RESULT" \
-              "deploy-smokes:$DEPLOY_SMOKES_RESULT" \
+              "tunnel-smoke:$TUNNEL_SMOKE_RESULT" \
               "kuma-smoke:$KUMA_SMOKE_RESULT"; do
               name="${pair%%:*}"
               result="${pair#*:}"

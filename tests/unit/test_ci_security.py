@@ -163,7 +163,7 @@ def test_scoped_workflows_keep_reporting_and_manual_publication_serialized() -> 
                     assert step.get("if") == "needs.scope.outputs.docs_only != 'true'"
                 if "gitleaks-history" in run:
                     assert "if" not in step
-            for job_name in ("standalone", "watcher", "deploy-smokes", "kuma-smoke"):
+            for job_name in ("standalone", "watcher", "tunnel-smoke", "kuma-smoke"):
                 assert (
                     jobs[job_name].get("if")
                     == "needs.scope.outputs.docs_only != 'true'"

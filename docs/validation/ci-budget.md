@@ -195,7 +195,7 @@ cancelled, since GitHub cancels a queued run in the same group even without
 With public-repository runners free (#244), `ci.yml` no longer serializes all
 checks in one job to save per-job rounded minutes. A short `scope` job
 classifies the complete diff and fans out into parallel jobs (`quality`,
-`standalone`, `watcher`, `deploy-smokes`, `kuma-smoke`) behind a final
+`standalone`, `watcher`, `tunnel-smoke`, `kuma-smoke`) behind a final
 always-running `Verify` gate job so the required status check name stays
 unchanged. Documentation-only PRs still skip the container and deployment
 jobs while `quality` runs changed-document checks and unconditional
