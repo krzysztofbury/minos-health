@@ -15,6 +15,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Updated `cloudflared` to `2026.11.1`, Uptime Kuma to `2.5.12` across the
+  runtime pins, Ansible, CI and docs, and took the weekly Python dependency
+  updates (`fastapi` `0.165.1`, `uvicorn` `0.55.0`, `httpx` `0.29.0`,
+  `pydantic` `2.14.4`, `pydantic-settings` `2.16.4`, `boto3`/`botocore`,
+  `rapidfuzz`, `pyyaml`, `httpx2`, `pip-licenses`, `ruff`, `zizmor`,
+  `hypothesis`, type stubs) while holding `morfeusz2` at `1.99.15` (ignored in
+  Dependabot until `MORPHOLOGY_VERSION` is intentionally bumped).
 - Sped up CI and validation workflows: parallelized `pytest` with `pytest-xdist`
   (`-n auto -q`), cached `~/.cache/pre-commit`, pinned `uv` `0.13.12` across
   `pyproject.toml`, workflows and Dockerfiles with a drift test, enabled

@@ -39,7 +39,7 @@ def rendered_production_compose_source() -> str:
         "{{ uptime_kuma_gid }}": "10003",
         "{{ uptime_kuma_image_reference }}": (
             "docker.io/louislam/uptime-kuma@sha256:"
-            "ebc6299a1bc8bd4a29e0bddcc04f11440e3690b1c52e19558006eeefb5a8b019"
+            "212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc"
         ),
         "{{ watcher_uptime_kuma_required | string | lower }}": "false",
         "{{ cloudflared_credential_path }}": (
@@ -268,7 +268,7 @@ def test_rendered_production_compose_smoke_parses_real_cli_settings(
 
     assert uptime_kuma["image"] == (
         "docker.io/louislam/uptime-kuma@sha256:"
-        "ebc6299a1bc8bd4a29e0bddcc04f11440e3690b1c52e19558006eeefb5a8b019"
+        "212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc"
     )
     assert uptime_kuma["platform"] == "linux/amd64"
     assert uptime_kuma["pull_policy"] == "missing"
@@ -536,7 +536,7 @@ def test_ansible_enforces_restore_staging_secret_and_runtime_boundaries() -> Non
     assert "watcher_uptime_kuma_required" in playbook
     assert (
         "docker.io/louislam/uptime-kuma@sha256:"
-        + "ebc6299a1bc8bd4a29e0bddcc04f11440e3690b1c52e19558006eeefb5a8b019"
+        + "212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc"
         in playbook
     )
     assert "recurse: true" not in playbook

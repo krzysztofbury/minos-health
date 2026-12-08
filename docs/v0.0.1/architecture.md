@@ -142,9 +142,9 @@ container. Bounded, privacy-safe lifecycle logs remain local under Docker's
 
 ### Uptime Kuma
 
-The same Mikr.us Compose host runs self-hosted Uptime Kuma 2.5.11 from the
+The same Mikr.us Compose host runs self-hosted Uptime Kuma 2.5.12 from the
 official MIT `slim-rootless` image (Compose selects `linux/amd64`) pinned to
-`sha256:ebc6299a1bc8bd4a29e0bddcc04f11440e3690b1c52e19558006eeefb5a8b019`.
+`sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc`.
 It runs as `10003:10003`, has no Docker socket or host port, joins a private
 monitoring network shared with the watcher and `cloudflared`, and separately
 joins an outbound network for HTTP monitors and notifications. Its only
