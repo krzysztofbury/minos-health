@@ -24,6 +24,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
   Dockerfile layers with push/dispatch-gated BuildKit GHA caching, dropped
   duplicate pre-commit/pytest CI steps, and split `ci.yml` into parallel jobs
   behind the `Verify` gate job.
+- Updated `filelock` to `4.3.3` (CVE fixes), pinned Alpine `busybox`/`ssl_client`
+  `1.37.0-r31` and `libcrypto3`/`libssl3` `3.5.10-r0` in `Dockerfile`, and
+  refreshed `packaging/validation-edge/Dockerfile` to `libxml2` `2.13.9-r5` and
+  `libcrypto3`/`libssl3` `3.5.10-r0`.
 
 ### Added
 

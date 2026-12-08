@@ -36,7 +36,14 @@ ENV HOME=/nonexistent \
 
 COPY --from=wheel-builder /app/.venv /app/.venv
 
-RUN addgroup -S -g 10001 minos-watcher && \
+# CVE-2026-140044 (busybox/ssl_client) and CVE-2026-107494/CVE-2026-124709
+# (OpenSSL): pin the fixed Alpine 3.23 packages until upstream python:3.14-alpine
+# refreshes, then drop this upgrade.
+RUN apk add --no-cache \
+      "busybox=1.37.0-r31" "busybox-binsh=1.37.0-r31" \
+      "libcrypto3=3.5.10-r0" "libssl3=3.5.10-r0" \
+      "ssl_client=1.37.0-r31" && \
+    addgroup -S -g 10001 minos-watcher && \
     adduser -S -D -H -u 10001 -G minos-watcher -h /nonexistent \
       -s /sbin/nologin minos-watcher && \
     mkdir -p \
