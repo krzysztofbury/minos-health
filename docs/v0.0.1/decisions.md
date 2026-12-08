@@ -1112,9 +1112,11 @@ monthly listing), a WARP SOCKS container (it exits near the Finnish client)
 and dropping the listing (no automatic detection of a new month).
 
 - The Worker answers only that request; the upstream URL is a constant.
-- Cloudflare does not guarantee where it runs. Outside its `WAW` allowlist it
-  answers 503, which the watcher treats as the #345 outage with its 7-day
-  grace, and every answer reports the location in `x-minos-colo`.
+- Cloudflare does not guarantee where it runs. Outside its `ALLOWED_COLOS`
+  allowlist (`WAW,HEL`, expanded from `WAW` on 2026-12-08 after Cloudflare
+  routed the host to `HEL` and `dane.gov.pl` answered from Finland) it answers
+  503, which the watcher treats as the #345 outage with its 7-day grace, and
+  every answer reports the location in `x-minos-colo`.
 - The watcher's direct mode keeps its anonymous checks. The proxied mode sends
   only the canonical listing request, and only to the configured origin with
   the key. Evidence keeps the canonical `dane.gov.pl` source URL and records

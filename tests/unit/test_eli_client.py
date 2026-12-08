@@ -1,5 +1,6 @@
 import gzip
 import json
+import time
 from pathlib import Path
 from typing import cast
 
@@ -133,6 +134,10 @@ def _fetch(response: httpx.Response, eli: str = "DU/2025/1588") -> EliAct:
 JSON = {"content-type": "application/json"}
 
 
+def _no_sleep(_seconds: float) -> None:
+    return None
+
+
 @pytest.mark.parametrize(
     ("response", "error", "message"),
     [
@@ -152,10 +157,88 @@ JSON = {"content-type": "application/json"}
     ],
 )  # fmt: skip
 def test_unexpected_answers_fail_closed(
-    response: httpx.Response, error: type[Exception], message: str
+    monkeypatch: pytest.MonkeyPatch,
+    response: httpx.Response,
+    error: type[Exception],
+    message: str,
 ) -> None:
+    monkeypatch.setattr(time, "sleep", _no_sleep)
     with pytest.raises(error, match=message):
         _ = _fetch(response)
+
+
+def test_transient_failures_retry_within_bound(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    valid = httpx.Response(
+        200,
+        content=json.dumps(_captured("DU/2025/1588")).encode(),
+        headers=JSON,
+    )
+
+    outcomes: list[httpx.Response | Exception] = [
+        httpx.ReadError("Connection reset by peer"),
+        httpx.ReadError("Connection reset by peer"),
+        valid,
+    ]
+    calls = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        outcome = outcomes[calls]
+        calls += 1
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    with create_eli_client(transport=httpx.MockTransport(handler)) as client:
+        act = fetch_act(client, "DU/2025/1588").act
+    assert act.ELI == "DU/2025/1588"
+    assert calls == 3
+    assert sleeps == [0.5, 1.5]
+
+    sleeps.clear()
+    outcomes = [httpx.Response(503, content=b"", headers=JSON), valid]
+    calls = 0
+    with create_eli_client(transport=httpx.MockTransport(handler)) as client:
+        act = fetch_act(client, "DU/2025/1588").act
+    assert act.ELI == "DU/2025/1588"
+    assert calls == 2
+    assert sleeps == [0.5]
+
+    sleeps.clear()
+    outcomes = [
+        httpx.ReadError("Connection reset by peer"),
+        httpx.ReadError("Connection reset by peer"),
+        httpx.ReadError("Connection reset by peer"),
+        valid,
+    ]
+    calls = 0
+    with (
+        create_eli_client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(httpx.ReadError, match="Connection reset"),
+    ):
+        _ = fetch_act(client, "DU/2025/1588")
+    assert calls == 3
+    assert sleeps == [0.5, 1.5]
+
+    sleeps.clear()
+    outcomes = [
+        httpx.Response(
+            200,
+            content=b"<html>Request Rejected</html>",
+            headers={"content-type": "text/html"},
+        ),
+        valid,
+    ]
+    calls = 0
+    with (
+        create_eli_client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(EliSourceError, match="not JSON"),
+    ):
+        _ = fetch_act(client, "DU/2025/1588")
+    assert calls == 1
+    assert sleeps == []
 
 
 def test_only_the_sejm_host_is_reachable() -> None:

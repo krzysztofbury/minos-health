@@ -11,6 +11,6 @@ preview_urls = false
 [vars]
 # Cloudflare locations allowed to call dane.gov.pl. Elsewhere the Worker
 # answers 503 at once, which the watcher treats as a retryable outage.
-ALLOWED_COLOS = "WAW"
+ALLOWED_COLOS = "WAW,HEL"
 
 # The shared key is a Worker secret: `wrangler secret put PROXY_KEY`.
