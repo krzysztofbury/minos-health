@@ -33,17 +33,21 @@ LABEL org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.title="Minos validation reference API" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/nonexistent OTEL_SDK_DISABLED=true
-# The pinned base predates the PCRE2, Perl, OpenSSL (CVE-2026-84782) and APT
-# (CVE-2026-109518, DLA-4880-1) security updates. Keep the Debian fixes pinned
-# until the upstream base is refreshed. The runtime does not load Debian's
-# libssl: the managed Python links its own OpenSSL and SQLite, which the image
-# scan does not see (#301). APT never runs in the final image, whose apt
-# binaries are removed below, but its package record is what the scan reads.
+# The pinned base predates the PCRE2, Perl, OpenSSL (CVE-2026-84782), APT
+# (CVE-2026-109518, DLA-4880-1), Linux-PAM (CVE-2025-6020), zstd
+# (CVE-2026-124851) and zlib (CVE-2026-85091) security updates. Keep the Debian
+# fixes pinned until the upstream base is refreshed. The runtime does not load
+# Debian's libssl: the managed Python links its own OpenSSL and SQLite, which
+# the image scan does not see (#301). APT never runs in the final image, whose
+# apt binaries are removed below, but its package record is what the scan reads.
 RUN apt-get update && \
     apt-get install --no-install-recommends -y \
       "libpcre2-8-0=10.42-1+deb12u2" "perl-base=5.36.0-7+deb12u4" \
       "libssl3=3.0.22-1~deb12u2" "openssl=3.0.22-1~deb12u2" \
-      "apt=2.6.2" "libapt-pkg6.0=2.6.2" && \
+      "apt=2.6.2" "libapt-pkg6.0=2.6.2" \
+      "libpam0g=1.5.2-6+deb12u3" "libpam-modules=1.5.2-6+deb12u3" \
+      "libpam-modules-bin=1.5.2-6+deb12u3" "libpam-runtime=1.5.2-6+deb12u3" \
+      "libzstd1=1.5.4+dfsg2-5+deb12u1" "zlib1g=1:1.2.13.dfsg-1+deb12u1" && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=builder /opt/python /opt/python
 COPY --from=builder /build/.venv /build/.venv

@@ -150,7 +150,7 @@ try {
     assert.equal(await evaluate("location.pathname"), "/jgp/2026-07-10");
     await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    await wait("location.pathname === '/jgp/2026-07-11' && document.querySelector('.jgp-row')");
+    await wait("document.readyState === 'complete' && location.pathname === '/jgp/2026-07-11' && document.querySelector('.jgp-row')");
     assert.ok((await evaluate("document.querySelector('h1').textContent")).includes("11.07.2026"));
     await evaluate("document.querySelector('.jgp-date .picker-button').click()");
     await wait("!document.getElementById('picker').hidden && document.querySelector('#picker .picker-title').textContent === 'lipiec 2026'");
