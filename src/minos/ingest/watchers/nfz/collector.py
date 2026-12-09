@@ -102,6 +102,8 @@ _MAX_SIGNALS = 256
 # report a month. While it is unreachable the rest of the NFZ run goes on, for at
 # most this long; after that the run fails so the owner hears of it.
 _STATISTICS_GRACE_MS = 7 * 86_400_000
+_STATISTICS_BUDGET_S = 180.0
+_STATISTICS_HEADROOM_S = 15.0
 _BASELINE_NOTICE = NfzSignal(
     "news",
     8987,
@@ -972,8 +974,12 @@ class NfzSourceCollector:
         archived: set[str],
     ) -> None:
         self._require_deadline(context)
+        remaining_s = (context.run.identity.deadline_at_ms - self._now_ms()) / 1000.0
+        budget_s = min(
+            _STATISTICS_BUDGET_S, max(0.0, remaining_s - _STATISTICS_HEADROOM_S)
+        )
         try:
-            answer = fetch_newest_report(client)
+            answer = fetch_newest_report(client, max_seconds=budget_s)
         except httpx.TransportError, DaneGovRetryableError:
             # The listing state holds; only the start of the outage is recorded.
             now_ms = self._now_ms()

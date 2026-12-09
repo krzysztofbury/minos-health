@@ -309,12 +309,36 @@ def _newest(
     return ReportsResponse(body, headers, newest, unrecognized, colo)
 
 
+def _remaining(deadline: float | None) -> float | None:
+    if deadline is None:
+        return None
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise DaneGovRetryableError("dane.gov.pl request exceeded its deadline")
+    return left
+
+
+def _sleep_within(seconds: float, deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() + seconds >= deadline:
+        raise DaneGovRetryableError("dane.gov.pl request exceeded its deadline")
+    time.sleep(seconds)
+
+
 def _fetch_page_once(
-    client: httpx.Client, url: str
+    client: httpx.Client, url: str, *, timeout: float | None = None
 ) -> tuple[bytes, dict[str, str], str | None, _Listing]:
-    with closing(
-        client.send(client.build_request("GET", url), stream=True)
-    ) as response:
+    request = (
+        client.build_request("GET", url)
+        if timeout is None
+        else client.build_request(
+            "GET",
+            url,
+            timeout=httpx.Timeout(
+                min(_READ_TIMEOUT_S, timeout), connect=min(5.0, timeout)
+            ),
+        )
+    )
+    with closing(client.send(request, stream=True)) as response:
         if response.status_code in _RETRYABLE_STATUSES:
             raise DaneGovRetryableError("dane.gov.pl request temporarily failed")
         if response.status_code != 200:
@@ -356,19 +380,22 @@ def _fetch_page_once(
 
 
 def _fetch_page(
-    client: httpx.Client, url: str
+    client: httpx.Client, url: str, deadline: float | None
 ) -> tuple[bytes, dict[str, str], str | None, _Listing]:
     for delay in _RETRY_DELAYS_SECONDS:
         try:
-            return _fetch_page_once(client, url)
+            return _fetch_page_once(client, url, timeout=_remaining(deadline))
         except httpx.TransportError, DaneGovRetryableError:
-            time.sleep(delay)
-    return _fetch_page_once(client, url)
+            _sleep_within(delay, deadline)
+    return _fetch_page_once(client, url, timeout=_remaining(deadline))
 
 
-def fetch_newest_report(client: httpx.Client) -> ReportsResponse:
+def fetch_newest_report(
+    client: httpx.Client, *, max_seconds: float | None = None
+) -> ReportsResponse:
+    deadline = None if max_seconds is None else time.monotonic() + max_seconds
     first_body, first_headers, first_colo, first_listing = _fetch_page(
-        client, listing_url(1)
+        client, listing_url(1), deadline
     )
     if not first_listing.data:
         raise DaneGovSourceError("dane.gov.pl listing is invalid")
@@ -379,8 +406,8 @@ def fetch_newest_report(client: httpx.Client) -> ReportsResponse:
         (first_body, first_headers, first_colo, first_listing)
     ]
     for page in range(2, total_pages + 1):
-        time.sleep(_PAGE_DELAY_SECONDS)
-        body, headers, colo, listing = _fetch_page(client, listing_url(page))
+        _sleep_within(_PAGE_DELAY_SECONDS, deadline)
+        body, headers, colo, listing = _fetch_page(client, listing_url(page), deadline)
         if not listing.data:
             break
         pages.append((body, headers, colo, listing))
