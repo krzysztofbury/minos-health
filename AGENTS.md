@@ -35,9 +35,9 @@ appends to `.agents/retro.jsonl` and proposes rule changes as pull requests.
   Reserve fault injection, container, cloud, and host checks for changes to
   those boundaries; verify real behavior there before claiming success.
 - Review substantial or safety-sensitive changes with the `reviewer` skill,
-  applying its TigerStyle profile (this repository adopts TigerStyle), not
-  every small edit. Pause for user review at
-  decisions and risk boundaries.
+  applying its TigerStyle profile (this repository adopts TigerStyle) and
+  Architecture Profile: Tier 1 below, not every small edit. Pause for user
+  review at decisions and risk boundaries.
 - Keep one reviewable purpose per commit and use short imperative subjects.
 - Update docs, CHANGELOG and README in the same PR as the change. Never open a
   documentation-only follow-up PR; a change and its documentation are reviewed
@@ -67,6 +67,38 @@ appends to `.agents/retro.jsonl` and proposes rule changes as pull requests.
   Name a shortcut in an issue, not a comment; Ruff's `FIX` and `ERA001` rules
   enforce it.
 - Production code must be warning-clean under Ruff, BasedPyright, and mypy.
+
+## Architecture Profile
+
+This repository adopts **Architecture Profile: Tier 1** from the `reviewer`
+skill (`references/architecture-profile.md`), mapped to Minos's package layout:
+
+- **Inward dependency direction** (enforced mechanically by
+  `tests/test_architecture_boundaries.py` in `pytest` and CI):
+  - `minos.domain` imports no sibling `minos.*` packages and no transport,
+    persistence, network, serialization, or filesystem libraries.
+  - `minos.store` does not import `minos.http`, `minos.cli`, `minos.grouper`,
+    or transport, network, or cloud SDK libraries.
+  - `minos.grouper` does not import `minos.http`, `minos.cli`, or transport,
+    network, or cloud SDK libraries.
+- **Thin entrypoints and composition root:** `minos.http` and `minos.cli`
+  parse and validate external input, invoke domain, store, grouper, or ingest
+  workflows, and format responses or exit codes. Wire concrete adapters at
+  startup (`create_app`, CLI entrypoint) rather than constructing clients or
+  connections inside core logic.
+- **Atomic write boundaries:** ingestion and watcher control-plane writes run
+  inside explicit SQLite transactions that roll back by default on failure;
+  never scatter commits or advance watcher state after an incomplete step.
+- **Three-layer validation:** syntax and bounds at the edge (Pydantic and CLI
+  parsers), state preconditions in orchestration (`minos.store`,
+  `minos.ingest`), business invariants in `minos.domain` and `minos.grouper`.
+- **Read/write separation:** read-only reference search and HTTP views query
+  `minos.store` directly rather than forcing reads through ingestion or write
+  models.
+- **Test gear and proportionality:** keep the bulk of deterministic behavior
+  tests at the domain, grouper, and use-case seams without network or cloud
+  access; prove SQL semantics, FTS5, and migrations against real disposable
+  SQLite fixtures; do not add wrappers or layers that fail the deletion test.
 
 ## Tests
 

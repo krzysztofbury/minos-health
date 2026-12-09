@@ -13,6 +13,13 @@ These entries include public validation deployments, not a versioned product
 release. No version tags or GitHub Releases have been published; the complete
 signed-release and deployment-acceptance gates remain #41/#27.
 
+### Added
+
+- Adopted Architecture Profile: Tier 1 in `AGENTS.md` and added a deterministic
+  AST import-boundary test (`tests/test_architecture_boundaries.py`) enforcing
+  dependency direction for `minos.domain`, `minos.store`, and `minos.grouper`
+  in `pytest` and CI.
+
 ### Changed
 
 - Added `HEL` to `minos-dane-gov`'s `ALLOWED_COLOS` (`WAW,HEL`) after
