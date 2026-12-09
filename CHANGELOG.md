@@ -134,6 +134,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Treat Cloudflare `522`/`524` origin-timeout answers from `minos-dane-gov` as
+  retryable in `src/minos/ingest/watchers/dane_gov/client.py`, with bounded
+  per-page retries (3 attempts, 0.5 s and 1.5 s backoff) and 0.5 s pacing
+  between listing pages so transient upstream timeouts do not abort a
+  paginated NFZ run (#369).
 - NFZ watcher now reads every page of the dane.gov.pl dataset 2581 listing
   (bounded by `meta.count` up to 20 pages) and `minos-dane-gov` allows
   `&page=1..20`, so republished old reports on page 1 cannot hide a newer

@@ -13,6 +13,7 @@ production the listing is read through the `minos-dane-gov` Cloudflare Worker
 import os
 import re
 import stat
+import time
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +38,9 @@ PROXY_COLO_HEADER = "x-minos-colo"
 # The Worker aborts its upstream call after 20 s and answers 504; the client
 # waits longer so that answer, not a client timeout, ends a slow call.
 _READ_TIMEOUT_S = 30.0
+_RETRYABLE_STATUSES = frozenset((408, 429, 500, 502, 503, 504, 522, 524))
+_RETRY_DELAYS_SECONDS: tuple[float, ...] = (0.5, 1.5)
+_PAGE_DELAY_SECONDS = 0.5
 _KEY = re.compile(r"[A-Za-z0-9_-]{32,256}")
 _KEY_FILE_MAX_BYTES = 512
 _COLO = re.compile(r"[A-Z]{3}")
@@ -305,13 +309,13 @@ def _newest(
     return ReportsResponse(body, headers, newest, unrecognized, colo)
 
 
-def _fetch_page(
+def _fetch_page_once(
     client: httpx.Client, url: str
 ) -> tuple[bytes, dict[str, str], str | None, _Listing]:
     with closing(
         client.send(client.build_request("GET", url), stream=True)
     ) as response:
-        if response.status_code in (408, 429, 500, 502, 503, 504):
+        if response.status_code in _RETRYABLE_STATUSES:
             raise DaneGovRetryableError("dane.gov.pl request temporarily failed")
         if response.status_code != 200:
             raise DaneGovSourceError("dane.gov.pl request was rejected")
@@ -351,6 +355,17 @@ def _fetch_page(
     return body, headers, colo, listing
 
 
+def _fetch_page(
+    client: httpx.Client, url: str
+) -> tuple[bytes, dict[str, str], str | None, _Listing]:
+    for delay in _RETRY_DELAYS_SECONDS:
+        try:
+            return _fetch_page_once(client, url)
+        except httpx.TransportError, DaneGovRetryableError:
+            time.sleep(delay)
+    return _fetch_page_once(client, url)
+
+
 def fetch_newest_report(client: httpx.Client) -> ReportsResponse:
     first_body, first_headers, first_colo, first_listing = _fetch_page(
         client, listing_url(1)
@@ -364,6 +379,7 @@ def fetch_newest_report(client: httpx.Client) -> ReportsResponse:
         (first_body, first_headers, first_colo, first_listing)
     ]
     for page in range(2, total_pages + 1):
+        time.sleep(_PAGE_DELAY_SECONDS)
         body, headers, colo, listing = _fetch_page(client, listing_url(page))
         if not listing.data:
             break
