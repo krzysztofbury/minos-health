@@ -608,6 +608,10 @@ def _setup(
 def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
     tmp_path: Path, document_id: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    def _no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr("minos.ingest.watchers.dane_gov.client.time.sleep", _no_sleep)
     zip_seconds = count(1_767_225_600, 2)
 
     def advancing_zip_timestamp(_seconds: float | None = None) -> time.struct_time:

@@ -1,5 +1,6 @@
 import gzip
 import json
+import time
 from pathlib import Path
 from typing import cast
 
@@ -28,6 +29,10 @@ RENAMED = "https://api.dane.gov.pl/media/resources/20261120/raport_JGP_2026_9.xm
 type Resources = list[dict[str, dict[str, object]]]
 
 
+def _no_sleep(_seconds: float) -> None:
+    return None
+
+
 def _fetch(response: httpx.Response) -> ReportsResponse:
     transport = httpx.MockTransport(lambda _request: response)
     with create_dane_gov_client(transport=transport) as client:
@@ -49,7 +54,10 @@ def _data(listing: dict[str, object]) -> Resources:
     return cast(Resources, listing["data"])
 
 
-def test_the_newest_report_comes_from_the_listing() -> None:
+def test_the_newest_report_comes_from_the_listing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", _no_sleep)
     answer = _answer(CAPTURED)
     assert (answer.report.month, answer.report.resource_id) == ("2026-08", 2834329)
     assert answer.report.published_date == "2026-10-20"
@@ -69,7 +77,10 @@ def test_republished_old_reports_do_not_hide_the_newest_month() -> None:
     assert answer.report.month == "2026-08"
 
 
-def test_newest_report_pushed_off_page_1_is_found() -> None:
+def test_newest_report_pushed_off_page_1_is_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", _no_sleep)
     page1 = _listing(count=21)
     for resource in _data(page1):
         resource["attributes"]["data_date"] = "2026-10-31"
@@ -101,7 +112,8 @@ def test_newest_report_pushed_off_page_1_is_found() -> None:
     assert answer.body == bodies[f"{LISTING_URL}&page=2"]
 
 
-def test_listing_page_limit_boundary() -> None:
+def test_listing_page_limit_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(time, "sleep", _no_sleep)
     page = json.dumps(_listing(count=400)).encode()
     seen: list[httpx.Request] = []
     answer = _proxied(httpx.Response(200, content=page, headers=WORKER_MEDIA), seen)
@@ -115,7 +127,10 @@ def test_listing_page_limit_boundary() -> None:
         _ = _answer(json.dumps(_listing(count=401)).encode())
 
 
-def test_empty_first_page_is_refused_and_empty_later_page_stops() -> None:
+def test_empty_first_page_is_refused_and_empty_later_page_stops(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", _no_sleep)
     empty_first = _listing(count=21)
     empty_first["data"] = []
     valid_second = _listing(count=21)
@@ -159,7 +174,10 @@ def test_empty_first_page_is_refused_and_empty_later_page_stops() -> None:
     assert answer.report.month == "2026-08"
 
 
-def test_unrecognized_resources_are_collected_and_deduplicated_across_pages() -> None:
+def test_unrecognized_resources_are_collected_and_deduplicated_across_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", _no_sleep)
     page1 = _listing(count=21)
     shared = dict(_data(page1)[0])
     shared_attrs = dict(shared["attributes"])
@@ -196,8 +214,9 @@ def test_unrecognized_resources_are_collected_and_deduplicated_across_pages() ->
     [(503, DaneGovRetryableError), (404, DaneGovSourceError)],
 )
 def test_later_page_failure_does_not_return_partial_listing(
-    status: int, error: type[Exception]
+    monkeypatch: pytest.MonkeyPatch, status: int, error: type[Exception]
 ) -> None:
+    monkeypatch.setattr(time, "sleep", _no_sleep)
     page1 = json.dumps(_listing(count=21)).encode()
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -271,9 +290,177 @@ def test_a_listing_that_is_not_the_reviewed_shape_is_refused(
         _ = _fetch(response)
 
 
-def test_a_busy_api_is_retried_later() -> None:
+def test_a_busy_api_is_retried_later(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(time, "sleep", _no_sleep)
     with pytest.raises(DaneGovRetryableError):
         _ = _fetch(httpx.Response(503))
+
+
+@pytest.mark.parametrize("status", [522, 524])
+def test_cloudflare_timeout_statuses_are_retryable(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    attempts = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(status, headers={"x-minos-colo": "HEL"})
+
+    with (
+        create_dane_gov_client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(DaneGovRetryableError),
+    ):
+        _ = fetch_newest_report(client)
+    assert attempts == 3
+    assert sleeps == [0.5, 1.5]
+
+
+def test_transient_page_failures_retry_and_succeed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    page1 = json.dumps(_listing(count=21)).encode()
+    page2_payload = _listing(count=21)
+    report = cast(dict[str, object], _data(page2_payload)[0])
+    report["id"] = "9999004"
+    attributes = cast(dict[str, object], report["attributes"])
+    attributes["link"] = (
+        "https://api.dane.gov.pl/media/resources/20261020/"
+        "raport_SZP_i_kardiologia_2026_9.xml"
+    )
+    page2_payload["data"] = [report]
+    page2 = json.dumps(page2_payload).encode()
+    plan: dict[str, list[httpx.Response]] = {
+        LISTING_URL: [
+            httpx.Response(522),
+            httpx.Response(200, content=page1, headers=MEDIA),
+        ],
+        f"{LISTING_URL}&page=2": [
+            httpx.Response(504),
+            httpx.Response(503),
+            httpx.Response(200, content=page2, headers=MEDIA),
+        ],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return plan[str(request.url)].pop(0)
+
+    with create_dane_gov_client(transport=httpx.MockTransport(handler)) as client:
+        answer = fetch_newest_report(client)
+
+    assert (answer.report.month, answer.report.resource_id) == ("2026-09", 9999004)
+    assert sleeps == [0.5, 0.5, 0.5, 1.5]
+
+
+def test_source_error_does_not_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    attempts = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(404)
+
+    with (
+        create_dane_gov_client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(DaneGovSourceError),
+    ):
+        _ = fetch_newest_report(client)
+    assert attempts == 1
+    assert sleeps == []
+
+
+def test_transport_error_retries_and_recovers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    page1 = json.dumps(_listing(count=20)).encode()
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise httpx.ReadTimeout("timed out", request=request)
+        return httpx.Response(200, content=page1, headers=MEDIA)
+
+    with create_dane_gov_client(transport=httpx.MockTransport(handler)) as client:
+        answer = fetch_newest_report(client)
+    assert attempts == 3
+    assert sleeps == [0.5, 1.5]
+    assert answer.report.month == "2026-08"
+
+
+def test_transport_error_exhausts_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        raise httpx.ConnectTimeout("timed out", request=request)
+
+    with (
+        create_dane_gov_client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(httpx.ConnectTimeout),
+    ):
+        _ = fetch_newest_report(client)
+    assert attempts == 3
+    assert sleeps == [0.5, 1.5]
+
+
+def test_inter_page_pacing_sleeps_before_each_later_page_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    one_page = json.dumps(_listing(count=20)).encode()
+    _ = _answer(one_page)
+    assert sleeps == []
+
+    three_pages = json.dumps(_listing(count=41)).encode()
+    _ = _answer(three_pages)
+    assert sleeps == [0.5, 0.5]
+
+
+def test_deadline_exhaustion_raises_retryable_without_oversleeping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = [100.0]
+    sleeps: list[float] = []
+
+    def fake_monotonic() -> float:
+        return now[0]
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr(time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(time, "sleep", fake_sleep)
+    page1 = json.dumps(_listing(count=41)).encode()
+    attempts = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        now[0] += 0.6
+        return httpx.Response(200, content=page1, headers=MEDIA)
+
+    with (
+        create_dane_gov_client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(DaneGovRetryableError, match="deadline"),
+    ):
+        _ = fetch_newest_report(client, max_seconds=1.0)
+    assert attempts == 1
+    assert sleeps == []
 
 
 def test_only_the_dane_gov_host_is_reached() -> None:
@@ -307,7 +494,10 @@ def _proxied(
         return fetch_newest_report(client)
 
 
-def test_the_proxied_listing_carries_the_key_only_to_the_worker() -> None:
+def test_the_proxied_listing_carries_the_key_only_to_the_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", _no_sleep)
     seen: list[httpx.Request] = []
 
     answer = _proxied(httpx.Response(200, content=CAPTURED, headers=WORKER_MEDIA), seen)
@@ -380,6 +570,9 @@ def test_the_proxied_client_refuses_any_other_request(
     ("response", "error"),
     [
         (httpx.Response(504, headers={"x-minos-colo": "WAW"}), DaneGovRetryableError),
+        (httpx.Response(522, headers={"x-minos-colo": "HEL"}), DaneGovRetryableError),
+        (httpx.Response(522), DaneGovRetryableError),
+        (httpx.Response(524, headers={"x-minos-colo": "HEL"}), DaneGovRetryableError),
         (httpx.Response(503, headers={"x-minos-colo": "HEL"}), DaneGovRetryableError),
         (httpx.Response(403), DaneGovSourceError),
         (httpx.Response(404), DaneGovSourceError),
@@ -409,6 +602,9 @@ def test_the_proxied_client_refuses_any_other_request(
     ],
     ids=[
         "upstream timeout",
+        "cloudflare 522 with colo",
+        "cloudflare 522 without colo",
+        "cloudflare 524",
         "outside poland",
         "wrong key",
         "wrong path",
@@ -419,8 +615,11 @@ def test_the_proxied_client_refuses_any_other_request(
     ],
 )
 def test_a_worker_answer_maps_to_the_existing_failure_classes(
-    response: httpx.Response, error: type[Exception]
+    monkeypatch: pytest.MonkeyPatch,
+    response: httpx.Response,
+    error: type[Exception],
 ) -> None:
+    monkeypatch.setattr(time, "sleep", _no_sleep)
     with pytest.raises(error):
         _ = _proxied(response)
 
