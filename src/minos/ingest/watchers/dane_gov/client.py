@@ -1,11 +1,13 @@
 """Read-only bounded dane.gov.pl metadata of NFZ's monthly JGP reports (#283).
 
 Only the listing is read, never a report: a new month is a review item, and a
-reviewed release pins it.
+reviewed release pins it. Every page of the listing is read, because NFZ
+republication rewrites `data_date` on old reports and sorts them first, which
+can push a new month off page 1 (#369).
 
 Since 2026-11-10 dane.gov.pl answers only Polish source addresses (#344). In
 production the listing is read through the `minos-dane-gov` Cloudflare Worker
-(#349), which answers exactly this one request from a Polish location.
+(#349), which answers only these listing pages from a Polish location.
 """
 
 import os
@@ -23,8 +25,9 @@ from minos.ingest.jgp_statistics_manifest import report_month
 from minos.ingest.watchers.nfz.public_models import Day, Text
 
 _HOST = "api.dane.gov.pl"
-# NFZ has republished twelve old reports on one day, and each then sorts first.
+# Why: 400 resources gives ~25 years of monthly reports; the Worker allows the same pages.
 _PAGE = 20
+MAX_PAGES = 20
 LISTING_URL = (
     f"https://{_HOST}/1.4/datasets/2581/resources?per_page={_PAGE}&sort=-data_date"
 )
@@ -63,9 +66,25 @@ class _Resource(BaseModel):
     attributes: _Attributes
 
 
+class _Meta(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
+    count: int = Field(ge=1, le=1_000_000)
+
+
 class _Listing(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
-    data: list[_Resource] = Field(min_length=1, max_length=_PAGE)
+    meta: _Meta
+    data: list[_Resource] = Field(max_length=_PAGE)
+
+
+def listing_url(page: int) -> str:
+    """Page 1 keeps the URL the watcher has always read; later pages add `page`."""
+    if not 1 <= page <= MAX_PAGES:
+        raise ValueError("dane.gov.pl listing page is out of range")
+    return LISTING_URL if page == 1 else f"{LISTING_URL}&page={page}"
+
+
+_LISTING_URLS = frozenset(listing_url(page) for page in range(1, MAX_PAGES + 1))
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,7 +203,7 @@ class _ProxiedTransport(httpx.BaseTransport):
 
     @override
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        if request.method != "GET" or str(request.url) != LISTING_URL:
+        if request.method != "GET" or str(request.url) not in _LISTING_URLS:
             raise DaneGovSourceError("dane.gov.pl request is not allowlisted")
         if any(
             name in request.headers
@@ -244,42 +263,53 @@ def create_dane_gov_client(
     )
 
 
-def _newest(body: bytes) -> tuple[NewestReport, tuple[int, ...]]:
-    try:
-        listing = _Listing.model_validate_json(body)
-    except ValidationError:
-        raise DaneGovSourceError("dane.gov.pl listing is invalid") from None
-    reports: list[NewestReport] = []
-    for resource in listing.data:
-        attributes = resource.attributes
-        month = report_month(attributes.link)
-        if month is not None and attributes.file_size is not None:
-            reports.append(
-                NewestReport(
-                    month,
-                    int(resource.id),
-                    attributes.link,
-                    attributes.data_date,
-                    attributes.title,
-                    attributes.file_size,
-                    attributes.modified,
+def _newest(
+    pages: list[tuple[bytes, dict[str, str], str | None, _Listing]],
+) -> ReportsResponse:
+    reports: list[tuple[NewestReport, bytes, dict[str, str], str | None]] = []
+    resources: list[_Resource] = []
+    for body, headers, colo, listing in pages:
+        for resource in listing.data:
+            resources.append(resource)
+            attributes = resource.attributes
+            month = report_month(attributes.link)
+            if month is not None and attributes.file_size is not None:
+                reports.append(
+                    (
+                        NewestReport(
+                            month,
+                            int(resource.id),
+                            attributes.link,
+                            attributes.data_date,
+                            attributes.title,
+                            attributes.file_size,
+                            attributes.modified,
+                        ),
+                        body,
+                        headers,
+                        colo,
+                    )
                 )
-            )
     if not reports:
         raise DaneGovSourceError("dane.gov.pl listing has no monthly report")
-    newest = max(reports, key=lambda item: item.month)
-    known = {item.resource_id for item in reports}
-    return newest, tuple(
-        int(resource.id)
-        for resource in listing.data
-        if int(resource.id) not in known
-        and resource.attributes.data_date >= newest.published_date
+    newest, body, headers, colo = max(reports, key=lambda item: item[0].month)
+    known = {item[0].resource_id for item in reports}
+    unrecognized = tuple(
+        dict.fromkeys(
+            int(resource.id)
+            for resource in resources
+            if int(resource.id) not in known
+            and resource.attributes.data_date >= newest.published_date
+        )
     )
+    return ReportsResponse(body, headers, newest, unrecognized, colo)
 
 
-def fetch_newest_report(client: httpx.Client) -> ReportsResponse:
+def _fetch_page(
+    client: httpx.Client, url: str
+) -> tuple[bytes, dict[str, str], str | None, _Listing]:
     with closing(
-        client.send(client.build_request("GET", LISTING_URL), stream=True)
+        client.send(client.build_request("GET", url), stream=True)
     ) as response:
         if response.status_code in (408, 429, 500, 502, 503, 504):
             raise DaneGovRetryableError("dane.gov.pl request temporarily failed")
@@ -314,5 +344,28 @@ def fetch_newest_report(client: httpx.Client) -> ReportsResponse:
                 headers[key] = value
         colo = cast(str | None, response.extensions.get(_COLO_EXTENSION))
     body = b"".join(parts)
-    report, unrecognized = _newest(body)
-    return ReportsResponse(body, headers, report, unrecognized, colo)
+    try:
+        listing = _Listing.model_validate_json(body)
+    except ValidationError:
+        raise DaneGovSourceError("dane.gov.pl listing is invalid") from None
+    return body, headers, colo, listing
+
+
+def fetch_newest_report(client: httpx.Client) -> ReportsResponse:
+    first_body, first_headers, first_colo, first_listing = _fetch_page(
+        client, listing_url(1)
+    )
+    if not first_listing.data:
+        raise DaneGovSourceError("dane.gov.pl listing is invalid")
+    total_pages = (first_listing.meta.count + _PAGE - 1) // _PAGE
+    if total_pages > MAX_PAGES:
+        raise DaneGovSourceError("dane.gov.pl listing exceeds page limit")
+    pages: list[tuple[bytes, dict[str, str], str | None, _Listing]] = [
+        (first_body, first_headers, first_colo, first_listing)
+    ]
+    for page in range(2, total_pages + 1):
+        body, headers, colo, listing = _fetch_page(client, listing_url(page))
+        if not listing.data:
+            break
+        pages.append((body, headers, colo, listing))
+    return _newest(pages)

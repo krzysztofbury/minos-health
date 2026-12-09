@@ -78,10 +78,25 @@ for (const [name, key, env] of [
   });
 }
 
+test("numbered listing pages within the cap pass through to the same page", async () => {
+  for (const page of [1, 2, 20]) {
+    const { calls, handle } = upstream(OK);
+    const path = `${LISTING}&page=${page}`;
+    const response = await handle(request(path), ENV);
+    assert.equal(response.status, 200);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://api.dane.gov.pl" + path);
+  }
+});
+
 for (const [name, path, method] of [
   ["other path", "/1.4/datasets/2581", "GET"],
   ["other query", "/1.4/datasets/2581/resources?per_page=100&sort=-data_date", "GET"],
   ["extra query", LISTING + "&x=1", "GET"],
+  ["page zero", LISTING + "&page=0", "GET"],
+  ["page past cap", LISTING + "&page=21", "GET"],
+  ["leading zero page", LISTING + "&page=02", "GET"],
+  ["page with extra query", LISTING + "&page=2&x=1", "GET"],
   ["no query", "/1.4/datasets/2581/resources", "GET"],
   ["other method", LISTING, "POST"],
   ["traversal", "/1.4/datasets/2581/resources/../../../x" + LISTING.slice(LISTING.indexOf("?")), "GET"],

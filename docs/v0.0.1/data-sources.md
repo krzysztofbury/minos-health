@@ -589,8 +589,9 @@ Cloudflare Worker (#349). A Worker runs in the Cloudflare location the
 caller's traffic lands on, and its request to `dane.gov.pl` leaves from that
 location. On 2026-11-10 the host's traffic landed in Warsaw (`WAW`), and a
 throwaway Worker read the listing with 200 from there, while the same request
-straight from the host timed out. The Worker answers only the one listing
-request, with a shared key, and reports its location in `x-minos-colo`; the
+straight from the host timed out. The Worker answers only the dataset 2581
+listing pages (`page=1..20`, #369), with a shared key, and reports its location
+in `x-minos-colo`; the
 watcher records that location with the evidence, and the source URL stays the
 canonical `dane.gov.pl` one. Cloudflare does not guarantee the location: a
 routing change can run the Worker in Helsinki, Stockholm or Frankfurt, where
