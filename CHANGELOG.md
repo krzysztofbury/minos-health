@@ -22,6 +22,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Pinned Debian Bookworm `util-linux` (`2.38.1-5+deb12u4`, `bsdutils`
+  `1:2.38.1-5+deb12u4`, CVE-2026-53613) and `glibc` (`libc-bin`/`libc6`
+  `2.36-9+deb12u15`, CVE-2026-136270) security updates in
+  `packaging/api/Dockerfile`.
+
 - Added `HEL` to `minos-dane-gov`'s `ALLOWED_COLOS` (`WAW,HEL`) after
   Cloudflare moved the production host's Worker traffic from `WAW` to `HEL` on
   2026-11-27, and added bounded per-request retries (3 attempts, 0.5s and 1.5s
