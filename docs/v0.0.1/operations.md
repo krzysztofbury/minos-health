@@ -771,9 +771,12 @@ minute. Validation releases avoid the API startup outage (#192); see
 [colour activation](../validation/validation-deploy.md#colour-activation-without-downtime-192).
 
 Every monitor notifies the single Telegram destination: the public edge, the
-RSK, BAW and NFZ watcher pushes (26-hour window) and the data update and
-activation pushes (8 hours), all active (read from the stopped 2026-10-28
-backup). All six are on the public status page, so
+RSK, BAW and NFZ watcher pushes (26-hour window, read from the stopped
+2026-10-28 backup) and the data update and activation pushes (43200 seconds,
+12 hours, owner-confirmed in the Kuma admin UI on 2026-12-09), all active. The
+12-hour window fits a quick run followed by one at the 4-hour cap; see
+[processor setup](#data-update-processor-setup). All seven monitors, including
+the search probe, are on the public status page, so
 `uv run python -m scripts.check_monitoring` (#279) reads them without
 credentials, together with public `/readyz`. It also reports a Kuma that
 stopped checking, from an edge heartbeat older than 10 minutes, since such a

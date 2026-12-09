@@ -122,6 +122,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Operations docs gave the data-update and activation push windows as
+  8 hours; the owner confirmed both live monitors at 43200 seconds (12 hours)
+  on 2026-12-09, the window the 4-hour processor cap needs (#370).
 - FastAPI 0.163.2 for GHSA-f56c-v883-vx8r, a denial of service through
   quadratic processing of query, header and form parameters (published
   2026-11-17, affecting 0.123.2 up to 0.163.1). The weekly Python group
