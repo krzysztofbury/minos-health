@@ -190,7 +190,7 @@ class _AnonymousTransport(httpx.BaseTransport):
 
 @final
 class _ProxiedTransport(httpx.BaseTransport):
-    """Send the one canonical listing request to the Worker, never elsewhere.
+    """Send the canonical listing page requests to the Worker, never elsewhere.
 
     The caller still names the canonical dane.gov.pl URL; only this transport
     knows the Worker origin and key, so neither can reach another host, a
