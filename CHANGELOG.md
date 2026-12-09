@@ -134,6 +134,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- NFZ watcher now reads every page of the dane.gov.pl dataset 2581 listing
+  (bounded by `meta.count` up to 20 pages) and `minos-dane-gov` allows
+  `&page=1..20`, so republished old reports on page 1 cannot hide a newer
+  monthly JGP report on a later page (#369).
 - Operations docs gave the data-update and activation push windows as
   8 hours; the owner confirmed both live monitors at 43200 seconds (12 hours)
   on 2026-12-09, the window the 4-hour processor cap needs (#370).

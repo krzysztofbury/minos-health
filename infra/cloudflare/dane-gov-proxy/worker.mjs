@@ -2,14 +2,22 @@
 //
 // Since 2026-11-10 dane.gov.pl answers only Polish source addresses (#344).
 // A Worker runs in the Cloudflare location the caller's traffic lands on, and
-// its subrequest leaves from there. This Worker answers exactly one request,
-// the NFZ watcher's read of the dataset 2581 listing, and nothing else: it is
-// not an open proxy. It never logs, and never echoes the key.
+// its subrequest leaves from there. This Worker answers only the NFZ
+// watcher's paginated reads of the dataset 2581 listing, and nothing else: it
+// is not an open proxy. It never logs, and never echoes the key.
 
 const UPSTREAM =
   "https://api.dane.gov.pl/1.4/datasets/2581/resources?per_page=20&sort=-data_date";
 const PATH = "/1.4/datasets/2581/resources";
 const QUERY = "?per_page=20&sort=-data_date";
+const MAX_PAGES = 20;
+const ALLOWED_QUERIES = new Map([
+  [QUERY, UPSTREAM],
+  ...Array.from({ length: MAX_PAGES }, (_, index) => {
+    const page = index + 1;
+    return [`${QUERY}&page=${page}`, `${UPSTREAM}&page=${page}`];
+  }),
+]);
 const KEY_HEADER = "x-minos-proxy-key";
 const COLO_HEADER = "x-minos-colo";
 const USER_AGENT = "minos-health/0.0.1 dane-gov-watcher";
@@ -69,7 +77,8 @@ export function createHandler({
       return answer(403, colo);
     }
     const url = new URL(request.url);
-    if (request.method !== "GET" || url.pathname !== PATH || url.search !== QUERY) {
+    const upstreamUrl = ALLOWED_QUERIES.get(url.search);
+    if (request.method !== "GET" || url.pathname !== PATH || upstreamUrl === undefined) {
       return answer(404, colo);
     }
     // Outside the allowlisted locations dane.gov.pl may refuse the call; fail
@@ -82,7 +91,7 @@ export function createHandler({
     let upstream;
     let body;
     try {
-      upstream = await fetchUpstream(UPSTREAM, {
+      upstream = await fetchUpstream(upstreamUrl, {
         method: "GET",
         headers: {
           accept: "application/vnd.api+json",

@@ -1111,7 +1111,8 @@ and a fixed upstream URL was chosen over a Polish VPS (a host to run for one
 monthly listing), a WARP SOCKS container (it exits near the Finnish client)
 and dropping the listing (no automatic detection of a new month).
 
-- The Worker answers only that request; the upstream URL is a constant.
+- The Worker answers only the dataset 2581 listing and its bounded pages
+  (`page=1..20`, #369); every upstream URL comes from a fixed allowlist.
 - Cloudflare does not guarantee where it runs. Outside its `ALLOWED_COLOS`
   allowlist (`WAW,HEL`, expanded from `WAW` on 2026-12-08 after Cloudflare
   routed the host to `HEL` and `dane.gov.pl` answered from Finland) it answers

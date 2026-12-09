@@ -638,7 +638,8 @@ dataset 2581 listing through the `minos-dane-gov` Cloudflare Worker
 calls `dane.gov.pl` directly, as local runs and tests do.
 
 - The Worker answers only
-  `GET /1.4/datasets/2581/resources?per_page=20&sort=-data_date` carrying
+  `GET /1.4/datasets/2581/resources?per_page=20&sort=-data_date` and its
+  numbered pages `&page=1` through `&page=20` (#369), carrying
   `x-minos-proxy-key`. A missing or wrong key gets 403, checked first, and any
   other method, path or query 404; neither makes an upstream call. The watcher
   treats 403 and 404 as source drift: the NFZ run fails at once, without the

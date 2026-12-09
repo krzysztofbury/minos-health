@@ -151,7 +151,7 @@
     "src/minos/ingest/watchers/control/store.py": 5,
     "src/minos/ingest/watchers/czs/client.py": 1,
     "src/minos/ingest/watchers/czs/display.py": 1,
-    "src/minos/ingest/watchers/dane_gov/client.py": 8,
+    "src/minos/ingest/watchers/dane_gov/client.py": 7,
     "src/minos/ingest/watchers/eli/client.py": 10,
     "src/minos/ingest/watchers/nfz/collector.py": 14,
     "src/minos/ingest/watchers/nfz/public_models.py": 3,

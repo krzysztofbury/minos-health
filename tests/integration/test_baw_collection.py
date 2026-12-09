@@ -276,7 +276,7 @@ def _dane_gov_transport(state: dict[str, bool]) -> httpx.MockTransport:
                 200, content=b"<html>", headers={"content-type": "text/html"}
             )
         body = captured
-        if state.get("new_month"):
+        if state.get("new_month") and request.url.params.get("page") == "2":
             body = body.replace(newest, b"raport_SZP_i_kardiologia_2026_9.xml")
         headers = {"content-type": "application/vnd.api+json"}
         if proxied:

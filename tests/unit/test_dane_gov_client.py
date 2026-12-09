@@ -38,8 +38,15 @@ def _answer(body: bytes) -> ReportsResponse:
     return _fetch(httpx.Response(200, content=body, headers=MEDIA))
 
 
-def _listing() -> dict[str, Resources]:
-    return cast(dict[str, Resources], json.loads(CAPTURED))
+def _listing(count: int | None = None) -> dict[str, object]:
+    payload = cast(dict[str, object], json.loads(CAPTURED))
+    if count is not None:
+        cast(dict[str, object], payload["meta"])["count"] = count
+    return payload
+
+
+def _data(listing: dict[str, object]) -> Resources:
+    return cast(Resources, listing["data"])
 
 
 def test_the_newest_report_comes_from_the_listing() -> None:
@@ -53,37 +60,181 @@ def test_the_newest_report_comes_from_the_listing() -> None:
 
 
 def test_republished_old_reports_do_not_hide_the_newest_month() -> None:
-    listing = _listing()
-    listing["data"].reverse()
-    for resource in listing["data"][:-1]:
+    listing = _listing(count=20)
+    data = _data(listing)
+    data.reverse()
+    for resource in data[:-1]:
         resource["attributes"]["data_date"] = "2026-10-31"
     answer = _answer(json.dumps(listing).encode())
     assert answer.report.month == "2026-08"
 
 
+def test_newest_report_pushed_off_page_1_is_found() -> None:
+    page1 = _listing(count=21)
+    for resource in _data(page1):
+        resource["attributes"]["data_date"] = "2026-10-31"
+    page2 = _listing(count=21)
+    report = cast(dict[str, object], _data(page2)[0])
+    report["id"] = "9999001"
+    attributes = cast(dict[str, object], report["attributes"])
+    attributes["data_date"] = "2026-10-20"
+    attributes["link"] = (
+        "https://api.dane.gov.pl/media/resources/20261020/"
+        "raport_SZP_i_kardiologia_2026_9.xml"
+    )
+    page2["data"] = [report]
+    bodies = {
+        LISTING_URL: json.dumps(page1).encode(),
+        f"{LISTING_URL}&page=2": json.dumps(page2).encode(),
+    }
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, content=bodies[str(request.url)], headers=MEDIA)
+
+    with create_dane_gov_client(transport=httpx.MockTransport(handler)) as client:
+        answer = fetch_newest_report(client)
+
+    assert seen == [LISTING_URL, f"{LISTING_URL}&page=2"]
+    assert (answer.report.month, answer.report.resource_id) == ("2026-09", 9999001)
+    assert answer.body == bodies[f"{LISTING_URL}&page=2"]
+
+
+def test_listing_page_limit_boundary() -> None:
+    page = json.dumps(_listing(count=400)).encode()
+    seen: list[httpx.Request] = []
+    answer = _proxied(httpx.Response(200, content=page, headers=WORKER_MEDIA), seen)
+    assert len(seen) == 20
+    assert str(seen[-1].url) == (
+        WORKER + "/1.4/datasets/2581/resources?per_page=20&sort=-data_date&page=20"
+    )
+    assert answer.report.month == "2026-08"
+
+    with pytest.raises(DaneGovSourceError):
+        _ = _answer(json.dumps(_listing(count=401)).encode())
+
+
+def test_empty_first_page_is_refused_and_empty_later_page_stops() -> None:
+    empty_first = _listing(count=21)
+    empty_first["data"] = []
+    valid_second = _listing(count=21)
+    first_bodies = {
+        LISTING_URL: json.dumps(empty_first).encode(),
+        f"{LISTING_URL}&page=2": json.dumps(valid_second).encode(),
+    }
+    with (
+        create_dane_gov_client(
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(
+                    200, content=first_bodies[str(request.url)], headers=MEDIA
+                )
+            )
+        ) as client,
+        pytest.raises(DaneGovSourceError),
+    ):
+        _ = fetch_newest_report(client)
+
+    full_first = _listing(count=41)
+    empty_second = _listing(count=41)
+    empty_second["data"] = []
+    seen: list[str] = []
+
+    def stop_handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if str(request.url) == LISTING_URL:
+            return httpx.Response(
+                200, content=json.dumps(full_first).encode(), headers=MEDIA
+            )
+        if str(request.url) == f"{LISTING_URL}&page=2":
+            return httpx.Response(
+                200, content=json.dumps(empty_second).encode(), headers=MEDIA
+            )
+        return httpx.Response(404)
+
+    with create_dane_gov_client(transport=httpx.MockTransport(stop_handler)) as client:
+        answer = fetch_newest_report(client)
+
+    assert seen == [LISTING_URL, f"{LISTING_URL}&page=2"]
+    assert answer.report.month == "2026-08"
+
+
+def test_unrecognized_resources_are_collected_and_deduplicated_across_pages() -> None:
+    page1 = _listing(count=21)
+    shared = dict(_data(page1)[0])
+    shared_attrs = dict(shared["attributes"])
+    shared_attrs["link"] = RENAMED
+    shared["attributes"] = shared_attrs
+    shared_copy = cast(dict[str, object], dict(shared))
+    shared_copy["id"] = "9999002"
+    _data(page1)[-1] = cast(dict[str, dict[str, object]], shared_copy)
+
+    page2 = _listing(count=21)
+    page2_only = cast(dict[str, object], dict(shared))
+    page2_only["id"] = "9999003"
+    page2["data"] = [shared_copy, page2_only]
+    bodies = {
+        LISTING_URL: json.dumps(page1).encode(),
+        f"{LISTING_URL}&page=2": json.dumps(page2).encode(),
+    }
+
+    with create_dane_gov_client(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                200, content=bodies[str(request.url)], headers=MEDIA
+            )
+        )
+    ) as client:
+        answer = fetch_newest_report(client)
+
+    assert answer.report.month == "2026-08"
+    assert answer.unrecognized == (9999002, 9999003)
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [(503, DaneGovRetryableError), (404, DaneGovSourceError)],
+)
+def test_later_page_failure_does_not_return_partial_listing(
+    status: int, error: type[Exception]
+) -> None:
+    page1 = json.dumps(_listing(count=21)).encode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == LISTING_URL:
+            return httpx.Response(200, content=page1, headers=MEDIA)
+        return httpx.Response(status)
+
+    with (
+        create_dane_gov_client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(error),
+    ):
+        _ = fetch_newest_report(client)
+
+
 def test_a_renamed_newest_resource_is_reported_without_a_failure() -> None:
-    listing = _listing()
-    listing["data"][0]["attributes"]["link"] = RENAMED
+    listing = _listing(count=20)
+    _data(listing)[0]["attributes"]["link"] = RENAMED
     answer = _answer(json.dumps(listing).encode())
     assert answer.report.month == "2026-07"
     assert answer.unrecognized == (2834329,)
 
 
 def test_older_resources_with_other_names_are_history() -> None:
-    listing = _listing()
-    listing["data"][-1]["attributes"]["link"] = RENAMED
+    listing = _listing(count=20)
+    _data(listing)[-1]["attributes"]["link"] = RENAMED
     assert _answer(json.dumps(listing).encode()).unrecognized == ()
 
 
 def _invalid(edit: str, value: object) -> bytes:
-    listing = _listing()
-    listing["data"][0]["attributes"][edit] = value
+    listing = _listing(count=20)
+    _data(listing)[0]["attributes"][edit] = value
     return json.dumps(listing).encode()
 
 
 def _no_reports() -> bytes:
-    listing = _listing()
-    for resource in listing["data"]:
+    listing = _listing(count=20)
+    for resource in _data(listing):
         resource["attributes"]["link"] = RENAMED
     return json.dumps(listing).encode()
 
@@ -134,7 +285,7 @@ def test_only_the_dane_gov_host_is_reached() -> None:
         _ = client.get("https://example.org/")
 
 
-# The proxied mode (#349): the Worker answers the one listing request from a
+# The proxied mode (#349): the Worker answers the listing page requests from a
 # Polish Cloudflare location.
 WORKER = "https://dane-gov.worker.test"
 KEY = "k" * 43
@@ -161,13 +312,18 @@ def test_the_proxied_listing_carries_the_key_only_to_the_worker() -> None:
 
     answer = _proxied(httpx.Response(200, content=CAPTURED, headers=WORKER_MEDIA), seen)
 
-    (request,) = seen
-    assert str(request.url) == (
-        WORKER + "/1.4/datasets/2581/resources?per_page=20&sort=-data_date"
-    )
-    assert request.headers["x-minos-proxy-key"] == KEY
-    assert request.headers["accept-encoding"] == "identity"
-    assert "cookie" not in request.headers
+    assert [str(request.url) for request in seen] == [
+        WORKER + "/1.4/datasets/2581/resources?per_page=20&sort=-data_date",
+        *(
+            WORKER
+            + f"/1.4/datasets/2581/resources?per_page=20&sort=-data_date&page={n}"
+            for n in range(2, 6)
+        ),
+    ]
+    for request in seen:
+        assert request.headers["x-minos-proxy-key"] == KEY
+        assert request.headers["accept-encoding"] == "identity"
+        assert "cookie" not in request.headers
     assert answer.proxy_colo == "WAW"
     assert answer.report.month == "2026-08"
     assert answer.body == CAPTURED
@@ -182,10 +338,23 @@ def test_the_proxied_listing_carries_the_key_only_to_the_worker() -> None:
         ("https://api.dane.gov.pl/1.4/datasets/2581/resources", {}),
         (WORKER + "/1.4/datasets/2581/resources?per_page=20&sort=-data_date", {}),
         (LISTING_URL.replace("https://", "http://"), {}),
+        (LISTING_URL + "&page=0", {}),
+        (LISTING_URL + "&page=21", {}),
+        (LISTING_URL + "&page=2&x=1", {}),
         (LISTING_URL, {"cookie": "session=1"}),
         (LISTING_URL, {"x-minos-proxy-key": "caller"}),
     ],
-    ids=["other host", "other query", "worker url", "plain http", "cookie", "key"],
+    ids=[
+        "other host",
+        "other query",
+        "worker url",
+        "plain http",
+        "page zero",
+        "page past limit",
+        "extra query",
+        "cookie",
+        "key",
+    ],
 )
 def test_the_proxied_client_refuses_any_other_request(
     url: str, headers: dict[str, str]
