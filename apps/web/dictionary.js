@@ -460,7 +460,7 @@
     event.preventDefault();
     var query = clean(input.value);
     if (!query) { input.focus(); return; }
-    if (query.length > 120 || query.split(" ").length > 8) { setStatus("Wpisz najwyżej 8 słów i 120 znaków.", true); return; }
+    if (query.length > 120 || query.split(" ").length > 16) { setStatus("Wpisz najwyżej 16 słów i 120 znaków.", true); return; }
     narrow(query);
   });
   reset.addEventListener("click", function () {

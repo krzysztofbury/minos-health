@@ -155,7 +155,7 @@
   function validate(text) {
     if (!text) return "Wpisz kod albo kilka słów opisu.";
     if (text.length > 120) return "Wpisz najwyżej 120 znaków.";
-    if (text.split(" ").length > 8) return "Wpisz najwyżej 8 słów.";
+    if (text.split(" ").length > 16) return "Wpisz najwyżej 16 słów.";
     if (/[\u0000-\u001f\u007f]/.test(text)) return "Usuń znaki sterujące z zapytania.";
     return "";
   }
