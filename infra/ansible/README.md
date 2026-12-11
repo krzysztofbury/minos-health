@@ -106,6 +106,19 @@ Design:
 - `sshd` refuses TCP and Unix-socket forwarding (`AllowStreamLocalForwarding
   no`; `AllowTcpForwarding` does not cover sockets), outside the reviewed
   short-lived Kuma exception below.
+- `sshd` accepts only post-quantum hybrid key exchange (#397):
+  `KexAlgorithms -curve25519-sha256*,ecdh-sha2-*,diffie-hellman-*` removes the
+  classic methods from OpenSSH's default list instead of naming the hybrids, so
+  OpenSSH 9.6 (Ubuntu 24.04) keeps `sntrup761x25519-sha512@openssh.com` and 9.9
+  or newer also offers `mlkem768x25519-sha256` with no config change. Do not
+  name `mlkem768x25519-sha256` in the drop-in: 9.6 does not know it and
+  `sshd -t` fails. A client without sntrup761 or ML-KEM (OpenSSH older than
+  8.5, some mobile SSH apps) is refused at the handshake with `no matching key
+  exchange method found`; that is intended. `site.yml` asserts the effective
+  `sshd -T` list holds only these hybrids before it reloads `sshd`, and goes
+  through the same validate, fresh-login and rollback path as any drop-in
+  change. To revert, delete the `KexAlgorithms` line from
+  `/etc/ssh/sshd_config.d/10-minos-hardening.conf` and reload `ssh.service`.
 - A compromised host or device is removed by deleting its node in the
   Tailscale admin console. Reimaging alone does not revoke a copied node key.
 - Break-glass: Mikr.us M.A.R.I.A.N (panel, "Pomoc i diagnostyka") runs

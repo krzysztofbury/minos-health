@@ -10,6 +10,10 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 ChallengeResponseAuthentication no
 AuthenticationMethods publickey
+# Post-quantum hybrid key exchange only (#397): drop the classic ones from the
+# default list rather than naming the hybrids, so OpenSSH 9.6 keeps sntrup761
+# and 9.9+ adds mlkem768x25519-sha256 without a config change.
+KexAlgorithms -curve25519-sha256*,ecdh-sha2-*,diffie-hellman-*
 PermitEmptyPasswords no
 StrictModes yes
 MaxAuthTries 3
