@@ -32,9 +32,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
   typed qualifier rank last. Queries accept 16 words; the strict stages share
   the request's operation budget so broad queries answer instead of failing.
   The every-word stages start from the rarest query word and name ranking
-  merges postings with set operations, with unchanged results: four
-  concurrent broad ICD-11 requests take about 250 ms at p95, the other
-  dictionaries under 125 ms; `scripts/check_search_latency.py` measures this.
+  merges postings with set operations. Results are unchanged except where an
+  old stage ran out of its budget share, mostly on ICD-11; that stage now
+  answers. Four concurrent broad ICD-11 requests take about 250 ms at p95
+  (target 300 ms), the other dictionaries under 125 ms (target 150 ms);
+  `scripts/check_search_latency.py` checks this.
   `scripts/generate_name_vocabulary.py` proposes glossary terms offline with a
   local language model; the table it gave did not raise the held-out result
   and is not shipped.

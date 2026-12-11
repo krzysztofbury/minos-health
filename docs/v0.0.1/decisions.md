@@ -832,15 +832,17 @@ The owner's decisions for the third round (2026-12-11):
   rises ([name-search.md](name-search.md#generated-vocabulary)). The script
   stays to repeat the measurement for a new dictionary release or another
   model.
-- **Faster without changing results.** The every-word stages start from the
-  rarest query word, the substring stage from a middle word, and name ranking
-  merges postings with set operations; results stay identical. Options that
-  change results, or gain only when words repeat, were measured and not kept
-  ([name-search.md](name-search.md#measured-cost)). The broadest ICD-11
-  queries still take about 250 ms at p95 under four concurrent requests,
-  because the Python ranking holds the interpreter lock; a compiled ranking
-  extension is the remaining option and needs the owner's go as a new
-  dependency.
+- **Faster, with results changed only where a stage ran out.** The
+  every-word stages start from the rarest query word, the substring stage from
+  a middle word, and name ranking merges postings with set operations. Results
+  are the same except where the old stage ran out of its budget share and
+  returned nothing, mostly on ICD-11; that stage now answers. Options that
+  change results otherwise, or gain only when words repeat, were measured and
+  not kept ([name-search.md](name-search.md#measured-cost)).
+- **About 250 ms for the broadest ICD-11 queries is accepted for now.** Under
+  four concurrent requests they take about 250 ms at p95, because the Python
+  ranking holds the interpreter lock. The owner accepted this with a 300 ms
+  target for ICD-11 (150 ms for the rest) and no compiled ranking extension.
 
 ### Ingestion Model
 

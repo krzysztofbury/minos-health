@@ -270,8 +270,11 @@ the second rarest word and check the remaining words rarest first. The
 substring stage starts from the postings of a word between two others, which is
 a whole source word wherever the text occurs, and scans every name only for
 one- and two-word queries. Name ranking merges each word's postings with set
-operations rather than a Python step per posting. None of this changes a
-result; it cut the operations and time of broad queries (below).
+operations rather than a Python step per posting. Results are the same,
+except where the old stage ran out of its share of the budget and returned
+nothing, mostly on ICD-11: that stage now answers, so a few broad ICD-11 queries
+gain strict or substring hits, and two that failed with `limit_exceeded`
+now answer with no hits. The operations and time of broad queries fell (below).
 
 Bounds: 400,000 documents, 4,000,000 postings and 1,500,000 posting visits per
 query; 400,000 dictionary rows, 600,000 list rows and 20,000 conditions per
@@ -328,8 +331,8 @@ counting postings to order the words) and 6% in loading hits.
 
 | Option | Effect | Kept |
 | --- | --- | --- |
-| Every-word stages from the rarest word, second word joined in SQL | morphology 894 to 140 ms and folded 583 to 96 ms over the broad set; same results (816 cases) | yes |
-| Substring stage from a middle word | ICD-11 stage 275 to 361 ms to under 1 ms; same results (840 cases) | yes |
+| Every-word stages from the rarest word, second word joined in SQL | morphology 894 to 140 ms and folded 583 to 96 ms over the broad set; same results (816 cases) except where the old stage ran out of budget, where it now answers | yes |
+| Substring stage from a middle word | ICD-11 stage 275 to 361 ms to under 1 ms; same results (840 cases) except where the old stage ran out of budget, where it now answers | yes |
 | Set operations in name ranking | ICD-11 ranking 64 to 42 ms and 104 to 61 ms, ICD-10 14 to 19 to 10 to 12 ms, JGP 18 to 14 ms; same results (1,232 calls) | yes |
 | SQLite progress check every 20,000 instructions, not 1,000 | no measurable change | no |
 | Thread switch interval of 1 ms | noise only | no |
@@ -339,9 +342,9 @@ counting postings to order the words) and 6% in loading hits.
 | Each word's expansions cached per index | ICD-11 p95 about 250 to 211 to 234 ms, JGP 107 to 64 to 79 ms, only when every word repeats | no, still over the target |
 
 The target, 150 ms at p95 with four concurrent requests and never far above it,
-holds for ICD-9, ICD-10 and JGP but not for the broadest ICD-11 queries. A
-compiled extension for name ranking that releases the interpreter lock is the
-remaining option; it is a new dependency and needs the owner's go.
+holds for ICD-9, ICD-10 and JGP. The owner accepted about 250 ms for the
+broadest ICD-11 queries (2026-12-11), so ICD-11's target is 300 ms; a compiled
+extension for name ranking that releases the interpreter lock was not taken.
 
 Memory after a broad run is partly retained per-thread allocator arenas. The
 production API runs at 512 MiB and the load acceptance ceiling is 400 MiB of
@@ -351,17 +354,17 @@ release.
 
 ```sh
 uv run python -m scripts.check_search_latency BUNDLE \
-  [--target-ms 150] [--memory-mib 400] [--rounds 5]
+  [--target SYSTEM=MS ...] [--memory-mib 400] [--rounds 5]
 ```
 
 The check runs the broad queries above through the API's lookup with a
-four-lease pool and prints query-free JSON: per dictionary the requests,
-failures, p50, p95 and max, and anonymous memory after the run. It exits 1 when
-a dictionary's p95 is over the target, its max over twice the target, a
-request fails, or memory is over the ceiling. It needs a licensed bundle, so it
-runs by hand before a release that touches search, not in PR CI. ICD-11 fails
-the 150 ms target today; `--target-ms 300` catches a regression from the
-numbers above.
+four-lease pool and prints query-free JSON: per dictionary the expected and
+completed requests, failures, p50, p95 and max, the targets, and anonymous
+memory after the run. Each dictionary has its own p95 target: 150 ms, and
+300 ms for ICD-11; `--target icd11-pl=250` replaces one. It exits 1 when a
+dictionary's p95 is over its target, its max over twice the target, a request
+fails or never completes, or memory is over the ceiling. It needs a licensed
+bundle, so it runs by hand before a release that touches search, not in PR CI.
 
 ## The Gate
 
@@ -471,5 +474,5 @@ were measured on that composition (built locally from the same pinned archive).
   release, so a bundle of more than about 30 releases would rebuild inside
   requests.
 - A broad query costs far more than on `main`: four concurrent broad ICD-11
-  queries take about 250 ms at p95, over the 150 ms target (above). The API
-  load check decides whether that is acceptable.
+  queries take about 250 ms at p95, accepted against a 300 ms target (above).
+  The API load check must still pass before a release.
