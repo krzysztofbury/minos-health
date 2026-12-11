@@ -179,19 +179,22 @@ devices join, so a compromise there could add a device to the tailnet. With it
 on, a device is trusted only once a signing node signs it. The owner's devices
 are the signing nodes. The server never signs anything.
 
-Enabling, by the owner, once:
+Tailnet Lock is enabled (2026-12-11). The owner enabled it once, as follows:
 
-1. In the admin console (Settings > Device management), choose Enable Tailnet
-   Lock and select at least two signing nodes: the workstation and one more
-   device the owner keeps, so one lost device does not lock the tailnet.
-2. Run the `tailscale lock init` command the console shows on one of them
-   (`sudo` on the workstation). It prints ten disablement secrets once; store
-   them in the project's 1Password vault. One secret
-   disables the lock if every signing node is lost.
-3. Run `tailscale lock status` on `minos-production` (over SSH) and on each
-   device. A device that reports it is locked out is signed with the
-   `tailscale lock sign nodekey:... ` command printed there, run on a signing
-   node.
+1. In the admin console (Settings > Device management), chose Enable Tailnet
+   Lock with two signing nodes: the workstation and one more device the owner
+   keeps, so one lost device does not lock the tailnet.
+2. Ran the `tailscale lock init` command the console showed on the workstation
+   (with `sudo`). It printed ten disablement secrets once. They are kept with
+   the tailnet's login item in 1Password, not in the project vault, because one
+   lock covers the whole tailnet, not only this server. One extra secret was
+   sent to Tailscale support as a second recovery path. One secret disables the
+   lock if every signing node is lost.
+3. Checked `tailscale lock status` on the workstation and on `minos-production`
+   (over SSH); no device was locked out.
+
+A device that `tailscale lock status` reports as locked out is signed with the
+`tailscale lock sign nodekey:...` command printed there, run on a signing node.
 
 Rejoining the server under the lock (a replacement host, or a removed node):
 create the one-time, pre-authorised `tag:minos-server` key as in step 1 of the
