@@ -2,11 +2,13 @@ import pytest
 
 from scripts.generate_name_vocabulary import (
     Procedure,
+    Proposal,
     finished,
     local_endpoint,
     normal_term,
     parse,
     prompt,
+    proposals,
 )
 
 BATCH = (
@@ -69,3 +71,11 @@ def test_a_loopback_or_private_endpoint_is_accepted(url: str) -> None:
 def test_a_public_or_named_endpoint_is_refused(url: str) -> None:
     with pytest.raises(SystemExit):
         _ = local_endpoint(url)
+
+
+def test_answers_merge_each_term_across_codes_and_mark_abbreviations() -> None:
+    answers = {"47.09": ["Appendektomia", "APP"], "47.01": ["appendektomia"]}
+    assert proposals(answers) == [
+        Proposal("app", frozenset({"47.09"}), True),
+        Proposal("appendektomia", frozenset({"47.01", "47.09"}), False),
+    ]

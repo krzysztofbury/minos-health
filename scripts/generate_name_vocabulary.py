@@ -24,14 +24,15 @@ import re
 import sqlite3
 import sys
 import time
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
 import httpx
 
 from minos.domain.morphology import PolishMorphology
+from minos.domain.normalization import normalize_description
 from minos.domain.search import fold_polish, text_tokens
 from minos.store.artifact import dataset_identity
 from minos.store.bundle_cache import BundleCache
@@ -60,7 +61,7 @@ _TERM = re.compile(r"^[a-ząćęłńóśźż]{2,24}( [a-ząćęłńóśźż]{1,2
 _ABBREVIATION = re.compile(r"^[A-ZĄĆĘŁŃÓŚŹŻ]{2,6}$")
 MEANS_WORDS = 4
 COMMON_SHARE = 10
-PROPOSED_BY = "local-language-model"
+PROPOSED_BY = "language-model"
 
 
 @dataclass(frozen=True)
@@ -305,10 +306,9 @@ class Proposal:
     abbreviation: bool
 
 
-def proposals(work: Path) -> list[Proposal]:
-    """Every proposed name, normalised, with the codes it was proposed for."""
-    found: dict[str, set[str]] = {}
-    capitals: set[str] = set()
+def batch_answers(work: Path) -> dict[str, list[str]]:
+    """The names `generate` checkpointed, per code."""
+    answers: dict[str, list[str]] = {}
     for path in sorted((work / "batches").glob("*.json")):
         record = cast(dict[str, object], json.loads(path.read_text()))
         codes = cast(list[str], record["codes"])
@@ -316,13 +316,22 @@ def proposals(work: Path) -> list[Proposal]:
             [Procedure(code, "", "") for code in codes], cast(str, record["text"])
         )
         for code, names in answered.items():
-            for name in names:
-                term = normal_term(name)
-                if term is None:
-                    continue
-                found.setdefault(term, set()).add(code)
-                if _ABBREVIATION.fullmatch(name.strip()) is not None:
-                    capitals.add(term)
+            answers.setdefault(code, []).extend(names)
+    return answers
+
+
+def proposals(answers: Mapping[str, Sequence[str]]) -> list[Proposal]:
+    """Every proposed name, normalised, with the codes it was proposed for."""
+    found: dict[str, set[str]] = {}
+    capitals: set[str] = set()
+    for code, names in answers.items():
+        for name in names:
+            term = normal_term(name)
+            if term is None:
+                continue
+            found.setdefault(term, set()).add(code)
+            if _ABBREVIATION.fullmatch(name.strip()) is not None:
+                capitals.add(term)
     return [
         Proposal(term, frozenset(codes), term in capitals)
         for term, codes in sorted(found.items())
@@ -339,14 +348,17 @@ def normal_term(name: str) -> str | None:
 
 @dataclass(frozen=True)
 class Context:
-    """What the filter reads: titles, the dictionaries and Polish morphology."""
+    """What the filter reads: the proposing codes' titles and name index, every
+    dictionary, and Polish morphology. A family is an ICD-9 two-digit chapter
+    or a JGP section letter."""
 
     titles: dict[str, str]
     frequency: dict[str, int]
     documents: int
-    icd9: WordIndex
+    index: WordIndex
     indexes: tuple[WordIndex, ...]
     codes_of: dict[int, tuple[str, ...]]
+    family: Callable[[str], str]
     analyzer: PolishMorphology
     curated: frozenset[tuple[str, ...]]
 
@@ -430,17 +442,17 @@ def _means(context: Context, codes: frozenset[str]) -> str | None:
 
 
 def _family_read(context: Context, text: str) -> str | None:
-    """The procedure family the ICD-9 dictionary ranks first for these words."""
+    """The family the proposing codes' name index ranks first for these words."""
     words = text_tokens(text)
     slots = tuple(
         Slot(word, ((word, context.analyzer.variants(word), 1.0),), False)
         for word in words
     )
-    ranking = context.icd9.rank_slots(slots, words, limit=1)
+    ranking = context.index.rank_slots(slots, words, limit=1)
     if not ranking.hits:
         return None
     codes = context.codes_of.get(ranking.hits[0].position, ())
-    return codes[0][:2] if codes else None
+    return context.family(codes[0]) if codes else None
 
 
 def judge(context: Context, proposal: Proposal) -> tuple[str, str | None]:
@@ -461,7 +473,7 @@ def judge(context: Context, proposal: Proposal) -> tuple[str, str | None]:
         return "ordinary_word", None
     if _formation_disagrees(context, tokens, proposal.codes):
         return "word_formation_disagrees", None
-    families = {code[:2] for code in proposal.codes}
+    families = {context.family(code) for code in proposal.codes}
     if len(families) > 1:
         return "several_families", None
     titles = [
@@ -476,10 +488,71 @@ def judge(context: Context, proposal: Proposal) -> tuple[str, str | None]:
     if _family_read(context, means) not in families:
         return "other_family", None
     if all(
-        _reads(context, token, (context.icd9,)) for token in tokens
+        _reads(context, token, (context.index,)) for token in tokens
     ) and _family_read(context, proposal.term) not in {None, *families}:
         return "dictionary_reads_other_family", None
     return "kept", means
+
+
+def _chapter(code: str) -> str:
+    return code[:2]
+
+
+def _section(code: str) -> str:
+    return code[:1]
+
+
+def _group_context(connection: sqlite3.Connection, shared: Context) -> Context | None:
+    """JGP group names of the latest catalog, as the filter reads them."""
+    row = cast(
+        tuple[str] | None,
+        connection.execute(
+            """SELECT id FROM catalog_release
+            ORDER BY service_from DESC, published_on DESC, id DESC LIMIT 1"""
+        ).fetchone(),
+    )
+    if row is None:
+        return None
+    titles: dict[str, str] = {}
+    for code, name in cast(
+        list[tuple[str, str]],
+        connection.execute(
+            """SELECT code, name FROM group_definition WHERE release_id=?
+            ORDER BY catalog, source_row""",
+            (row[0],),
+        ).fetchall(),
+    ):
+        _ = titles.setdefault(code, " ".join(name.split()))
+    codes = list(titles)
+    texts = [normalize_description(titles[code]) for code in codes]
+    lemmas: dict[str, tuple[str, ...]] = {}
+    frequency: dict[str, int] = {}
+    for text in texts:
+        for token in dict.fromkeys(text_tokens(text)):
+            frequency[token] = frequency.get(token, 0) + 1
+            if token not in lemmas:
+                lemmas[token] = shared.analyzer.variants(token)
+    index = WordIndex([(text, 1.0) for text in texts], lemmas)
+    return replace(
+        shared,
+        titles=titles,
+        frequency=frequency,
+        documents=len(codes),
+        index=index,
+        indexes=(*shared.indexes, index),
+        codes_of={position: (code,) for position, code in enumerate(codes)},
+        family=_section,
+    )
+
+
+def _answers(paths: Sequence[Path]) -> dict[str, list[str]]:
+    answers: dict[str, list[str]] = {}
+    for path in paths:
+        for code, names in cast(
+            dict[str, list[str]], json.loads(path.read_text())
+        ).items():
+            answers.setdefault(code, []).extend(names)
+    return answers
 
 
 def filter_terms(args: argparse.Namespace) -> None:
@@ -513,53 +586,83 @@ def filter_terms(args: argparse.Namespace) -> None:
             position: tuple(icd9.codes[owner] for owner in icd9.owners_of(position))
             for position in range(icd9.words.size)
         }
-    curated = frozenset(
-        tuple(fold_polish(token) for token in str(entry["term"]).split())
-        for entry in cast(
-            list[dict[str, str]],
-            json.loads((Path("src/minos/store/data") / GLOSSARY_FILE).read_text())[
-                "entries"
-            ],
-        )
-    )
-    context = Context(
-        titles,
-        frequency,
-        icd9.words.size,
-        icd9.words,
-        (icd9.words, *others),
-        codes_of,
-        PolishMorphology(),
-        curated,
-    )
-    reasons: dict[str, int] = {}
-    entries: list[dict[str, str]] = []
-    judged: list[dict[str, object]] = []
-    for proposal in proposals(work):
-        reason, means = judge(context, proposal)
-        reasons[reason] = reasons.get(reason, 0) + 1
-        judged.append(
-            {"term": proposal.term, "codes": sorted(proposal.codes), "reason": reason}
-        )
-        if means is not None:
-            entries.append(
-                {"term": proposal.term, "means": means, "status": "proposed"}
+        curated = frozenset(
+            tuple(fold_polish(token) for token in str(entry["term"]).split())
+            for entry in cast(
+                list[dict[str, str]],
+                json.loads((Path("src/minos/store/data") / GLOSSARY_FILE).read_text())[
+                    "entries"
+                ],
             )
+        )
+        procedure_context = Context(
+            titles,
+            frequency,
+            icd9.words.size,
+            icd9.words,
+            (icd9.words, *others),
+            codes_of,
+            _chapter,
+            PolishMorphology(),
+            curated,
+        )
+        group_context = _group_context(connection, procedure_context)
+    sources: list[tuple[Context, dict[str, list[str]]]] = [
+        (
+            procedure_context,
+            {
+                **batch_answers(work),
+                **_answers(cast(list[Path], args.answers)),
+            },
+        )
+    ]
+    group_answers = _answers(cast(list[Path], args.group_answers))
+    if group_answers:
+        if group_context is None:
+            raise SystemExit("the bundle has no JGP catalog for --group-answers")
+        sources.append((group_context, group_answers))
+    reasons: dict[str, int] = {}
+    entries: dict[str, dict[str, str]] = {}
+    judged: list[dict[str, object]] = []
+    for context, answers in sources:
+        unknown = [code for code in answers if code not in context.titles]
+        if unknown:
+            reasons["unknown_code"] = reasons.get("unknown_code", 0) + len(unknown)
+        known = {code: answers[code] for code in answers if code in context.titles}
+        for proposal in proposals(known):
+            reason, means = judge(context, proposal)
+            if means is not None and proposal.term in entries:
+                reason, means = "proposed_twice", None
+            reasons[reason] = reasons.get(reason, 0) + 1
+            judged.append(
+                {
+                    "term": proposal.term,
+                    "codes": sorted(proposal.codes),
+                    "reason": reason,
+                }
+            )
+            if means is not None:
+                entries[proposal.term] = {
+                    "term": proposal.term,
+                    "means": means,
+                    "status": "proposed",
+                }
     table = {
         "version": 1,
         "kind": "glossary",
         "review_status": "proposed",
         "proposed_by": PROPOSED_BY,
         "description": (
-            "Other names of billable ICD-9 PL procedures, proposed offline by a"
-            " local language model from the dictionary titles and filtered by"
-            " scripts/generate_name_vocabulary.py. An entry maps a term to title"
-            " words only, never to a code or a group."
+            "Other names of billable ICD-9 PL procedures and JGP groups, proposed"
+            " offline by a language model from the dictionary titles and filtered"
+            " by scripts/generate_name_vocabulary.py. An entry maps a term to"
+            " title words only, never to a code or a group."
         ),
-        "entries": entries,
+        "entries": [entries[term] for term in sorted(entries)],
     }
     output = cast(Path, args.output)
     _ = output.write_text(json.dumps(table, ensure_ascii=False, indent=1) + "\n")
+    work.mkdir(parents=True, exist_ok=True)
     _ = (work / "judged.json").write_text(
         json.dumps(judged, ensure_ascii=False, indent=1)
     )
@@ -583,6 +686,20 @@ def main() -> None:
     _ = keep.add_argument("--bundle", type=Path, required=True)
     _ = keep.add_argument("--work", type=Path, required=True)
     _ = keep.add_argument("--output", type=Path, required=True)
+    _ = keep.add_argument(
+        "--answers",
+        type=Path,
+        action="append",
+        default=[],
+        help="a JSON object of ICD-9 PL code to proposed names",
+    )
+    _ = keep.add_argument(
+        "--group-answers",
+        type=Path,
+        action="append",
+        default=[],
+        help="a JSON object of JGP group code to proposed names",
+    )
     args = parser.parse_args()
     if cast(str, args.command) == "generate":
         generate(args)
