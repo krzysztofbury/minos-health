@@ -44,3 +44,17 @@ def test_elapsed_deadline_has_its_own_error_and_releases_connection(
                     clock[0] = 3.0
                     _ = cast(object, connection.execute("SELECT 1").fetchone())
         assert connection.execute("SELECT 1").fetchone() == (1,)
+
+
+def test_an_inner_budget_never_outlives_the_outer_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [0.0]
+    monkeypatch.setattr("minos.store.query_budget.time.monotonic", lambda: clock[0])
+    with sqlite3.connect(":memory:") as connection:
+        with budgets.query_budget(connection, seconds=1):
+            with budgets.query_budget(connection, seconds=10) as inner:
+                clock[0] = 2.0
+                with pytest.raises(QueryTimeoutError):
+                    inner.check()
+                clock[0] = 0.0

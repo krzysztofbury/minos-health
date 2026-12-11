@@ -1,4 +1,11 @@
+from itertools import product
+from string import ascii_lowercase
+
+import pytest
+
+from minos.domain.reference import QueryTimeoutError
 from minos.domain.search import Correction
+from minos.store.query_budget import QueryBudget
 from minos.store.word_index import Ranking, Slot, WordIndex
 
 
@@ -129,3 +136,36 @@ def test_an_expansion_slot_reaches_the_polish_words_it_stands_for() -> None:
 def test_a_genitive_plural_that_drops_the_ending_is_reached() -> None:
     result = ranked(("wycięcie żył",), "żyła")
     assert [hit.kind for hit in result.hits] == ["stem"]
+
+
+def ranked_late(words: list[str], token: str) -> Ranking:
+    index = WordIndex([(word, 1.0) for word in words], {})
+    return index.rank((token,), [(token,)], limit=10, budget=QueryBudget(seconds=-1.0))
+
+
+def letters(count: int, size: int) -> list[str]:
+    return ["".join(item) for item in product(ascii_lowercase, repeat=size)][:count]
+
+
+def test_a_ranking_past_its_deadline_stops_while_scoring_postings() -> None:
+    name = " ".join(["wariant", *("wariant" + letter for letter in "abcdefghijklmn")])
+    with pytest.raises(QueryTimeoutError):
+        _ = ranked_late([name] * 20, "wariant")
+
+
+def test_a_word_beginning_scan_past_its_deadline_stops() -> None:
+    words = ["kardixq" + item + "aaaaaaa" for item in letters(300, 2)]
+    with pytest.raises(QueryTimeoutError):
+        _ = ranked_late(words, "kardixyzw")
+
+
+def test_an_inner_word_scan_past_its_deadline_stops() -> None:
+    words = [item + "kardixyzw" * 6 for item in letters(15, 2)]
+    with pytest.raises(QueryTimeoutError):
+        _ = ranked_late(words, "kardixyzw")
+
+
+def test_a_misspelling_search_past_its_deadline_stops() -> None:
+    words = ["w" + item for item in letters(8200, 3)]
+    with pytest.raises(QueryTimeoutError):
+        _ = ranked_late(words, "qqqqqq")
