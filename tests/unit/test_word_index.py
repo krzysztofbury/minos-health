@@ -38,6 +38,18 @@ def test_a_misspelling_is_corrected_and_the_correction_is_reported() -> None:
     assert result.corrections == (Correction("kolanoskopia", "kolonoskopia"),)
 
 
+def test_names_tied_past_the_limit_keep_source_order() -> None:
+    result = ranked(("wariant",) * 15, "wariant")
+    assert [hit.position for hit in result.hits] == list(range(10))
+
+
+def test_a_name_an_exact_and_a_corrected_word_reach_reports_the_correction() -> None:
+    result = ranked(("kolonoskopia biopsja",), "biopsja", "kolanoskopia")
+    assert [(hit.position, hit.matched, hit.kind) for hit in result.hits] == [
+        (0, 2, "corrected")
+    ]
+
+
 def test_a_word_beginning_is_completed_without_a_correction() -> None:
     result = ranked(("bursztynowy",), "bursztyn")
     assert [(hit.position, hit.kind) for hit in result.hits] == [(0, "form")]
@@ -182,4 +194,5 @@ def test_each_ranking_phase_checks_the_deadline(
     monkeypatch.setattr(QueryBudget, "check", counted)
     index = WordIndex([("wariant", 1.0)] * 300, {})
     _ = index.rank(("wariant",), [("wariant",)], limit=10, budget=QueryBudget())
+    # Why: 300 postings, 300 reached and 300 scored names each pass 256 steps once.
     assert len(checks) == 3

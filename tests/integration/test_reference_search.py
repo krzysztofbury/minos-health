@@ -4,8 +4,11 @@ import re
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Mapping
 from io import BytesIO
+from itertools import product
 from pathlib import Path
+from string import ascii_lowercase
 from typing import cast
 
 import pytest
@@ -28,13 +31,15 @@ from minos.ingest.icd10 import parse_icd10
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest
 from minos.ingest.search_synonyms import SearchSynonym
+from minos.store import search
+from minos.store.query_budget import query_budget
 from minos.store.reference import open_reference_connection
 from minos.store.reference_build import (
     finalize_reference,
     import_release,
     initialize_reference,
 )
-from minos.store.search import search_reference
+from minos.store.search import RESERVED_OPERATIONS, search_reference, stage_rows
 from scripts.evaluate_search import EvaluationError, GoldSet, evaluate
 from scripts.evaluate_search_safety import SafetySet
 from scripts.evaluate_search_safety import evaluate as evaluate_safety
@@ -1052,18 +1057,11 @@ def test_negation_remains_a_literal_word_in_morphology_and_substring_fallback(
         connection.close()
 
 
-@pytest.mark.parametrize("index", ["auto", "portable"])
-def test_a_substring_cutting_its_end_words_is_found_through_a_middle_word(
-    search_source: DatasetManifest, index: IndexMode
-) -> None:
-    labels = (
-        "ostre zapalenie wyrostka robaczkowego",
-        "ostre zapalenie, wyrostka robaczkowego",
-        "zapalenie wyrostka",
-    )
-    source = search_source.sources[0].model_copy(
+def labelled(manifest: DatasetManifest, labels: tuple[str, ...]) -> sqlite3.Connection:
+    """An in-memory reference database whose concepts Q1, Q2, ... carry the labels."""
+    source = manifest.sources[0].model_copy(
         update={
-            "expected": search_source.sources[0].expected.model_copy(
+            "expected": manifest.sources[0].expected.model_copy(
                 update={
                     "nodes": len(labels),
                     "relations": 0,
@@ -1089,13 +1087,28 @@ def test_a_substring_cutting_its_end_words_is_found_through_a_middle_word(
             )
         )
     connection = sqlite3.connect(":memory:", autocommit=True)
+    _ = connection.execute("PRAGMA foreign_keys=ON")
+    _ = connection.execute("BEGIN")
+    initialize_reference(connection, manifest)
+    import_release(connection, source, events)
+    _ = finalize_reference(connection)
+    _ = connection.execute("COMMIT")
+    return connection
+
+
+@pytest.mark.parametrize("index", ["auto", "portable"])
+def test_a_substring_cutting_its_end_words_is_found_through_a_middle_word(
+    search_source: DatasetManifest, index: IndexMode
+) -> None:
+    connection = labelled(
+        search_source,
+        (
+            "ostre zapalenie wyrostka robaczkowego",
+            "ostre zapalenie, wyrostka robaczkowego",
+            "zapalenie wyrostka",
+        ),
+    )
     try:
-        _ = connection.execute("PRAGMA foreign_keys=ON")
-        _ = connection.execute("BEGIN")
-        initialize_reference(connection, search_source)
-        import_release(connection, source, events)
-        _ = finalize_reference(connection)
-        _ = connection.execute("COMMIT")
         result = search_reference(
             connection,
             SearchRequest(
@@ -1105,6 +1118,76 @@ def test_a_substring_cutting_its_end_words_is_found_through_a_middle_word(
         assert [hit.code for hit in result.hits if hit.match_type == "substring"] == [
             "Q1"
         ]
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize(
+    ("query", "match_type"),
+    [
+        ("złamań kości udowych", "morphology_tokens"),
+        ("zlamanie kosci udowej", "folded_tokens"),
+    ],
+)
+def test_an_every_word_stage_checks_the_words_beyond_the_two_rarest(
+    search_source: DatasetManifest, query: str, match_type: str
+) -> None:
+    connection = labelled(
+        search_source.model_copy(update={"search_profile": "polish-folded-1"}),
+        (
+            "złamanie kości udowej",
+            "złamanie kości",
+            "tętnica udowej",
+            "żyła udowej",
+            "nerw udowej",
+        ),
+    )
+    try:
+        result = search_reference(
+            connection, SearchRequest("icd10-pl", prepare_query(query))
+        )
+        assert [hit.code for hit in result.hits if hit.match_type == match_type] == [
+            "Q1"
+        ]
+    finally:
+        connection.close()
+
+
+def test_an_every_word_stage_from_its_rarest_word_answers_within_its_share(
+    search_source: DatasetManifest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fillers = ("".join(letters) for letters in product(ascii_lowercase, repeat=4))
+    connection = labelled(
+        search_source,
+        (
+            "przewlekłe zapalenie wyrostka",
+            *(f"zapalenie przewlekłe {next(fillers)}" for _ in range(5000)),
+        ),
+    )
+    stages: list[tuple[str, int]] = []
+
+    def counted(
+        connection: sqlite3.Connection,
+        filename: str,
+        parameters: Mapping[str, object],
+        *,
+        cap: int | None = None,
+    ) -> list[tuple[int, int]]:
+        rows = stage_rows(connection, filename, parameters, cap=cap)
+        stages.append((filename, len(rows)))
+        return rows
+
+    monkeypatch.setattr(search, "stage_rows", counted)
+    try:
+        # Why: from its first, most common word this stage ran out of this share.
+        with query_budget(connection, operations=RESERVED_OPERATIONS + 500_000):
+            _ = search_reference(
+                connection,
+                SearchRequest(
+                    "icd10-pl", prepare_query("zapaleń przewlekłych wyrostków")
+                ),
+            )
+        assert stages == [("search_morphology.sql", 1)]
     finally:
         connection.close()
 
