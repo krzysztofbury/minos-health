@@ -22,6 +22,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The NFZ watcher no longer fails every run with `source_drift` at the CZS MODTAR
+  display check after slowniki.nfz.gov.pl moved to a new server (#398). The
+  current-version redirect may now have an empty body: the observation records
+  its `302` status and allowlisted location and archives a body only when one
+  is sent. Version-info dates shown as month-first `MM/DD/YYYY` (established from
+  pages whose dates were documented earlier and from the SOAP generation date)
+  are read and stored as ISO dates; day-first readings, mixed forms and invalid
+  dates fail, and the label-to-generation, publication-date and pinned-XML checks
+  are unchanged.
 - The NFZ watcher no longer fails every run with `source_drift` when the
   President's orders listing carries an "Obwieszczenie Prezesa NFZ" card (a
   consolidated-text announcement, not an order). `parse_hospital_listing` skips a

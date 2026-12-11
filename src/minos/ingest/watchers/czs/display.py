@@ -4,6 +4,7 @@ import hashlib
 import re
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import date
 from html.parser import HTMLParser
 from typing import cast, final, override
 
@@ -87,6 +88,24 @@ class _VersionFields(HTMLParser):
                 self.pending = ""
 
 
+def _iso_dates(*values: str) -> tuple[str, ...]:
+    for pattern, order in (
+        (r"(20[0-9]{2})-([0-9]{2})-([0-9]{2})", (1, 2, 3)),
+        (r"([0-9]{2})/([0-9]{2})/(20[0-9]{2})", (3, 1, 2)),
+    ):
+        matches = [re.fullmatch(pattern, value) for value in values]
+        if all(match is not None for match in matches):
+            try:
+                return tuple(
+                    date(*(int(match[index]) for index in order)).isoformat()
+                    for match in matches
+                    if match is not None
+                )
+            except ValueError:
+                break
+    raise CzsSourceError("CZS display date is invalid")
+
+
 def parse_display_page(body: bytes, page_id: int, version: CzsVersion) -> ModtarDisplay:
     if not 1 <= len(body) <= 256 * 1024 or not 1 <= page_id <= 2_147_483_647:
         raise CzsSourceError("CZS display version page is outside its bound")
@@ -118,9 +137,7 @@ def parse_display_page(body: bytes, page_id: int, version: CzsVersion) -> Modtar
         or int(raw_generation) != version.generation
     ):
         raise CzsSourceError("CZS display label conflicts with SOAP generation")
-    for value in (published, effective):
-        if re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}", value) is None:
-            raise CzsSourceError("CZS display date is invalid")
+    published, effective = _iso_dates(published, effective)
     if published != version.generated_at[:10]:
         raise CzsSourceError("CZS display publication date conflicts with generation")
     expected_link = f"/WersjeSlownikow/PobierzXml?nrGen={version.generation}&amp;kodSlownika=MODTAR&amp;idWersji={page_id}"
@@ -159,8 +176,6 @@ def fetch_display_version(
                 raise CzsSourceError("CZS MODTAR redirect exceeds its bound")
             parts.append(chunk)
         body = b"".join(parts)
-        if not body:
-            raise CzsSourceError("CZS MODTAR redirect has no raw evidence")
         redirect = CzsEvidence(
             body, "text/html", {"location": location}, hashlib.sha256(body).hexdigest()
         )

@@ -493,8 +493,10 @@ class NfzSourceCollector:
                 observations.append(observation)
                 if version.code == "MODTAR":
                     display, redirect, info = fetch_display_version(czs_client, version)
-                    redirect_digest = self._archive(
-                        context, redirect.body, "text/html", archived
+                    redirect_digest = (
+                        self._archive(context, redirect.body, "text/html", archived)
+                        if redirect.body
+                        else None
                     )
                     info_digest = self._archive(
                         context, info.body, "text/html", archived
@@ -513,11 +515,15 @@ class NfzSourceCollector:
                                 "pinned_xml_sha256": xml_digest,
                                 "soap_sha256": soap_digest,
                                 "redirect_sha256": redirect_digest,
+                                "redirect_status": 302,
+                                "redirect_location": redirect.headers["location"],
                                 "response_headers": cast(
                                     dict[str, JsonValue], info.headers
                                 ),
                             },
-                            (
+                            ()
+                            if redirect_digest is None
+                            else (
                                 ObservationBlob(
                                     "current_version_redirect", 0, redirect_digest
                                 ),

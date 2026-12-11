@@ -278,6 +278,22 @@ explicitly links display version `202662` to technical generation `100` and
 validity start `2026-08-20`. These are dictionary validity dates, not by
 themselves reviewed reporting-month or NFZ catalog applicability dates.
 
+By 2026-12-11 the CZS site answered from a new server (`server: Kestrel`
+behind Imperva) and changed two display details (issue #398). The current
+version entry point `/WersjeSlownikow/MainDictionary?kodSlownika=MODTAR` now
+answers `302` with an empty body; the watcher still requires exactly `302`, an
+allowlisted `SlownikModyfikatorowTaryfJgp/<id>` location and at most 4 KiB, and
+records the status and location in the `czs_modtar_display` observation. It
+archives a redirect body only when the server sends one. The version-info pages
+now show dates as `MM/DD/YYYY`: page 7364 shows `09/24/2026` for the
+`2026-09-24` recorded above, page 7297 shows `08/20/2026`, and page 7418 shows
+`11/02/2026` for generation `104`, whose SOAP `data-gen` is
+`2026-11-02T12:35:12`. The reader accepts ISO `YYYY-MM-DD` or month-first
+`MM/DD/YYYY`, never day-first, requires both dates on a page to use the same
+form and to be real calendar dates, stores them as ISO dates, and still
+requires the publication date to equal the SOAP generation date, the technical
+generation to equal the SOAP generation and the page to link the pinned XML.
+
 The newer issued amendment `102/2026/DSOZ` (BAW document `44041`, signed
 2026-09-23, valid from 2026-09-24) and its consolidated act (BAW document
 `44042`) supersede the `74/2026`-only snapshot for current legal review.
