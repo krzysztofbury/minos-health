@@ -210,6 +210,8 @@ they do not authorize silently correcting or replacing NFZ source values.
 2026 SZP MODTAR. Both XML and independent version-info HTML observations are
 checksummed. Display labels 202662 and 202664 are associated only after checking
 the version-info page against technical generation, year and grouper type.
+Version-info dates are read as ISO or month-first `MM/DD/YYYY` and kept as ISO
+dates ([data sources](data-sources.md#jgp-tariff-modifiers)).
 XML timestamps remain timezone-unspecified source text. Dictionary validity
 and publication dates do not establish legal or reporting-period applicability.
 

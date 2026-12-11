@@ -110,7 +110,7 @@ def _czs_transport(state: dict[str, bool]) -> httpx.MockTransport:
         if request.url.path.endswith("/WersjeSlownikow/MainDictionary"):
             return httpx.Response(
                 302,
-                content=b"current MODTAR page",
+                content=b"",
                 headers={
                     "location": "/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp/7364"
                 },
@@ -125,8 +125,8 @@ def _czs_transport(state: dict[str, bool]) -> httpx.MockTransport:
                 + field("Kod słownika", "MODTAR")
                 + field("Nr wersji", "202664")
                 + field("Nr wersji technicznej", "102")
-                + field("Data publikacji", "2026-09-24")
-                + field("Obowiązuje od", "2026-09-24")
+                + field("Data publikacji", "09/24/2026")
+                + field("Obowiązuje od", "09/24/2026")
                 + '<a href="/WersjeSlownikow/PobierzXml?nrGen=102&amp;kodSlownika=MODTAR&amp;idWersji=7364">XML</a>'
             )
             return httpx.Response(
@@ -842,6 +842,34 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
         assert metadata["response_headers"] == {
             "content-length": str(len(detail)),
             "content-type": "text/html",
+        }
+        display = cast(
+            dict[str, object],
+            json.loads(
+                cast(
+                    str,
+                    _query(
+                        database,
+                        "SELECT metadata_json FROM observations WHERE observation_kind = 'czs_modtar_display'",
+                    )[0][0],
+                )
+            ),
+        )
+        assert {
+            key: display[key]
+            for key in (
+                "published_date",
+                "effective_from",
+                "redirect_sha256",
+                "redirect_status",
+                "redirect_location",
+            )
+        } == {
+            "published_date": "2026-09-24",
+            "effective_from": "2026-09-24",
+            "redirect_sha256": None,
+            "redirect_status": 302,
+            "redirect_location": "/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp/7364",
         }
         assert _query(
             database,

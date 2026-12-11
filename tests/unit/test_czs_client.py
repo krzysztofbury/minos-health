@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import httpx
 import pytest
 
@@ -8,7 +10,11 @@ from minos.ingest.watchers.czs.client import (
     discover_version,
     fetch_pinned_xml,
 )
-from minos.ingest.watchers.czs.display import parse_display_page
+from minos.ingest.watchers.czs.display import (
+    ModtarDisplay,
+    fetch_display_version,
+    parse_display_page,
+)
 
 
 def test_pinned_modtar_rejects_wrong_grouper_and_no_content() -> None:
@@ -116,3 +122,86 @@ def test_modtar_display_requires_explicit_link_to_pinned_generation() -> None:
         _ = parse_display_page(page("100"), 7364, version)
     with pytest.raises(CzsSourceError, match="pinned XML"):
         _ = parse_display_page(page("102", xml_link=False), 7364, version)
+
+
+_LIVE_PAGE = (
+    Path(__file__).parents[1] / "fixtures" / "czs_modtar_version_7418.html"
+).read_bytes()
+_LIVE_VERSION = CzsVersion("MODTAR", 104, "2026-11-02T12:35:12", 2026, "SZP")
+
+
+def test_modtar_display_reads_the_month_first_slash_dates_of_the_live_page() -> None:
+    display = parse_display_page(_LIVE_PAGE, 7418, _LIVE_VERSION)
+
+    assert display == ModtarDisplay(7418, "202666", 104, "2026-11-02", "2026-11-02")
+
+
+@pytest.mark.parametrize(
+    ("published", "effective", "reason"),
+    [
+        ("02/11/2026", "02/11/2026", "conflicts with generation"),
+        ("11/02/2026", "13/02/2026", "date is invalid"),
+        ("13/02/2026", "11/02/2026", "date is invalid"),
+        ("11/31/2026", "11/02/2026", "date is invalid"),
+        ("11/02/2026", "2026-11-02", "date is invalid"),
+        ("1/2/2026", "11/02/2026", "date is invalid"),
+        ("11/02/26", "11/02/2026", "date is invalid"),
+        ("11-02-2026", "11/02/2026", "date is invalid"),
+    ],
+)
+def test_modtar_display_rejects_slash_dates_that_do_not_read_as_the_soap_date(
+    published: str, effective: str, reason: str
+) -> None:
+    page = _LIVE_PAGE.decode().split("11/02/2026")
+    assert len(page) == 3
+    body = (page[0] + published + page[1] + effective + page[2]).encode()
+
+    with pytest.raises(CzsSourceError, match=reason):
+        _ = parse_display_page(body, 7418, _LIVE_VERSION)
+
+
+def _redirect_client(response: httpx.Response) -> httpx.Client:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/WersjeSlownikow/MainDictionary":
+            return response
+        assert request.url.path == "/WersjeSlownikow/Index/7418"
+        return httpx.Response(
+            200,
+            content=_LIVE_PAGE,
+            headers={"content-type": "text/html; charset=utf-8"},
+        )
+
+    return create_czs_client(transport=httpx.MockTransport(handler))
+
+
+_LIVE_LOCATION = "/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp/7418"
+
+
+def test_modtar_redirect_with_an_empty_body_keeps_only_its_location() -> None:
+    response = httpx.Response(
+        302, content=b"", headers={"content-length": "0", "location": _LIVE_LOCATION}
+    )
+    with _redirect_client(response) as client:
+        display, redirect, _ = fetch_display_version(client, _LIVE_VERSION)
+
+    assert display.page_id == 7418
+    assert (redirect.body, redirect.headers) == (b"", {"location": _LIVE_LOCATION})
+
+
+@pytest.mark.parametrize(
+    ("status", "location", "body", "reason"),
+    [
+        (200, _LIVE_LOCATION, b"", "redirect changed"),
+        (301, _LIVE_LOCATION, b"", "redirect changed"),
+        (302, "https://example.net" + _LIVE_LOCATION, b"", "not allowlisted"),
+        (302, _LIVE_LOCATION + "?x=1", b"", "not allowlisted"),
+        (302, _LIVE_LOCATION, b"x" * 4097, "exceeds its bound"),
+    ],
+)
+def test_modtar_redirect_still_rejects_other_status_target_or_size(
+    status: int, location: str, body: bytes, reason: str
+) -> None:
+    response = httpx.Response(status, content=body, headers={"location": location})
+    with _redirect_client(response) as client:
+        with pytest.raises(CzsSourceError, match=reason):
+            _ = fetch_display_version(client, _LIVE_VERSION)
