@@ -31,6 +31,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
   reviewed), each use reported with its review status. Results contradicting a
   typed qualifier rank last. Queries accept 16 words; the strict stages share
   the request's operation budget so broad queries answer instead of failing.
+  The every-word stages start from the rarest query word and name ranking
+  merges postings with set operations, with unchanged results: four
+  concurrent broad ICD-11 requests take about 250 ms at p95, the other
+  dictionaries under 125 ms; `scripts/check_search_latency.py` measures this.
+  `scripts/generate_name_vocabulary.py` proposes glossary terms offline with a
+  local language model; the table it gave did not raise the held-out result
+  and is not shipped.
   `scripts/evaluate_name_search.py` scores 295 price-list names
   (`tests/evaluation/name-to-points-v1.json`) without printing them and gates
   the manual search acceptance job. The indexes are built before readiness:

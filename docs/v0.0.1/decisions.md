@@ -813,6 +813,35 @@ no per-procedure fixes, no embeddings or models. Within it:
 - **Diagnosis names through ICD-10 lists were tried and reverted**: no gain on
   the development half.
 
+The owner's decisions for the third round (2026-12-11):
+
+- **A local language model may propose vocabulary offline, never at query
+  time.** Search itself stays deterministic, private and model-free. A local
+  language model behind an OpenAI-compatible endpoint proposed other names for
+  every billable ICD-9 PL procedure from the dictionary titles only (never the
+  name fixture), and a generic filter kept the ones that map to the
+  procedure's own title words without crossing a procedure family. The
+  repository names no model; it records the procedure (prompt, prefill,
+  temperature 0, fixed seed) so a run can be repeated and measured.
+- **Proposed vocabulary would ship as proposed.** There is no clinical
+  sign-off gate; an entry keeps `status: proposed` and every use is reported
+  in `spelling`.
+- **The generated table is not kept.** Its 300 terms left held-out top 5
+  unchanged on both bundles (89 and 86 of 109) and gained one development
+  procedure, so it fails the rule that a table ships only when held-out top 5
+  rises ([name-search.md](name-search.md#generated-vocabulary)). The script
+  stays to repeat the measurement for a new dictionary release or another
+  model.
+- **Faster without changing results.** The every-word stages start from the
+  rarest query word, the substring stage from a middle word, and name ranking
+  merges postings with set operations; results stay identical. Options that
+  change results, or gain only when words repeat, were measured and not kept
+  ([name-search.md](name-search.md#measured-cost)). The broadest ICD-11
+  queries still take about 250 ms at p95 under four concurrent requests,
+  because the Python ranking holds the interpreter lock; a compiled ranking
+  extension is the remaining option and needs the owner's go as a new
+  dependency.
+
 ### Ingestion Model
 
 Watchers-first. A dedicated watcher container on Mikr.us uses APScheduler and a

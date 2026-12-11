@@ -8,7 +8,9 @@ ICD-10, ICD-9 and ICD-11 dictionary search and the JGP search:
 `src/minos/store/name_vocabulary.py` reads the pinned word tables,
 `src/minos/store/name_dictionary.py` builds the per-release dictionaries and
 `src/minos/store/name_search.py` turns ranked names into groups. All of it is
-deterministic. There is no model, embedding, network call or per-procedure rule.
+deterministic. There is no model, embedding, network call or per-procedure
+rule; a local language model tried offline for vocabulary was not kept
+([Generated Vocabulary](#generated-vocabulary)).
 
 ## What A Query Reaches
 
@@ -31,11 +33,11 @@ group; ranking stays with the engine.
 
 - `search-word-formation-v1.json`: 262 prefixes, stems and finals of
   medical word formation (`cholecyst` to `pęcherzyk żółciowy`, `ektomia` to
-  `wycięcie usunięcie resekcja`). A word no index or dictionary knows is split into
-  prefix, stems and one final ("cholecystektomia" searches "pęcherzyk
-  żółciowy" and "wycięcie usunięcie resekcja"). Words under six letters are not split.
-  No form is shorter than four letters: shorter forms ("ot", "mi", "ten")
-  read as pieces of ordinary words.
+  `wycięcie usunięcie resekcja`). A word no index or dictionary knows is
+  split into prefix, stems and one final ("cholecystektomia" searches
+  "pęcherzyk żółciowy" and "wycięcie usunięcie resekcja"). Words under six
+  letters are not split. No form is shorter than four letters: shorter forms
+  ("ot", "mi", "ten") read as pieces of ordinary words.
 - `search-glossary-v1.json`: 141 abbreviations, eponyms, Latin terms and Polish
   equivalents of procedure words (`usg`, `tk`, `ercp`, `hallux`, `usunięcie` to
   `wycięcie resekcja ekstrakcja`), up to three words a term, matched folded
@@ -50,19 +52,119 @@ expansion weighs 0.9 of a typed word. Both files are pinned by SHA-256 in
 `name_vocabulary.py`; a changed file fails closed until the pin moves with it.
 
 **Review status.** Each file has a `review_status` and `proposed_by` header,
-and every entry has its own `status`. All entries are `proposed`: written by
-a coding agent from general medical word formation for #403 and not clinically
-reviewed. The status travels with each use: an expansion is reported in
-`spelling.corrections` with `source` (`word_formation` or `glossary`) and
-`review_status` (`proposed` or `reviewed`). A reviewer changes an entry's
-`status` to `reviewed` (and the header once all are) and moves the pin; who
-reviews is the owner's decision.
+and every entry has its own `status`. All entries are `proposed` and ship
+that way: a coding agent wrote them from general medical word formation for
+#403, none is clinically reviewed and no review gates a release. The status
+travels with each use: an expansion is reported in `spelling.corrections`
+with `source` (`word_formation` or `glossary`) and `review_status`
+(`proposed` or `reviewed`). An entry someone reviews changes its `status` to
+`reviewed` (and the header once all are), and the pin moves with the file.
 
 The tables were written with the whole name fixture visible. The reviewer
 counted 100 of the first 283 forms and 61 of the first 165 terms in fixture
 names; of the current tables, 59 of 262 forms and 31 of 141 terms occur
 (folded) in a fixture name. The held-out half is therefore not independent
 evidence for the vocabulary change.
+
+### Generated Vocabulary
+
+A local language model was tried as a source of glossary terms and not kept:
+its table did not raise held-out top 5 (below). Search never calls a model.
+`scripts/generate_name_vocabulary.py` repeats the trial in two steps. Its
+input is the dictionary, never the name fixture: every billable ICD-9 PL code
+(a code on any attachment 9 list) with its title and its parent's title, from
+the ICD-9 release the latest lists bind.
+
+```sh
+export MINOS_VOCABULARY_ENDPOINT=http://127.0.0.1:PORT/v1
+export MINOS_VOCABULARY_MODEL=MODEL_ID MINOS_VOCABULARY_KEY_FILE=KEY_PATH
+uv run python -m scripts.generate_name_vocabulary generate \
+  --bundle BUNDLE --work DIR
+uv run python -m scripts.generate_name_vocabulary filter \
+  --bundle BUNDLE --work DIR --output DIR/glossary.json
+```
+
+`--endpoint`, `--model` and `--key-file` replace the variables; nothing has
+a default. `generate` asks a local language model behind an OpenAI-compatible
+chat endpoint on the workstation, never a hosted service, and sends only
+dictionary titles:
+
+- batches of eight codes, with the Polish prompt in the script: two worked
+  examples, one "code: name; name" line per code, at most four short
+  everyday, colloquial, Greek or Latin, abbreviation and eponym names, "-"
+  for none;
+- temperature 0 and seed 403;
+- the assistant turn prefilled with the batch's first code and a colon, which
+  keeps a reasoning model writing answer lines instead of its reasoning;
+- the answer streamed and read only until every code has a line or a code
+  repeats; a code the batch skipped is asked again alone.
+
+Each batch is checkpointed in `DIR/batches` with the prompt's SHA-256; a rerun
+skips batches whose codes and prompt match, so a stopped run resumes.
+`DIR/run.json` records the dataset, ICD-9 release, prompt and digest,
+endpoint, model id and sampling, and stays out of the repository with the rest
+of `DIR`. The same model, prompt, seed and bundle repeat the answers; another
+model gives other answers and needs the measurement below.
+
+`filter` keeps a proposed name only when it passes every rule, and writes
+each name's codes and the rule that decided it to `DIR/judged.json`:
+
+1. one to three words of Polish letters, without digits, brackets or symbols;
+2. every word Polish (Morfeusz2 or a dictionary reads it, or it splits into
+   or ends in word-formation forms), unless it was proposed as a capitalised
+   abbreviation;
+3. not a curated glossary term;
+4. new: a single word no dictionary reads, or several words that are not all
+   forms of the proposing codes' title words;
+5. not a single word under six letters that Morfeusz2 reads (the
+   ordinary-word rule above);
+6. a compound the word-formation table splits names no stem or final its
+   codes' titles lack ("tracheotomia" proposed for an incision of the
+   bronchus is dropped);
+7. proposed for codes of one two-digit ICD-9 family whose titles do not
+   contradict each other ("with"/"without", numbers);
+8. it stands for words: up to four of the rarest title words its codes share,
+   leaving out words found in more than a tenth of the dictionary's names;
+9. those words rank a code of the same family first in the ICD-9 dictionary,
+   and a term whose every word the dictionary already reads does not rank
+   another family first by itself.
+
+The output has the glossary's format, `proposed_by: "local-language-model"`
+and every entry `proposed`.
+
+**Measuring a table.** Rerun both steps for a new ICD-9 PL release, new
+attachment 9 lists or another model. Add the kept entries to
+`search-glossary-v1.json` without replacing a curated term, move
+`GLOSSARY_SHA256`, and run on the production selector bundle and on the bundle
+the CI job composes, with and without them: `scripts.evaluate_name_search
+--gate` (both halves), the search gold set (auto and portable), the safety
+probes, the JGP gold set and the search budget check. Keep them only when
+held-out top 5 rises, no more consultation, imaging or lab names return groups,
+and the probes and gold sets are unchanged or better; count how many kept terms
+occur in fixture names. Kept entries stay `proposed`.
+
+**Result on 2026-12-11.** The run asked 609 batches (4,868 codes) in 2.2 hours
+of generation on one workstation (56,699 streamed chunks; 29 batches took over
+30 s, mostly codes asked again alone); its work directory took 2.5 MB. Of
+1,046 distinct proposed names `filter` kept 300 and dropped 458 that repeat a
+title, 92 the dictionary reads as another family, 85 single words a dictionary
+already reads, 39 whose word formation disagrees with the titles, 31 not
+Polish, 23 whose title words rank another family first, 10 curated terms, 5
+spanning several families, 2 ordinary words and 1 sharing no title word. Four
+kept terms occur inside fixture names, two of them as whole words.
+
+| Bundle | Half | Without the table | With it |
+| --- | --- | --- | --- |
+| Production selector | Development | 67, 86, 94 | 67, 86, 94 |
+| | Held out | 62, 83, 89 | 62, 83, 89 |
+| CI composed | Development | 60, 77, 90 | 60, 77, 90 |
+| | Held out | 53, 81, 86 | 53, 81, 86 |
+
+Group first, top 3 and top 5 of 104 development and 109 held-out names. The
+table added one development procedure to procedure top 5 (132 to 133 of 254);
+non-hospital names with groups stayed 6, and the search gold set, safety
+probes, JGP gold set and budget check were identical apart from timings. Held
+out top 5 did not rise, so the table is not kept.
 
 ### Spelling Correction
 
@@ -83,8 +185,8 @@ query as searched, a kept typed word shown as "typed (used)") and
 `typed_kept`; an expansion lists every word it searched. The ICD-9, ICD-10
 and catalog rankings behind a JGP answer all contribute, one item per typed
 and used pair: when two dictionaries correct a typo to different words, both
-are listed and the query shows them as "used / other". MCP `search_codes` carries the same
-`spelling`, plus `groups_withheld` and `procedures` for JGP.
+are listed and the query shows them as "used / other". MCP `search_codes`
+carries the same `spelling`, plus `groups_withheld` and `procedures` for JGP.
 
 ### Qualifiers
 
@@ -149,8 +251,8 @@ one. The CLI and the evaluators build the indexes of the searched system for
 each run.
 
 Every step of a request runs under the request's one query budget (2.4 s,
-2,000,000 SQLite operations), and the Python ranking loops check it every 256
-steps:
+2,000,000 SQLite operations), and the Python ranking checks it every 256
+counted steps (a set operation counts its size):
 
 - the every-word morphology stage may use at most 1,300,000 operations, and
   each scanning stage (morphology, substring, folded) only what leaves 200,000
@@ -161,6 +263,15 @@ steps:
 - the JGP name evidence (procedure, diagnosis and catalog ranking) has 1.5 s;
   past it the answer keeps the group-name results and says
   `name_ranking: "limit_reached"` (otherwise `"complete"`).
+
+The every-word morphology and folded stages start from the query word with the
+fewest postings (each counted up to 5,000), keep only its names that also have
+the second rarest word and check the remaining words rarest first. The
+substring stage starts from the postings of a word between two others, which is
+a whole source word wherever the text occurs, and scans every name only for
+one- and two-word queries. Name ranking merges each word's postings with set
+operations rather than a Python step per posting. None of this changes a
+result; it cut the operations and time of broad queries (below).
 
 Bounds: 400,000 documents, 4,000,000 postings and 1,500,000 posting visits per
 query; 400,000 dictionary rows, 600,000 list rows and 20,000 conditions per
@@ -177,13 +288,13 @@ workstation, the API's four-lease pool:
 | --- | --- | --- |
 | Pool start | 3.5 s | 6.7 to 7.1 s |
 | Anonymous memory after start | 181.5 MiB | 231.5 to 233.4 MiB (+50 to 52) |
-| Fixture names, per query | | median 7.6 ms, p95 12.4 ms, max 52 ms |
+| Fixture names, per query | | median 7.0 ms, p95 11.1 ms, max 19 ms |
 | Cold CLI search, ICD-11 | 3.4 s | 4.9 s (dictionaries built per call) |
 
-Broad queries (the 16 most common words in ICD titles), four threads, five
-requests each:
+Broad queries before this round's stage and ranking changes (the 16 most
+common words in ICD titles), four threads, five requests each:
 
-| | `main`, 8 words | This change, 8 words | This change, 16 words |
+| | `main`, 8 words | Before, 8 words | Before, 16 words |
 | --- | --- | --- | --- |
 | ICD-11 median, max | 40, 95 ms | 560, 1,558 ms | 832, 1,953 ms |
 | JGP median, max | 11, 16 ms | 186, 259 ms | 238, 250 ms |
@@ -191,15 +302,66 @@ requests each:
 | Python peak per JGP request | 0.1 MiB | 3.4 MiB | 3.9 MiB |
 | Anonymous memory after the run | 187 MiB | 311 MiB | 342 MiB |
 
-All broad requests answer. Before the stage shares, 16 broad ICD-11 words failed
-with `limit_exceeded` (as `main` already did for four or more undiacritised
-broad words). The cost is the Python ranking, which holds the interpreter lock,
-so four broad requests queue behind each other. Memory after the broad run is
-partly retained per-thread allocator arenas (291 MiB with
-`MALLOC_ARENA_MAX=1`). The production API runs at 512 MiB and the load
-acceptance ceiling is 400 MiB of anonymous memory after load
-([API load](../validation/api-load.md)); the API load check must pass with this
-change, including broad queries, before a release.
+All broad requests answer. Before the stage shares, 16 broad ICD-11 words
+failed with `limit_exceeded` (as `main` already did for four or more
+undiacritised broad words).
+
+Broad queries now, measured with the check below: four threads, ten rounds of
+the 16 most common words of at least four letters in each dictionary's latest
+release, typed as they are and undiacritised (JGP takes the ICD-9 words), two
+runs. "Alone" is the CPU time of one such request in one thread.
+
+| Dictionary | p50 | p95 | Max | Alone |
+| --- | --- | --- | --- | --- |
+| ICD-10 | 87 to 89 ms | 108 to 121 ms | 115 to 124 ms | 15 to 23 ms |
+| ICD-9 | 58 ms | 65 ms | 68 to 79 ms | 8 to 15 ms |
+| ICD-11 | 232 to 237 ms | 245 to 251 ms | 249 to 279 ms | 31 to 61 ms |
+| JGP | 81 to 82 ms | 102 to 117 ms | 119 to 126 ms | 12 to 19 ms |
+
+No request failed, and anonymous memory after the run was 240 to 243 MiB. The
+cost is the Python ranking, which holds the interpreter lock, so four broad
+requests queue behind each other: an ICD-11 request of about 60 ms alone takes
+about 250 ms beside three others. A profile of the broadest ICD-11 requests
+puts 69% of the time in the dictionary fill (name ranking; 15% is expanding
+each word, mostly finding it inside longer words), 22% in the SQL stages (12%
+counting postings to order the words) and 6% in loading hits.
+
+| Option | Effect | Kept |
+| --- | --- | --- |
+| Every-word stages from the rarest word, second word joined in SQL | morphology 894 to 140 ms and folded 583 to 96 ms over the broad set; same results (816 cases) | yes |
+| Substring stage from a middle word | ICD-11 stage 275 to 361 ms to under 1 ms; same results (840 cases) | yes |
+| Set operations in name ranking | ICD-11 ranking 64 to 42 ms and 104 to 61 ms, ICD-10 14 to 19 to 10 to 12 ms, JGP 18 to 14 ms; same results (1,232 calls) | yes |
+| SQLite progress check every 20,000 instructions, not 1,000 | no measurable change | no |
+| Thread switch interval of 1 ms | noise only | no |
+| `MALLOC_ARENA_MAX=2` | 235 instead of 242 MiB | no, not needed |
+| Dictionary fill deadline of 0.1 s | ICD-11 p95 373 to 290 ms; four requests lost their fill results | no, changes results |
+| Words over 60,000 postings left to name ranking | ICD-11 broad CPU 0.66 to 0.49 s; changes the broadest ICD-11 results | no, changes results |
+| Each word's expansions cached per index | ICD-11 p95 about 250 to 211 to 234 ms, JGP 107 to 64 to 79 ms, only when every word repeats | no, still over the target |
+
+The target, 150 ms at p95 with four concurrent requests and never far above it,
+holds for ICD-9, ICD-10 and JGP but not for the broadest ICD-11 queries. A
+compiled extension for name ranking that releases the interpreter lock is the
+remaining option; it is a new dependency and needs the owner's go.
+
+Memory after a broad run is partly retained per-thread allocator arenas. The
+production API runs at 512 MiB and the load acceptance ceiling is 400 MiB of
+anonymous memory after load ([API load](../validation/api-load.md)); the API
+load check must pass with this change, including broad queries, before a
+release.
+
+```sh
+uv run python -m scripts.check_search_latency BUNDLE \
+  [--target-ms 150] [--memory-mib 400] [--rounds 5]
+```
+
+The check runs the broad queries above through the API's lookup with a
+four-lease pool and prints query-free JSON: per dictionary the requests,
+failures, p50, p95 and max, and anonymous memory after the run. It exits 1 when
+a dictionary's p95 is over the target, its max over twice the target, a
+request fails, or memory is over the ceiling. It needs a licensed bundle, so it
+runs by hand before a release that touches search, not in PR CI. ICD-11 fails
+the 150 ms target today; `--target-ms 300` catches a regression from the
+numbers above.
 
 ## The Gate
 
@@ -210,7 +372,8 @@ development half, odd positions held out; the held-out half is reported only
 at the end of each change.
 
 ```sh
-uv run python -m scripts.evaluate_name_search --bundle PATH [--output REPORT] [--gate]
+uv run python -m scripts.evaluate_name_search --bundle PATH \
+  [--output REPORT] [--gate]
 ```
 
 The report names cases by position, never by text: group first/top 3/top 5 for
@@ -238,8 +401,9 @@ Procedure top 5 (production): 132 of 254 expected codes. Consultation, imaging
 and lab names that still return groups: 6 of 24 (held-out half alone: 4 of
 12). Misses (production, top 5): the right procedure is not among the
 candidates (24), groups withheld as non-hospital (3), the right group ranked
-below five (2), the right procedure ranked below five (1). The CI bundle has no settlement statistics, no ICD-11 and older
-ICD-10 releases, so it ranks lower.
+below five (2), the right procedure ranked below five (1). The CI bundle has
+no settlement statistics, no ICD-11 and older ICD-10 releases, so it ranks
+lower.
 
 Per change, production bundle, first and top 5:
 
@@ -253,6 +417,7 @@ Per change, production bundle, first and top 5:
 | Safety demotion and stage shares | 68, 95 | 62, 89 | 6 |
 | Ambiguous abbreviations and short forms left out | 67, 94 | 62, 89 | 6 |
 | Anaesthesia words never judge non-hospital (rejected) | 67, 94 | 62, 90 | 7 |
+| Generated vocabulary (not kept) | 67, 94 | 62, 89 | 6 |
 
 Leaving out ambiguous abbreviations and short forms costs one development
 name, a compound whose only stem was a three-letter form. Judging the
@@ -265,9 +430,10 @@ The remaining development misses are names the engine cannot reach from their
 words: a diagnosis given as the procedure name (2), a procedure named by a
 wording the source does not use (6: a derivational form, a lay or symptom word,
 a technique name for a different source wording), a compound whose stem the
-tables no longer hold (1), and one whose groups rank 6th to 10th. Reaching them needs knowledge of what a clinician means, not
-word matching; the deterministic route's ceiling on these names is about 88 to
-90% top 5, below the issue's 95% bar.
+tables no longer hold (1), and one whose groups rank 6th to 10th. Reaching
+them needs knowledge of what a clinician means, not word matching; the
+deterministic route's ceiling on these names is about 88 to 90% top 5, below
+the issue's 95% bar.
 
 ### Effect On The Existing Search Sets
 
@@ -304,5 +470,6 @@ were measured on that composition (built locally from the same pinned archive).
   is no on-disk cache. The per-pool cache holds 64 entries, about two per
   release, so a bundle of more than about 30 releases would rebuild inside
   requests.
-- A broad query costs far more than on `main` (above); the API load check
-  decides whether it is acceptable.
+- A broad query costs far more than on `main`: four concurrent broad ICD-11
+  queries take about 250 ms at p95, over the 150 ms target (above). The API
+  load check decides whether that is acceptable.
