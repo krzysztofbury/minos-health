@@ -86,7 +86,12 @@ Watcher discovery starts with the NFZ server-rendered listing:
 <https://www.nfz.gov.pl/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/1,strona.html?szukaj=szpitaln>.
 Match the normalized DSOZ hospital subject, then verify that subject and status
 against BAW. The search also finds unrelated DGL, DSM, and PSZ streams; those
-are notification-only unless product scope changes. Projects are monitored at
+are notification-only unless product scope changes. The listing can also carry
+"Obwieszczenie Prezesa NFZ" cards (consolidated-text announcements, not
+orders): the parser skips a card only when that exact title sits on its
+matching `obwieszczenie-prezesa-nfz,<id>.html` link, counts it toward the
+128-card bound, and still fails on any other title that is not an order number
+or whose link disagrees. Projects are monitored at
 <https://www.nfz.gov.pl/zarzadzenia-prezesa/projekty-zarzadzen/> and never
 treated as issued rules.
 

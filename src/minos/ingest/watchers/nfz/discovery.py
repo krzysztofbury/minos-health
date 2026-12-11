@@ -30,6 +30,10 @@ _ACT_NUMBER = re.compile(
 )
 _DATE = re.compile(r"[0-9]{2}\.[0-9]{2}\.[0-9]{4}\Z")
 _LISTING_URL = "/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/"
+_NOTICE_TITLE = "Obwieszczenie Prezesa NFZ"
+_NOTICE_PATH = re.compile(
+    re.escape(_LISTING_URL) + r"obwieszczenie-prezesa-nfz,[1-9][0-9]{0,9}\.html\Z"
+)
 _HOSPITAL_SUBJECT = (
     "okreslenia warunkow zawierania i realizacji umow w rodzaju leczenie "
     "szpitalne oraz leczenie szpitalne swiadczenia wysokospecjalistyczne"
@@ -284,6 +288,10 @@ def parse_hospital_listing(body: bytes) -> tuple[HospitalOrderCandidate, ...]:
     seen_numbers: set[str] = set()
     for item in parse_listing_cards(body):
         title = " ".join(item.get("title", "").split())
+        if title == _NOTICE_TITLE:
+            if _NOTICE_PATH.fullmatch(item.get("href", "")) is None:
+                raise NfzListingError("NFZ listing notice URL conflicts with its title")
+            continue
         match = _ACT_NUMBER.fullmatch(title)
         if match is None:
             raise NfzListingError("NFZ listing order title is invalid")

@@ -110,6 +110,82 @@ def test_listing_rejects_a_populated_search_without_the_hospital_subject() -> No
         _ = parse_hospital_listing(unrelated.encode())
 
 
+_LIVE_NOTICE_CARD = (
+    '\t\t\t\t\t\t<div class="news row collapse ">\n'
+    '\t\t\t\t\t\t\t<div class="large-12 column collapse">\n'
+    '\t\t\t\t<div class="">\n'
+    '\t\t\t\t\t<h3 class="title">\n'
+    '\t\t\t\t\t\t<a href="{path}">\n'
+    "\t\t\t\t\t\t\t{title}\t\t\t\t\t\t</a>\n"
+    "\t\t\t\t\t</h3>\n"
+    '\t\t\t\t\t\t<div class="date">\n'
+    "\t\t\t\t\t\t10.12.2026\t\t\t\t\t</div>\n"
+    '\t\t\t\t\t<div class="desc">\n'
+    "\t\t\t\t\t\tw sprawie ogłoszenia jednolitego tekstu zarządzenia w sprawie "
+    "określenia warunków zawierania i realizacji umów w rodzaju leczenie "
+    "szpitalne w zakresie programy lekowe.\t\t\t\t\t</div>\n"
+    "\t\t\t\t</div>\n"
+    "\t\t\t</div>\n"
+    "\t\t</div>\n"
+)
+_NOTICE_PATH = (
+    "/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/obwieszczenie-prezesa-nfz,7993.html"
+)
+_ORDER_102 = _item(
+    "102/2026/DSOZ",
+    "/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/zarzadzenie-nr-1022026dsoz,7982.html",
+    _HOSPITAL,
+)
+
+
+def test_listing_skips_a_president_notice_card_and_keeps_the_hospital_order() -> None:
+    notice = _LIVE_NOTICE_CARD.format(
+        path=_NOTICE_PATH, title="Obwieszczenie Prezesa NFZ"
+    )
+    candidates = parse_hospital_listing((notice + _ORDER_102).encode())
+    assert [item.act_number for item in candidates] == ["102/2026/DSOZ"]
+
+
+@pytest.mark.parametrize(
+    ("path", "title"),
+    [
+        (
+            "/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/zarzadzenie-nr-1022026dsoz,7982.html",
+            "Obwieszczenie Prezesa NFZ",
+        ),
+        (
+            "https://other.example/obwieszczenie-prezesa-nfz,7993.html",
+            "Obwieszczenie Prezesa NFZ",
+        ),
+        (_NOTICE_PATH.replace(",7993", ",0"), "Obwieszczenie Prezesa NFZ"),
+        (_NOTICE_PATH, "Komunikat Prezesa NFZ"),
+        (_NOTICE_PATH, "Obwieszczenie Prezesa NFZ nr 1"),
+    ],
+)
+def test_listing_still_rejects_notice_cards_that_disagree_or_are_unknown(
+    path: str, title: str
+) -> None:
+    card = _LIVE_NOTICE_CARD.format(path=path, title=title)
+    with pytest.raises(NfzListingError):
+        _ = parse_hospital_listing((card + _ORDER_102).encode())
+
+
+def test_listing_item_bound_counts_skipped_notice_cards() -> None:
+    notice = _LIVE_NOTICE_CARD.format(
+        path=_NOTICE_PATH, title="Obwieszczenie Prezesa NFZ"
+    )
+    with pytest.raises(NfzListingError, match="item bound"):
+        _ = parse_hospital_listing((notice * 128 + _ORDER_102).encode())
+
+
+def test_listing_of_only_notice_cards_has_no_hospital_orders() -> None:
+    notice = _LIVE_NOTICE_CARD.format(
+        path=_NOTICE_PATH, title="Obwieszczenie Prezesa NFZ"
+    )
+    with pytest.raises(NfzListingError, match="no hospital orders"):
+        _ = parse_hospital_listing(notice.encode())
+
+
 def test_listing_rejects_one_act_number_with_conflicting_listing_ids() -> None:
     first = _item(
         "102/2026/DSOZ",
