@@ -29,22 +29,6 @@
    "status": "proposed"
   },
   {
-   "form": "pan",
-   "role": "prefix",
-   "words": [
-    "całkowity"
-   ],
-   "status": "proposed"
-  },
-  {
-   "form": "re",
-   "role": "prefix",
-   "words": [
-    "ponowny"
-   ],
-   "status": "proposed"
-  },
-  {
    "form": "wideo",
    "role": "prefix",
    "words": [],
@@ -176,14 +160,6 @@
    "status": "proposed"
   },
   {
-   "form": "atr",
-   "role": "stem",
-   "words": [
-    "przedsionek"
-   ],
-   "status": "proposed"
-  },
-  {
    "form": "balan",
    "role": "stem",
    "words": [
@@ -225,14 +201,6 @@
   },
   {
    "form": "cekost",
-   "role": "stem",
-   "words": [
-    "kątnica"
-   ],
-   "status": "proposed"
-  },
-  {
-   "form": "cek",
    "role": "stem",
    "words": [
     "kątnica"
@@ -612,15 +580,6 @@
    "status": "proposed"
   },
   {
-   "form": "ile",
-   "role": "stem",
-   "words": [
-    "jelito",
-    "kręte"
-   ],
-   "status": "proposed"
-  },
-  {
    "form": "ileo",
    "role": "stem",
    "words": [
@@ -667,16 +626,6 @@
    "role": "stem",
    "words": [
     "rogówka"
-   ],
-   "status": "proposed"
-  },
-  {
-   "form": "kol",
-   "role": "stem",
-   "words": [
-    "okrężnica",
-    "jelito",
-    "grube"
    ],
    "status": "proposed"
   },
@@ -772,14 +721,6 @@
    "status": "proposed"
   },
   {
-   "form": "lig",
-   "role": "stem",
-   "words": [
-    "więzadło"
-   ],
-   "status": "proposed"
-  },
-  {
    "form": "ligament",
    "role": "stem",
    "words": [
@@ -817,36 +758,10 @@
    "status": "proposed"
   },
   {
-   "form": "lip",
-   "role": "stem",
-   "words": [
-    "tłuszcz",
-    "tkanka",
-    "tłuszczowa"
-   ],
-   "status": "proposed"
-  },
-  {
-   "form": "lit",
-   "role": "stem",
-   "words": [
-    "kamień"
-   ],
-   "status": "proposed"
-  },
-  {
    "form": "lito",
    "role": "stem",
    "words": [
     "kamień"
-   ],
-   "status": "proposed"
-  },
-  {
-   "form": "lob",
-   "role": "stem",
-   "words": [
-    "płat"
    ],
    "status": "proposed"
   },
@@ -982,30 +897,6 @@
    "status": "proposed"
   },
   {
-   "form": "mi",
-   "role": "stem",
-   "words": [
-    "mięsień"
-   ],
-   "status": "proposed"
-  },
-  {
-   "form": "mio",
-   "role": "stem",
-   "words": [
-    "mięsień"
-   ],
-   "status": "proposed"
-  },
-  {
-   "form": "my",
-   "role": "stem",
-   "words": [
-    "mięsień"
-   ],
-   "status": "proposed"
-  },
-  {
    "form": "nefr",
    "role": "stem",
    "words": [
@@ -1090,14 +981,6 @@
    "role": "stem",
    "words": [
     "kość"
-   ],
-   "status": "proposed"
-  },
-  {
-   "form": "ot",
-   "role": "stem",
-   "words": [
-    "ucho"
    ],
    "status": "proposed"
   },
@@ -1339,14 +1222,6 @@
    "role": "stem",
    "words": [
     "siatkówka"
-   ],
-   "status": "proposed"
-  },
-  {
-   "form": "rin",
-   "role": "stem",
-   "words": [
-    "nos"
    ],
    "status": "proposed"
   },
@@ -1603,14 +1478,6 @@
    "status": "proposed"
   },
   {
-   "form": "tym",
-   "role": "stem",
-   "words": [
-    "grasica"
-   ],
-   "status": "proposed"
-  },
-  {
    "form": "tymus",
    "role": "stem",
    "words": [
@@ -1693,15 +1560,6 @@
    "status": "proposed"
   },
   {
-   "form": "wag",
-   "role": "stem",
-   "words": [
-    "nerw",
-    "błędny"
-   ],
-   "status": "proposed"
-  },
-  {
    "form": "wagin",
    "role": "stem",
    "words": [
@@ -1714,22 +1572,6 @@
    "role": "stem",
    "words": [
     "pochwa"
-   ],
-   "status": "proposed"
-  },
-  {
-   "form": "waz",
-   "role": "stem",
-   "words": [
-    "nasieniowód"
-   ],
-   "status": "proposed"
-  },
-  {
-   "form": "vaz",
-   "role": "stem",
-   "words": [
-    "nasieniowód"
    ],
    "status": "proposed"
   },
@@ -1889,14 +1731,6 @@
    "status": "proposed"
   },
   {
-   "form": "ten",
-   "role": "stem",
-   "words": [
-    "ścięgno"
-   ],
-   "status": "proposed"
-  },
-  {
    "form": "gangli",
    "role": "stem",
    "words": [
@@ -2033,14 +1867,6 @@
   },
   {
    "form": "fako",
-   "role": "stem",
-   "words": [
-    "soczewka"
-   ],
-   "status": "proposed"
-  },
-  {
-   "form": "fak",
    "role": "stem",
    "words": [
     "soczewka"

@@ -16,18 +16,8 @@
    "status": "proposed"
   },
   {
-   "term": "ct",
-   "means": "tomografia komputerowa",
-   "status": "proposed"
-  },
-  {
    "term": "angio tk",
    "means": "angiografia tomografia komputerowa",
-   "status": "proposed"
-  },
-  {
-   "term": "mr",
-   "means": "rezonans magnetyczny",
    "status": "proposed"
   },
   {
@@ -66,16 +56,6 @@
    "status": "proposed"
   },
   {
-   "term": "eng",
-   "means": "elektroneurografia",
-   "status": "proposed"
-  },
-  {
-   "term": "echo",
-   "means": "echokardiografia",
-   "status": "proposed"
-  },
-  {
    "term": "echo serca",
    "means": "echokardiografia",
    "status": "proposed"
@@ -108,11 +88,6 @@
   {
    "term": "dxa",
    "means": "densytometria",
-   "status": "proposed"
-  },
-  {
-   "term": "pet",
-   "means": "pozytonowa tomografia emisyjna",
    "status": "proposed"
   },
   {
@@ -151,16 +126,6 @@
    "status": "proposed"
   },
   {
-   "term": "peg",
-   "means": "przezskórna endoskopowa gastrostomia",
-   "status": "proposed"
-  },
-  {
-   "term": "tips",
-   "means": "wewnątrzwątrobowe zespolenie wrotno systemowe",
-   "status": "proposed"
-  },
-  {
    "term": "turp",
    "means": "przezcewkowa resekcja gruczołu krokowego",
    "status": "proposed"
@@ -191,11 +156,6 @@
    "status": "proposed"
   },
   {
-   "term": "tur",
-   "means": "przezcewkowa resekcja",
-   "status": "proposed"
-  },
-  {
    "term": "eswl",
    "means": "pozaustrojowe kruszenie kamieni",
    "status": "proposed"
@@ -221,17 +181,7 @@
    "status": "proposed"
   },
   {
-   "term": "hsc",
-   "means": "histeroskopia",
-   "status": "proposed"
-  },
-  {
    "term": "lsc",
-   "means": "laparoskopia",
-   "status": "proposed"
-  },
-  {
-   "term": "lap",
    "means": "laparoskopia",
    "status": "proposed"
   },
@@ -256,11 +206,6 @@
    "status": "proposed"
   },
   {
-   "term": "pta",
-   "means": "przezskórna angioplastyka",
-   "status": "proposed"
-  },
-  {
    "term": "cabg",
    "means": "pomostowanie aortalno wieńcowe",
    "status": "proposed"
@@ -273,11 +218,6 @@
   {
    "term": "tavr",
    "means": "przezcewnikowe wszczepienie zastawki aortalnej",
-   "status": "proposed"
-  },
-  {
-   "term": "icd",
-   "means": "wszczepialny defibrylator",
    "status": "proposed"
   },
   {
@@ -326,11 +266,6 @@
    "status": "proposed"
   },
   {
-   "term": "prp",
-   "means": "osocze płytki krwi",
-   "status": "proposed"
-  },
-  {
    "term": "fako",
    "means": "usunięcie soczewki zaćmy",
    "status": "proposed"
@@ -366,11 +301,6 @@
    "status": "proposed"
   },
   {
-   "term": "vac",
-   "means": "podciśnienie leczenie rany",
-   "status": "proposed"
-  },
-  {
    "term": "npwt",
    "means": "podciśnienie leczenie rany",
    "status": "proposed"
@@ -381,22 +311,12 @@
    "status": "proposed"
   },
   {
-   "term": "bal",
-   "means": "płukanie oskrzelowo pęcherzykowe",
-   "status": "proposed"
-  },
-  {
    "term": "rfa",
    "means": "ablacja prądem o częstotliwości radiowej",
    "status": "proposed"
   },
   {
    "term": "tvt",
-   "means": "taśma podwieszenie cewki moczowej",
-   "status": "proposed"
-  },
-  {
-   "term": "tot",
    "means": "taśma podwieszenie cewki moczowej",
    "status": "proposed"
   },
@@ -418,11 +338,6 @@
   {
    "term": "acdf",
    "means": "wycięcie krążka międzykręgowego spondylodeza szyjna",
-   "status": "proposed"
-  },
-  {
-   "term": "eps",
-   "means": "badanie elektrofizjologiczne",
    "status": "proposed"
   },
   {
@@ -546,21 +461,6 @@
    "status": "proposed"
   },
   {
-   "term": "scarf",
-   "means": "osteotomia",
-   "status": "proposed"
-  },
-  {
-   "term": "chevron",
-   "means": "osteotomia",
-   "status": "proposed"
-  },
-  {
-   "term": "akin",
-   "means": "osteotomia",
-   "status": "proposed"
-  },
-  {
    "term": "weil",
    "means": "osteotomia",
    "status": "proposed"
@@ -616,21 +516,6 @@
    "status": "proposed"
   },
   {
-   "term": "bypass",
-   "means": "pomostowanie",
-   "status": "proposed"
-  },
-  {
-   "term": "port",
-   "means": "port naczyniowy",
-   "status": "proposed"
-  },
-  {
-   "term": "portu",
-   "means": "port naczyniowy",
-   "status": "proposed"
-  },
-  {
    "term": "pacemaker",
    "means": "stymulator serca",
    "status": "proposed"
@@ -643,11 +528,6 @@
   {
    "term": "rozrusznika",
    "means": "stymulator serca",
-   "status": "proposed"
-  },
-  {
-   "term": "by pass",
-   "means": "pomostowanie",
    "status": "proposed"
   },
   {

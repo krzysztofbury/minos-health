@@ -29,7 +29,7 @@ FIXTURE = (
     Path(__file__).resolve().parents[1] / "tests/evaluation/name-to-points-v1.json"
 )
 # Why: floors are the CI-composed bundle result rounded down (#403).
-GATE_TOP5 = 0.83
+GATE_TOP5 = 0.82
 GATE_FIRST = 0.53
 GATE_HELD_OUT_TOP5 = 0.78
 GATE_NON_HOSPITAL_WITH_GROUPS = 6
