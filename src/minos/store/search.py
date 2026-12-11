@@ -51,6 +51,7 @@ from minos.store.word_index import contradicts, qualifier
 # Why: the strict stages and hydration keep the rest of the 2.4 s request deadline.
 _FILL_SECONDS = 1.0
 _MORPHOLOGY_OPERATIONS = 1_300_000
+_FREQUENCY_CAP = 5000
 RESERVED_OPERATIONS = 200_000
 _PROTECTED_WORDS = frozenset(
     ("bez", "nie", "z", "typ", "without", "with", "not", "type")
@@ -348,6 +349,26 @@ def _parameters(request: SearchRequest) -> dict[str, str | int]:
     }
 
 
+def _frequency(
+    connection: sqlite3.Connection, filename: str, parameters: Mapping[str, object]
+) -> int:
+    """Postings of one query word, counted up to a cap: the rarest word drives
+    an every-word stage, which then checks only its documents for the rest."""
+    share = remaining_operations(connection) - RESERVED_OPERATIONS
+    try:
+        with query_budget(connection, operations=max(0, share)):
+            row = cast(
+                tuple[int],
+                connection.execute(
+                    reference_sql("queries/" + filename),
+                    {**parameters, "cap": _FREQUENCY_CAP},
+                ).fetchone(),
+            )
+    except QueryLimitError:
+        return _FREQUENCY_CAP
+    return row[0]
+
+
 def stage_rows(
     connection: sqlite3.Connection,
     filename: str,
@@ -422,7 +443,14 @@ def _select_matches(
             for token in dict.fromkeys(request.query.tokens)
         )
         parameters["variants"] = json.dumps(
-            [variants for _token, variants in morphology]
+            sorted(
+                (variants for _token, variants in morphology),
+                key=lambda variants: _frequency(
+                    connection,
+                    "search_morphology_frequency.sql",
+                    {**parameters, "alternatives": json.dumps(variants)},
+                ),
+            )
         )
         # Both runtimes use the same indexed lemma relation, independent of FTS5.
         rows = stage_rows(
@@ -439,6 +467,14 @@ def _select_matches(
         and len(request.query.effective_text) >= 3
         and not request.query.code_like
     ):
+        # Why: a word between two others is a whole source token wherever the text occurs.
+        parameters["driver_word"] = min(
+            dict.fromkeys(request.query.tokens[1:-1]),
+            key=lambda word: _frequency(
+                connection, "search_token_frequency.sql", {**parameters, "word": word}
+            ),
+            default="",
+        )
         rows = stage_rows(connection, "search_substring.sql", parameters)
         selected.extend((ordinal, document, "substring") for ordinal, document in rows)
     if (
@@ -456,6 +492,17 @@ def _select_matches(
         parameters["folded_ranges"] = _folded_ranges(request, analyzer)
         parameters["folded_text"] = fold_polish(request.query.effective_text)
         parameters["folded_token_count"] = len(request.query.tokens)
+        positions = sorted(
+            range(len(request.query.tokens)),
+            key=lambda position: _frequency(
+                connection,
+                "search_folded_frequency.sql",
+                {**parameters, "position": position},
+            ),
+        )
+        parameters["folded_positions"] = json.dumps(positions)
+        parameters["driver_position"] = positions[0]
+        parameters["second_position"] = positions[1] if len(positions) > 1 else -1
         rows = stage_rows(connection, "search_folded.sql", parameters)
         selected.extend(
             (ordinal, document, "folded_tokens") for ordinal, document in rows

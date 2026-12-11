@@ -2,8 +2,16 @@
 -- their graph owners. Empty fallbacks must not walk the wide document table.
 WITH matching(document_id) AS MATERIALIZED (
     SELECT id FROM search_document
-    WHERE source_release_id = :release_id AND language = :language
+    WHERE :driver_word = '' AND source_release_id = :release_id AND language = :language
       AND instr(normalized_text, :text) > 0
+    UNION ALL
+    SELECT document.id
+    FROM search_token AS token
+    CROSS JOIN search_document AS document ON document.id = token.document_id
+    WHERE :driver_word <> '' AND token.source_release_id = :release_id
+      AND token.language = :language AND token.word = :driver_word
+      AND document.source_release_id = :release_id AND document.language = :language
+      AND instr(document.normalized_text, :text) > 0
 ), candidates(ordinal, document_id, title_rank, prefix_rank) AS (
     SELECT coalesce(owner.concept_ordinal, document.node_ordinal), document.id,
            CASE WHEN document.description_type <> 'context'

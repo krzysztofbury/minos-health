@@ -1052,6 +1052,63 @@ def test_negation_remains_a_literal_word_in_morphology_and_substring_fallback(
         connection.close()
 
 
+@pytest.mark.parametrize("index", ["auto", "portable"])
+def test_a_substring_cutting_its_end_words_is_found_through_a_middle_word(
+    search_source: DatasetManifest, index: IndexMode
+) -> None:
+    labels = (
+        "ostre zapalenie wyrostka robaczkowego",
+        "ostre zapalenie, wyrostka robaczkowego",
+        "zapalenie wyrostka",
+    )
+    source = search_source.sources[0].model_copy(
+        update={
+            "expected": search_source.sources[0].expected.model_copy(
+                update={
+                    "nodes": len(labels),
+                    "relations": 0,
+                    "concepts": len(labels),
+                    "descriptions": len(labels),
+                }
+            )
+        }
+    )
+    events: list[SourceHeader | ReferenceNode | ReferenceRelation] = [
+        SourceHeader((), ())
+    ]
+    for ordinal, label in enumerate(labels, 1):
+        events.append(
+            ReferenceNode(
+                ordinal,
+                f"Q{ordinal}",
+                label,
+                (),
+                "classification",
+                f"Q{ordinal}",
+                (ConceptDescription("pl", "preferred", label, label),),
+            )
+        )
+    connection = sqlite3.connect(":memory:", autocommit=True)
+    try:
+        _ = connection.execute("PRAGMA foreign_keys=ON")
+        _ = connection.execute("BEGIN")
+        initialize_reference(connection, search_source)
+        import_release(connection, source, events)
+        _ = finalize_reference(connection)
+        _ = connection.execute("COMMIT")
+        result = search_reference(
+            connection,
+            SearchRequest(
+                "icd10-pl", prepare_query("stre zapalenie wyrostka robacz"), index=index
+            ),
+        )
+        assert [hit.code for hit in result.hits if hit.match_type == "substring"] == [
+            "Q1"
+        ]
+    finally:
+        connection.close()
+
+
 def test_titles_rank_before_inclusion_terms_then_source_order(
     tmp_path: Path,
 ) -> None:
