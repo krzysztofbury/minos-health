@@ -133,6 +133,10 @@ jobs:
           # Public SSH keeps no listen override; a tailnet host listens on loopback only (#227).
           if grep -q ListenAddress "${RUNNER_TEMP}/sshd-public.conf"; then exit 1; fi
           test "$(grep -c '^ListenAddress' "${RUNNER_TEMP}/sshd-tailnet.conf")" = 2
+          # Both exposures accept only post-quantum hybrid key exchange (#397).
+          for exposure in public tailnet; do
+            test "$(grep '^KexAlgorithms' "${RUNNER_TEMP}/sshd-${exposure}.conf")" = 'KexAlgorithms -curve25519-sha256*,ecdh-sha2-*,diffie-hellman-*'
+          done
           uvx --from ansible-core==2.21.4 ansible localhost \
             --inventory localhost, --connection local \
             --module-name ansible.builtin.template \
