@@ -778,6 +778,37 @@ than in a new schema: no migration or rebuild of released bundles, at about
 52 MiB and 3 s more start time per API process, which the API load check must
 confirm before a release.
 
+The owner's rule for the second round (2026-12-11): generic and deterministic,
+no per-procedure fixes, no embeddings or models. Within it:
+
+- **A pinned word-formation table and glossary, marked proposed.** A word no
+  index knows is split into medical prefixes, stems and a final, and
+  abbreviations, eponyms, Latin terms and procedure-word equivalents are
+  widened to Polish words. Entries map terms to words, never to codes or
+  groups. A coding agent proposed every entry and none is clinically
+  reviewed; each entry and each file carries its status, and every answer that
+  uses one reports it in `spelling` with `source` and `review_status`, so a
+  reviewer the owner names can promote entries without changing the engine.
+- **Corrections only for unknown words.** A word known to any index, Morfeusz
+  or the tables is never corrected; a tie between unrelated words and a change
+  of final (`-ektomia` to `-stomia`) are not corrected either. This keeps a
+  valid word from turning into the opposite procedure.
+- **Non-hospital names by operative chapter.** Groups are withheld
+  (`likely_non_hospital`) when the best procedure is non-operative by the
+  ICD-9 PL chapter boundary (87 and above, lettered codes) and on no
+  defining list. The earlier "defining list" signal alone also withheld
+  groups from operative names (7 such misses in round 1, 3 now).
+- **Contradicting results last.** A result with the opposite "with"/"without"
+  qualifier, other numbers, or the sibling wording of a numbered synonym the
+  query used ranks below every other result.
+- **Strict stages share the request budget.** The every-word stages take a
+  bounded share of the 2,000,000 operations and yield no rows when it runs
+  out, so 16 common words answer through name ranking instead of failing.
+- **A gate in the manual search acceptance job**, with floors measured on the
+  bundle that job composes, rounded down.
+- **Diagnosis names through ICD-10 lists were tried and reverted**: no gain on
+  the development half.
+
 ### Ingestion Model
 
 Watchers-first. A dedicated watcher container on Mikr.us uses APScheduler and a

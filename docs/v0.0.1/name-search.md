@@ -2,10 +2,12 @@
 
 A free-text name, such as a price-list entry, answers with ranked procedures,
 each with the JGP groups its attachment 9 lists name, and with ranked groups
-carrying their catalog base points on the service date. One module serves the
+carrying their catalog base points on the service date. One engine serves the
 ICD-10, ICD-9 and ICD-11 dictionary search and the JGP search:
-`src/minos/store/word_index.py` ranks names by words and
-`src/minos/store/name_search.py` turns ranked names into groups. Both are
+`src/minos/store/word_index.py` ranks names by words,
+`src/minos/store/name_vocabulary.py` reads the pinned word tables,
+`src/minos/store/name_dictionary.py` builds the per-release dictionaries and
+`src/minos/store/name_search.py` turns ranked names into groups. All of it is
 deterministic. There is no model, embedding, network call or per-procedure rule.
 
 ## What A Query Reaches
@@ -14,14 +16,63 @@ The strict stages of [offline search](offline-search.md) and of the
 [JGP home search](jgp-home-search.md) run first and keep their order: exact
 code, exact description, every-word prefix, morphology and folded matches.
 Name ranking then fills the rest of the page with names that match some of the
-words, fuller matches first. Each query word reaches a source word when they
-are equal, share a pinned Morfeusz2/SGJP lemma, differ only in Polish
-diacritics the user did not type, or share a long common beginning; a word of
-five or more letters also reaches a longer word containing it
-("kolonoskopia" finds "Fiberokolonoskopia"). A word that reaches nothing in
-any of those ways and is one edit away (two from eight letters) from a source
-word is corrected, and the answer says so: `spelling` holds the query as
-searched and each `typed`/`used` pair, the "showing results for" notice.
+words, fuller matches first. Each query word is one slot, reached when a source
+word is equal, shares a pinned Morfeusz2/SGJP lemma, differs only in Polish
+diacritics the user did not type, or shares a long common beginning (also a
+shorter source word the typed word begins with, as a genitive plural drops its
+ending); a word of five or more letters also reaches a longer word containing
+it ("kolonoskopia" finds "Fiberokolonoskopia").
+
+### Word Formation And Glossary
+
+Two pinned tables in `src/minos/store/data/` widen a slot to the Polish words a
+typed term stands for. An entry maps a term to words, never to a code or a
+group; ranking stays with the engine.
+
+- `search-word-formation-v1.json`: about 280 prefixes, stems and finals of
+  medical word formation (`cholecyst` to `pęcherzyk żółciowy`, `ektomia` to
+  `wycięcie usunięcie resekcja`). A word no index or dictionary knows is split into
+  prefix, stems and one final ("cholecystektomia" searches "pęcherzyk
+  żółciowy" and "wycięcie usunięcie resekcja"). Words under six letters are not split.
+- `search-glossary-v1.json`: abbreviations, eponyms, Latin terms and Polish
+  equivalents of procedure words (`usg`, `tk`, `ercp`, `hallux`, `usunięcie` to
+  `wycięcie resekcja ekstrakcja`), up to three words a term, matched folded
+  and by lemma.
+
+A term an index already spells is searched as typed and widened in place; an
+expansion weighs 0.9 of a typed word. Both files are pinned by SHA-256 in
+`name_vocabulary.py`; a changed file fails closed until the pin moves with it.
+
+**Review status.** Each file has a `review_status` and `proposed_by` header,
+and every entry has its own `status`. All entries are `proposed`: written by
+a coding agent from general medical word formation for #403 and not clinically
+reviewed. The status travels with each use: an expansion is reported in
+`spelling.corrections` with `source` (`word_formation` or `glossary`) and
+`review_status` (`proposed` or `reviewed`). A reviewer changes an entry's
+`status` to `reviewed` (and the header once all are) and moves the pin; who
+reviews is the owner's decision.
+
+### Spelling Correction
+
+A word is corrected only when nothing else reaches it: no index, dictionary,
+Morfeusz analysis, word-formation split or glossary term knows it. It is then
+searched as the nearest source word, one edit away below eight letters and two
+from eight, and only when:
+
+- one word is nearest, or every nearest word is a form of one word (a common
+  beginning to within two letters);
+- the correction keeps the word's final class (`-ektomia` is never corrected
+  to `-stomia` or `-tomia`).
+
+Every correction and expansion is reported. `spelling` holds `query` (the
+query as searched, a kept typed word shown as "typed (used)") and
+`corrections`, each with `typed`, `used`, `source` (`spelling`,
+`word_formation`, `glossary`), `review_status` (null for spelling) and
+`typed_kept`. The ICD-9, ICD-10 and catalog rankings behind a JGP answer all
+contribute, de-duplicated by typed word. MCP `search_codes` carries the same
+`spelling`, plus `groups_withheld` and `procedures` for JGP.
+
+### Qualifiers
 
 Partial matches never reverse a typed qualifier:
 
@@ -32,14 +83,20 @@ Partial matches never reverse a typed qualifier:
 - a name saying "bez" never answers a typed "z" (or the reverse), and a name
   whose numbers differ from every typed number is left out.
 
+After ranking, a result that contradicts the query is moved below every result
+that does not: a "with"/"without" qualifier the other way, numbers that differ
+from every typed number, or a sibling of a numbered synonym the query used
+("typu 2" demotes the wording behind "typu 1", read from the result's own and
+its parents' titles).
+
 A subcategory title that shares no word with its parent and whose code extends
 the parent's code is ranked together with the parent's title: E10.9 "Bez
-powikłań" is ranked as "Cukrzyca insulinozależna bez powikłań", so it no longer
-ties with every other "Bez powikłań".
+powikłań" is ranked as "Cukrzyca insulinozależna bez powikłań".
 
 Match types are labelled: `partial_tokens` (some words), `corrected_tokens`
-(a reported correction), `substring` (a word inside a longer word),
-`folded_tokens`, `morphology_tokens` and `prefix_tokens`.
+(a reported correction), `expanded_tokens` (a reported expansion),
+`substring`, `folded_tokens`, `morphology_tokens`, `prefix_tokens`, and for
+JGP groups `procedure_list` (reached through a ranked procedure's list).
 
 ## From Names To Groups
 
@@ -55,109 +112,174 @@ code listed on any list), its groups and their points. Groups come from:
 
 Groups NFZ settled more often rank before rarely settled ones (monthly
 statistics in the bundle), and groups for adults rank before groups with an
-under-18 age condition (PZ groups). Each group carries
+under-18 age condition, unless the query names children (`dziecko`, `dzieci`,
+`pediatryczny`, `noworodek`, `niemowlę`, `PZ`). Each group carries
 `hospitalization_hundredths`, `hospitalization_display` (catalog base points
 without modifiers), `under_18`, `href` and the act number.
 
-A consultation, imaging or laboratory name opens no hospital group. The rule is
-generic: groups are withheld (`groups_withheld: "procedure_opens_no_group"`)
-when the best procedure explains more than a third of the words and neither it
-nor any well-scoring full match is "defining", that is, on a list that alone
-satisfies an in-force procedural group's procedure requirement.
+**Non-hospital names.** A consultation, imaging or laboratory name likely opens
+no hospital group. Groups are withheld (`groups_withheld:
+"likely_non_hospital"`) when the best procedure explains more than a third of
+the words, is non-operative in the ICD-9 PL chapters (87 and above, and the
+lettered laboratory and service codes) and is on no list that alone satisfies an
+in-force procedural group, and no other well-scoring full match is operative or
+such a list's code. The signal is the classification's own operative chapter
+boundary and the lists' own structure, so it holds for any name.
 
-## Index And Bounds
+## Index, Budget And Bounds
 
 The word indexes, catalog name indexes, list memberships and settlement counts
 are built once from the verified bundle before readiness and kept per pool
 (`prepare`). No schema change or migration is needed. A request never builds
-one: a release's index reads the whole release, far past one query's budget.
-The CLI and the evaluators build the indexes of the searched system before
-their query budget starts.
+one. The CLI and the evaluators build the indexes of the searched system for
+each run.
+
+Every step of a request runs under the request's one query budget (2.4 s,
+2,000,000 SQLite operations), and the Python ranking loops check it every 256
+steps:
+
+- the every-word morphology stage may use at most 1,300,000 operations, and
+  each scanning stage (morphology, substring, folded) only what leaves 200,000
+  for loading the hits; a stage that runs out yields no rows, and name ranking
+  answers instead of the request failing;
+- the dictionary fill has 1.0 s of the deadline; past it the strict results
+  stand alone;
+- the JGP name evidence (procedure, diagnosis and catalog ranking) has 1.5 s;
+  past it the answer keeps the group-name results and says
+  `name_ranking: "limit_reached"` (otherwise `"complete"`).
 
 Bounds: 400,000 documents, 4,000,000 postings and 1,500,000 posting visits per
 query; 400,000 dictionary rows, 600,000 list rows and 20,000 conditions per
-build; 30 procedure candidates and 20 groups per procedure; 16 words per
-query (price-list names run to fifteen words; 256 characters still bound it).
-The query budget and deadline cover the whole ranking.
+build; 30 procedure candidates, 20 groups per procedure and 64 procedure
+options per group condition (more fails closed); 16 words per query
+(price-list names run to fifteen words; 256 characters still bound it).
 
-Measured on the production selector bundle (`bundle-6104127`, database
-`09e371a7...`) on a workstation, four-lease pool:
+### Measured Cost
 
-| | Without name indexes | With name indexes |
+Production selector bundle (`bundle-6104127`, database `09e371a7...`), one
+workstation, the API's four-lease pool:
+
+| | `main` | This change |
 | --- | --- | --- |
-| Pool start | 3.4 to 3.6 s | 6.6 to 6.7 s |
-| Process anonymous memory after start | 153 to 155 MiB | 206 MiB |
+| Pool start | 3.5 s | 6.7 to 7.1 s |
+| Anonymous memory after start | 181.5 MiB | 231.5 to 233.4 MiB (+50 to 52) |
+| Fixture names, per query | | median 7.6 ms, p95 12.4 ms, max 52 ms |
+| Cold CLI search, ICD-11 | 3.4 s | 4.9 s (dictionaries built per call) |
 
-The production API runs at 512 MiB and the load acceptance ceiling is 400 MiB of
-anonymous memory after load ([API load](../validation/api-load.md)); about
-52 MiB more must be confirmed there before a release.
+Broad queries (the 16 most common words in ICD titles), four threads, five
+requests each:
+
+| | `main`, 8 words | This change, 8 words | This change, 16 words |
+| --- | --- | --- | --- |
+| ICD-11 median, max | 40, 95 ms | 560, 1,558 ms | 832, 1,953 ms |
+| JGP median, max | 11, 16 ms | 186, 259 ms | 238, 250 ms |
+| JGP alone | 5 ms | 84 ms | 117 ms |
+| Python peak per JGP request | 0.1 MiB | 3.4 MiB | 3.9 MiB |
+| Anonymous memory after the run | 187 MiB | 311 MiB | 342 MiB |
+
+All broad requests answer. Before the stage shares, 16 broad ICD-11 words failed
+with `limit_exceeded` (as `main` already did for four or more undiacritised
+broad words). The cost is the Python ranking, which holds the interpreter lock,
+so four broad requests queue behind each other. Memory after the broad run is
+partly retained per-thread allocator arenas (291 MiB with
+`MALLOC_ARENA_MAX=1`). The production API runs at 512 MiB and the load
+acceptance ceiling is 400 MiB of anonymous memory after load
+([API load](../validation/api-load.md)); the API load check must pass with this
+change, including broad queries, before a release.
 
 ## The Gate
 
-`tests/evaluation/name-to-points-v1.json` holds 295 price-list names with the
-expected ICD-9 codes and JGP groups, a confidence and a note. Even positions are the development half, odd positions held out.
+`tests/evaluation/name-to-points-v1.json` holds 295 procedure names from public
+private-hospital price lists with the ICD-9 codes and JGP groups a billing
+clerk would expect, a confidence and a note. Even positions are the
+development half, odd positions held out; the held-out half is reported only
+at the end of each change.
 
 ```sh
 uv run python -m scripts.evaluate_name_search --bundle PATH [--output REPORT] [--gate]
 ```
 
 The report names cases by position, never by text: group first/top 3/top 5 for
-high and medium confidence names and for high only, per half and overall, how
-many consultation, imaging and lab names return groups, misses by category and
-per-query time. `--gate` exits 1 below the floors in the script (top 5 0.77,
-first 0.56, at most 9 non-hospital names with groups), set from the result
-below rounded down.
+high and medium confidence names and for high only, per half and overall,
+procedure top 5, how many consultation, imaging and lab names return groups,
+misses by category and per-query time. `--gate` exits 1 below the floors in
+the script: overall top 5 0.83, first 0.53, held-out top 5 0.78, at most 6
+non-hospital names with groups. The floors are the result on the bundle the CI
+job composes, rounded down.
 
-Result on 2026-12-11 (high and medium, overall n=213):
+Results on 2026-12-11, high and medium confidence (n=213: 104 development, 109
+held out):
 
-| | First | Top 3 | Top 5 |
+| Bundle | Half | First | Top 3 | Top 5 |
+| --- | --- | --- | --- | --- |
+| Production selector | Overall | 130 (61.0%) | 170 (79.8%) | 184 (86.4%) |
+| | Development | 68 (65.4%) | 87 (83.7%) | 95 (91.3%) |
+| | Held out | 62 (56.9%) | 83 (76.1%) | 89 (81.7%) |
+| | High only (n=89) | 61 (68.5%) | 74 (83.1%) | 80 (89.9%) |
+| CI composed | Overall | 114 (53.5%) | 159 (74.6%) | 177 (83.1%) |
+| | Development | 61 | 78 | 91 |
+| | Held out | 53 | 81 | 86 |
+
+Procedure top 5 (production): 135 of 254 expected codes. Consultation, imaging
+and lab names that still return groups: 6 of 24 (held-out half alone: 4 of
+12). Misses (production, top 5): the right procedure is not among the
+candidates (23), groups withheld as non-hospital (3), the right group ranked
+below five (3). The CI bundle has no settlement statistics, no ICD-11 and older
+ICD-10 releases, so it ranks lower.
+
+Per change, production bundle, first and top 5:
+
+| Change | Development | Held out | Non-hospital with groups |
 | --- | --- | --- | --- |
-| Overall | 121 (56.8%) | 154 (72.3%) | 167 (78.4%) |
-| Development half (n=104) | 60 (57.7%) | 78 (75.0%) | 85 (81.7%) |
-| Held-out half (n=109) | 61 (56.0%) | 76 (69.7%) | 82 (75.2%) |
-| High only (n=89) | 52 (58.4%) | 65 (73.0%) | 71 (79.8%) |
+| Round 1 | 60, 85 | 61, 82 | 9 |
+| Operative-chapter non-hospital signal | 60, 86 | 62, 84 | 9 |
+| Word-formation table and glossary | 63, 93 | 62, 87 | 6 |
+| Correction guards, procedure-word equivalents | 68, 95 | 61, 89 | 6 |
+| Diagnosis names through ICD-10 lists (reverted) | 68, 95 at best | | |
+| Final, with safety demotion and stage shares | 68, 95 | 62, 89 | 6 |
 
-The prototype reached 50% first and 71% top 5; the issue's bar is 95%. Misses:
-the right procedure is not among the candidates (35, mostly colloquial, Latin
-or English names and abbreviations the dictionaries do not hold), the groups
-were withheld as non-hospital (7), the right group ranked below five (3), the
-right procedure ranked below five (1). Nine of 24 consultation, imaging and lab
-names still return groups. Median query 6 ms, p95 10 ms, maximum 14 ms.
+The remaining development misses are names the engine cannot reach from their
+words: a diagnosis given as the procedure name (2), a procedure named by a
+wording the source does not use (6: a derivational form, a lay or symptom word,
+a technique name for a different source wording), and one whose groups rank
+6th to 10th. Reaching them needs knowledge of what a clinician means, not
+word matching; the deterministic route's ceiling on these names is about 88 to
+90% top 5, below the issue's 95% bar.
 
 ### Effect On The Existing Search Sets
 
-Same bundle, `main` at `6104127` against this change, both engines alike:
+Same bundle, `main` at `6104127` against this change:
 
-- Search gold set (44 cases): top 1 from 37 to 38, top 5 from 42 to 43, no
-  baseline regressions.
-- JGP gold set: 11 of 12 still pass; the known `endoproteza` gap remains.
+- Search gold set (44 cases), auto and portable engines: top 1 from 37 to 38,
+  top 5 from 42 to 43, no baseline regressions.
+- JGP gold set: 12 of 12 pass (`JG11` stays a known gap).
 - Search budget check: no term over the margin.
-- Safety probes (observation only): `main` returned no contradictory code
-  because qualified queries with no full match returned nothing. Partial
-  matches now list siblings that differ in a qualifier after the right code:
-  S01, S02 at rank 5; S05, S08 at rank 2; S06 at rank 3; S09 (the appendix
-  ambiguity) at ranks 4, 5 and 8. For S03 the right code ranks 4, after a
-  contradicting sibling at rank 3; for S04 it ranks 2, with one at rank 3. Both
-  name diabetes by type, while the source names E10 and E11 by insulin
-  dependence, which the query does not use. The typo probe S14 now answers its code first
-  with the correction reported. Every such result is labelled `partial_tokens`.
+- Safety probes: the right code ranks first in S01, S02, S05 to S09 and S14,
+  third in S03 and second in S04, and every contradicting code in S03 and S04
+  ranks below every other result (20th and 19th). Partial matches still list
+  some siblings that differ in a word the engine cannot read as a qualifier
+  after the right code: S01, S02 at rank 5; S05, S08 at rank 2; S06 at rank 3;
+  S09 at ranks 4, 5 and 8. The typo probe S14 answers its code first with the
+  correction reported.
 
-### How CI Gets A Bundle
+### How CI Runs It
 
-Ordinary PR CI has no licensed bundle and stays as it is. The manual
-"Evaluate pinned offline search" job (`.github/workflows/search-acceptance.yml`)
-is the model: it composes the pinned manifest, fetches the pinned sources into
-`$RUNNER_TEMP`, builds the bundle, runs the evaluators, uploads only query-free
-reports and deletes the inputs. The gate would be one more step there:
+Ordinary PR CI has no licensed bundle. The manual "Evaluate pinned offline
+search" job (`.github/workflows/search-acceptance.yml`) composes the pinned
+manifest, fetches the pinned sources into `$RUNNER_TEMP`, builds the bundle,
+runs the evaluators including this gate, uploads only query-free reports and
+deletes the inputs. `tests/evaluation/name-to-points-v1.json` is part of its
+fixture identity record. The composed manifest has the conditions and
+attachment 9 lists but not the settlement statistics or ICD-11, so the floors
+were measured on that composition (built locally from the same pinned archive).
 
-```sh
-uv run python -m scripts.evaluate_name_search \
-  --bundle "$RUNNER_TEMP/search-bundle" --gate \
-  --output "$RUNNER_TEMP/search-reports/name-to-points.json" || status=1
-```
+## Known Limits
 
-with `tests/evaluation/name-to-points-v1.json` added to the fixture identity
-record. The floors were measured on the production selector
-(`reference-conditions-public-validation.json`, with settlement statistics);
-the composed manifest of that job must be checked to carry the same releases
-and statistics, or the floors re-measured on it, before the step gates.
+- Words under four letters never match alone; negation reaches only the next
+  word; the preposition "z" is read as "with" even where it means "from".
+- The CLI builds its dictionaries on every call (about 1.4 s for ICD-11); there
+  is no on-disk cache. The per-pool cache holds 64 entries, about two per
+  release, so a bundle of more than about 30 releases would rebuild inside
+  requests.
+- A broad query costs far more than on `main` (above); the API load check
+  decides whether it is acceptable.

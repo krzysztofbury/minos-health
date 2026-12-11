@@ -110,7 +110,8 @@ The literal query remains available for exact matching.
 
 Morfeusz2 1.99.15 with embedded SGJP `pl.sgjp.sgjp-2026.06.01` (BSD-2-Clause)
 owns Polish inflection analysis. There is no maintained medical inflection map,
-per-classification analyzer or spelling dictionary. Literal source words remain
+per-classification analyzer or spelling dictionary. Name ranking alone reads the
+pinned word-formation table and glossary of [name search](name-search.md). Literal source words remain
 separate from the indexed lemma relation, so literal matches always precede
 morphological matches. Each distinct token keeps its literal form and all
 accepted single-word lemma alternatives, rather than selecting one meaning.
@@ -137,7 +138,10 @@ Up to three suggestions are returned, ordered by distance and lexical value.
 They do not execute a replacement query or appear as authoritative results.
 Since #403 (owner decision 2026-12-11) name ranking searches a misspelt word
 as its nearest source word when nothing else reaches it, labels those results
-`corrected_tokens` and always reports the correction in `spelling`.
+`corrected_tokens` and always reports the correction in `spelling`. A word any
+index, Morfeusz, the word-formation table or the glossary knows is never
+corrected, nor is a word with two unrelated nearest words, nor one whose
+correction changes its final (`-ektomia` to `-stomia`).
 
 ## Bounds And Exit Codes
 
@@ -192,7 +196,8 @@ Search success and no-results each write one UTF-8 JSON object to stdout:
   null, `source_code`, `label`, `kind`, `match_type` strings. Kinds are
   `classification`, `range`, `modifier`, `text`, `container`; match types are
   `exact_code`, `exact_description`, `prefix_tokens`, `morphology_tokens`, `substring`,
-  `partial_tokens`, `corrected_tokens` (and `folded_tokens`, `synonym_tokens`).
+  `partial_tokens`, `corrected_tokens`, `expanded_tokens` (and `folded_tokens`,
+  `synonym_tokens`).
 - Each result's `source_attributes` is an object of exact source attribute names
   to source strings, empty when absent. CZS ICD-9 entries expose `status` (`A` or
   `N`) and supplied `data_od`/`data_do` bounds, plus source annotations. Text
@@ -208,7 +213,9 @@ Search success and no-results each write one UTF-8 JSON object to stdout:
   `parent`, `child` integers and `type: "contains"`.
 - `suggestions`: array of `query`, `replacement` strings and `distance` integer.
 - `spelling`: null, or `query` (the query as searched) and `corrections`, an
-  array of `typed` and `used` strings, when a correction produced a result.
+  array of `typed` and `used` strings, `source` (`spelling`, `word_formation`
+  or `glossary`), `review_status` (null, `proposed` or `reviewed`) and
+  `typed_kept` boolean, when a correction or expansion produced a result.
 - `provenance`: `publisher`, `source_version`, `source_sha256`, `license`
   strings and `notices` array of strings. `disclaimer`: reference-only string.
 

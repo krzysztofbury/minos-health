@@ -22,13 +22,20 @@ signed-release and deployment-acceptance gates remain #41/#27.
   Typed negation, "with"/"without" and numbers are never reversed. JGP search
   reaches groups through the procedures and diagnoses on attachment 9 lists,
   orders adult groups before under-18 ones and commonly settled groups first,
-  withholds hospital groups for consultation, imaging and laboratory names, and
-  returns each group's catalog base points and the matching procedures; the MCP
-  `search_codes` JGP hits carry the base points. Queries accept 16 words.
+  withholds hospital groups for likely non-hospital names (non-operative ICD-9
+  chapters on no defining list), and returns each group's catalog base points
+  and the matching procedures; the MCP `search_codes` JGP hits carry the base
+  points, `spelling`, `groups_withheld` and the procedures. Compounds,
+  abbreviations and eponyms are widened to Polish words through a pinned
+  word-formation table and glossary (all entries proposed, not clinically
+  reviewed), each use reported with its review status. Results contradicting a
+  typed qualifier rank last. Queries accept 16 words; the strict stages share
+  the request's operation budget so broad queries answer instead of failing.
   `scripts/evaluate_name_search.py` scores 295 price-list names
-  (`tests/evaluation/name-to-points-v1.json`) without printing them and has a
-  `--gate` mode. The indexes are built before readiness: about 52 MiB and 3 s
-  more per API process. See `docs/v0.0.1/name-search.md`.
+  (`tests/evaluation/name-to-points-v1.json`) without printing them and gates
+  the manual search acceptance job. The indexes are built before readiness:
+  about 52 MiB and 3.5 s more per API process. See
+  `docs/v0.0.1/name-search.md`.
 - Adopted Architecture Profile: Tier 1 in `AGENTS.md` and added a deterministic
   AST import-boundary test (`tests/test_architecture_boundaries.py`) enforcing
   dependency direction for `minos.domain`, `minos.store`, and `minos.grouper`

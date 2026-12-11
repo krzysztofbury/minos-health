@@ -313,9 +313,11 @@ Lexical results are authoritative source matches and use this precedence:
 4. Explicitly labelled Polish morphological token match using pinned Morfeusz2
    and SGJP, with literal keys retained and ambiguous alternatives disclosed.
 5. A bounded normalized substring fallback when the indexed stages are empty.
-6. Names matching only some words, a word inside a longer word, or a reported
-   spelling correction, fuller matches first and each labelled; typed
-   qualifiers, negation and numbers are never reversed (#403).
+6. Names matching only some words, a word inside a longer word, a reported
+   spelling correction or a reported expansion of a compound, abbreviation or
+   eponym into Polish words, fuller matches first and each labelled; typed
+   qualifiers, negation and numbers are never reversed, and a result that
+   contradicts one ranks below every result that does not (#403).
 
 For JGP, groups also follow from the procedures and diagnoses whose attachment
 9 lists name them, ordered adult before under-18 and by NFZ settlement counts,
@@ -324,6 +326,9 @@ each with its catalog base points on the service date. See
 
 Numbers, code tokens and short grammatical operators remain literal in every
 stage. No classification-specific inflection or spelling dictionary is maintained.
+The one hand-written vocabulary is the pinned word-formation table and glossary
+of #403: they map terms to Polish words, never to codes or groups, and every
+answer that uses an entry reports it with the entry's review status.
 The `/zrodla` catalog searches bounded metadata locally, not medical codes or the
 contents of linked files. Its separately pinned browser search engine does not
 claim morphological parity with the reference CLI.
