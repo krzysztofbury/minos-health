@@ -42,6 +42,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The Ansible README records that Tailnet Lock is enabled and where its
+  disablement secrets are: with the tailnet's login item in 1Password, not in the
+  project vault, because one lock covers the whole tailnet, plus one extra secret
+  sent to Tailscale support. The one-time enabling steps now read as history
+  (#400).
 - Pinned Debian Bookworm `util-linux` (`2.38.1-5+deb12u4`, `bsdutils`
   `1:2.38.1-5+deb12u4`, CVE-2026-53613) and `glibc` (`libc-bin`/`libc6`
   `2.36-9+deb12u15`, CVE-2026-136270) security updates in
