@@ -789,6 +789,10 @@ no per-procedure fixes, no embeddings or models. Within it:
   reviewed; each entry and each file carries its status, and every answer that
   uses one reports it in `spelling` with `source` and `review_status`, so a
   reviewer the owner names can promote entries without changing the engine.
+  Forms under four letters, and abbreviations that are also ordinary words
+  or other medical abbreviations, are left out. The tables were written with
+  the whole name fixture visible, so its held-out half does not measure them
+  independently.
 - **Corrections only for unknown words.** A word known to any index, Morfeusz
   or the tables is never corrected; a tie between unrelated words and a change
   of final (`-ektomia` to `-stomia`) are not corrected either. This keeps a

@@ -29,15 +29,21 @@ Two pinned tables in `src/minos/store/data/` widen a slot to the Polish words a
 typed term stands for. An entry maps a term to words, never to a code or a
 group; ranking stays with the engine.
 
-- `search-word-formation-v1.json`: about 280 prefixes, stems and finals of
+- `search-word-formation-v1.json`: 262 prefixes, stems and finals of
   medical word formation (`cholecyst` to `pęcherzyk żółciowy`, `ektomia` to
   `wycięcie usunięcie resekcja`). A word no index or dictionary knows is split into
   prefix, stems and one final ("cholecystektomia" searches "pęcherzyk
   żółciowy" and "wycięcie usunięcie resekcja"). Words under six letters are not split.
-- `search-glossary-v1.json`: abbreviations, eponyms, Latin terms and Polish
+  No form is shorter than four letters: shorter forms ("ot", "mi", "ten")
+  read as pieces of ordinary words.
+- `search-glossary-v1.json`: 141 abbreviations, eponyms, Latin terms and Polish
   equivalents of procedure words (`usg`, `tk`, `ercp`, `hallux`, `usunięcie` to
   `wycięcie resekcja ekstrakcja`), up to three words a term, matched folded
-  and by lemma.
+  and by lemma. An abbreviation or eponym is left out when the same letters
+  are also an ordinary Polish or English word with a non-medical meaning
+  (`echo`, `port`, `tips`, `scarf`) or another established medical
+  abbreviation (`icd` is also the classification, `mr` also mitral
+  regurgitation, `pta` also tone audiometry).
 
 A term an index already spells is searched as typed and widened in place; an
 expansion weighs 0.9 of a typed word. Both files are pinned by SHA-256 in
@@ -51,6 +57,12 @@ reviewed. The status travels with each use: an expansion is reported in
 `review_status` (`proposed` or `reviewed`). A reviewer changes an entry's
 `status` to `reviewed` (and the header once all are) and moves the pin; who
 reviews is the owner's decision.
+
+The tables were written with the whole name fixture visible. The reviewer
+counted 100 of the first 283 forms and 61 of the first 165 terms in fixture
+names; of the current tables, 59 of 262 forms and 31 of 141 terms occur
+(folded) in a fixture name. The held-out half is therefore not independent
+evidence for the vocabulary change.
 
 ### Spelling Correction
 
@@ -68,8 +80,10 @@ Every correction and expansion is reported. `spelling` holds `query` (the
 query as searched, a kept typed word shown as "typed (used)") and
 `corrections`, each with `typed`, `used`, `source` (`spelling`,
 `word_formation`, `glossary`), `review_status` (null for spelling) and
-`typed_kept`. The ICD-9, ICD-10 and catalog rankings behind a JGP answer all
-contribute, de-duplicated by typed word. MCP `search_codes` carries the same
+`typed_kept`; an expansion lists every word it searched. The ICD-9, ICD-10
+and catalog rankings behind a JGP answer all contribute, one item per typed
+and used pair: when two dictionaries correct a typo to different words, both
+are listed and the query shows them as "used / other". MCP `search_codes` carries the same
 `spelling`, plus `groups_withheld` and `procedures` for JGP.
 
 ### Qualifiers
@@ -203,7 +217,7 @@ The report names cases by position, never by text: group first/top 3/top 5 for
 high and medium confidence names and for high only, per half and overall,
 procedure top 5, how many consultation, imaging and lab names return groups,
 misses by category and per-query time. `--gate` exits 1 below the floors in
-the script: overall top 5 0.83, first 0.53, held-out top 5 0.78, at most 6
+the script: overall top 5 0.82, first 0.53, held-out top 5 0.78, at most 6
 non-hospital names with groups. The floors are the result on the bundle the CI
 job composes, rounded down.
 
@@ -212,19 +226,19 @@ held out):
 
 | Bundle | Half | First | Top 3 | Top 5 |
 | --- | --- | --- | --- | --- |
-| Production selector | Overall | 130 (61.0%) | 170 (79.8%) | 184 (86.4%) |
-| | Development | 68 (65.4%) | 87 (83.7%) | 95 (91.3%) |
+| Production selector | Overall | 129 (60.6%) | 169 (79.3%) | 183 (85.9%) |
+| | Development | 67 (64.4%) | 86 (82.7%) | 94 (90.4%) |
 | | Held out | 62 (56.9%) | 83 (76.1%) | 89 (81.7%) |
-| | High only (n=89) | 61 (68.5%) | 74 (83.1%) | 80 (89.9%) |
-| CI composed | Overall | 114 (53.5%) | 159 (74.6%) | 177 (83.1%) |
-| | Development | 61 | 78 | 91 |
+| | High only (n=89) | 60 (67.4%) | 73 (82.0%) | 79 (88.8%) |
+| CI composed | Overall | 113 (53.1%) | 158 (74.2%) | 176 (82.6%) |
+| | Development | 60 | 77 | 90 |
 | | Held out | 53 | 81 | 86 |
 
-Procedure top 5 (production): 135 of 254 expected codes. Consultation, imaging
+Procedure top 5 (production): 132 of 254 expected codes. Consultation, imaging
 and lab names that still return groups: 6 of 24 (held-out half alone: 4 of
 12). Misses (production, top 5): the right procedure is not among the
-candidates (23), groups withheld as non-hospital (3), the right group ranked
-below five (3). The CI bundle has no settlement statistics, no ICD-11 and older
+candidates (24), groups withheld as non-hospital (3), the right group ranked
+below five (2), the right procedure ranked below five (1). The CI bundle has no settlement statistics, no ICD-11 and older
 ICD-10 releases, so it ranks lower.
 
 Per change, production bundle, first and top 5:
@@ -236,13 +250,22 @@ Per change, production bundle, first and top 5:
 | Word-formation table and glossary | 63, 93 | 62, 87 | 6 |
 | Correction guards, procedure-word equivalents | 68, 95 | 61, 89 | 6 |
 | Diagnosis names through ICD-10 lists (reverted) | 68, 95 at best | | |
-| Final, with safety demotion and stage shares | 68, 95 | 62, 89 | 6 |
+| Safety demotion and stage shares | 68, 95 | 62, 89 | 6 |
+| Ambiguous abbreviations and short forms left out | 67, 94 | 62, 89 | 6 |
+| Anaesthesia words never judge non-hospital (rejected) | 67, 94 | 62, 90 | 7 |
+
+Leaving out ambiguous abbreviations and short forms costs one development
+name, a compound whose only stem was a three-letter form. Judging the
+non-hospital rule without anaesthesia words (`znieczulenie`, `narkoza`,
+`sedacja`) gained one held-out name but let one more consultation, imaging or
+lab name return groups and gained nothing on the development half, where no
+name is wrongly withheld, so it was not kept.
 
 The remaining development misses are names the engine cannot reach from their
 words: a diagnosis given as the procedure name (2), a procedure named by a
 wording the source does not use (6: a derivational form, a lay or symptom word,
-a technique name for a different source wording), and one whose groups rank
-6th to 10th. Reaching them needs knowledge of what a clinician means, not
+a technique name for a different source wording), a compound whose stem the
+tables no longer hold (1), and one whose groups rank 6th to 10th. Reaching them needs knowledge of what a clinician means, not
 word matching; the deterministic route's ceiling on these names is about 88 to
 90% top 5, below the issue's 95% bar.
 
