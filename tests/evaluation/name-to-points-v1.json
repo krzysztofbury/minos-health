@@ -1,0 +1,4615 @@
+{
+ "version": 1,
+ "description": "Procedure names from public private-hospital price lists, labelled with the ICD-9 PL codes and JGP groups a billing clerk would expect.",
+ "review_status": "labelled by an automated review against the pinned catalog and attachment 9 lists; not practitioner validated",
+ "service_date": "2026-12-11",
+ "split": "Cases at even positions (0-based) are the development half used to choose weights; odd positions are the held-out half.",
+ "non_hospital_specialties": [
+  "consultation",
+  "imaging",
+  "lab"
+ ],
+ "cases": [
+  {
+   "name": "Operacja klasyczna przepukliny z wszczepem syntetycznym (pachwinowa, pępkowa, udowa) \u2013 planowa",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.03",
+    "53.04",
+    "53.05",
+    "53.41",
+    "53.21"
+   ],
+   "jgp": [
+    "F72"
+   ],
+   "jgp_child": [
+    "PZF09"
+   ],
+   "confidence": "medium",
+   "note": "One name covers three hernia sites, all with mesh."
+  },
+  {
+   "name": "Operacja przepukliny w kresie białej",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.591",
+    "53.69"
+   ],
+   "jgp": [
+    "F72",
+    "F73"
+   ],
+   "jgp_child": [
+    "PZF09",
+    "PZF10"
+   ],
+   "confidence": "medium",
+   "note": "Linea alba hernia; mesh not stated, so both the plain and the graft code are accepted."
+  },
+  {
+   "name": "Operacja klasyczna przepukliny nawrotowej z wszczepem syntetycznym",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.03",
+    "53.04",
+    "53.05"
+   ],
+   "jgp": [
+    "F72"
+   ],
+   "jgp_child": [
+    "PZF09"
+   ],
+   "confidence": "medium",
+   "note": "ICD-9 PL has no code for recurrence; site not stated, inguinal assumed."
+  },
+  {
+   "name": "Operacja przepukliny pooperacyjnej",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.594",
+    "53.51",
+    "53.61",
+    "53.69"
+   ],
+   "jgp": [
+    "F72",
+    "F73"
+   ],
+   "jgp_child": [
+    "PZF09",
+    "PZF10"
+   ],
+   "confidence": "medium",
+   "note": "Incisional hernia; mesh not stated."
+  },
+  {
+   "name": "Operacja pęcherzyka żółciowego metodą laparoskopową",
+   "specialty": "general surgery",
+   "icd9": [
+    "51.231"
+   ],
+   "jgp": [
+    "G25E",
+    "G25F"
+   ],
+   "jgp_child": [
+    "PZG01"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Operacja wyrostka robaczkowego",
+   "specialty": "general surgery",
+   "icd9": [
+    "47.01",
+    "47.09"
+   ],
+   "jgp": [
+    "F82",
+    "F83"
+   ],
+   "jgp_child": [
+    "PZF11"
+   ],
+   "confidence": "medium",
+   "note": "Open or laparoscopic not stated."
+  },
+  {
+   "name": "Wycięcie torbieli włosowatej",
+   "specialty": "general surgery",
+   "icd9": [
+    "86.21"
+   ],
+   "jgp": [
+    "F93",
+    "H84"
+   ],
+   "jgp_child": [
+    "PZF12",
+    "PZH13"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Częściowe usunięcie tarczycy",
+   "specialty": "general surgery",
+   "icd9": [
+    "06.399",
+    "06.391",
+    "06.21",
+    "06.22"
+   ],
+   "jgp": [
+    "K01",
+    "K02",
+    "K03"
+   ],
+   "jgp_child": [
+    "PZK02"
+   ],
+   "confidence": "medium",
+   "note": "Extent not stated: partial resection or lobectomy."
+  },
+  {
+   "name": "Całkowite usunięcie tarczycy",
+   "specialty": "general surgery",
+   "icd9": [
+    "06.4"
+   ],
+   "jgp": [
+    "K01",
+    "K02",
+    "K03"
+   ],
+   "jgp_child": [
+    "PZK02"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Usunięcie guzka sutka (obszaru zwłóknienia) \u2013 kwadrantektomia w znieczuleniu ogólnym",
+   "specialty": "general surgery",
+   "icd9": [
+    "85.22"
+   ],
+   "jgp": [
+    "J03A",
+    "J03B",
+    "J03CJ"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Operacja przepukliny pachwinowej jednostronnej metodą klasyczną",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.01",
+    "53.02",
+    "53.03",
+    "53.04",
+    "53.05"
+   ],
+   "jgp": [
+    "F72",
+    "F73"
+   ],
+   "jgp_child": [
+    "PZF09",
+    "PZF10"
+   ],
+   "confidence": "medium",
+   "note": "Mesh not stated: F73 without, F72 with."
+  },
+  {
+   "name": "Operacja przepukliny pachwinowej obustronnej metodą laparoskopową",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.14",
+    "53.15",
+    "53.16",
+    "53.17"
+   ],
+   "jgp": [
+    "F72"
+   ],
+   "jgp_child": [
+    "PZF09"
+   ],
+   "confidence": "medium",
+   "note": "Laparoscopic repair always uses mesh; ICD-9 PL has no laparoscopic hernia code."
+  },
+  {
+   "name": "Operacja przepukliny rozworu przełykowego przepony",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.7",
+    "44.661",
+    "44.671",
+    "44.672"
+   ],
+   "jgp": [
+    "D03",
+    "F11F",
+    "F12",
+    "F62",
+    "F73"
+   ],
+   "jgp_child": [
+    "PZD02",
+    "PZF10"
+   ],
+   "confidence": "medium",
+   "note": "Hiatal hernia repair is coded either as diaphragmatic hernia or as fundoplication."
+  },
+  {
+   "name": "Cholecystectomia laparoskopowa \u2013 kamica pęcherzyka żółciowego",
+   "specialty": "general surgery",
+   "icd9": [
+    "51.231"
+   ],
+   "jgp": [
+    "G25E",
+    "G25F"
+   ],
+   "jgp_child": [
+    "PZG01"
+   ],
+   "confidence": "high",
+   "note": "Latin spelling."
+  },
+  {
+   "name": "Przepuklina pachwinowa lub pępkowa (bez siatki/z siatką) w znieczuleniu podpajęczynówkowym lub ogólnym",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.01",
+    "53.02",
+    "53.03",
+    "53.04",
+    "53.05",
+    "53.41",
+    "53.49"
+   ],
+   "jgp": [
+    "F72",
+    "F73"
+   ],
+   "jgp_child": [
+    "PZF09",
+    "PZF10"
+   ],
+   "confidence": "medium",
+   "note": "Two sites and both mesh variants in one line."
+  },
+  {
+   "name": "Laparoskopowa operacja przepukliny pachwinowej metodą TAPP (jednostronna)",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.03",
+    "53.04",
+    "53.05"
+   ],
+   "jgp": [
+    "F72"
+   ],
+   "jgp_child": [
+    "PZF09"
+   ],
+   "confidence": "medium",
+   "note": "TAPP abbreviation; mesh implied."
+  },
+  {
+   "name": "Endoskopowe założenie balonu żołądkowego - 6-miesięcznego",
+   "specialty": "general surgery",
+   "icd9": [
+    "44.93"
+   ],
+   "jgp": [
+    "F06"
+   ],
+   "jgp_child": [
+    "PZF06"
+   ],
+   "confidence": "high",
+   "note": "Bariatric."
+  },
+  {
+   "name": "Endoskopowe usunięcie balonu żołądkowego",
+   "specialty": "general surgery",
+   "icd9": [
+    "44.94"
+   ],
+   "jgp": [
+    "FU05"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "high",
+   "note": "Bariatric."
+  },
+  {
+   "name": "Laparoskopowa rękawowa resekcja żołądka (bez kosztu badań przygotowawczych)",
+   "specialty": "general surgery",
+   "icd9": [
+    "43.82"
+   ],
+   "jgp": [
+    "F14"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Sleeve gastrectomy."
+  },
+  {
+   "name": "Całkowite usunięcie jednego płata tarczycy (z usunięciem cieśni lub części drugiego płata)",
+   "specialty": "general surgery",
+   "icd9": [
+    "06.21"
+   ],
+   "jgp": [
+    "K01",
+    "K03"
+   ],
+   "jgp_child": [
+    "PZK02"
+   ],
+   "confidence": "high",
+   "note": "Wording equals the ICD-9 PL title."
+  },
+  {
+   "name": "Zamostkowa resekcja tarczycy",
+   "specialty": "general surgery",
+   "icd9": [
+    "06.51",
+    "06.52"
+   ],
+   "jgp": [
+    "K01",
+    "K02",
+    "K03"
+   ],
+   "jgp_child": [
+    "PZK02"
+   ],
+   "confidence": "medium",
+   "note": "Partial or total not stated."
+  },
+  {
+   "name": "Usunięcie pęcherzyka żółciowego metodą klasyczną",
+   "specialty": "general surgery",
+   "icd9": [
+    "51.22"
+   ],
+   "jgp": [
+    "G25E",
+    "G25F"
+   ],
+   "jgp_child": [
+    "PZG01"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Operacja przepukliny pachwinowej z implantacją siatki (bez kosztu siatki)",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.03",
+    "53.04",
+    "53.05"
+   ],
+   "jgp": [
+    "F72"
+   ],
+   "jgp_child": [
+    "PZF09"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Przepuklina pachwinowa obustronna \u2013 metoda laparoskopowa (TAPP)* (siatka 3D Max)",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.14",
+    "53.15",
+    "53.16",
+    "53.17"
+   ],
+   "jgp": [
+    "F72"
+   ],
+   "jgp_child": [
+    "PZF09"
+   ],
+   "confidence": "medium",
+   "note": "Brand of mesh in the name."
+  },
+  {
+   "name": "Wycięcie pęcherzyka żółciowego \u2013 Cholecystektomia metoda laparoskopowa",
+   "specialty": "general surgery",
+   "icd9": [
+    "51.231"
+   ],
+   "jgp": [
+    "G25E",
+    "G25F"
+   ],
+   "jgp_child": [
+    "PZG01"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Strumektomia subtotalna (częściowe wycięcie tarczycy)",
+   "specialty": "general surgery",
+   "icd9": [
+    "06.399",
+    "06.391"
+   ],
+   "jgp": [
+    "K03"
+   ],
+   "jgp_child": [
+    "PZK02"
+   ],
+   "confidence": "medium",
+   "note": "Latin name; subtotal resection has no code of its own."
+  },
+  {
+   "name": "Strumektomia totalna (całkowite wycięcie tarczycy)",
+   "specialty": "general surgery",
+   "icd9": [
+    "06.4"
+   ],
+   "jgp": [
+    "K01",
+    "K02",
+    "K03"
+   ],
+   "jgp_child": [
+    "PZK02"
+   ],
+   "confidence": "high",
+   "note": "Latin name."
+  },
+  {
+   "name": "Laparoskopia operacyjna",
+   "specialty": "general surgery",
+   "icd9": [
+    "54.21"
+   ],
+   "jgp": [
+    "F43E",
+    "F43F",
+    "M14"
+   ],
+   "jgp_child": [
+    "PZF08"
+   ],
+   "confidence": "low",
+   "note": "Says nothing about the organ; only the access code can be given."
+  },
+  {
+   "name": "Usunięcie woreczka żółciowego metodą laparoskopową",
+   "specialty": "general surgery",
+   "icd9": [
+    "51.231"
+   ],
+   "jgp": [
+    "G25E",
+    "G25F"
+   ],
+   "jgp_child": [
+    "PZG01"
+   ],
+   "confidence": "high",
+   "note": "Colloquial name of the gallbladder."
+  },
+  {
+   "name": "Operacja przepukliny z użyciem siatki",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.03",
+    "53.04",
+    "53.05",
+    "53.21",
+    "53.41",
+    "53.61",
+    "53.69"
+   ],
+   "jgp": [
+    "F72"
+   ],
+   "jgp_child": [
+    "PZF09"
+   ],
+   "confidence": "medium",
+   "note": "Site not stated; every with-graft code leads to F72."
+  },
+  {
+   "name": "Operacja niewielkiej przepukliny bez użycia siatki",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.01",
+    "53.02",
+    "53.29",
+    "53.49",
+    "53.51",
+    "53.591"
+   ],
+   "jgp": [
+    "F73"
+   ],
+   "jgp_child": [
+    "PZF10"
+   ],
+   "confidence": "medium",
+   "note": "Site not stated; every code without graft leads to F73."
+  },
+  {
+   "name": "Operacja przepukliny w bliźnie pooperacyjnej",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.594",
+    "53.51",
+    "53.61",
+    "53.69"
+   ],
+   "jgp": [
+    "F72",
+    "F73"
+   ],
+   "jgp_child": [
+    "PZF09",
+    "PZF10"
+   ],
+   "confidence": "medium",
+   "note": "Mesh not stated."
+  },
+  {
+   "name": "Wycięcie kwadrantu sutka",
+   "specialty": "general surgery",
+   "icd9": [
+    "85.22"
+   ],
+   "jgp": [
+    "J03A",
+    "J03B",
+    "J03CJ"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Przepuklina pachwinowa (standard) + siatka",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.03",
+    "53.04",
+    "53.05"
+   ],
+   "jgp": [
+    "F72"
+   ],
+   "jgp_child": [
+    "PZF09"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Plastyka przepukliny mosznowej",
+   "specialty": "general surgery",
+   "icd9": [
+    "53.02",
+    "53.04"
+   ],
+   "jgp": [
+    "F72",
+    "F73"
+   ],
+   "jgp_child": [
+    "PZF09",
+    "PZF10"
+   ],
+   "confidence": "medium",
+   "note": "Scrotal hernia is an indirect inguinal hernia; mesh not stated."
+  },
+  {
+   "name": "Szczelina odbytu",
+   "specialty": "proctology",
+   "icd9": [
+    "49.39",
+    "49.51",
+    "49.59"
+   ],
+   "jgp": [
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "medium",
+   "note": "Diagnosis used as a procedure name; excision or sphincterotomy."
+  },
+  {
+   "name": "Przetoka okołoodbytnicza",
+   "specialty": "proctology",
+   "icd9": [
+    "49.11",
+    "49.12"
+   ],
+   "jgp": [
+    "F93"
+   ],
+   "jgp_child": [
+    "PZF12"
+   ],
+   "confidence": "medium",
+   "note": "Diagnosis used as a procedure name; fistulotomy or fistulectomy."
+  },
+  {
+   "name": "Nacięcie i drenaż ropnia okołoodbytniczego",
+   "specialty": "proctology",
+   "icd9": [
+    "49.01"
+   ],
+   "jgp": [
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Żylaki odbytu",
+   "specialty": "proctology",
+   "icd9": [
+    "49.46",
+    "49.45"
+   ],
+   "jgp": [
+    "F93",
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99",
+    "PZF12"
+   ],
+   "confidence": "medium",
+   "note": "Colloquial name of haemorrhoids, method not stated; listed among operations so excision comes first."
+  },
+  {
+   "name": "Żylaki odbytu \u2013 operacja metodą Milligan \u2013 1 słup hemoroidalny",
+   "specialty": "proctology",
+   "icd9": [
+    "49.46"
+   ],
+   "jgp": [
+    "F93"
+   ],
+   "jgp_child": [
+    "PZF12"
+   ],
+   "confidence": "high",
+   "note": "Eponym: Milligan-Morgan haemorrhoidectomy."
+  },
+  {
+   "name": "Operacja wycięcia hemoroidów",
+   "specialty": "proctology",
+   "icd9": [
+    "49.46"
+   ],
+   "jgp": [
+    "F93"
+   ],
+   "jgp_child": [
+    "PZF12"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Operacja torbieli pilonidalnej (włosowej)",
+   "specialty": "proctology",
+   "icd9": [
+    "86.21"
+   ],
+   "jgp": [
+    "F93",
+    "H84"
+   ],
+   "jgp_child": [
+    "PZF12",
+    "PZH13"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Usunięcie kłykcin kończystych odbytu - usunięcie małych kłykcin kończystych w okolicy odbytu",
+   "specialty": "proctology",
+   "icd9": [
+    "49.39"
+   ],
+   "jgp": [
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Plastyka odbytu - wycięcie fałd brzeżnych",
+   "specialty": "proctology",
+   "icd9": [
+    "49.03",
+    "49.04"
+   ],
+   "jgp": [
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "medium",
+   "note": "Anal skin tags."
+  },
+  {
+   "name": "Laserowa plastyka hemoroidów",
+   "specialty": "proctology",
+   "icd9": [
+    "49.45",
+    "49.46",
+    "49.42"
+   ],
+   "jgp": [
+    "F93",
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99",
+    "PZF12"
+   ],
+   "confidence": "low",
+   "note": "Laser haemorrhoidoplasty has no ICD-9 PL code; a guess among the haemorrhoid codes."
+  },
+  {
+   "name": "Usunięcie hemoroidów metodą Milligan-Morgan",
+   "specialty": "proctology",
+   "icd9": [
+    "49.46"
+   ],
+   "jgp": [
+    "F93"
+   ],
+   "jgp_child": [
+    "PZF12"
+   ],
+   "confidence": "high",
+   "note": "Eponym."
+  },
+  {
+   "name": "Operacja szczeliny odbytu ze sfinkterotomią",
+   "specialty": "proctology",
+   "icd9": [
+    "49.51",
+    "49.59"
+   ],
+   "jgp": [
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Wycięcie tkanek okolicy okołoodbytniczej (kłykciny kończyste, przerosłe fałdy skórne itp.)",
+   "specialty": "proctology",
+   "icd9": [
+    "49.04",
+    "49.03",
+    "49.39"
+   ],
+   "jgp": [
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Wycięcie zakrzepniętego splotu żylnego okołoodbytowego",
+   "specialty": "proctology",
+   "icd9": [
+    "49.47"
+   ],
+   "jgp": [
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Nacięcie zakrzepowe żylaka odbytu",
+   "specialty": "proctology",
+   "icd9": [
+    "49.47"
+   ],
+   "jgp": [
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "medium",
+   "note": "Garbled wording; incision of a thrombosed haemorrhoid."
+  },
+  {
+   "name": "Gumkowanie żylaków odbytu metodą Barrona",
+   "specialty": "proctology",
+   "icd9": [
+    "49.45"
+   ],
+   "jgp": [
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "high",
+   "note": "Eponym and colloquial verb: rubber band ligation."
+  },
+  {
+   "name": "Operacja zatoki włosowatej",
+   "specialty": "proctology",
+   "icd9": [
+    "86.21"
+   ],
+   "jgp": [
+    "F93",
+    "H84"
+   ],
+   "jgp_child": [
+    "PZF12",
+    "PZH13"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Wycięcie szczeliny odbytu",
+   "specialty": "proctology",
+   "icd9": [
+    "49.39"
+   ],
+   "jgp": [
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Małe żylaki kończyn dolnych \u2013 usunięcie w znieczuleniu miejscowym",
+   "specialty": "vascular",
+   "icd9": [
+    "38.599",
+    "38.593"
+   ],
+   "jgp": [
+    "Q23",
+    "Q24"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Small varices; 38.599 has no group, 38.593 leads to Q23 and Q24."
+  },
+  {
+   "name": "Małe żylaki kończyn dolnych \u2013 skleroterapia \u2013 jedna sesja",
+   "specialty": "vascular",
+   "icd9": [
+    "39.92"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "The code has no group."
+  },
+  {
+   "name": "Żylaki kończyny dolnej z parwektomią",
+   "specialty": "vascular",
+   "icd9": [
+    "38.595"
+   ],
+   "jgp": [
+    "Q23"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Small saphenous vein."
+  },
+  {
+   "name": "Żylaki kończyn dolnych z safenektomią i parwektomią",
+   "specialty": "vascular",
+   "icd9": [
+    "38.594",
+    "38.595"
+   ],
+   "jgp": [
+    "Q23"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Two codes expected together."
+  },
+  {
+   "name": "Rozległe żylaki nawrotowe",
+   "specialty": "vascular",
+   "icd9": [
+    "38.591",
+    "38.592",
+    "38.593",
+    "38.594",
+    "38.595"
+   ],
+   "jgp": [
+    "Q23",
+    "Q24"
+   ],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Diagnosis only; vein not stated."
+  },
+  {
+   "name": "Operacja zespołu pozakrzepowego kruroskopowa (SEPS)",
+   "specialty": "vascular",
+   "icd9": [
+    "38.596"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Endoscopic perforator surgery; the perforator code has no group."
+  },
+  {
+   "name": "Wytworzenie przetoki tętniczo-żylnej na kończynie górnej",
+   "specialty": "vascular",
+   "icd9": [
+    "39.271",
+    "39.272",
+    "39.273"
+   ],
+   "jgp": [
+    "Q51",
+    "Q52"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Dialysis fistula; own vessels or prosthesis not stated."
+  },
+  {
+   "name": "Chirurgiczne leczenie dużych żylaków - jedna kończyna",
+   "specialty": "vascular",
+   "icd9": [
+    "38.591",
+    "38.592",
+    "38.593",
+    "38.594",
+    "38.595"
+   ],
+   "jgp": [
+    "Q23",
+    "Q24"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Leczenie żylaków klejem wewnątrznaczyniowym - jedna kończyna",
+   "specialty": "vascular",
+   "icd9": [
+    "38.594",
+    "38.595",
+    "39.92"
+   ],
+   "jgp": [
+    "Q23"
+   ],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Glue closure has no ICD-9 PL code; a guess."
+  },
+  {
+   "name": "Miniflebektomia - jedna kończyna",
+   "specialty": "vascular",
+   "icd9": [
+    "38.599",
+    "38.593"
+   ],
+   "jgp": [
+    "Q23",
+    "Q24"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Operacja żylaków falą radiową - jedna kończyna",
+   "specialty": "vascular",
+   "icd9": [
+    "38.594",
+    "38.595"
+   ],
+   "jgp": [
+    "Q23"
+   ],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Radiofrequency ablation has no code of its own; a guess."
+  },
+  {
+   "name": "Skleroterapia jedna kończyna",
+   "specialty": "vascular",
+   "icd9": [
+    "39.92"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "The code has no group."
+  },
+  {
+   "name": "Usunięcie żyły odpiszczelowej metodą Babcocka",
+   "specialty": "vascular",
+   "icd9": [
+    "38.594"
+   ],
+   "jgp": [
+    "Q23"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Eponym: stripping."
+  },
+  {
+   "name": "Varicectomia \u2013 leczenie żylaków kończyn dolnych (1 kończyna)",
+   "specialty": "vascular",
+   "icd9": [
+    "38.591",
+    "38.592",
+    "38.593",
+    "38.594",
+    "38.595"
+   ],
+   "jgp": [
+    "Q23",
+    "Q24"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Latin name."
+  },
+  {
+   "name": "Żylaki kończyn dolnych \u2013 operacja klasyczna",
+   "specialty": "vascular",
+   "icd9": [
+    "38.591",
+    "38.592",
+    "38.593",
+    "38.594",
+    "38.595"
+   ],
+   "jgp": [
+    "Q23",
+    "Q24"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Skleroterapia żylaków kończyn dolnych",
+   "specialty": "vascular",
+   "icd9": [
+    "39.92"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "The code has no group."
+  },
+  {
+   "name": "Implantacja portu naczyniowego (port do leczenia dożylnego)",
+   "specialty": "vascular",
+   "icd9": [
+    "86.07"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "The attachment 9 lists give only N22, a neonatal group, so no adult group."
+  },
+  {
+   "name": "Laserowe usuwanie żyły odpiszczelowej lub odstrzałkowej (jedna noga)",
+   "specialty": "vascular",
+   "icd9": [
+    "38.594",
+    "38.595"
+   ],
+   "jgp": [
+    "Q23"
+   ],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Laser ablation; a guess. \"noga\" is colloquial."
+  },
+  {
+   "name": "Skleroterapia pajączków naczyniowych / drobnych żylaków",
+   "specialty": "vascular",
+   "icd9": [
+    "39.92"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Colloquial \"pajączki\"; no group."
+  },
+  {
+   "name": "Wytworzenie przetoki dializacyjnej z naczyń własnych",
+   "specialty": "vascular",
+   "icd9": [
+    "39.271",
+    "39.272"
+   ],
+   "jgp": [
+    "Q52"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Wytworzenie przetoki dializacyjnej z użyciem protezy",
+   "specialty": "vascular",
+   "icd9": [
+    "39.273"
+   ],
+   "jgp": [
+    "Q51"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Ablacja farmako-mechaniczna żylaków MOCA \u2013 PL",
+   "specialty": "vascular",
+   "icd9": [
+    "39.92",
+    "38.594"
+   ],
+   "jgp": [
+    "Q23"
+   ],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "MOCA abbreviation; no code for it."
+  },
+  {
+   "name": "Echoskleroterapia głównych pni żylnych (VSM lub VSP)",
+   "specialty": "vascular",
+   "icd9": [
+    "39.92"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Latin abbreviations of the saphenous veins; no group."
+  },
+  {
+   "name": "Miniflebektomia - operacja żylaków podudzia",
+   "specialty": "vascular",
+   "icd9": [
+    "38.599",
+    "38.593"
+   ],
+   "jgp": [
+    "Q23",
+    "Q24"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Operacja żylaków kończyn dolnych metodą klasyczną - 1 noga",
+   "specialty": "vascular",
+   "icd9": [
+    "38.591",
+    "38.592",
+    "38.593",
+    "38.594",
+    "38.595"
+   ],
+   "jgp": [
+    "Q23",
+    "Q24"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Operacja cieśni nadgarstka (znieczulenie miejscowe)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "04.43"
+   ],
+   "jgp": [
+    "H22",
+    "HU43"
+   ],
+   "jgp_child": [
+    "PZH02",
+    "PZH07"
+   ],
+   "confidence": "high",
+   "note": "Colloquial short form of carpal tunnel release."
+  },
+  {
+   "name": "Zatrzaskujący palec w znieczuleniu miejscowym",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "82.011"
+   ],
+   "jgp": [
+    "HU84"
+   ],
+   "jgp_child": [
+    "PZH13"
+   ],
+   "confidence": "medium",
+   "note": "Trigger finger named by the symptom."
+  },
+  {
+   "name": "Podanie dostawowe leku",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.92"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "The code has no group."
+  },
+  {
+   "name": "Artroskopia stawu kolanowego z szyciem łąkotki",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.47"
+   ],
+   "jgp": [
+    "H21",
+    "H22",
+    "H83",
+    "H83O"
+   ],
+   "jgp_child": [
+    "PZH01",
+    "PZH02",
+    "PZH12"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Rekonstrukcja ACL (więzadła krzyżowego przedniego)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.45"
+   ],
+   "jgp": [
+    "H21",
+    "H22",
+    "H83",
+    "H83O"
+   ],
+   "jgp_child": [
+    "PZH01",
+    "PZH02",
+    "PZH12"
+   ],
+   "confidence": "high",
+   "note": "Abbreviation."
+  },
+  {
+   "name": "Rekonstrukcja MPFL (troczków przyśrodkowych)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.44"
+   ],
+   "jgp": [
+    "H22",
+    "H83",
+    "H83O"
+   ],
+   "jgp_child": [
+    "PZH02",
+    "PZH12"
+   ],
+   "confidence": "medium",
+   "note": "Abbreviation; patellar stabilisation."
+  },
+  {
+   "name": "Osteotomia podkolanowa (HTO)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "77.27"
+   ],
+   "jgp": [
+    "H32"
+   ],
+   "jgp_child": [
+    "PZH04",
+    "PZH14"
+   ],
+   "confidence": "medium",
+   "note": "Abbreviation: high tibial osteotomy."
+  },
+  {
+   "name": "Plastyka stawu barkowo - obojczykowego (ACJ)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.839"
+   ],
+   "jgp": [
+    "H21"
+   ],
+   "jgp_child": [
+    "PZH01"
+   ],
+   "confidence": "low",
+   "note": "Abbreviation; no specific acromioclavicular code found."
+  },
+  {
+   "name": "Operacyjne leczenie łokcia tenisisty",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "83.133",
+    "83.132"
+   ],
+   "jgp": [
+    "H84",
+    "HU84"
+   ],
+   "jgp_child": [
+    "PZH13"
+   ],
+   "confidence": "low",
+   "note": "Colloquial diagnosis; tendon release guessed."
+  },
+  {
+   "name": "Operacja choroby de Quervain's",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "82.011",
+    "82.012"
+   ],
+   "jgp": [
+    "HU84"
+   ],
+   "jgp_child": [
+    "PZH13"
+   ],
+   "confidence": "low",
+   "note": "Eponym; tendon sheath release, code uncertain."
+  },
+  {
+   "name": "Operacja ortopedyczna palca \"strzelającego\" / „trzaskającego” (tendowaginotomia)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "82.011"
+   ],
+   "jgp": [
+    "HU84"
+   ],
+   "jgp_child": [
+    "PZH13"
+   ],
+   "confidence": "medium",
+   "note": "Two colloquial names for trigger finger."
+  },
+  {
+   "name": "Usunięcia torbieli galaretowatej (ganglionu)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "82.211",
+    "83.311"
+   ],
+   "jgp": [
+    "H22",
+    "HU84"
+   ],
+   "jgp_child": [
+    "PZH02",
+    "PZH13"
+   ],
+   "confidence": "medium",
+   "note": "Typo in the source (\"Usunięcia\")."
+  },
+  {
+   "name": "Korekcja palucha koślawego (hallux)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "77.51",
+    "77.52",
+    "77.591"
+   ],
+   "jgp": [
+    "H33"
+   ],
+   "jgp_child": [
+    "PZH05"
+   ],
+   "confidence": "medium",
+   "note": "Latin short name."
+  },
+  {
+   "name": "Artrodeza (usztywnienie) stawu śródstopno-paliczkowego palucha",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.16"
+   ],
+   "jgp": [
+    "H22",
+    "H33"
+   ],
+   "jgp_child": [
+    "PZH02",
+    "PZH05"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Endoprotezoplastyka stawu śródstopno-paliczkowego palucha",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.57"
+   ],
+   "jgp": [
+    "H01",
+    "H11"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Artroskopowa rekonstrukcja więzadła krzyżowego przedniego \u2013 ACL (bez kosztu implantów)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.45"
+   ],
+   "jgp": [
+    "H21",
+    "H22",
+    "H83",
+    "H83O"
+   ],
+   "jgp_child": [
+    "PZH01",
+    "PZH02",
+    "PZH12"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Endoproteza stawu biodrowego (bez kosztu implantu)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.511",
+    "81.512"
+   ],
+   "jgp": [
+    "H11",
+    "H13",
+    "H14",
+    "H16",
+    "H17"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Operacja odbarczenia nerwu łokciowego w rowku łokciowym",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "04.499",
+    "04.491"
+   ],
+   "jgp": [
+    "H84",
+    "HK16"
+   ],
+   "jgp_child": [
+    "PZH13"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Usunięcie materiału zespalającego po leczeniu złamania",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "78.620",
+    "78.621",
+    "78.622",
+    "78.623",
+    "78.624",
+    "78.625",
+    "78.626",
+    "78.627",
+    "78.628",
+    "78.629"
+   ],
+   "jgp": [
+    "H32",
+    "H33",
+    "H43",
+    "HK07",
+    "HU33",
+    "HU43"
+   ],
+   "jgp_child": [
+    "PZH04",
+    "PZH05",
+    "PZH07"
+   ],
+   "confidence": "medium",
+   "note": "Bone not stated, so every internal fixation site code is accepted and the group list is wide."
+  },
+  {
+   "name": "Amputacja małego palca stopy",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "84.111",
+    "84.112",
+    "84.113",
+    "84.114",
+    "84.119"
+   ],
+   "jgp": [
+    "H74E",
+    "H74F",
+    "J34"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Artroskopowa tenotomia ścięgna głowy długiej mięśnia dwugłowego ramienia",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "83.134",
+    "80.21"
+   ],
+   "jgp": [
+    "H21",
+    "H22",
+    "H23",
+    "H84"
+   ],
+   "jgp_child": [
+    "PZH01",
+    "PZH02",
+    "PZH13"
+   ],
+   "confidence": "low",
+   "note": ""
+  },
+  {
+   "name": "Artroskopia kolana bez naprawy, tj. resekcja łąkotki, usunięcie ciał wolnych, usunięcie zastawki torbieli Bakera, mikrozłamania",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "80.6",
+    "80.26"
+   ],
+   "jgp": [
+    "H21",
+    "H22",
+    "H23",
+    "H83",
+    "H83O"
+   ],
+   "jgp_child": [
+    "PZH01",
+    "PZH02",
+    "PZH12"
+   ],
+   "confidence": "medium",
+   "note": "One line lists four different procedures."
+  },
+  {
+   "name": "Rekonstrukcja ACL+ naprawa łąkotki",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.45",
+    "81.47"
+   ],
+   "jgp": [
+    "H21",
+    "H22",
+    "H83",
+    "H83O"
+   ],
+   "jgp_child": [
+    "PZH01",
+    "PZH02",
+    "PZH12"
+   ],
+   "confidence": "medium",
+   "note": "Two procedures in one name."
+  },
+  {
+   "name": "Operacja palucha koślawego (haluksa) - na otwarto, chevron, scarf",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "77.51",
+    "77.52",
+    "77.591"
+   ],
+   "jgp": [
+    "H33"
+   ],
+   "jgp_child": [
+    "PZH05"
+   ],
+   "confidence": "medium",
+   "note": "Colloquial \"haluks\" and osteotomy eponyms."
+  },
+  {
+   "name": "Operacja palucha koślawego (haluksa) sp. Lapidus - na otwarto",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "77.591",
+    "81.16"
+   ],
+   "jgp": [
+    "H22",
+    "H33"
+   ],
+   "jgp_child": [
+    "PZH02",
+    "PZH05"
+   ],
+   "confidence": "low",
+   "note": "Eponym: Lapidus is a first tarsometatarsal fusion."
+  },
+  {
+   "name": "Artroskopia barku: leczenie niestabilności stawu ramiennego (procedura Bankarta, naprawa obrąbka)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.82"
+   ],
+   "jgp": [
+    "H21",
+    "H42"
+   ],
+   "jgp_child": [
+    "PZH01",
+    "PZH06"
+   ],
+   "confidence": "high",
+   "note": "Eponym."
+  },
+  {
+   "name": "Operacyjna korekcja niestabilności rzepki - rekonstrukcja więzadła rzepkowo- udowego (MPFL)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.44"
+   ],
+   "jgp": [
+    "H22",
+    "H83",
+    "H83O"
+   ],
+   "jgp_child": [
+    "PZH02",
+    "PZH12"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Endoprotezoplastyka jednoprzedziałowa stawu kolanowego",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.541"
+   ],
+   "jgp": [
+    "H01",
+    "H11"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Neuralgia mortona",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "04.074"
+   ],
+   "jgp": [
+    "HK12"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Eponym in lower case, diagnosis as procedure name."
+  },
+  {
+   "name": "Ostroga piętowa (entezopatia rozcięgna podeszwowego)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "83.141",
+    "83.149"
+   ],
+   "jgp": [
+    "H84"
+   ],
+   "jgp_child": [
+    "PZH13"
+   ],
+   "confidence": "low",
+   "note": "Diagnosis only; plantar fascia release guessed."
+  },
+  {
+   "name": "Korekcja palca młotkowatego",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "77.561",
+    "77.562"
+   ],
+   "jgp": [
+    "HU84"
+   ],
+   "jgp_child": [
+    "PZH13"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "ACL rekonstrukcja więzadła stawu kolanowego",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "81.45"
+   ],
+   "jgp": [
+    "H21",
+    "H22",
+    "H83",
+    "H83O"
+   ],
+   "jgp_child": [
+    "PZH01",
+    "PZH02",
+    "PZH12"
+   ],
+   "confidence": "high",
+   "note": "Abbreviation first."
+  },
+  {
+   "name": "Uwolnienie nerwów obwodowych ręki (zespół cieśni nadgarstka)",
+   "specialty": "orthopaedics",
+   "icd9": [
+    "04.43"
+   ],
+   "jgp": [
+    "H22",
+    "HU43"
+   ],
+   "jgp_child": [
+    "PZH02",
+    "PZH07"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Termolezja stawowo-korzeniowa \u2013 metoda zwalczania bólu przewlekłego",
+   "specialty": "neurosurgery",
+   "icd9": [
+    "03.96",
+    "04.21",
+    "04.22",
+    "04.231",
+    "04.232",
+    "04.24",
+    "04.25",
+    "04.29"
+   ],
+   "jgp": [
+    "A01",
+    "A02",
+    "A13",
+    "HK12",
+    "HK14",
+    "HK16"
+   ],
+   "jgp_child": [
+    "PZA03"
+   ],
+   "confidence": "low",
+   "note": "No dictionary title uses \"termolezja\"."
+  },
+  {
+   "name": "Kyfoplastyka/ SpineJack \u2013 Rekonstrukcja Złamania Kręgu",
+   "specialty": "neurosurgery",
+   "icd9": [
+    "81.66"
+   ],
+   "jgp": [
+    "HK07"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Brand name in the wording."
+  },
+  {
+   "name": "Mikrodiscectomia lędźwiowa \u2013 zwyrodnienie kręgosłup )",
+   "specialty": "neurosurgery",
+   "icd9": [
+    "80.513",
+    "80.514"
+   ],
+   "jgp": [
+    "HK08"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Stray bracket and typo kept as printed."
+  },
+  {
+   "name": "Odbarczanie i spondylodeza przednia w odcinku szyjnym 1 pozniom",
+   "specialty": "neurosurgery",
+   "icd9": [
+    "81.021"
+   ],
+   "jgp": [
+    "HK01A",
+    "HK01B",
+    "HK02A",
+    "HK02B",
+    "HK03",
+    "HK04A",
+    "HK04B",
+    "HK05A",
+    "HK05B",
+    "HK07"
+   ],
+   "jgp_child": [
+    "PZH08"
+   ],
+   "confidence": "medium",
+   "note": "Typo \"pozniom\" kept."
+  },
+  {
+   "name": "Operacja dyskopatii",
+   "specialty": "neurosurgery",
+   "icd9": [
+    "80.511",
+    "80.512",
+    "80.513",
+    "80.514"
+   ],
+   "jgp": [
+    "HK08"
+   ],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Level and method not stated."
+  },
+  {
+   "name": "Zabieg kriolezji",
+   "specialty": "neurosurgery",
+   "icd9": [
+    "04.21",
+    "04.22",
+    "04.231",
+    "04.232",
+    "04.24",
+    "04.25",
+    "04.29"
+   ],
+   "jgp": [
+    "A01",
+    "A02",
+    "A13",
+    "HK12",
+    "HK14",
+    "HK16"
+   ],
+   "jgp_child": [
+    "PZA03"
+   ],
+   "confidence": "low",
+   "note": ""
+  },
+  {
+   "name": "Wertebroplastyka (bez kosztu cementu)",
+   "specialty": "neurosurgery",
+   "icd9": [
+    "81.65"
+   ],
+   "jgp": [
+    "HK07"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Mikrodiscektomia (dyskopatia) odcinka szyjnego 1 poziom",
+   "specialty": "neurosurgery",
+   "icd9": [
+    "80.511",
+    "80.512"
+   ],
+   "jgp": [
+    "HK08"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Mikrodiscektomia (dyskopatia) odcinka lędźwiowego 1 poziom",
+   "specialty": "neurosurgery",
+   "icd9": [
+    "80.513",
+    "80.514"
+   ],
+   "jgp": [
+    "HK08"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Microdysectomia endoskopowa",
+   "specialty": "neurosurgery",
+   "icd9": [
+    "80.513",
+    "80.514",
+    "80.511"
+   ],
+   "jgp": [
+    "HK08"
+   ],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Misspelt; level not stated."
+  },
+  {
+   "name": "Usunięcie przepukliny metodą endoskopową (odcinek lędźwiowy) bez materiałów 1-razowych",
+   "specialty": "neurosurgery",
+   "icd9": [
+    "80.513",
+    "80.514"
+   ],
+   "jgp": [
+    "HK08"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "\"Przepuklina\" here is a disc herniation, not an abdominal hernia."
+  },
+  {
+   "name": "Usunięcie stablizacji przeznasadowej",
+   "specialty": "neurosurgery",
+   "icd9": [
+    "78.629"
+   ],
+   "jgp": [
+    "HK07"
+   ],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Typo \"stablizacji\" kept; removal of spinal fixation."
+  },
+  {
+   "name": "Elektrokonizacja szyjki macicy",
+   "specialty": "gynaecology",
+   "icd9": [
+    "67.321",
+    "67.322",
+    "67.323"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "The electro-conisation codes carry no group in the attachment 9 lists; only surgical conisation 67.2 leads to MU03."
+  },
+  {
+   "name": "Usunięcie guza, torbieli jajnika",
+   "specialty": "gynaecology",
+   "icd9": [
+    "65.25",
+    "65.26",
+    "65.23",
+    "65.293"
+   ],
+   "jgp": [
+    "M13",
+    "M14",
+    "M23"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Access not stated."
+  },
+  {
+   "name": "Usunięcie jajników i jajowodów",
+   "specialty": "gynaecology",
+   "icd9": [
+    "65.61",
+    "65.62",
+    "65.63",
+    "65.69"
+   ],
+   "jgp": [
+    "M13",
+    "M23"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Usunięcie macicy metodą laparoskopową",
+   "specialty": "gynaecology",
+   "icd9": [
+    "68.41",
+    "68.51",
+    "68.312"
+   ],
+   "jgp": [
+    "M12",
+    "M13",
+    "M21",
+    "M23"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Total, vaginally assisted or supracervical not stated."
+  },
+  {
+   "name": "Usunięcie mięśniaka macicy metodą laparoskopową",
+   "specialty": "gynaecology",
+   "icd9": [
+    "68.291"
+   ],
+   "jgp": [
+    "M14"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Usunięcie polipów macicy",
+   "specialty": "gynaecology",
+   "icd9": [
+    "68.291",
+    "68.12",
+    "69.09"
+   ],
+   "jgp": [
+    "M14",
+    "MU15"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Hysteroscopic or by curettage not stated."
+  },
+  {
+   "name": "Usunięcie torbieli gruczołu Bartholina",
+   "specialty": "gynaecology",
+   "icd9": [
+    "71.24"
+   ],
+   "jgp": [
+    "M03"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Eponym."
+  },
+  {
+   "name": "Usunięcie wkładki domacicznej metodą laparoskopową",
+   "specialty": "gynaecology",
+   "icd9": [
+    "97.71",
+    "54.21"
+   ],
+   "jgp": [
+    "F43E",
+    "F43F",
+    "M14"
+   ],
+   "jgp_child": [
+    "PZF08"
+   ],
+   "confidence": "low",
+   "note": "Laparoscopic removal of a displaced coil; 97.71 alone has no group."
+  },
+  {
+   "name": "Wyłyżeczkowanie macicy",
+   "specialty": "gynaecology",
+   "icd9": [
+    "69.09",
+    "69.02",
+    "69.01"
+   ],
+   "jgp": [
+    "M17",
+    "MU15"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "69.09 has no group; 69.01 and 69.02 are pregnancy-related."
+  },
+  {
+   "name": "Taśma podcewkowa w wysiłkowym nietrzymaniu moczu",
+   "specialty": "gynaecology",
+   "icd9": [
+    "59.795",
+    "59.793"
+   ],
+   "jgp": [
+    "M05"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Named by the implant, not by the operation."
+  },
+  {
+   "name": "Łyżeczkowanie",
+   "specialty": "gynaecology",
+   "icd9": [
+    "69.09",
+    "69.02"
+   ],
+   "jgp": [
+    "MU15"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "One colloquial word."
+  },
+  {
+   "name": "Laparoskopia diagnostyczna z chromotubacją \u2013 badanie sprawdzające drożność jajowodów",
+   "specialty": "gynaecology",
+   "icd9": [
+    "66.8",
+    "54.21"
+   ],
+   "jgp": [
+    "F43E",
+    "F43F",
+    "M14",
+    "MU15"
+   ],
+   "jgp_child": [
+    "PZF08"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Histeroskopia operacyjna",
+   "specialty": "gynaecology",
+   "icd9": [
+    "68.291",
+    "68.12"
+   ],
+   "jgp": [
+    "M14",
+    "MU15"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Wycięcie macicy bez przydatków (proste, nadszyjkowe lub śródpowięziowe)",
+   "specialty": "gynaecology",
+   "icd9": [
+    "68.311",
+    "68.312",
+    "68.391",
+    "68.41",
+    "68.42"
+   ],
+   "jgp": [
+    "M12",
+    "M13",
+    "M21",
+    "M23"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Three variants in one line."
+  },
+  {
+   "name": "Wycięcie macicy drogą pochwową",
+   "specialty": "gynaecology",
+   "icd9": [
+    "68.59",
+    "68.51"
+   ],
+   "jgp": [
+    "M12",
+    "M13",
+    "M21"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Operacyjne usunięcie kształtki wewnątrzmacicznej antykoncepcyjnej",
+   "specialty": "gynaecology",
+   "icd9": [
+    "97.71"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Formal name of a coil; no group."
+  },
+  {
+   "name": "Jednostronne usunięcie jajnika i jajowodu",
+   "specialty": "gynaecology",
+   "icd9": [
+    "65.41",
+    "65.49"
+   ],
+   "jgp": [
+    "M13"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Usunięcie zmiany - szyjka macicy (polip)",
+   "specialty": "gynaecology",
+   "icd9": [
+    "67.39"
+   ],
+   "jgp": [
+    "MU04"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Operacja podwieszenia cewki moczowej z użyciem taśmy TOT",
+   "specialty": "gynaecology",
+   "icd9": [
+    "59.795",
+    "59.793"
+   ],
+   "jgp": [
+    "M05"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Abbreviation TOT; no dictionary title uses \"taśma TOT\"."
+  },
+  {
+   "name": "Wyłyżeczkowanie jamy macicy biparcjalne",
+   "specialty": "gynaecology",
+   "icd9": [
+    "69.09"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Fractional curettage; the code has no group."
+  },
+  {
+   "name": "Amputacja szyjki macicy - op. m. STURMDORF",
+   "specialty": "gynaecology",
+   "icd9": [
+    "67.4"
+   ],
+   "jgp": [
+    "M02"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Eponym in capitals."
+  },
+  {
+   "name": "Usunięcie macicy całkowite bez i z przydatkami - laparotomia",
+   "specialty": "gynaecology",
+   "icd9": [
+    "68.41",
+    "68.42",
+    "65.61",
+    "65.62",
+    "65.63",
+    "65.69"
+   ],
+   "jgp": [
+    "M12",
+    "M13",
+    "M21",
+    "M23"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "With and without adnexa in one line."
+  },
+  {
+   "name": "Operacja całkowitego wypadania kikuta pochwy (SSLF)",
+   "specialty": "gynaecology",
+   "icd9": [
+    "70.77"
+   ],
+   "jgp": [
+    "M02"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Abbreviation: sacrospinous ligament fixation."
+  },
+  {
+   "name": "Operacja obniżenia przedniej ściany pochwy i pęcherza moczowego",
+   "specialty": "gynaecology",
+   "icd9": [
+    "70.511",
+    "70.50"
+   ],
+   "jgp": [
+    "M02"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Operacja uchyłka odbytniczego pochwy \u2013 rectocoele",
+   "specialty": "gynaecology",
+   "icd9": [
+    "70.521"
+   ],
+   "jgp": [
+    "M02"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Latin term."
+  },
+  {
+   "name": "Labioplastyka \u2013 obustronna warg sromowych mniejszych",
+   "specialty": "gynaecology",
+   "icd9": [
+    "71.3"
+   ],
+   "jgp": [
+    "MU04"
+   ],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Aesthetic; nearest code is local excision of the vulva."
+  },
+  {
+   "name": "Wkładka domaciczna zwykła",
+   "specialty": "gynaecology",
+   "icd9": [
+    "69.7"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Named by the device; no group."
+  },
+  {
+   "name": "Kolposkopia diagnostyczna",
+   "specialty": "gynaecology",
+   "icd9": [
+    "70.21"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "No group."
+  },
+  {
+   "name": "Nacięcie gruczołu Bartholina oraz marsupializacja",
+   "specialty": "gynaecology",
+   "icd9": [
+    "71.22",
+    "71.23"
+   ],
+   "jgp": [
+    "MU04"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "HSG radiologiczne badanie drożności jajowodów w niepłodności",
+   "specialty": "gynaecology",
+   "icd9": [
+    "87.83"
+   ],
+   "jgp": [
+    "MU15"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Abbreviation HSG."
+  },
+  {
+   "name": "Operacja stulejki \u2013 w znieczuleniu miejscowym",
+   "specialty": "urology",
+   "icd9": [
+    "64.0"
+   ],
+   "jgp": [
+    "LU104"
+   ],
+   "jgp_child": [
+    "PZL09"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Plastyka wędzidełka",
+   "specialty": "urology",
+   "icd9": [
+    "64.93",
+    "64.99"
+   ],
+   "jgp": [
+    "LU64"
+   ],
+   "jgp_child": [
+    "PZL09"
+   ],
+   "confidence": "low",
+   "note": "Organ not named; penile frenulum assumed from the neighbouring phimosis line."
+  },
+  {
+   "name": "Operacja wodniaka jądra",
+   "specialty": "urology",
+   "icd9": [
+    "61.2"
+   ],
+   "jgp": [
+    "L72"
+   ],
+   "jgp_child": [
+    "PZL10"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Usunięcie jądra",
+   "specialty": "urology",
+   "icd9": [
+    "62.31",
+    "62.32",
+    "62.33"
+   ],
+   "jgp": [
+    "L72"
+   ],
+   "jgp_child": [
+    "PZL10"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Korekta skrzywienia prącia metodą Nesbita",
+   "specialty": "urology",
+   "icd9": [
+    "64.491",
+    "64.492"
+   ],
+   "jgp": [
+    "L62E",
+    "L62F"
+   ],
+   "jgp_child": [
+    "PZL08"
+   ],
+   "confidence": "low",
+   "note": "Eponym; plication has no code, plaque surgery codes are the nearest."
+  },
+  {
+   "name": "Wazektomia",
+   "specialty": "urology",
+   "icd9": [
+    "63.73"
+   ],
+   "jgp": [
+    "L72"
+   ],
+   "jgp_child": [
+    "PZL10"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "DIOLEP \u2013 laserowa enukleacja gruczolaka prostaty laserem diodowym",
+   "specialty": "urology",
+   "icd9": [
+    "60.211",
+    "60.212",
+    "60.219"
+   ],
+   "jgp": [
+    "L43"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Abbreviation of a laser enucleation."
+  },
+  {
+   "name": "TURP \u2013 przezcewkowa elektroresekcja prostaty",
+   "specialty": "urology",
+   "icd9": [
+    "60.295"
+   ],
+   "jgp": [
+    "L43"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Abbreviation; no dictionary title uses \"elektroresekcja prostaty\"."
+  },
+  {
+   "name": "TURBT \u2013 elektroresekcja guza pęcherza moczowego",
+   "specialty": "urology",
+   "icd9": [
+    "57.492",
+    "57.491"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "The parent 57.49 leads to L26 and M23 but its children carry no group in the attachment 9 lists."
+  },
+  {
+   "name": "ESWL \u2013 kruszenie kamieni nerkowo-moczowodowych",
+   "specialty": "urology",
+   "icd9": [
+    "98.51"
+   ],
+   "jgp": [
+    "LU92"
+   ],
+   "jgp_child": [
+    "PZL11"
+   ],
+   "confidence": "high",
+   "note": "Abbreviation."
+  },
+  {
+   "name": "URSL \u2013 endoskopowe kruszenie i usunięcie kamieni z moczowodu",
+   "specialty": "urology",
+   "icd9": [
+    "56.022",
+    "56.023",
+    "56.024"
+   ],
+   "jgp": [
+    "L15"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Abbreviation."
+  },
+  {
+   "name": "Torbiel najądrza",
+   "specialty": "urology",
+   "icd9": [
+    "63.2"
+   ],
+   "jgp": [
+    "L72"
+   ],
+   "jgp_child": [
+    "PZL10"
+   ],
+   "confidence": "high",
+   "note": "Diagnosis used as a procedure name."
+  },
+  {
+   "name": "UIO w znieczuleniu ogólnym",
+   "specialty": "urology",
+   "icd9": [
+    "58.542"
+   ],
+   "jgp": [
+    "L53"
+   ],
+   "jgp_child": [
+    "PZL07"
+   ],
+   "confidence": "medium",
+   "note": "Bare abbreviation: optical internal urethrotomy."
+  },
+  {
+   "name": "Implant prącia w przypadku zaburzeń erekcji",
+   "specialty": "urology",
+   "icd9": [
+    "64.951",
+    "64.971"
+   ],
+   "jgp": [
+    "L62E",
+    "L62F"
+   ],
+   "jgp_child": [
+    "PZL08"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Żylaki powrózka nasiennego pod mikroskopem bez anestezjologa",
+   "specialty": "urology",
+   "icd9": [
+    "63.13"
+   ],
+   "jgp": [
+    "L72"
+   ],
+   "jgp_child": [
+    "PZL10"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Ostrzyknięcie pęcherza toksyną botulinową (1 ampułka)",
+   "specialty": "urology",
+   "icd9": [
+    "57.321",
+    "57.322"
+   ],
+   "jgp": [
+    "LU104"
+   ],
+   "jgp_child": [
+    "PZL13"
+   ],
+   "confidence": "low",
+   "note": "No code for botulinum injection found; cystoscopy as the carrier."
+  },
+  {
+   "name": "Usunięcie cewnika DJ",
+   "specialty": "urology",
+   "icd9": [
+    "97.621"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Abbreviation DJ; no group."
+  },
+  {
+   "name": "Biopsja fuzyjna celowana prostaty",
+   "specialty": "urology",
+   "icd9": [
+    "60.111",
+    "60.112",
+    "60.113"
+   ],
+   "jgp": [
+    "LU104",
+    "LU47"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Uroflowmetria \u2013 przepływ cewkowy",
+   "specialty": "urology",
+   "icd9": [
+    "89.24"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Diagnostic test; no group."
+  },
+  {
+   "name": "Wszczepienie protezy jądra",
+   "specialty": "urology",
+   "icd9": [
+    "62.71",
+    "62.72"
+   ],
+   "jgp": [
+    "L72"
+   ],
+   "jgp_child": [
+    "PZL10"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "TUR BT (guz)",
+   "specialty": "urology",
+   "icd9": [
+    "57.492",
+    "57.491"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Abbreviation written with a space; see the TURBT note on missing groups."
+  },
+  {
+   "name": "TUR P (prostata)",
+   "specialty": "urology",
+   "icd9": [
+    "60.295"
+   ],
+   "jgp": [
+    "L43"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Abbreviation written with a space."
+  },
+  {
+   "name": "Cystostomia (wytworzenie przezskórnej przetoki pęcherzowej)",
+   "specialty": "urology",
+   "icd9": [
+    "57.171",
+    "57.172"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "The attachment 9 lists give only N22, so no adult group."
+  },
+  {
+   "name": "Nefrostomia \u2013 wytworzenie przezskórnej przetoki nerkowej",
+   "specialty": "urology",
+   "icd9": [
+    "55.021",
+    "55.022",
+    "55.023"
+   ],
+   "jgp": [
+    "L03",
+    "L06"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Cystoskopia",
+   "specialty": "urology",
+   "icd9": [
+    "57.321",
+    "57.322"
+   ],
+   "jgp": [
+    "LU104"
+   ],
+   "jgp_child": [
+    "PZL13"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "TUIP (przezcewkowe nacięcie szyi pęcherza moczowego)",
+   "specialty": "urology",
+   "icd9": [
+    "60.96",
+    "57.91"
+   ],
+   "jgp": [
+    "L23",
+    "L26",
+    "L43"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "The gloss says bladder neck, the abbreviation says prostate."
+  },
+  {
+   "name": "Endoskopowe rozcięcie krótkiego zwężenia cewki moczowej",
+   "specialty": "urology",
+   "icd9": [
+    "58.542"
+   ],
+   "jgp": [
+    "L53"
+   ],
+   "jgp_child": [
+    "PZL07"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Pobranie wycinka nasieniowodu",
+   "specialty": "urology",
+   "icd9": [
+    "63.01"
+   ],
+   "jgp": [
+    "L72"
+   ],
+   "jgp_child": [
+    "PZL10"
+   ],
+   "confidence": "low",
+   "note": ""
+  },
+  {
+   "name": "Ostrzyknięcie cewki moczowej",
+   "specialty": "urology",
+   "icd9": [
+    "59.721",
+    "59.722",
+    "59.723"
+   ],
+   "jgp": [
+    "LU45"
+   ],
+   "jgp_child": [
+    "PZL05"
+   ],
+   "confidence": "low",
+   "note": "Urethral bulking; the only injection codes name the ureter or bladder."
+  },
+  {
+   "name": "Obrzezanie, operacja załupka, zszycie rany skóry prącia",
+   "specialty": "urology",
+   "icd9": [
+    "64.0",
+    "64.99"
+   ],
+   "jgp": [
+    "LU104",
+    "LU64"
+   ],
+   "jgp_child": [
+    "PZL09"
+   ],
+   "confidence": "medium",
+   "note": "Three procedures in one line."
+  },
+  {
+   "name": "Operacja wodniaka jądra, powrózka nasiennego lub torbieli najądrza",
+   "specialty": "urology",
+   "icd9": [
+    "61.2",
+    "63.12",
+    "63.2"
+   ],
+   "jgp": [
+    "L72"
+   ],
+   "jgp_child": [
+    "PZL10"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "LAUP \u2013 leczenie chrapania - plastyka podniebienia miękkiego i języczka",
+   "specialty": "ENT",
+   "icd9": [
+    "27.69",
+    "27.72",
+    "27.73"
+   ],
+   "jgp": [
+    "C01",
+    "C27",
+    "C28",
+    "CU14",
+    "CU29"
+   ],
+   "jgp_child": [
+    "PZC03",
+    "PZC11",
+    "PZC12",
+    "PZCU13"
+   ],
+   "confidence": "low",
+   "note": "Abbreviation; laser uvulopalatoplasty has no code."
+  },
+  {
+   "name": "Tonsillectomia (wycięcie migdałków podniebiennych koblatorem) + dodatek za końcówkę do koblatora",
+   "specialty": "ENT",
+   "icd9": [
+    "28.2"
+   ],
+   "jgp": [
+    "C12"
+   ],
+   "jgp_child": [
+    "PZC03"
+   ],
+   "confidence": "high",
+   "note": "Latin spelling and a device surcharge in the name."
+  },
+  {
+   "name": "Usunięcie zmian zatoki szczękowej metodą Caldwel-Luca",
+   "specialty": "ENT",
+   "icd9": [
+    "22.61"
+   ],
+   "jgp": [
+    "C42"
+   ],
+   "jgp_child": [
+    "PZC19"
+   ],
+   "confidence": "high",
+   "note": "Eponym, misspelt."
+  },
+  {
+   "name": "Dreny obustronne",
+   "specialty": "ENT",
+   "icd9": [
+    "20.01"
+   ],
+   "jgp": [
+    "CU34"
+   ],
+   "jgp_child": [
+    "PZC17"
+   ],
+   "confidence": "medium",
+   "note": "Two words, organ not named."
+  },
+  {
+   "name": "Adenotomia z tympanostomią (3 migdałek + dreny)",
+   "specialty": "ENT",
+   "icd9": [
+    "28.6",
+    "20.01"
+   ],
+   "jgp": [
+    "C12",
+    "CU34"
+   ],
+   "jgp_child": [
+    "PZC03",
+    "PZC17"
+   ],
+   "confidence": "high",
+   "note": "Colloquial \"3 migdałek\"; two codes expected together."
+  },
+  {
+   "name": "Adenotomia + tonsilotomia laserowa",
+   "specialty": "ENT",
+   "icd9": [
+    "28.3",
+    "28.6",
+    "28.2"
+   ],
+   "jgp": [
+    "C12"
+   ],
+   "jgp_child": [
+    "PZC03"
+   ],
+   "confidence": "medium",
+   "note": "Partial tonsil reduction has no code; tonsillectomy with adenoidectomy is the nearest."
+  },
+  {
+   "name": "Tonsilektomia klasyczna (dorośli)",
+   "specialty": "ENT",
+   "icd9": [
+    "28.2"
+   ],
+   "jgp": [
+    "C12"
+   ],
+   "jgp_child": [
+    "PZC03"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Septoplastyka z plastyką małżowin nosowych",
+   "specialty": "ENT",
+   "icd9": [
+    "21.5",
+    "21.61",
+    "21.69"
+   ],
+   "jgp": [
+    "C43",
+    "CU43",
+    "CU44"
+   ],
+   "jgp_child": [
+    "PZC20",
+    "PZC21"
+   ],
+   "confidence": "high",
+   "note": "Two codes expected together."
+  },
+  {
+   "name": "FESS \u2013 operacja endoskopowa zatok + usunięcie polipów nosa",
+   "specialty": "ENT",
+   "icd9": [
+    "22.58",
+    "22.51",
+    "22.63",
+    "21.311"
+   ],
+   "jgp": [
+    "C41",
+    "C42",
+    "CU43"
+   ],
+   "jgp_child": [
+    "PZC18",
+    "PZC19",
+    "PZC20",
+    "PZC22"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Mini FESS \u2013 endoskopowe usunięcie torbieli zatoki szczękowej",
+   "specialty": "ENT",
+   "icd9": [
+    "22.62",
+    "22.2"
+   ],
+   "jgp": [
+    "C42",
+    "C43"
+   ],
+   "jgp_child": [
+    "PZC19",
+    "PZC20"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Plastyka podniebienia \u2013 leczenie chrapania (koblacja, znieczulenie ogólne)",
+   "specialty": "ENT",
+   "icd9": [
+    "27.69"
+   ],
+   "jgp": [
+    "C01",
+    "C27",
+    "C28",
+    "CU14"
+   ],
+   "jgp_child": [
+    "PZC03",
+    "PZC11",
+    "PZC12"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Usunięcie kamienia ślinianki",
+   "specialty": "ENT",
+   "icd9": [
+    "26.0"
+   ],
+   "jgp": [
+    "CU15"
+   ],
+   "jgp_child": [
+    "PZCU04"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Podcięcie / plastyka wędzidełka języka",
+   "specialty": "ENT",
+   "icd9": [
+    "25.91",
+    "25.92"
+   ],
+   "jgp": [
+    "CU15",
+    "CU29"
+   ],
+   "jgp_child": [
+    "PZCU04",
+    "PZCU13"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Drenaż wentylacyjny uszu",
+   "specialty": "ENT",
+   "icd9": [
+    "20.01"
+   ],
+   "jgp": [
+    "CU34"
+   ],
+   "jgp_child": [
+    "PZC17"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Wycięcie migdałków podniebiennych - tonsillektomia",
+   "specialty": "ENT",
+   "icd9": [
+    "28.2"
+   ],
+   "jgp": [
+    "C12"
+   ],
+   "jgp_child": [
+    "PZC03"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Wycięcie resztek migdałka podniebiennego",
+   "specialty": "ENT",
+   "icd9": [
+    "28.4"
+   ],
+   "jgp": [
+    "C12"
+   ],
+   "jgp_child": [
+    "PZC03"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Polipektomia (wycięcie polipów nosa) w znieczuleniu ogólnym",
+   "specialty": "ENT",
+   "icd9": [
+    "21.311"
+   ],
+   "jgp": [
+    "CU43"
+   ],
+   "jgp_child": [
+    "PZC20"
+   ],
+   "confidence": "high",
+   "note": "Polypectomy of the nose, not of the bowel."
+  },
+  {
+   "name": "Mikrochirurgia krtani",
+   "specialty": "ENT",
+   "icd9": [
+    "30.09",
+    "30.01"
+   ],
+   "jgp": [
+    "C14"
+   ],
+   "jgp_child": [
+    "PZC03"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Plastyka podniebienia miękkiego, języczka, migdałków podniebiennych i łuków podniebiennych (Uvulopalatofaryngoplastyka) w znieczuleniu ogólnym",
+   "specialty": "ENT",
+   "icd9": [
+    "27.69",
+    "27.72",
+    "28.2"
+   ],
+   "jgp": [
+    "C01",
+    "C12",
+    "C27",
+    "C28",
+    "CU14",
+    "CU29"
+   ],
+   "jgp_child": [
+    "PZC03",
+    "PZC11",
+    "PZC12",
+    "PZCU13"
+   ],
+   "confidence": "medium",
+   "note": "UPPP; no single code."
+  },
+  {
+   "name": "Wycięcie migdałka gardłowego z nacięciem błon bębenkowych i aspiracją treści - Adenotomia z myringotomią",
+   "specialty": "ENT",
+   "icd9": [
+    "28.6",
+    "20.091",
+    "20.099"
+   ],
+   "jgp": [
+    "C12",
+    "CU34"
+   ],
+   "jgp_child": [
+    "PZC03",
+    "PZC17"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Septokonchoplastyka metodą endoskopową",
+   "specialty": "ENT",
+   "icd9": [
+    "21.5",
+    "21.61"
+   ],
+   "jgp": [
+    "C43",
+    "CU43",
+    "CU44"
+   ],
+   "jgp_child": [
+    "PZC20",
+    "PZC21"
+   ],
+   "confidence": "high",
+   "note": "Compound word."
+  },
+  {
+   "name": "Endoskopowe otwarcie zatoki szczękowej w znieczuleniu miejscowym",
+   "specialty": "ENT",
+   "icd9": [
+    "22.2"
+   ],
+   "jgp": [
+    "C42"
+   ],
+   "jgp_child": [
+    "PZC19"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Usunięcie drenu z ucha",
+   "specialty": "ENT",
+   "icd9": [
+    "20.1"
+   ],
+   "jgp": [
+    "CU34"
+   ],
+   "jgp_child": [
+    "PZC17"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Usunięcie przetoki przesuszonej ucha",
+   "specialty": "ENT",
+   "icd9": [
+    "18.21"
+   ],
+   "jgp": [
+    "C32"
+   ],
+   "jgp_child": [
+    "PZC15"
+   ],
+   "confidence": "medium",
+   "note": "Typo for \"przedusznej\"."
+  },
+  {
+   "name": "Septorynoplastyka (korekta nosa zewnętrznego i przegrody nosa)",
+   "specialty": "ENT",
+   "icd9": [
+    "21.841",
+    "21.842",
+    "21.5"
+   ],
+   "jgp": [
+    "C42",
+    "C43"
+   ],
+   "jgp_child": [
+    "PZC19",
+    "PZC20"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Adenotomia z paracentezą (usunięcie migdałka gardłowego z nacięciem błony bębękowej)",
+   "specialty": "ENT",
+   "icd9": [
+    "28.6",
+    "20.091",
+    "20.099"
+   ],
+   "jgp": [
+    "C12",
+    "CU34"
+   ],
+   "jgp_child": [
+    "PZC03",
+    "PZC17"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Tonsillotomia (podcięcie migdałków podniebiennych)",
+   "specialty": "ENT",
+   "icd9": [
+    "28.2",
+    "28.99"
+   ],
+   "jgp": [
+    "C12",
+    "CU15"
+   ],
+   "jgp_child": [
+    "PZC03",
+    "PZCU04"
+   ],
+   "confidence": "low",
+   "note": "Partial tonsil reduction has no code."
+  },
+  {
+   "name": "Usunięcie dreników",
+   "specialty": "ENT",
+   "icd9": [
+    "20.1"
+   ],
+   "jgp": [
+    "CU34"
+   ],
+   "jgp_child": [
+    "PZC17"
+   ],
+   "confidence": "medium",
+   "note": "Colloquial diminutive, organ not named."
+  },
+  {
+   "name": "Usunięcie trzeciego migdałka gardłowego - adenotomia",
+   "specialty": "ENT",
+   "icd9": [
+    "28.6"
+   ],
+   "jgp": [
+    "C12"
+   ],
+   "jgp_child": [
+    "PZC03"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Gradówka, kaszak, narośl, brodawka, kępki żółte, włókniak",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "08.21",
+    "08.22",
+    "08.25"
+   ],
+   "jgp": [
+    "BU94"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "medium",
+   "note": "Six lesion names, no verb."
+  },
+  {
+   "name": "Skrzydlik \u2013 narośl na spojówce",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "11.31",
+    "11.32",
+    "11.399"
+   ],
+   "jgp": [
+    "BU53"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Diagnosis with a lay gloss."
+  },
+  {
+   "name": "SLT (selektywna laserowa trabekuloplastyka)",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "12.59"
+   ],
+   "jgp": [
+    "B72"
+   ],
+   "jgp_child": [
+    "PZB06"
+   ],
+   "confidence": "medium",
+   "note": "Abbreviation."
+  },
+  {
+   "name": "Kapsulotomia",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "13.64",
+    "13.65"
+   ],
+   "jgp": [
+    "BU94"
+   ],
+   "jgp_child": [
+    "PZB07"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Usunięcie zaćmy metodą fakoemulsyfikacji z implantacją soczewki z filtrem torycznej Alcon AcrySof Toric",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "13.41",
+    "13.712"
+   ],
+   "jgp": [
+    "B04"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Lens brand in the name; 13.41 alone carries no group, the group comes from the 13.71x implant code."
+  },
+  {
+   "name": "Usuwanie zaćmy z implantacją soczewki standardowej + operacja jaskry",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "13.41",
+    "13.713",
+    "12.64"
+   ],
+   "jgp": [
+    "B04",
+    "B52",
+    "BU11",
+    "BU18G",
+    "BU19G"
+   ],
+   "jgp_child": [
+    "PZB05"
+   ],
+   "confidence": "medium",
+   "note": "Combined cataract and glaucoma surgery."
+  },
+  {
+   "name": "Usuwanie zaćmy powikłanej z implantacją soczewki standardowej",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "13.41",
+    "13.713"
+   ],
+   "jgp": [
+    "B04",
+    "BU11",
+    "BU18G",
+    "BU19G"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Mechaniczna witrektomia - inne - z dostępu tylnego",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "14.74"
+   ],
+   "jgp": [
+    "B16",
+    "B16G",
+    "B17",
+    "B17G"
+   ],
+   "jgp_child": [
+    "PZB01",
+    "PZB02"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Wstrzyknięcie substytutu ciała szklistego wraz z witrektomią tylną",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "14.75",
+    "14.74"
+   ],
+   "jgp": [
+    "B16",
+    "B16G",
+    "B17",
+    "B17G"
+   ],
+   "jgp_child": [
+    "PZB01",
+    "PZB02"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Operacja usunięcia zaćmy z wszczepieniem soczewki fakijnej ICL w krótkowzroczności - soczewka sferyczna",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "13.72"
+   ],
+   "jgp": [
+    "B25"
+   ],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Self-contradictory: a phakic ICL is implanted without removing the lens."
+  },
+  {
+   "name": "Operacja usunięcia zaćmy z wszczepieniem soczewki - Zeiss 2 Soczewka toryczna (AT TORBI 709M/MP)",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "13.41",
+    "13.712"
+   ],
+   "jgp": [
+    "B04"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Brand and model in the name."
+  },
+  {
+   "name": "Operacja zeza",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "15.11",
+    "15.21",
+    "15.3"
+   ],
+   "jgp": [
+    "B63"
+   ],
+   "jgp_child": [
+    "PZB04"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Operacja zaćmy (wymiana zmętniałej własnej soczewki na sztuczną przejrzystą)",
+   "specialty": "ophthalmology",
+   "icd9": [
+    "13.41",
+    "13.713",
+    "13.712"
+   ],
+   "jgp": [
+    "B04",
+    "BU11",
+    "BU18G",
+    "BU19G"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Lay description."
+  },
+  {
+   "name": "Kolonoskopia diagnostyczna",
+   "specialty": "endoscopy",
+   "icd9": [
+    "45.231"
+   ],
+   "jgp": [
+    "FU37"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "The attachment 9 lists give FU37 only."
+  },
+  {
+   "name": "Kolonoskopia diagnostyczna + polipektomia / 1 polip /",
+   "specialty": "endoscopy",
+   "icd9": [
+    "45.42"
+   ],
+   "jgp": [
+    "FU37"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Gastroskopia diagnostyczna + test ureazowy",
+   "specialty": "endoscopy",
+   "icd9": [
+    "44.13",
+    "45.131"
+   ],
+   "jgp": [
+    "F62",
+    "FU05"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "medium",
+   "note": "Gastroscopy or full EGD not stated."
+  },
+  {
+   "name": "Rektoskopia",
+   "specialty": "endoscopy",
+   "icd9": [
+    "48.23"
+   ],
+   "jgp": [
+    "FU37"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Rektoskopia z pobraniem wycinków",
+   "specialty": "endoscopy",
+   "icd9": [
+    "48.241",
+    "48.242"
+   ],
+   "jgp": [
+    "F94"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Gastroskopia diagnostyczna + kolonoskopia diagnost.+ znieczul anestezjologiczne",
+   "specialty": "endoscopy",
+   "icd9": [
+    "44.13",
+    "45.131",
+    "45.231"
+   ],
+   "jgp": [
+    "F62",
+    "FU05",
+    "FU37"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "medium",
+   "note": "Two examinations and abbreviated words in one line."
+  },
+  {
+   "name": "Gastroskopia z testem urazowym",
+   "specialty": "endoscopy",
+   "icd9": [
+    "44.13",
+    "45.131"
+   ],
+   "jgp": [
+    "F62",
+    "FU05"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "medium",
+   "note": "Typo for \"ureazowym\"."
+  },
+  {
+   "name": "Kolonoskopia",
+   "specialty": "endoscopy",
+   "icd9": [
+    "45.231"
+   ],
+   "jgp": [
+    "FU37"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "See the PZF06 note on 45.231."
+  },
+  {
+   "name": "Sigmoideoskopia",
+   "specialty": "endoscopy",
+   "icd9": [
+    "45.24"
+   ],
+   "jgp": [
+    "FU37"
+   ],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Endoskopowa koagulacja argonowa",
+   "specialty": "endoscopy",
+   "icd9": [
+    "44.43",
+    "45.439",
+    "45.432"
+   ],
+   "jgp": [
+    "F62",
+    "FU37"
+   ],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Organ not stated."
+  },
+  {
+   "name": "Obliteracja wrzodu żołądka lub dwunastnicy w gastroskopii",
+   "specialty": "endoscopy",
+   "icd9": [
+    "44.43"
+   ],
+   "jgp": [
+    "F62"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Gastroskopia z mukozektomią",
+   "specialty": "endoscopy",
+   "icd9": [
+    "43.419",
+    "43.411"
+   ],
+   "jgp": [
+    "F62",
+    "FU05"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Kolonoskopia z mukozektomią",
+   "specialty": "endoscopy",
+   "icd9": [
+    "45.439",
+    "45.433",
+    "45.42"
+   ],
+   "jgp": [
+    "FU37"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Gastroskopia w znieczuleniu ogólnym",
+   "specialty": "endoscopy",
+   "icd9": [
+    "44.13",
+    "45.131"
+   ],
+   "jgp": [
+    "F62",
+    "FU05"
+   ],
+   "jgp_child": [
+    "PZ99"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Plastyka płatka ucha",
+   "specialty": "plastic",
+   "icd9": [
+    "18.791"
+   ],
+   "jgp": [
+    "C33"
+   ],
+   "jgp_child": [
+    "PZC16"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Ginekomastia jednostronna",
+   "specialty": "plastic",
+   "icd9": [
+    "85.322",
+    "85.34",
+    "85.36"
+   ],
+   "jgp": [
+    "J03CJ"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Diagnosis used as a procedure name."
+  },
+  {
+   "name": "Operacja zmniejszania piersi - redukcja częściowa",
+   "specialty": "plastic",
+   "icd9": [
+    "85.312",
+    "85.313"
+   ],
+   "jgp": [
+    "J02C",
+    "J03B",
+    "J03CJ",
+    "J03CO"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Podniesienie piersi - mastopeksja",
+   "specialty": "plastic",
+   "icd9": [
+    "85.6"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "No group."
+  },
+  {
+   "name": "Powiększanie piersi implantami",
+   "specialty": "plastic",
+   "icd9": [
+    "85.54",
+    "85.531",
+    "85.539"
+   ],
+   "jgp": [
+    "J01CJ",
+    "J04CJ"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Liposukcja brzucha",
+   "specialty": "plastic",
+   "icd9": [
+    "86.831"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "No dictionary title uses \"liposukcja\"; nearest is fat reduction of the abdominal wall."
+  },
+  {
+   "name": "Korekta uszu - korekcja obu odstających uszu",
+   "specialty": "plastic",
+   "icd9": [
+    "18.5"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "No group."
+  },
+  {
+   "name": "Plastyka kształtu nosa",
+   "specialty": "plastic",
+   "icd9": [
+    "21.87",
+    "21.851",
+    "21.852",
+    "21.861",
+    "21.862"
+   ],
+   "jgp": [
+    "C42",
+    "C43"
+   ],
+   "jgp_child": [
+    "PZC19",
+    "PZC20",
+    "PZCU23"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Korekta opadających - powieki górnej",
+   "specialty": "plastic",
+   "icd9": [
+    "08.34",
+    "08.361"
+   ],
+   "jgp": [
+    "BU32",
+    "BU33"
+   ],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Aesthetic upper lid surgery; ptosis codes are the nearest."
+  },
+  {
+   "name": "Abdominoplastyka (wycinanie nadmiaru fałdów skórnych z tkanka tłuszczową)",
+   "specialty": "plastic",
+   "icd9": [
+    "86.831"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Korekcja blizny",
+   "specialty": "plastic",
+   "icd9": [
+    "86.841"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Rekonstrukcja 1 piersi po amputacji",
+   "specialty": "plastic",
+   "icd9": [
+    "85.71",
+    "85.95"
+   ],
+   "jgp": [
+    "J01CJ",
+    "J04CJ"
+   ],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Powiększenie piersi tkanką tłuszczową",
+   "specialty": "plastic",
+   "icd9": [
+    "85.51",
+    "85.52"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Fat transfer; the injection codes carry no group."
+  },
+  {
+   "name": "Korekcja czubka nosa",
+   "specialty": "plastic",
+   "icd9": [
+    "21.861",
+    "21.862"
+   ],
+   "jgp": [
+    "C42"
+   ],
+   "jgp_child": [
+    "PZC19"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Operacja stulejki − grzbietowo-boczne nacięcie napletka",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "64.91"
+   ],
+   "jgp": [
+    "LU64"
+   ],
+   "jgp_child": [
+    "PZL09"
+   ],
+   "confidence": "high",
+   "note": "Listed under paediatric surgery: jgp_child is the expected side."
+  },
+  {
+   "name": "Usunięcie wodniaka jądra lub torbieli najądrza",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "61.2",
+    "63.12",
+    "63.2"
+   ],
+   "jgp": [
+    "L72"
+   ],
+   "jgp_child": [
+    "PZL10"
+   ],
+   "confidence": "high",
+   "note": "Listed under paediatric surgery."
+  },
+  {
+   "name": "Usunięcie wrastającego paznokcia",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "86.23"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "No group."
+  },
+  {
+   "name": "Usunięcie zmian skórnych i podskórnych u dziecka (zmian skórnych 1,5−5 cm)",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "86.381",
+    "86.382",
+    "86.4"
+   ],
+   "jgp": [
+    "J25",
+    "J26",
+    "JU33",
+    "P43"
+   ],
+   "jgp_child": [
+    "PZJU05"
+   ],
+   "confidence": "medium",
+   "note": "Most skin excision codes carry no group; 86.4 does."
+  },
+  {
+   "name": "Przepuklina",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "53.01",
+    "53.02",
+    "53.49"
+   ],
+   "jgp": [
+    "F73"
+   ],
+   "jgp_child": [
+    "PZF10"
+   ],
+   "confidence": "low",
+   "note": "One word under the children's heading; inguinal or umbilical, no mesh in children."
+  },
+  {
+   "name": "Wyrośla przeduszne \u2013 zmiany skórne lub skórnochrzęstne",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "18.298"
+   ],
+   "jgp": [
+    "C33"
+   ],
+   "jgp_child": [
+    "PZC16"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Spodziectwo - wrodzona wada cewki moczowej u chłopców",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "58.451",
+    "58.452"
+   ],
+   "jgp": [
+    "L52"
+   ],
+   "jgp_child": [
+    "PZL06"
+   ],
+   "confidence": "medium",
+   "note": "Diagnosis with a lay gloss."
+  },
+  {
+   "name": "Prącie pogrążone",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "64.493"
+   ],
+   "jgp": [
+    "L62E",
+    "L62F"
+   ],
+   "jgp_child": [
+    "PZL08"
+   ],
+   "confidence": "medium",
+   "note": "Diagnosis only."
+  },
+  {
+   "name": "Wnętrostwo/orchidopeksja - niewłaściwe umieszczenie jednego jądra w jamie brzusznej lub kanale pachwinowym zamiast w mosznie",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "62.551",
+    "62.561"
+   ],
+   "jgp": [
+    "L72"
+   ],
+   "jgp_child": [
+    "PZL10"
+   ],
+   "confidence": "medium",
+   "note": "Long lay explanation in the name."
+  },
+  {
+   "name": "Płukanie kanalików łzowych",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "09.42",
+    "09.43"
+   ],
+   "jgp": [
+    "BU94"
+   ],
+   "jgp_child": [
+    "PZ99",
+    "PZB07"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Ostrzyknięcie refluksu moczowodowego (1 strona)",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "59.721",
+    "59.722",
+    "59.723"
+   ],
+   "jgp": [
+    "LU45"
+   ],
+   "jgp_child": [
+    "PZL05"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "ESWL \u2013 kruszenie kamieni w znieczuleniu ogólnym u dzieci",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "98.51"
+   ],
+   "jgp": [
+    "LU92"
+   ],
+   "jgp_child": [
+    "PZL11"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Usunięcie szczątkowego jądra",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "62.31",
+    "62.33"
+   ],
+   "jgp": [
+    "L72"
+   ],
+   "jgp_child": [
+    "PZL10"
+   ],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Tonsilotomia laserowa (dzieci)",
+   "specialty": "paediatric surgery",
+   "icd9": [
+    "28.2",
+    "28.99"
+   ],
+   "jgp": [
+    "C12",
+    "CU15"
+   ],
+   "jgp_child": [
+    "PZC03",
+    "PZCU04"
+   ],
+   "confidence": "low",
+   "note": "Partial tonsil reduction has no code."
+  },
+  {
+   "name": "Zabieg w żuchwie BSSO",
+   "specialty": "maxillofacial",
+   "icd9": [
+    "76.64"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Abbreviation; the code has no group."
+  },
+  {
+   "name": "Zabieg w szczęce - Le Fort I",
+   "specialty": "maxillofacial",
+   "icd9": [
+    "76.65",
+    "76.66"
+   ],
+   "jgp": [
+    "C21E",
+    "C21F",
+    "C22"
+   ],
+   "jgp_child": [
+    "PZC05",
+    "PZC06"
+   ],
+   "confidence": "medium",
+   "note": "Eponym."
+  },
+  {
+   "name": "Usunięcie torbieli szczęki lub żuchwy (wyłuszczenie, wyłyżeczkowanie, wycięcie)",
+   "specialty": "maxillofacial",
+   "icd9": [
+    "24.4"
+   ],
+   "jgp": [
+    "CU24"
+   ],
+   "jgp_child": [
+    "PZC08"
+   ],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Konsultacja chirurgiczna",
+   "specialty": "consultation",
+   "icd9": [
+    "89.00"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "USG tarczycy",
+   "specialty": "imaging",
+   "icd9": [
+    "88.713"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "groups listed for the code left out on purpose: K63, KU05, KU47D, PU10, PZKU01"
+  },
+  {
+   "name": "Badanie: USG Doppler żył jednej kończyny dolnej",
+   "specialty": "imaging",
+   "icd9": [
+    "88.777"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "groups listed for the code left out on purpose: D16, DU58"
+  },
+  {
+   "name": "Terapia osoczem bogatopłytkowym (PRP) \u2013 jeden zabieg",
+   "specialty": "consultation",
+   "icd9": [],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Outpatient injection; no ICD-9 PL code found."
+  },
+  {
+   "name": "Echo serca przezklatkowe z opisem",
+   "specialty": "imaging",
+   "icd9": [
+    "88.721"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Appears only as a supporting procedure of conservative groups."
+  },
+  {
+   "name": "EKG (z opisem)",
+   "specialty": "imaging",
+   "icd9": [
+    "89.521",
+    "89.522",
+    "89.523"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "groups listed for the code left out on purpose: EU89"
+  },
+  {
+   "name": "Badanie Holter EKG (24-godzinne monitorowanie ekg, 3-kanałowe) z opisem",
+   "specialty": "imaging",
+   "icd9": [
+    "89.502"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Appears only as a supporting procedure of conservative groups."
+  },
+  {
+   "name": "Morfologia krwi obwodowej + rozmaz /aut./",
+   "specialty": "lab",
+   "icd9": [
+    "C55"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "TSH",
+   "specialty": "lab",
+   "icd9": [
+    "L69"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "Three letters."
+  },
+  {
+   "name": "Białko C-reaktywne /CRP/",
+   "specialty": "lab",
+   "icd9": [
+    "I81"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "RTG zatok",
+   "specialty": "imaging",
+   "icd9": [
+    "87.164"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Scyntygrafia tarczycy",
+   "specialty": "imaging",
+   "icd9": [
+    "92.011",
+    "92.012",
+    "92.019"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "groups listed for the code left out on purpose: K02, K63, KU05, KU47D, PZKU01"
+  },
+  {
+   "name": "Cyfrowe mapowanie znamion całego ciała",
+   "specialty": "imaging",
+   "icd9": [],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Videodermoscopy; no code found."
+  },
+  {
+   "name": "Znieczulenie do zabiegu ogólne",
+   "specialty": "consultation",
+   "icd9": [
+    "100.01",
+    "100.02",
+    "100.03"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Anaesthesia is an add-on, never a group of its own. groups listed for the code left out on purpose: CU43, DU05III, E47, FU05, FU37, JU06, JU10, PZJU05"
+  },
+  {
+   "name": "Hospitalizacja w ramach CHJD na sali 1 osobowej do 24 godzin",
+   "specialty": "consultation",
+   "icd9": [],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": "A stay fee, not a procedure."
+  },
+  {
+   "name": "Badanie spirometrii",
+   "specialty": "imaging",
+   "icd9": [
+    "89.383",
+    "89.386"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "USG Doppler (jedno badanie)",
+   "specialty": "imaging",
+   "icd9": [
+    "88.777"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Vessel region not stated. groups listed for the code left out on purpose: D16, DU58"
+  },
+  {
+   "name": "Konsultacja ortopedyczna + USG",
+   "specialty": "consultation",
+   "icd9": [
+    "89.00"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Test HP wykonywany podczas gastroskopii",
+   "specialty": "lab",
+   "icd9": [],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Urease test for Helicobacter; an add-on to gastroscopy."
+  },
+  {
+   "name": "Konsultacja neurochirurgiczna",
+   "specialty": "consultation",
+   "icd9": [
+    "89.00"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Konsultacja telefoniczna w poradni ortopedycznej",
+   "specialty": "consultation",
+   "icd9": [
+    "89.00"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Teleconsultation."
+  },
+  {
+   "name": "USG ciąży",
+   "specialty": "imaging",
+   "icd9": [
+    "88.781",
+    "88.789"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "groups listed for the code left out on purpose: N01, N02, N03"
+  },
+  {
+   "name": "Kwalifikacja okulistyczna do prywatnego zabiegu (zaćma)",
+   "specialty": "consultation",
+   "icd9": [
+    "89.00"
+   ],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "medium",
+   "note": "Contains \"zaćma\" but is a qualification visit, not cataract surgery."
+  },
+  {
+   "name": "SOCT plamka+jaskra (1 oko)",
+   "specialty": "imaging",
+   "icd9": [],
+   "jgp": [],
+   "jgp_child": [],
+   "confidence": "low",
+   "note": "Retinal OCT; the OCT codes found are vascular."
+  }
+ ]
+}
