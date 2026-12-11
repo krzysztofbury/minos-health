@@ -169,3 +169,17 @@ def test_a_misspelling_search_past_its_deadline_stops() -> None:
     words = ["w" + item for item in letters(8200, 3)]
     with pytest.raises(QueryTimeoutError):
         _ = ranked_late(words, "qqqqqq")
+
+
+def test_each_ranking_phase_checks_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    checks: list[QueryBudget] = []
+
+    def counted(budget: QueryBudget) -> None:
+        checks.append(budget)
+
+    monkeypatch.setattr(QueryBudget, "check", counted)
+    index = WordIndex([("wariant", 1.0)] * 300, {})
+    _ = index.rank(("wariant",), [("wariant",)], limit=10, budget=QueryBudget())
+    assert len(checks) == 3

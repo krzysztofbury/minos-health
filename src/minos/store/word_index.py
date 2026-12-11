@@ -6,8 +6,10 @@ Built once per release from verified bundle rows; a query only reads it.
 import math
 from array import array
 from bisect import bisect_left, bisect_right
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import compress, filterfalse, repeat
 from os.path import commonprefix
 from typing import Literal, final
 
@@ -272,14 +274,6 @@ class WordIndex:
             return position
         return None
 
-    def _source(self, document: int) -> tuple[bool, bool, frozenset[str]]:
-        flags = self._flags[document]
-        return (
-            bool(flags & 1),
-            bool(flags & 2),
-            self._numbers.get(document, frozenset()),
-        )
-
     def rank(
         self,
         tokens: Sequence[str],
@@ -327,9 +321,9 @@ class WordIndex:
         corrections: list[Correction] = []
         weights: list[float] = []
         scores: dict[int, float] = {}
-        matched: dict[int, int] = {}
+        matched: Counter[int] = Counter()
         meaningful: set[int] = set()
-        kinds: dict[int, TermKind] = {}
+        by_kind: dict[TermKind, set[int]] = {}
         negated = _negated(typed)
         reversed_meaning: set[int] = set()
         visits = 0
@@ -339,68 +333,112 @@ class WordIndex:
                 corrections.append(correction)
             weight = max((self._idf[term.word] for term in terms), default=0.0)
             weights.append(weight or self._max_idf())
-            best: dict[int, tuple[float, _Term]] = {}
-            for term in terms:
-                value = term.similarity * self._idf[term.word]
+            values = [term.similarity * self._idf[term.word] for term in terms]
+            reached: set[int] = set()
+            # Why: best value first, so each document keeps its first, best term.
+            for position in sorted(range(len(terms)), key=lambda at: -values[at]):
+                term = terms[position]
                 items = self._postings.get(term.word)
                 visits += len(items)
                 if visits > MAX_VISITS:
                     raise QueryLimitError("word ranking exceeds posting limit")
-                for document in items:
-                    current = best.get(document)
-                    if current is None or current[0] < value:
-                        best[document] = (value, term)
-                check.tick(len(items))
-            slot_meaningful = any(not literal_word(word) for word, _, _ in slot.words)
-            for document, (value, term) in best.items():
-                scores[document] = scores.get(document, 0.0) + weight * value
-                matched[document] = matched.get(document, 0) + 1
-                if slot_meaningful:
-                    meaningful.add(document)
-                known = kinds.get(document, "exact")
-                kinds[document] = (
-                    term.kind if _STRENGTH[term.kind] > _STRENGTH[known] else known
+                fresh = set(items)
+                fresh.difference_update(reached)
+                reached.update(fresh)
+                amount = weight * values[position]
+                fresh_documents = list(fresh)
+                scores.update(
+                    zip(
+                        fresh_documents,
+                        map(
+                            amount.__add__,
+                            map(scores.get, fresh_documents, repeat(0.0)),
+                        ),
+                        strict=True,
+                    )
                 )
-            check.tick(len(best))
+                by_kind.setdefault(term.kind, set()).update(fresh)
+                check.tick(len(items))
+            matched.update(reached)
+            if any(not literal_word(word) for word, _, _ in slot.words):
+                meaningful.update(reached)
+            check.tick(len(reached))
             negation = negated.get(slot.token)
             if negation is not None:
                 carried = self._word(negation)
-                keeps = (
-                    frozenset(self._postings.get(carried))
-                    if carried is not None
-                    else frozenset[int]()
-                )
-                reversed_meaning.update(
-                    document for document in best if document not in keeps
-                )
+                if carried is not None:
+                    reached.difference_update(self._postings.get(carried))
+                reversed_meaning.update(reached)
         check.tick(len(scores))
         norm = math.sqrt(sum(value * value for value in weights)) or 1.0
-        typed_qualifier = qualifier(tuple(typed))
-        kept = [
-            item
-            for item in scores.items()
-            if item[0] in meaningful
-            and item[0] not in reversed_meaning
-            and not contradicts(typed_qualifier, self._source(item[0]))
-        ]
-        check.tick(len(kept))
-        ranked = sorted(
-            kept, key=lambda item: (-item[1] / self._norms[item[0]], item[0])
-        )[:limit]
-        check.tick(len(kept))
+        dropped = reversed_meaning | self._contradicted(qualifier(tuple(typed)), scores)
+        norms = self._norms
+        documents = list(
+            filterfalse(
+                dropped.__contains__,
+                scores if len(meaningful) == len(scores) else meaningful,
+            )
+        )
+        keys: list[float] = list(
+            map(
+                float.__truediv__,
+                map(float.__neg__, map(scores.__getitem__, documents)),
+                map(norms.__getitem__, documents),
+                strict=True,
+            )
+        )
+        pairs: Iterable[tuple[float, int]] = zip(keys, documents, strict=True)
+        if len(keys) > limit:
+            pairs = compress(pairs, map(sorted(keys)[limit - 1].__ge__, keys))
+        ranked = sorted(pairs)[:limit]
+        strengths = sorted(by_kind, key=lambda kind: -_STRENGTH[kind])
+
+        def weakest(document: int) -> TermKind:
+            for kind in strengths:
+                if document in by_kind[kind]:
+                    return kind
+            return "exact"
+
         return Ranking(
             len(slots),
             tuple(
                 Ranked(
                     document,
-                    value / (norm * self._norms[document]),
+                    scores[document] / (norm * norms[document]),
                     matched[document],
-                    kinds[document],
+                    weakest(document),
                 )
-                for document, value in ranked
+                for _key, document in ranked
             ),
             tuple(corrections),
         )
+
+    def _contradicted(
+        self, typed: tuple[bool, bool, frozenset[str]], documents: Iterable[int]
+    ) -> set[int]:
+        """The documents `contradicts` would leave out, without a call each."""
+        with_typed, without_typed, numbers = typed
+        flag = (
+            2
+            if with_typed and not without_typed
+            else 1
+            if without_typed and not with_typed
+            else None
+        )
+        if flag is None and not numbers:
+            return set()
+        flags = self._flags
+        found = self._numbers
+        return {
+            document
+            for document in documents
+            if flags[document] == flag
+            or (
+                numbers
+                and (source := found.get(document)) is not None
+                and numbers.isdisjoint(source)
+            )
+        }
 
     def knows(self, token: str, variants: Sequence[str]) -> bool:
         """The word, one of its lemmas or its undiacritised form is indexed."""
