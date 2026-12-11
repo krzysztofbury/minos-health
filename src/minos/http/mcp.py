@@ -504,7 +504,14 @@ def _hit(system: str, hit: Json) -> Json:
     if system == "jgp":
         return {
             key: hit[key]
-            for key in ("code", "label", "catalog", "act_number", "match_type")
+            for key in (
+                "code",
+                "label",
+                "catalog",
+                "act_number",
+                "match_type",
+                "hospitalization_display",
+            )
             if key in hit
         }
     attributes = _obj(hit.get("source_attributes"))

@@ -4,6 +4,7 @@ from minos.domain.morphology import MORPHOLOGY_VERSION
 from minos.domain.reference import ArtifactError
 from minos.domain.search import ContextNode, SearchHit, SearchResult, SupportingContext
 from minos.store.artifact import ArtifactManifest, dataset_identity
+from minos.store.name_search import spelling_answer
 
 
 def search_envelope(
@@ -52,6 +53,7 @@ def search_envelope(
             }
             for item in result.suggestions
         ],
+        "spelling": spelling_answer(result.query, result.corrections),
         "provenance": {
             "publisher": source.publisher,
             "source_version": source.source_version,

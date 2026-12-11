@@ -13,6 +13,7 @@ from minos.domain.reference import ArtifactError, NodeKind, QueryLimitError
 from minos.domain.search import (
     SEARCH_VERSION,
     ContextNode,
+    Correction,
     MatchType,
     SearchHit,
     SearchInputError,
@@ -26,6 +27,7 @@ from minos.domain.search import (
 )
 from minos.store.bundle_cache import BundleCache
 from minos.store.hierarchy_walk import walk_hierarchy
+from minos.store.name_search import prepare_dictionaries, rank_dictionary
 from minos.store.query_budget import QueryBudget, query_budget
 from minos.store.reference_build import reference_sql
 from minos.store.search_jgp import membership_counts
@@ -43,6 +45,10 @@ def search_reference(
     analyzer: PolishMorphology | None = None,
     cache: BundleCache | None = None,
 ) -> SearchResult:
+    if cache is None:
+        cache = BundleCache()
+    if request.language == "pl" and not request.query.code_like:
+        prepare_dictionaries(connection, cache, system=request.system)
     # Latency is a target, not a reason to discard an otherwise valid 500 ms
     # result. Keep the operation/output bounds and a finite recovery deadline.
     with query_budget(connection) as budget:
@@ -68,6 +74,31 @@ def search_reference(
         selected, rewrites = _add_synonyms(
             connection, request, index, analyzer, counts, selected
         )
+        corrections: tuple[Correction, ...] = ()
+        if (
+            request.language == "pl"
+            and not request.query.code_like
+            and len(selected) <= request.limit
+        ):
+            analyzer = analyzer or PolishMorphology()
+            names = rank_dictionary(
+                connection,
+                request,
+                analyzer,
+                cache,
+                budget,
+                exclude=frozenset(row[0] for row in selected),
+                limit=request.limit + 1 - len(selected),
+            )
+            selected.extend(
+                (item.ordinal, item.document, item.match_type)
+                for item in names.candidates
+            )
+            if any(
+                item.match_type == "corrected_tokens"
+                for item in names.candidates[: request.limit]
+            ):
+                corrections = names.corrections
         hits: list[SearchHit] = []
         characters = 0
         for ordinal, document, match_type in selected[: request.limit]:
@@ -108,6 +139,7 @@ def search_reference(
             index,
             morphology,
             search_version[0],
+            corrections,
         )
 
 
