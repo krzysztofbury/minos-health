@@ -831,7 +831,10 @@ The owner's decisions for the third round (2026-12-11):
   procedure, so it fails the rule that a table ships only when held-out top 5
   rises ([name-search.md](name-search.md#generated-vocabulary)). The script
   stays to repeat the measurement for a new dictionary release or another
-  model.
+  model. A second table from a stronger language model, given only code and
+  title, raised held-out top 5 by two names but let two more consultation,
+  imaging or lab names return groups and weakened a safety probe, and its JGP
+  group terms lowered every half, so it is not kept either.
 - **Faster, with results changed only where a stage ran out.** The
   every-word stages start from the rarest query word, the substring stage from
   a middle word, and name ranking merges postings with set operations. Results

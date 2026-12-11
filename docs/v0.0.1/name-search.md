@@ -129,8 +129,12 @@ each name's codes and the rule that decided it to `DIR/judged.json`:
    and a term whose every word the dictionary already reads does not rank
    another family first by itself.
 
-The output has the glossary's format, `proposed_by: "local-language-model"`
-and every entry `proposed`.
+The output has the glossary's format, `proposed_by: "language-model"` and
+every entry `proposed`. Names proposed some other way, from a language model
+given only each code and its official title, go through the same rules:
+`filter --answers FILE` reads a JSON object of ICD-9 PL code to names, and
+`--group-answers FILE` one of JGP group code to names, judged against the
+group names of the latest catalog (a family is then the section letter).
 
 **Measuring a table.** Rerun both steps for a new ICD-9 PL release, new
 attachment 9 lists or another model. Add the kept entries to
@@ -165,6 +169,39 @@ table added one development procedure to procedure top 5 (132 to 133 of 254);
 non-hospital names with groups stayed 6, and the search gold set, safety
 probes, JGP gold set and budget check were identical apart from timings. Held
 out top 5 did not rise, so the table is not kept.
+
+**Second table, 2026-12-11.** A stronger language model, given only code and
+official title, proposed 12,297 names for 3,984 billable ICD-9 PL codes and
+3,520 names for 748 JGP groups. `filter` kept 2,183 procedure terms, dropping
+1,095 that repeat a title, 836 the dictionary reads as another family, 498 not
+Polish, 261 single words a dictionary already reads, 186 whose word formation
+disagrees with the titles, 148 whose title words rank another family first,
+103 sharing no title word, 72 ordinary words, 61 spanning several families,
+29 curated terms and 23 with contradicting titles. Families that got one name
+set for every site (vascular 38.0 to 38.4, bone 77.0 to 77.4) kept only terms
+whose shared title words carry no site ("usunięcie martwaka kości" stands for
+"wycięcie martwaka"). It kept 877 group terms, dropping 354 single words a
+dictionary already reads, 160 ranking another section first, 135 repeating a
+title, 135 spanning several sections, 122 disagreeing word formation, 112 not
+Polish, 99 the group names read as another section, 89 with contradicting
+titles, 36 ordinary words, 29 curated terms and 25 sharing no title word. 33
+procedure terms and 31 group terms occur inside fixture names (28 and 26 as
+whole words). The tables were measured with a larger entry bound (2,000 holds
+today's glossary):
+
+| Bundle | Half | Without | Procedure terms | Group terms | Both |
+| --- | --- | --- | --- | --- | --- |
+| Production selector | Development | 67, 86, 94 | 65, 87, 95 | 67, 84, 93 | 65, 85, 94 |
+| | Held out | 62, 83, 89 | 65, 85, 91 | 58, 81, 88 | 61, 83, 90 |
+| CI composed | Development | 60, 77, 90 | 59, 78, 91 | 60, 76, 89 | 59, 77, 90 |
+| | Held out | 53, 81, 86 | 57, 83, 89 | 51, 79, 84 | 55, 81, 87 |
+| Non-hospital names with groups | | 6 | 8 | 8 | 10 |
+
+The procedure terms raise held-out top 5 by two names (three on the CI
+bundle) but let two more consultation, imaging or lab names return groups and
+move a safety probe's right code from third to eighth through a correction;
+the group terms lower every half. Neither table is kept. The search gold set,
+JGP gold set and budget check were unchanged.
 
 ### Spelling Correction
 
