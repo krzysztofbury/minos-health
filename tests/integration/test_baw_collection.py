@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import sqlite3
@@ -105,12 +106,15 @@ def _zip_file() -> bytes:
     return data.getvalue()
 
 
+_REDIRECT_BODY = b"<html><body>Object moved</body></html>"
+
+
 def _czs_transport(state: dict[str, bool]) -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/WersjeSlownikow/MainDictionary"):
             return httpx.Response(
                 302,
-                content=b"",
+                content=_REDIRECT_BODY if state.get("redirect_body") else b"",
                 headers={
                     "location": "/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp/7364"
                 },
@@ -604,9 +608,13 @@ def _setup(
     return store, orchestrator, calls, database
 
 
+@pytest.mark.parametrize("redirect_body", [False, True])
 @pytest.mark.parametrize("document_id", [43942, 45000])
 def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
-    tmp_path: Path, document_id: int, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    document_id: int,
+    redirect_body: bool,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def _no_sleep(_seconds: float) -> None:
         return None
@@ -639,7 +647,7 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
     ).encode()
     revised_detail = False
     revised_jgp_file = False
-    czs_state: dict[str, bool] = {}
+    czs_state: dict[str, bool] = {"redirect_body": redirect_body}
     eli_state: dict[str, bool] = {}
     nfz_clock_shift_ms = [0]
 
@@ -855,6 +863,9 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
                 )
             ),
         )
+        redirect_sha256 = (
+            hashlib.sha256(_REDIRECT_BODY).hexdigest() if redirect_body else None
+        )
         assert {
             key: display[key]
             for key in (
@@ -867,10 +878,18 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
         } == {
             "published_date": "2026-09-24",
             "effective_from": "2026-09-24",
-            "redirect_sha256": None,
+            "redirect_sha256": redirect_sha256,
             "redirect_status": 302,
             "redirect_location": "/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp/7364",
         }
+        assert _query(
+            database,
+            "SELECT ob.blob_role, ob.sha256, b.size_bytes FROM observation_blobs AS ob JOIN blobs AS b ON b.sha256 = ob.sha256 WHERE ob.observation_id = (SELECT observation_id FROM observations WHERE observation_kind = 'czs_modtar_display')",
+        ) == (
+            [("current_version_redirect", redirect_sha256, len(_REDIRECT_BODY))]
+            if redirect_body
+            else []
+        )
         assert _query(
             database,
             "SELECT change_category FROM source_changes WHERE change_category = 'nfz_hospital_order'",
