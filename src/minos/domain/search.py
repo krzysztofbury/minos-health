@@ -24,6 +24,8 @@ MatchType = Literal[
     "synonym_tokens",
     "partial_tokens",
     "corrected_tokens",
+    "expanded_tokens",
+    "procedure_list",
 ]
 
 
@@ -112,10 +114,14 @@ class SpellingSuggestion:
 
 @dataclass(frozen=True)
 class Correction:
-    """A likely misspelling and the source word searched in its place."""
+    """What was searched in place of typed words: a likely misspelling's
+    source word, or the Polish words a compound or abbreviation stands for."""
 
     typed: str
     used: str
+    source: Literal["spelling", "word_formation", "glossary"] = "spelling"
+    review_status: Literal["proposed", "reviewed"] | None = None
+    kept: bool = False
 
 
 @dataclass(frozen=True)

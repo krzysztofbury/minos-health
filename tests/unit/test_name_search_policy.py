@@ -1,0 +1,218 @@
+import sqlite3
+
+import pytest
+
+from minos.domain.reference import ArtifactError
+from minos.store.name_dictionary import Candidate, titles
+from minos.store.name_search import (
+    Catalog,
+    CatalogGroup,
+    Day,
+    Evidence,
+    GroupLists,
+    asks_for_children,
+    group_scores,
+    non_hospital,
+    operative,
+    ordered_groups,
+    procedure_groups,
+    procedure_options,
+)
+from minos.store.word_index import WordIndex
+
+
+def lists(
+    *,
+    procedures: dict[str, tuple[str, ...]] | None = None,
+    defining: dict[str, tuple[str, ...]] | None = None,
+    under_18: frozenset[str] | None = None,
+) -> GroupLists:
+    procedures = procedures or {}
+    defining = defining or {}
+    return GroupLists(
+        procedures,
+        {},
+        defining,
+        tuple(sorted(procedures)),
+        tuple(sorted(defining)),
+        under_18 or frozenset(),
+    )
+
+
+def candidate(code: str, score: float, matched: int) -> Candidate:
+    return Candidate(0, 0, code, score, matched, "partial_tokens")
+
+
+def day(codes: tuple[str, ...], under_18: frozenset[str]) -> Day:
+    groups = tuple(
+        CatalogGroup(code, code, "1a", "2026-01-01", None, True, 100) for code in codes
+    )
+    return Day(
+        "2026-10-04",
+        "46/2026/DSOZ",
+        Catalog(WordIndex([], {}), groups),
+        {group.code: group for group in groups},
+        frozenset(codes),
+        {},
+        None,
+        lists(under_18=under_18),
+    )
+
+
+def evidence(scores: dict[str, float]) -> Evidence:
+    return Evidence((), (), scores, dict.fromkeys(scores, "procedure_list"), False)
+
+
+def codes(found: list[dict[str, object]]) -> list[object]:
+    return [item["code"] for item in found]
+
+
+def test_an_adult_group_leads_an_under_18_group_with_a_stronger_score() -> None:
+    today = day(("A01", "PZA01"), frozenset({"PZA01"}))
+    found = ordered_groups(today, [], evidence({"PZA01": 2.0, "A01": 1.0}), False)
+    assert codes(found) == ["A01", "PZA01"]
+
+
+def test_a_name_that_asks_for_children_puts_under_18_groups_first() -> None:
+    today = day(("A01", "PZA01"), frozenset({"PZA01"}))
+    scores = evidence({"PZA01": 1.0, "A01": 2.0})
+    assert asks_for_children(("operacja", "dzieci"))
+    assert not asks_for_children(("operacja", "dorośli"))
+    found = ordered_groups(today, [], scores, False, children=True)
+    assert codes(found) == ["PZA01", "A01"]
+
+
+def test_a_commonly_settled_group_leads_an_equally_reached_rare_one() -> None:
+    scores, reached = group_scores(
+        {"A01": 0.5, "B01": 0.5}, {}, {}, {"A01": 3, "B01": 30_000}
+    )
+    assert scores["B01"] > scores["A01"]
+    assert reached == {"A01": "procedure_list", "B01": "procedure_list"}
+
+
+def test_settlements_never_outweigh_much_stronger_evidence() -> None:
+    scores, _ = group_scores({"A01": 1.0, "B01": 0.4}, {}, {}, {"B01": 30_000})
+    assert scores["A01"] > scores["B01"]
+
+
+def test_a_group_name_match_is_reported_as_partial_words() -> None:
+    _, reached = group_scores({"A01": 0.2}, {}, {"A01": 0.9}, {})
+    assert reached == {"A01": "partial_tokens"}
+
+
+def test_a_diagnosis_list_adds_weight_but_never_reaches_a_group_alone() -> None:
+    scores, _ = group_scores({"A01": 0.5}, {"A01": 0.4, "B01": 0.9}, {}, {})
+    assert set(scores) == {"A01"}
+    assert scores["A01"] == pytest.approx(0.7)
+
+
+def test_a_code_without_its_own_list_inherits_its_listed_descendants() -> None:
+    found = lists(procedures={"45.231": ("F62",), "45.24": ("F63",)})
+    assert procedure_groups(found, "45.23") == (frozenset({"F62"}), True)
+    assert procedure_groups(found, "45.231") == (frozenset({"F62"}), False)
+    assert procedure_groups(found, "45.2") == (frozenset({"F62", "F63"}), True)
+    assert procedure_groups(found, "45.3") == (frozenset(), True)
+
+
+def test_a_category_does_not_inherit_a_longer_number_that_merely_starts_alike() -> None:
+    found = lists(procedures={"450.1": ("X01",)})
+    assert procedure_groups(found, "45") == (frozenset(), True)
+
+
+def test_inheriting_too_many_groups_reaches_none() -> None:
+    found = lists(
+        procedures={f"45.{number:02d}": (f"G{number:02d}",) for number in range(40)}
+    )
+    assert procedure_groups(found, "45") == (frozenset(), True)
+
+
+def test_procedure_options_follow_any_and_all_of_a_condition_tree() -> None:
+    nodes: dict[int, tuple[str, dict[str, object]]] = {
+        1: ("all", {"children": [2, 3]}),
+        2: ("diagnosis_presence", {}),
+        3: ("any", {"children": [4, 5, 6]}),
+        4: ("procedure_presence", {"selector_id": 10}),
+        5: ("procedure_presence", {"selector_id": 11}),
+        6: ("procedure_count", {}),
+    }
+    assert procedure_options(nodes, 1, 0) == [
+        frozenset({10}),
+        frozenset({11}),
+        frozenset({None}),
+    ]
+
+
+def test_procedure_options_refuse_a_tree_past_their_bound() -> None:
+    nodes: dict[int, tuple[str, dict[str, object]]] = {
+        1: ("all", {"children": [2, 3]}),
+        2: ("any", {"children": list(range(10, 19))}),
+        3: ("any", {"children": list(range(20, 29))}),
+    }
+    for selector in (*range(10, 19), *range(20, 29)):
+        nodes[selector] = ("procedure_presence", {"selector_id": selector})
+    with pytest.raises(ArtifactError):
+        _ = procedure_options(nodes, 1, 0)
+
+
+def test_operations_are_categories_below_87() -> None:
+    assert operative("86.99")
+    assert operative("00.01")
+    assert not operative("87.03")
+    assert not operative("100.01")
+    assert not operative("C55")
+
+
+def test_an_operation_without_its_own_list_is_never_withheld() -> None:
+    found = lists(defining={"44.13": ("F62",)})
+    ranked = [candidate("44.161", 0.9, 3), candidate("44.13", 0.5, 1)]
+    assert not non_hospital(found, ranked, 3, frozenset({"F62"}))
+
+
+def test_a_test_explained_by_its_full_name_is_withheld() -> None:
+    found = lists(defining={"06.2": ("K01",)})
+    ranked = [candidate("88.713", 0.9, 2), candidate("06.2", 0.85, 1)]
+    assert non_hospital(found, ranked, 2, frozenset({"K01"}))
+
+
+def test_a_close_defining_procedure_keeps_the_groups() -> None:
+    found = lists(defining={"06.2": ("K01",)})
+    close = [candidate("88.713", 1.0, 1), candidate("06.2", 0.8, 1)]
+    far = [candidate("88.713", 1.0, 1), candidate("06.2", 0.79, 1)]
+    assert not non_hospital(found, close, 2, frozenset({"K01"}))
+    assert non_hospital(found, far, 2, frozenset({"K01"}))
+
+
+def test_a_match_on_a_third_of_the_words_says_nothing() -> None:
+    found = lists()
+    assert not non_hospital(found, [candidate("89.00", 1.0, 1)], 3, frozenset())
+    assert non_hospital(found, [candidate("89.00", 1.0, 2)], 3, frozenset())
+
+
+def test_a_defining_list_is_found_through_a_descendant() -> None:
+    found = lists(defining={"88.781": ("N01",)})
+    ranked = [candidate("88.78", 1.0, 2)]
+    assert not non_hospital(found, ranked, 2, frozenset({"N01"}))
+    assert non_hospital(found, ranked, 2, frozenset({"Z99"}))
+
+
+def test_a_subcategory_title_is_prefixed_by_the_parent_it_refines() -> None:
+    connection = sqlite3.connect(":memory:")
+    _ = connection.executescript(
+        """CREATE TABLE reference_relation (source_release_id, parent_ordinal,
+            child_ordinal, relation_type);
+        CREATE TABLE concept (source_release_id, node_ordinal, lookup_code);
+        INSERT INTO concept VALUES ('r', 1, 'E10'), ('r', 2, 'E10.9'),
+            ('r', 3, 'E10.1'), ('r', 4, 'X99');
+        INSERT INTO reference_relation VALUES ('r', 1, 2, 'child'),
+            ('r', 1, 3, 'child'), ('r', 1, 4, 'child');"""
+    )
+    own = {
+        1: "cukrzyca insulinozależna",
+        2: "bez powikłań",
+        3: "cukrzyca z kwasicą",
+        4: "inne",
+    }
+    codes = {1: "E10", 2: "E10.9", 3: "E10.1", 4: "X99"}
+    assert titles(connection, "r", own, codes) == {
+        2: "cukrzyca insulinozależna bez powikłań"
+    }

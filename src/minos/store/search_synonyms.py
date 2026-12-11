@@ -113,6 +113,56 @@ def validate_search_synonyms(
                 )
 
 
+def contradicting_wordings(
+    connection: sqlite3.Connection, request: SearchRequest
+) -> tuple[tuple[frozenset[str], frozenset[str]], ...]:
+    """Wordings a typed number rules out, each with the wording it keeps.
+
+    When the query names "typu 2" and a reviewed synonym maps it to one
+    wording, a sibling synonym that differs only in that number ("typu 1")
+    names the opposite wording; a source carrying the sibling's wording and
+    not the kept one contradicts what was typed.
+    """
+    if (
+        request.query.code_like
+        or request.language != "pl"
+        or connection.execute("PRAGMA user_version").fetchone()[0] < 8
+    ):
+        return ()
+    rows = cast(
+        list[tuple[str, str]],
+        connection.execute(
+            """SELECT term,source_wording FROM search_synonym WHERE system=? AND
+            (json_extract(entry_json,'$.release_id') IS NULL OR json_extract(entry_json,'$.release_id')=?)
+            ORDER BY id LIMIT 501""",
+            (request.system, request.release_id),
+        ).fetchall(),
+    )
+    if len(rows) > 500:
+        raise ArtifactError("synonym inventory exceeds bound")
+    folded = " " + " ".join(fold_polish(token) for token in request.query.tokens) + " "
+    found: list[tuple[frozenset[str], frozenset[str]]] = []
+    for term, wording in rows:
+        words = text_tokens(term)
+        if f" {' '.join(words)} " not in folded or not any(
+            word.isdecimal() for word in words
+        ):
+            continue
+        kept = frozenset(text_tokens(wording))
+        for other, other_wording in rows:
+            others = text_tokens(other)
+            if (
+                other != term
+                and len(others) == len(words)
+                and all(
+                    left == right or (left.isdecimal() and right.isdecimal())
+                    for left, right in zip(words, others, strict=True)
+                )
+            ):
+                found.append((frozenset(text_tokens(other_wording)), kept))
+    return tuple(found)
+
+
 def synonym_requests(
     connection: sqlite3.Connection, request: SearchRequest
 ) -> list[tuple[SearchRequest, str]]:

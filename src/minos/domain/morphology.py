@@ -56,6 +56,23 @@ class PolishMorphology:
                 "Polish reference search requires the pinned reference extra"
             ) from error
 
+    def known(self, word: str) -> bool:
+        """The pinned dictionary recognises the word as Polish, so it is no typo."""
+        if not 1 <= len(word) <= 64:
+            raise QueryLimitError("morphology word exceeds length limit")
+        if len(word) < 4 or any(character.isdecimal() for character in word):
+            return True
+        try:
+            analyses = self._analyzer.analyse(word)
+        except RuntimeError as error:
+            raise ArtifactError("Polish analysis failed") from error
+        if len(analyses) > 256:
+            raise QueryLimitError("morphology exceeds analysis limit")
+        return any(
+            start == 0 and surface == word and tag != "ign"
+            for start, _end, (surface, _lemma, tag, _names, _labels) in analyses
+        )
+
     def variants(self, word: str) -> tuple[str, ...]:
         if not 1 <= len(word) <= 64:
             raise QueryLimitError("morphology word exceeds length limit")

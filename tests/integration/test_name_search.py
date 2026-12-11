@@ -7,12 +7,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from minos.domain.morphology import PolishMorphology
-from minos.domain.search import prepare_query
+from minos.domain.reference import QueryLimitError
+from minos.domain.search import SearchRequest, prepare_query
 from minos.http.app import create_app
 from minos.store.bundle_cache import BundleCache
 from minos.store.jgp_search import build_group_index
 from minos.store.name_search import answer_name, prepare
 from minos.store.reference import open_reference_bundle
+from minos.store.search import search_reference
 from tests.integration.test_search_jgp import ranked_bundle
 
 __all__ = ["ranked_bundle"]
@@ -60,7 +62,15 @@ def test_a_misspelt_name_shows_the_spelling_it_used(ranked_bundle: Path) -> None
     found = answer(ranked_bundle, "synthetic numerc procedure")
     assert found["spelling"] == {
         "query": "synthetic numeric procedure",
-        "corrections": [{"typed": "numerc", "used": "numeric"}],
+        "corrections": [
+            {
+                "typed": "numerc",
+                "used": "numeric",
+                "source": "spelling",
+                "review_status": None,
+                "typed_kept": False,
+            }
+        ],
     }
     assert groups(found)[0]["code"] == "A01"
 
@@ -70,8 +80,37 @@ def test_a_procedure_on_no_group_list_withholds_hospital_groups(
 ) -> None:
     found = answer(ranked_bundle, "badanie moczu")
     assert procedures(found)[0]["code"] == "A01"
-    assert found["groups_withheld"] == "procedure_opens_no_group"
+    assert found["groups_withheld"] == "likely_non_hospital"
     assert groups(found) == []
+
+
+def test_a_name_ranking_past_its_limit_keeps_the_group_name_results(
+    ranked_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    complete = answer(ranked_bundle, "zabiegi wewnątrzczaszkowe")
+
+    def exhausted(*_arguments: object) -> object:
+        raise QueryLimitError("search exceeded elapsed deadline")
+
+    monkeypatch.setattr("minos.store.name_search._evidence", exhausted)
+    limited = answer(ranked_bundle, "zabiegi wewnątrzczaszkowe")
+    assert complete["name_ranking"] == "complete"
+    assert limited["name_ranking"] == "limit_reached"
+    assert [group["code"] for group in groups(limited)] == ["A01"]
+
+
+def test_a_dictionary_fill_past_its_limit_keeps_the_strict_hits(
+    ranked_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def exhausted(*_arguments: object, **_options: object) -> object:
+        raise QueryLimitError("search exceeded elapsed deadline")
+
+    monkeypatch.setattr("minos.store.search.rank_dictionary", exhausted)
+    with open_reference_bundle(ranked_bundle) as (connection, _manifest):
+        result = search_reference(
+            connection, SearchRequest("icd10-pl", prepare_query("wariant"))
+        )
+    assert {hit.code for hit in result.hits} >= {"E11.0", "E11.2"}
 
 
 def test_http_search_answers_a_name_with_points_and_never_logs_it(
@@ -126,6 +165,15 @@ def test_mcp_search_returns_the_group_base_points(
             "systems"
         ],
     )
+    assert systems[0]["spelling"] is None
+    assert systems[0]["groups_withheld"] is None
+    assert cast(list[dict[str, object]], systems[0]["procedures"])[0] == {
+        "code": "00.00001",
+        "title": "Synthetic numeric procedure",
+        "match_type": "prefix_tokens",
+        "group_count": 1,
+        "groups": ["A01"],
+    }
     assert cast(list[dict[str, object]], systems[0]["results"])[0] == {
         "code": "A01",
         "label": "Zabiegi wewnątrzczaszkowe *",

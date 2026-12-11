@@ -4,7 +4,7 @@ from minos.domain.morphology import MORPHOLOGY_VERSION
 from minos.domain.reference import ArtifactError
 from minos.domain.search import ContextNode, SearchHit, SearchResult, SupportingContext
 from minos.store.artifact import ArtifactManifest, dataset_identity
-from minos.store.name_search import spelling_answer
+from minos.store.name_dictionary import spelling_answer
 
 
 def search_envelope(

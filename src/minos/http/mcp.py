@@ -160,6 +160,9 @@ class SystemHits(_Open):
     service_date: str | None = None
     results: list[Json] = []
     truncated: bool = False
+    spelling: Json | None = None
+    groups_withheld: str | None = None
+    procedures: list[Json] = []
 
 
 class SearchResult(_Open):
@@ -538,6 +541,17 @@ def _hit(system: str, hit: Json) -> Json:
     return result
 
 
+def _procedure(item: Json) -> Json:
+    """An ICD-9 PL procedure a group name reached, with its group codes only."""
+    return {
+        "code": item.get("code"),
+        "title": item.get("label"),
+        "match_type": item.get("match_type"),
+        "group_count": item.get("group_count"),
+        "groups": [group.get("code") for group in _objects(item.get("groups"))],
+    }
+
+
 def _notes(node: Json) -> Json:
     grouped: dict[str, list[str]] = {}
     for note in _objects(node.get("notes")):
@@ -753,6 +767,14 @@ class _Tools:
                         _hit(system, hit) for hit in _objects(answer.get("results"))
                     ],
                     truncated=bool(answer.get("truncated")),
+                    spelling=_obj(answer.get("spelling")) or None,
+                    groups_withheld=_text(answer.get("groups_withheld")),
+                    procedures=[
+                        _procedure(item)
+                        for item in _objects(
+                            _obj(answer.get("procedures")).get("results")
+                        )
+                    ],
                 )
             )
         return SearchResult(notice=NOTICE, query=query, systems=outcomes)

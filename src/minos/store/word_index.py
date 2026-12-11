@@ -8,6 +8,7 @@ from array import array
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from os.path import commonprefix
 from typing import Literal, final
 
 from rapidfuzz.distance import Levenshtein
@@ -15,11 +16,14 @@ from rapidfuzz.process import extract
 
 from minos.domain.reference import ArtifactError, QueryLimitError
 from minos.domain.search import Correction, fold_polish, text_tokens
+from minos.store.name_vocabulary import vocabulary
 from minos.store.query_budget import QueryBudget
 
 MAX_DOCUMENTS = 400_000
 MAX_POSTINGS = 4_000_000
 MAX_VISITS = 1_500_000
+MAX_SLOTS = 48
+_CHECK_EVERY = 256
 _LAST = chr(0x10FFFF)
 _EXACT = 1.0
 _LEMMA = 0.95
@@ -33,7 +37,9 @@ _WITH = frozenset(("z", "ze", "with"))
 _WITHOUT = frozenset(("bez", "without"))
 _NEGATIONS = frozenset(("bez", "nie", "without", "not"))
 
-type TermKind = Literal["exact", "form", "folded", "stem", "inner", "corrected"]
+type TermKind = Literal[
+    "exact", "form", "folded", "stem", "inner", "expanded", "corrected"
+]
 type _Adder = Callable[[int, float, TermKind], None]
 # Why: a weaker kind explains a hit less directly; a hit reports its weakest.
 _STRENGTH: dict[str, int] = {
@@ -42,7 +48,8 @@ _STRENGTH: dict[str, int] = {
     "folded": 2,
     "stem": 3,
     "inner": 4,
-    "corrected": 5,
+    "expanded": 5,
+    "corrected": 6,
 }
 
 
@@ -62,13 +69,26 @@ class Ranking:
 
 
 @dataclass(frozen=True)
+class Slot:
+    """One query position: the typed word, or a piece of what it stands for.
+
+    Each alternative is (word, its lemmas, similarity factor). Only the typed
+    word itself, listed first, may be read as a misspelling.
+    """
+
+    token: str
+    words: tuple[tuple[str, tuple[str, ...], float], ...]
+    correctable: bool
+
+
+@dataclass(frozen=True)
 class _Term:
     word: int
     similarity: float
     kind: TermKind
 
 
-def _qualifier(tokens: Sequence[str]) -> tuple[bool, bool, frozenset[str]]:
+def qualifier(tokens: Sequence[str]) -> tuple[bool, bool, frozenset[str]]:
     words = frozenset(tokens)
     return (
         not words.isdisjoint(_WITH),
@@ -77,7 +97,7 @@ def _qualifier(tokens: Sequence[str]) -> tuple[bool, bool, frozenset[str]]:
     )
 
 
-def _contradicts(
+def contradicts(
     typed: tuple[bool, bool, frozenset[str]],
     source: tuple[bool, bool, frozenset[str]] | None,
 ) -> bool:
@@ -212,7 +232,7 @@ class WordIndex:
         self._norms: array[float] = array("d")
         for position, (text, weight) in enumerate(documents):
             tokens = tuple(dict.fromkeys(text_tokens(text)))
-            with_word, without_word, numbers = _qualifier(tokens)
+            with_word, without_word, numbers = qualifier(tokens)
             self._flags[position] = int(with_word) | int(without_word) << 1
             if numbers:
                 self._numbers[position] = numbers
@@ -267,23 +287,54 @@ class WordIndex:
         *,
         limit: int,
         budget: QueryBudget | None = None,
+        fixed: frozenset[str] | None = None,
     ) -> Ranking:
-        """Best documents first; ties keep source order."""
-        if len(tokens) != len(variants) or not 1 <= limit <= 1000:
+        """Best documents first; ties keep source order.
+
+        A word in `fixed` is known elsewhere (to the Polish dictionary or a
+        sibling index), so it is never read as a misspelling here.
+        """
+        if len(tokens) != len(variants):
             raise ValueError("invalid word ranking request")
         forms = dict(zip(tokens, variants, strict=True))
-        unique = tuple(forms)
+        return self.rank_slots(
+            tuple(
+                Slot(
+                    token,
+                    ((token, tuple(forms[token]), 1.0),),
+                    token not in (fixed or ()),
+                )
+                for token in forms
+            ),
+            tokens,
+            limit=limit,
+            budget=budget,
+        )
+
+    def rank_slots(
+        self,
+        slots: Sequence[Slot],
+        typed: Sequence[str],
+        *,
+        limit: int,
+        budget: QueryBudget | None = None,
+    ) -> Ranking:
+        """Rank by slots: each slot is one typed word, or one piece of what a
+        typed word stands for, reached by any of its alternative words."""
+        if not slots or len(slots) > MAX_SLOTS or not 1 <= limit <= 1000:
+            raise ValueError("invalid word ranking request")
+        check = _Checker(budget)
         corrections: list[Correction] = []
         weights: list[float] = []
         scores: dict[int, float] = {}
         matched: dict[int, int] = {}
         meaningful: set[int] = set()
         kinds: dict[int, TermKind] = {}
-        negated = _negated(tokens)
+        negated = _negated(typed)
         reversed_meaning: set[int] = set()
         visits = 0
-        for token in unique:
-            terms, correction = self._terms(token, tuple(forms[token]))
+        for slot in slots:
+            terms, correction = self._slot_terms(slot, check)
             if correction is not None:
                 corrections.append(correction)
             weight = max((self._idf[term.word] for term in terms), default=0.0)
@@ -299,18 +350,19 @@ class WordIndex:
                     current = best.get(document)
                     if current is None or current[0] < value:
                         best[document] = (value, term)
-                if budget is not None:
-                    budget.check()
+                check.tick(len(items))
+            slot_meaningful = any(not literal_word(word) for word, _, _ in slot.words)
             for document, (value, term) in best.items():
                 scores[document] = scores.get(document, 0.0) + weight * value
                 matched[document] = matched.get(document, 0) + 1
-                if not literal_word(token):
+                if slot_meaningful:
                     meaningful.add(document)
                 known = kinds.get(document, "exact")
                 kinds[document] = (
                     term.kind if _STRENGTH[term.kind] > _STRENGTH[known] else known
                 )
-            negation = negated.get(token)
+            check.tick(len(best))
+            negation = negated.get(slot.token)
             if negation is not None:
                 carried = self._word(negation)
                 keeps = (
@@ -321,20 +373,23 @@ class WordIndex:
                 reversed_meaning.update(
                     document for document in best if document not in keeps
                 )
+        check.tick(len(scores))
         norm = math.sqrt(sum(value * value for value in weights)) or 1.0
-        typed = _qualifier(tuple(tokens))
+        typed_qualifier = qualifier(tuple(typed))
+        kept = [
+            item
+            for item in scores.items()
+            if item[0] in meaningful
+            and item[0] not in reversed_meaning
+            and not contradicts(typed_qualifier, self._source(item[0]))
+        ]
+        check.tick(len(kept))
         ranked = sorted(
-            (
-                item
-                for item in scores.items()
-                if item[0] in meaningful
-                and item[0] not in reversed_meaning
-                and not _contradicts(typed, self._source(item[0]))
-            ),
-            key=lambda item: (-item[1] / self._norms[item[0]], item[0]),
+            kept, key=lambda item: (-item[1] / self._norms[item[0]], item[0])
         )[:limit]
+        check.tick(len(kept))
         return Ranking(
-            len(unique),
+            len(slots),
             tuple(
                 Ranked(
                     document,
@@ -347,30 +402,68 @@ class WordIndex:
             tuple(corrections),
         )
 
+    def knows(self, token: str, variants: Sequence[str]) -> bool:
+        """The word, one of its lemmas or its undiacritised form is indexed."""
+        return (
+            self._word(token) is not None
+            or any(len(self._by_lemma.get(lemma)) for lemma in variants)
+            or (fold_polish(token) == token and len(self._by_fold.get(token)) > 0)
+        )
+
     def _max_idf(self) -> float:
         return max(self._idf, default=1.0)
 
-    def _terms(
-        self, token: str, variants: tuple[str, ...]
+    def _slot_terms(
+        self, slot: Slot, check: _Checker
     ) -> tuple[list[_Term], Correction | None]:
-        terms = self._expand(token, variants)
-        if literal_word(token) or any(
-            term.kind not in ("stem", "inner") for term in terms
+        found: dict[int, _Term] = {}
+        correction: Correction | None = None
+        for position, (word, variants, factor) in enumerate(slot.words):
+            if position == 0 and word == slot.token:
+                terms, correction = self._terms(
+                    word, variants, fixed=not slot.correctable, check=check
+                )
+            else:
+                terms = [
+                    _Term(term.word, term.similarity * factor, "expanded")
+                    for term in self._expand(word, variants, check)
+                ]
+            for term in terms:
+                current = found.get(term.word)
+                if current is None or current.similarity < term.similarity:
+                    found[term.word] = term
+        return list(found.values()), correction
+
+    def _terms(
+        self,
+        token: str,
+        variants: tuple[str, ...],
+        *,
+        fixed: bool,
+        check: _Checker,
+    ) -> tuple[list[_Term], Correction | None]:
+        terms = self._expand(token, variants, check)
+        if (
+            fixed
+            or literal_word(token)
+            or any(term.kind not in ("stem", "inner") for term in terms)
         ):
             return terms, None
-        used = self._misspelling(token)
+        used = self._misspelling(token, check)
         if used is None:
             return terms, None
         factor = _TYPO[min(Levenshtein.distance(token, used), 2)]
         corrected = [
             _Term(term.word, term.similarity * factor, "corrected")
-            for term in self._expand(used, (used,))
+            for term in self._expand(used, (used,), check)
         ]
         return corrected + [term for term in terms if term.kind == "inner"], Correction(
             token, used
         )
 
-    def _expand(self, token: str, variants: tuple[str, ...]) -> list[_Term]:
+    def _expand(
+        self, token: str, variants: tuple[str, ...], check: _Checker
+    ) -> list[_Term]:
         found: dict[int, _Term] = {}
 
         def add(word: int, similarity: float, kind: TermKind) -> None:
@@ -390,15 +483,21 @@ class WordIndex:
         if fold_polish(token) == token:
             for word in self._by_fold.get(token):
                 add(word, _FOLDED, "folded")
-        self._stems(token, add)
-        self._inner(token, add)
+        self._stems(token, add, check)
+        self._inner(token, add, check)
         return list(found.values())
 
-    def _stems(self, token: str, add: _Adder) -> None:
+    def _stems(self, token: str, add: _Adder, check: _Checker) -> None:
+        # Why: Polish genitive plurals drop the ending (żyła, żył; rana, ran).
+        for length in range(max(3, math.ceil(len(token) * 0.65)), len(token)):
+            shorter = self._word(token[:length])
+            if shorter is not None:
+                add(shorter, _LEMMA * length / len(token), "stem")
         stem = token[: max(4, math.ceil(len(token) * 0.6))]
         low = bisect_left(self._words, stem)
         high = bisect_right(self._words, stem + _LAST)
         for position in range(low, high):
+            check.tick(1)
             word = self._words[position]
             shared = 0
             for left, right in zip(token, word, strict=False):
@@ -412,21 +511,32 @@ class WordIndex:
             if similarity >= _STEM_FLOOR:
                 add(position, similarity, "stem")
 
-    def _inner(self, token: str, add: _Adder) -> None:
+    def _inner(self, token: str, add: _Adder, check: _Checker) -> None:
         if len(token) < 5:
             return
         for length in range(len(token), max(5, len(token) - 2) - 1, -1):
             piece = token[:length]
             start = self._blob.find(piece)
             while start != -1:
+                check.tick(1)
                 if self._blob[start - 1] != "\n":
                     word = bisect_right(self._starts, start) - 1
                     add(word, _INNER * length / len(token), "inner")
                 start = self._blob.find(piece, start + 1)
 
-    def _misspelling(self, token: str) -> str | None:
+    def _misspelling(self, token: str, check: _Checker) -> str | None:
+        """The indexed word a few edits away, if one word is closest.
+
+        A tie between different words is ambiguous, and a word the pinned vocabulary can read, or a
+        candidate that swaps one operation ending for another (ektomia,
+        tomia, stomia), would change the procedure rather than its spelling.
+        """
         if len(token) < 5:
             return None
+        words = vocabulary()
+        if words.segment(token) is not None or words.glossary((token,), 0):
+            return None
+        check.tick(len(self._words) // 64)
         maximum = 1 if len(token) < 8 else 2
         matches = extract(
             token,
@@ -434,12 +544,40 @@ class WordIndex:
             scorer=Levenshtein.distance,
             processor=None,
             score_cutoff=maximum,
-            limit=20,
+            limit=None,
         )
+        check.tick(len(self._words) // 64)
         if not matches:
             return None
-        best = min(
-            matches,
-            key=lambda item: (item[1], -len(self._postings.get(item[2])), item[0]),
+        closest = min(distance for _word, distance, _position in matches)
+        best = sorted(
+            (-len(self._postings.get(position)), word)
+            for word, distance, position in matches
+            if distance == closest
         )
-        return best[0]
+        words_tied = [word for _count, word in best]
+        shared = len(commonprefix(words_tied))
+        # Why: a tie between forms of one word (cukrzyca, cukrzycy) is no ambiguity.
+        if shared < min(len(word) for word in words_tied) - 2:
+            return None
+        used = words_tied[0]
+        if words.final_of(used) != words.final_of(token):
+            return None
+        return used
+
+
+@final
+class _Checker:
+    """Checks the request deadline every few hundred steps of Python work."""
+
+    def __init__(self, budget: QueryBudget | None) -> None:
+        self._budget = budget
+        self._steps = 0
+
+    def tick(self, steps: int) -> None:
+        if self._budget is None:
+            return
+        self._steps += steps
+        if self._steps >= _CHECK_EVERY:
+            self._steps = 0
+            self._budget.check()

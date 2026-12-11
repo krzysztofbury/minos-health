@@ -1,0 +1,2410 @@
+{
+ "version": 1,
+ "kind": "word_formation",
+ "review_status": "proposed",
+ "proposed_by": "Coding agent for issue #403, written from general medical word formation; not clinically reviewed",
+ "description": "Greek and Latin combining forms used in Polish procedure names, each mapped to Polish words that dictionary titles use. A query word unknown to the dictionaries is split into these forms; each form searches for its words. An entry maps a form to words only, never to a code or a group.",
+ "entries": [
+  {
+   "form": "mini",
+   "role": "prefix",
+   "words": [],
+   "status": "proposed"
+  },
+  {
+   "form": "mikro",
+   "role": "prefix",
+   "words": [
+    "mikrochirurgiczny"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "hemi",
+   "role": "prefix",
+   "words": [
+    "połowiczy",
+    "częściowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "pan",
+   "role": "prefix",
+   "words": [
+    "całkowity"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "re",
+   "role": "prefix",
+   "words": [
+    "ponowny"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "wideo",
+   "role": "prefix",
+   "words": [],
+   "status": "proposed"
+  },
+  {
+   "form": "krio",
+   "role": "prefix",
+   "words": [
+    "krioterapia"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "adenoid",
+   "role": "stem",
+   "words": [
+    "migdałek",
+    "gardłowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "aden",
+   "role": "stem",
+   "words": [
+    "gruczoł"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "adrenal",
+   "role": "stem",
+   "words": [
+    "nadnercze"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "adneks",
+   "role": "stem",
+   "words": [
+    "przydatki"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "amigdal",
+   "role": "stem",
+   "words": [
+    "migdałek"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "angi",
+   "role": "stem",
+   "words": [
+    "naczynie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "angio",
+   "role": "stem",
+   "words": [
+    "naczynie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "aort",
+   "role": "stem",
+   "words": [
+    "aorta"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "append",
+   "role": "stem",
+   "words": [
+    "wyrostek",
+    "robaczkowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "appendyk",
+   "role": "stem",
+   "words": [
+    "wyrostek",
+    "robaczkowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "apendyk",
+   "role": "stem",
+   "words": [
+    "wyrostek",
+    "robaczkowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "apend",
+   "role": "stem",
+   "words": [
+    "wyrostek",
+    "robaczkowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "arteri",
+   "role": "stem",
+   "words": [
+    "tętnica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "artr",
+   "role": "stem",
+   "words": [
+    "staw"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "atr",
+   "role": "stem",
+   "words": [
+    "przedsionek"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "balan",
+   "role": "stem",
+   "words": [
+    "żołądź"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "blefar",
+   "role": "stem",
+   "words": [
+    "powieka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "bronch",
+   "role": "stem",
+   "words": [
+    "oskrzele"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "bronchi",
+   "role": "stem",
+   "words": [
+    "oskrzele"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "burs",
+   "role": "stem",
+   "words": [
+    "kaletka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cekost",
+   "role": "stem",
+   "words": [
+    "kątnica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cek",
+   "role": "stem",
+   "words": [
+    "kątnica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cerwik",
+   "role": "stem",
+   "words": [
+    "szyjka",
+    "macicy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cholangi",
+   "role": "stem",
+   "words": [
+    "przewód",
+    "żółciowy",
+    "drogi",
+    "żółciowe"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cholecyst",
+   "role": "stem",
+   "words": [
+    "pęcherzyk",
+    "żółciowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kolecyst",
+   "role": "stem",
+   "words": [
+    "pęcherzyk",
+    "żółciowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "choledoch",
+   "role": "stem",
+   "words": [
+    "przewód",
+    "żółciowy",
+    "wspólny"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "koledoch",
+   "role": "stem",
+   "words": [
+    "przewód",
+    "żółciowy",
+    "wspólny"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "chole",
+   "role": "stem",
+   "words": [
+    "żółciowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "chondr",
+   "role": "stem",
+   "words": [
+    "chrząstka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kondr",
+   "role": "stem",
+   "words": [
+    "chrząstka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cyst",
+   "role": "stem",
+   "words": [
+    "pęcherz",
+    "moczowy",
+    "torbiel"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cysto",
+   "role": "stem",
+   "words": [
+    "pęcherz",
+    "moczowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "dakryocyst",
+   "role": "stem",
+   "words": [
+    "worek",
+    "łzowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "dakry",
+   "role": "stem",
+   "words": [
+    "łzowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "derm",
+   "role": "stem",
+   "words": [
+    "skóra"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "dermat",
+   "role": "stem",
+   "words": [
+    "skóra"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "disk",
+   "role": "stem",
+   "words": [
+    "krążek",
+    "międzykręgowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "dysk",
+   "role": "stem",
+   "words": [
+    "krążek",
+    "międzykręgowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "duoden",
+   "role": "stem",
+   "words": [
+    "dwunastnica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "encefal",
+   "role": "stem",
+   "words": [
+    "mózg"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "enter",
+   "role": "stem",
+   "words": [
+    "jelito"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "epididym",
+   "role": "stem",
+   "words": [
+    "najądrze"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "episi",
+   "role": "stem",
+   "words": [
+    "krocze"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "ezofag",
+   "role": "stem",
+   "words": [
+    "przełyk"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "esofag",
+   "role": "stem",
+   "words": [
+    "przełyk"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "etmoid",
+   "role": "stem",
+   "words": [
+    "sitowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "fallop",
+   "role": "stem",
+   "words": [
+    "jajowód"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "fasci",
+   "role": "stem",
+   "words": [
+    "powięź"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "fascj",
+   "role": "stem",
+   "words": [
+    "powięź"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "faryng",
+   "role": "stem",
+   "words": [
+    "gardło"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "fimo",
+   "role": "stem",
+   "words": [
+    "napletek"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "fleb",
+   "role": "stem",
+   "words": [
+    "żyła"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "flebo",
+   "role": "stem",
+   "words": [
+    "żyła"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "frenul",
+   "role": "stem",
+   "words": [
+    "wędzidełko"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "fundus",
+   "role": "stem",
+   "words": [
+    "dno",
+    "żołądka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "fundo",
+   "role": "stem",
+   "words": [
+    "dno",
+    "żołądka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "gastr",
+   "role": "stem",
+   "words": [
+    "żołądek"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "gingiw",
+   "role": "stem",
+   "words": [
+    "dziąsło"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "glos",
+   "role": "stem",
+   "words": [
+    "język"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "gnat",
+   "role": "stem",
+   "words": [
+    "szczęka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "hemoroid",
+   "role": "stem",
+   "words": [
+    "guzki",
+    "krwawnicze",
+    "hemoroidy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "hepat",
+   "role": "stem",
+   "words": [
+    "wątroba"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "herni",
+   "role": "stem",
+   "words": [
+    "przepuklina"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "hister",
+   "role": "stem",
+   "words": [
+    "macica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "histero",
+   "role": "stem",
+   "words": [
+    "macica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "ile",
+   "role": "stem",
+   "words": [
+    "jelito",
+    "kręte"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "ileo",
+   "role": "stem",
+   "words": [
+    "jelito",
+    "kręte"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "irid",
+   "role": "stem",
+   "words": [
+    "tęczówka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "jejun",
+   "role": "stem",
+   "words": [
+    "jelito",
+    "czcze"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kardi",
+   "role": "stem",
+   "words": [
+    "serce"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kardio",
+   "role": "stem",
+   "words": [
+    "serce"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kerat",
+   "role": "stem",
+   "words": [
+    "rogówka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kol",
+   "role": "stem",
+   "words": [
+    "okrężnica",
+    "jelito",
+    "grube"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kolon",
+   "role": "stem",
+   "words": [
+    "okrężnica",
+    "jelito",
+    "grube"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kolp",
+   "role": "stem",
+   "words": [
+    "pochwa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "konch",
+   "role": "stem",
+   "words": [
+    "małżowina",
+    "nosowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kranio",
+   "role": "stem",
+   "words": [
+    "czaszka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "krani",
+   "role": "stem",
+   "words": [
+    "czaszka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kapsul",
+   "role": "stem",
+   "words": [
+    "torebka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "lamin",
+   "role": "stem",
+   "words": [
+    "blaszka",
+    "łuk",
+    "kręgu"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "lapar",
+   "role": "stem",
+   "words": [
+    "brzuch",
+    "brzuszny",
+    "powłoki",
+    "jama"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "laparo",
+   "role": "stem",
+   "words": [
+    "brzuch",
+    "brzuszny",
+    "powłoki",
+    "jama"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "laryng",
+   "role": "stem",
+   "words": [
+    "krtań"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "lig",
+   "role": "stem",
+   "words": [
+    "więzadło"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "ligament",
+   "role": "stem",
+   "words": [
+    "więzadło"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "limf",
+   "role": "stem",
+   "words": [
+    "chłonny",
+    "węzeł",
+    "chłonny"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "lymf",
+   "role": "stem",
+   "words": [
+    "chłonny",
+    "węzeł",
+    "chłonny"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "limfaden",
+   "role": "stem",
+   "words": [
+    "węzeł",
+    "chłonny"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "lip",
+   "role": "stem",
+   "words": [
+    "tłuszcz",
+    "tkanka",
+    "tłuszczowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "lit",
+   "role": "stem",
+   "words": [
+    "kamień"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "lito",
+   "role": "stem",
+   "words": [
+    "kamień"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "lob",
+   "role": "stem",
+   "words": [
+    "płat"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "mamm",
+   "role": "stem",
+   "words": [
+    "pierś",
+    "sutek"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "mammo",
+   "role": "stem",
+   "words": [
+    "pierś",
+    "sutek"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "mast",
+   "role": "stem",
+   "words": [
+    "pierś",
+    "sutek"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "mastoid",
+   "role": "stem",
+   "words": [
+    "wyrostek",
+    "sutkowaty"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "maksill",
+   "role": "stem",
+   "words": [
+    "szczęka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "mandibul",
+   "role": "stem",
+   "words": [
+    "żuchwa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "mediastin",
+   "role": "stem",
+   "words": [
+    "śródpiersie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "mening",
+   "role": "stem",
+   "words": [
+    "opony",
+    "mózgowe"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "menisk",
+   "role": "stem",
+   "words": [
+    "łąkotka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "metr",
+   "role": "stem",
+   "words": [
+    "macica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "miel",
+   "role": "stem",
+   "words": [
+    "rdzeń",
+    "kręgowy",
+    "szpik"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "mielo",
+   "role": "stem",
+   "words": [
+    "rdzeń",
+    "kręgowy",
+    "szpik"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "miring",
+   "role": "stem",
+   "words": [
+    "błona",
+    "bębenkowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "myring",
+   "role": "stem",
+   "words": [
+    "błona",
+    "bębenkowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "miom",
+   "role": "stem",
+   "words": [
+    "mięśniak"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "mi",
+   "role": "stem",
+   "words": [
+    "mięsień"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "mio",
+   "role": "stem",
+   "words": [
+    "mięsień"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "my",
+   "role": "stem",
+   "words": [
+    "mięsień"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "nefr",
+   "role": "stem",
+   "words": [
+    "nerka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "nefro",
+   "role": "stem",
+   "words": [
+    "nerka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "neur",
+   "role": "stem",
+   "words": [
+    "nerw"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "neuro",
+   "role": "stem",
+   "words": [
+    "nerw"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "oftalm",
+   "role": "stem",
+   "words": [
+    "oko"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "onych",
+   "role": "stem",
+   "words": [
+    "paznokieć"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "oofor",
+   "role": "stem",
+   "words": [
+    "jajnik"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "orchi",
+   "role": "stem",
+   "words": [
+    "jądro"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "orchid",
+   "role": "stem",
+   "words": [
+    "jądro"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "oste",
+   "role": "stem",
+   "words": [
+    "kość"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "osteo",
+   "role": "stem",
+   "words": [
+    "kość"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "ot",
+   "role": "stem",
+   "words": [
+    "ucho"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "owari",
+   "role": "stem",
+   "words": [
+    "jajnik"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "palat",
+   "role": "stem",
+   "words": [
+    "podniebienie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "pankreat",
+   "role": "stem",
+   "words": [
+    "trzustka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "papill",
+   "role": "stem",
+   "words": [
+    "brodawka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "papil",
+   "role": "stem",
+   "words": [
+    "brodawka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "paratyreoid",
+   "role": "stem",
+   "words": [
+    "przytarczyca"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "paratyroid",
+   "role": "stem",
+   "words": [
+    "przytarczyca"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "parotid",
+   "role": "stem",
+   "words": [
+    "ślinianka",
+    "przyuszna"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "perikardi",
+   "role": "stem",
+   "words": [
+    "osierdzie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "perine",
+   "role": "stem",
+   "words": [
+    "krocze"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "periton",
+   "role": "stem",
+   "words": [
+    "otrzewna"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "piel",
+   "role": "stem",
+   "words": [
+    "miedniczka",
+    "nerkowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "pielo",
+   "role": "stem",
+   "words": [
+    "miedniczka",
+    "nerkowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "pleur",
+   "role": "stem",
+   "words": [
+    "opłucna"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "pleuro",
+   "role": "stem",
+   "words": [
+    "opłucna"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "pneum",
+   "role": "stem",
+   "words": [
+    "płuco"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "pneumon",
+   "role": "stem",
+   "words": [
+    "płuco"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "polip",
+   "role": "stem",
+   "words": [
+    "polip"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "prokt",
+   "role": "stem",
+   "words": [
+    "odbytnica",
+    "odbyt"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "proct",
+   "role": "stem",
+   "words": [
+    "odbytnica",
+    "odbyt"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "prostat",
+   "role": "stem",
+   "words": [
+    "gruczoł",
+    "krokowy",
+    "stercz"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "protez",
+   "role": "stem",
+   "words": [
+    "proteza",
+    "endoproteza"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "endoprotez",
+   "role": "stem",
+   "words": [
+    "endoproteza",
+    "proteza"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "pulmon",
+   "role": "stem",
+   "words": [
+    "płuco"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "pylor",
+   "role": "stem",
+   "words": [
+    "odźwiernik"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "pilor",
+   "role": "stem",
+   "words": [
+    "odźwiernik"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "rekt",
+   "role": "stem",
+   "words": [
+    "odbytnica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "rekto",
+   "role": "stem",
+   "words": [
+    "odbytnica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "retin",
+   "role": "stem",
+   "words": [
+    "siatkówka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "rin",
+   "role": "stem",
+   "words": [
+    "nos"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "rhin",
+   "role": "stem",
+   "words": [
+    "nos"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "salping",
+   "role": "stem",
+   "words": [
+    "jajowód"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "sial",
+   "role": "stem",
+   "words": [
+    "ślinianka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "sialo",
+   "role": "stem",
+   "words": [
+    "ślinianka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "sigm",
+   "role": "stem",
+   "words": [
+    "esica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "sigmoid",
+   "role": "stem",
+   "words": [
+    "esica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "sinus",
+   "role": "stem",
+   "words": [
+    "zatoka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "skler",
+   "role": "stem",
+   "words": [
+    "twardówka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "sept",
+   "role": "stem",
+   "words": [
+    "przegroda"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "septo",
+   "role": "stem",
+   "words": [
+    "przegroda"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "splen",
+   "role": "stem",
+   "words": [
+    "śledziona"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "spondyl",
+   "role": "stem",
+   "words": [
+    "kręg",
+    "kręgosłup"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "staped",
+   "role": "stem",
+   "words": [
+    "strzemiączko"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "stapedi",
+   "role": "stem",
+   "words": [
+    "strzemiączko"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "sfinkter",
+   "role": "stem",
+   "words": [
+    "zwieracz"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "sympat",
+   "role": "stem",
+   "words": [
+    "współczulny"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "synowi",
+   "role": "stem",
+   "words": [
+    "błona",
+    "maziowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "synow",
+   "role": "stem",
+   "words": [
+    "błona",
+    "maziowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tenon",
+   "role": "stem",
+   "words": [
+    "ścięgno"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tendo",
+   "role": "stem",
+   "words": [
+    "ścięgno"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tenot",
+   "role": "stem",
+   "words": [
+    "ścięgno"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "torak",
+   "role": "stem",
+   "words": [
+    "klatka",
+    "piersiowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "torako",
+   "role": "stem",
+   "words": [
+    "klatka",
+    "piersiowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "thorak",
+   "role": "stem",
+   "words": [
+    "klatka",
+    "piersiowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tonsil",
+   "role": "stem",
+   "words": [
+    "migdałek",
+    "podniebienny"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tonsill",
+   "role": "stem",
+   "words": [
+    "migdałek",
+    "podniebienny"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "trabekul",
+   "role": "stem",
+   "words": [
+    "beleczka",
+    "trabekuloplastyka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "trache",
+   "role": "stem",
+   "words": [
+    "tchawica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tracheo",
+   "role": "stem",
+   "words": [
+    "tchawica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tympan",
+   "role": "stem",
+   "words": [
+    "błona",
+    "bębenkowa",
+    "jama",
+    "bębenkowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tym",
+   "role": "stem",
+   "words": [
+    "grasica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tymus",
+   "role": "stem",
+   "words": [
+    "grasica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tyre",
+   "role": "stem",
+   "words": [
+    "tarczyca"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tyreoid",
+   "role": "stem",
+   "words": [
+    "tarczyca"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tyroid",
+   "role": "stem",
+   "words": [
+    "tarczyca"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "ureter",
+   "role": "stem",
+   "words": [
+    "moczowód"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "uretero",
+   "role": "stem",
+   "words": [
+    "moczowód"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "uretr",
+   "role": "stem",
+   "words": [
+    "cewka",
+    "moczowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "uretro",
+   "role": "stem",
+   "words": [
+    "cewka",
+    "moczowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "uwul",
+   "role": "stem",
+   "words": [
+    "języczek"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "uter",
+   "role": "stem",
+   "words": [
+    "macica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "wag",
+   "role": "stem",
+   "words": [
+    "nerw",
+    "błędny"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "wagin",
+   "role": "stem",
+   "words": [
+    "pochwa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "vagin",
+   "role": "stem",
+   "words": [
+    "pochwa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "waz",
+   "role": "stem",
+   "words": [
+    "nasieniowód"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "vaz",
+   "role": "stem",
+   "words": [
+    "nasieniowód"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "wazo",
+   "role": "stem",
+   "words": [
+    "nasieniowód"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "wentrykul",
+   "role": "stem",
+   "words": [
+    "komora"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "witr",
+   "role": "stem",
+   "words": [
+    "ciało",
+    "szkliste"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "vitr",
+   "role": "stem",
+   "words": [
+    "ciało",
+    "szkliste"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "wulw",
+   "role": "stem",
+   "words": [
+    "srom"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "vulv",
+   "role": "stem",
+   "words": [
+    "srom"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "zygomat",
+   "role": "stem",
+   "words": [
+    "kość",
+    "jarzmowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "koron",
+   "role": "stem",
+   "words": [
+    "wieńcowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kolpo",
+   "role": "stem",
+   "words": [
+    "pochwa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cerwiko",
+   "role": "stem",
+   "words": [
+    "szyjka",
+    "macicy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "sakr",
+   "role": "stem",
+   "words": [
+    "kość",
+    "krzyżowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kokcyg",
+   "role": "stem",
+   "words": [
+    "kość",
+    "guziczna"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "akromi",
+   "role": "stem",
+   "words": [
+    "wyrostek",
+    "barkowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "akromio",
+   "role": "stem",
+   "words": [
+    "wyrostek",
+    "barkowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "olekran",
+   "role": "stem",
+   "words": [
+    "wyrostek",
+    "łokciowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "patel",
+   "role": "stem",
+   "words": [
+    "rzepka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kalkane",
+   "role": "stem",
+   "words": [
+    "kość",
+    "piętowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "talus",
+   "role": "stem",
+   "words": [
+    "kość",
+    "skokowa"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "ten",
+   "role": "stem",
+   "words": [
+    "ścięgno"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "gangli",
+   "role": "stem",
+   "words": [
+    "zwój"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "ganglion",
+   "role": "stem",
+   "words": [
+    "zwój"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "hydrocel",
+   "role": "stem",
+   "words": [
+    "wodniak"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "warikocel",
+   "role": "stem",
+   "words": [
+    "żylak",
+    "powrózka",
+    "nasiennego"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "varikocel",
+   "role": "stem",
+   "words": [
+    "żylak",
+    "powrózka",
+    "nasiennego"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "omfal",
+   "role": "stem",
+   "words": [
+    "pępek"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "umbilik",
+   "role": "stem",
+   "words": [
+    "pępek"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "abdomin",
+   "role": "stem",
+   "words": [
+    "brzuch",
+    "powłoki",
+    "brzuszne"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "labi",
+   "role": "stem",
+   "words": [
+    "warga"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cheil",
+   "role": "stem",
+   "words": [
+    "warga"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cheilo",
+   "role": "stem",
+   "words": [
+    "warga"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "dakryo",
+   "role": "stem",
+   "words": [
+    "łzowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kanalikul",
+   "role": "stem",
+   "words": [
+    "kanalik",
+    "łzowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "konjunktiw",
+   "role": "stem",
+   "words": [
+    "spojówka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "pterygi",
+   "role": "stem",
+   "words": [
+    "skrzydlik"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "chalazi",
+   "role": "stem",
+   "words": [
+    "gradówka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "fako",
+   "role": "stem",
+   "words": [
+    "soczewka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "fak",
+   "role": "stem",
+   "words": [
+    "soczewka"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "iridocykl",
+   "role": "stem",
+   "words": [
+    "tęczówka",
+    "ciało",
+    "rzęskowe"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cykl",
+   "role": "stem",
+   "words": [
+    "ciało",
+    "rzęskowe"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cyklo",
+   "role": "stem",
+   "words": [
+    "ciało",
+    "rzęskowe"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "wiskero",
+   "role": "stem",
+   "words": [
+    "trzewia"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "hepatiko",
+   "role": "stem",
+   "words": [
+    "przewód",
+    "wątrobowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "pankreatiko",
+   "role": "stem",
+   "words": [
+    "przewód",
+    "trzustkowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "duodeno",
+   "role": "stem",
+   "words": [
+    "dwunastnica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "jejuno",
+   "role": "stem",
+   "words": [
+    "jelito",
+    "czcze"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "gastro",
+   "role": "stem",
+   "words": [
+    "żołądek"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "kolono",
+   "role": "stem",
+   "words": [
+    "okrężnica",
+    "jelito",
+    "grube"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "sigmoido",
+   "role": "stem",
+   "words": [
+    "esica"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "nefrolit",
+   "role": "stem",
+   "words": [
+    "kamień",
+    "nerkowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "ureterolit",
+   "role": "stem",
+   "words": [
+    "kamień",
+    "moczowodowy"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "cystolit",
+   "role": "stem",
+   "words": [
+    "kamień",
+    "pęcherza"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "choledocholit",
+   "role": "stem",
+   "words": [
+    "kamień",
+    "przewodu",
+    "żółciowego"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "ektomia",
+   "role": "final",
+   "words": [
+    "wycięcie",
+    "usunięcie",
+    "resekcja"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tomia",
+   "role": "final",
+   "words": [
+    "nacięcie",
+    "przecięcie",
+    "otwarcie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "stomia",
+   "role": "final",
+   "words": [
+    "przetoka",
+    "wyłonienie",
+    "zespolenie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "anastomoza",
+   "role": "final",
+   "words": [
+    "zespolenie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "plastyka",
+   "role": "final",
+   "words": [
+    "plastyka",
+    "rekonstrukcja",
+    "naprawa",
+    "odtworzenie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "skopia",
+   "role": "final",
+   "words": [
+    "wziernikowanie",
+    "endoskopia"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "peksja",
+   "role": "final",
+   "words": [
+    "umocowanie",
+    "podwieszenie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "rafia",
+   "role": "final",
+   "words": [
+    "szycie",
+    "zszycie",
+    "zeszycie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "centeza",
+   "role": "final",
+   "words": [
+    "nakłucie",
+    "punkcja"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "liza",
+   "role": "final",
+   "words": [
+    "uwolnienie",
+    "rozdzielenie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "grafia",
+   "role": "final",
+   "words": [
+    "obrazowanie",
+    "zdjęcie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "trypsja",
+   "role": "final",
+   "words": [
+    "kruszenie",
+    "rozbicie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "tripsja",
+   "role": "final",
+   "words": [
+    "kruszenie",
+    "rozbicie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "deza",
+   "role": "final",
+   "words": [
+    "usztywnienie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "biopsja",
+   "role": "final",
+   "words": [
+    "biopsja",
+    "wycinek"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "ablacja",
+   "role": "final",
+   "words": [
+    "ablacja",
+    "zniszczenie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "metria",
+   "role": "final",
+   "words": [
+    "pomiar"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "klazja",
+   "role": "final",
+   "words": [
+    "złamanie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "fiksacja",
+   "role": "final",
+   "words": [
+    "zespolenie",
+    "stabilizacja",
+    "unieruchomienie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "suspensja",
+   "role": "final",
+   "words": [
+    "podwieszenie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "dylatacja",
+   "role": "final",
+   "words": [
+    "rozszerzenie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "protezoplastyka",
+   "role": "final",
+   "words": [
+    "endoproteza",
+    "proteza",
+    "wymiana"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "sukcja",
+   "role": "final",
+   "words": [
+    "odessanie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "terapia",
+   "role": "final",
+   "words": [
+    "leczenie"
+   ],
+   "status": "proposed"
+  },
+  {
+   "form": "koagulacja",
+   "role": "final",
+   "words": [
+    "koagulacja",
+    "przyżeganie"
+   ],
+   "status": "proposed"
+  }
+ ]
+}

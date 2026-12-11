@@ -1,5 +1,5 @@
 from minos.domain.search import Correction
-from minos.store.word_index import Ranking, WordIndex
+from minos.store.word_index import Ranking, Slot, WordIndex
 
 
 def ranked(names: tuple[str, ...], *tokens: str) -> Ranking:
@@ -26,9 +26,9 @@ def test_a_word_inside_a_longer_source_word_is_found_and_labelled() -> None:
 
 
 def test_a_misspelling_is_corrected_and_the_correction_is_reported() -> None:
-    result = ranked(("appendektomia",), "apendektomia")
+    result = ranked(("kolonoskopia",), "kolanoskopia")
     assert [(hit.position, hit.kind) for hit in result.hits] == [(0, "corrected")]
-    assert result.corrections == (Correction("apendektomia", "appendektomia"),)
+    assert result.corrections == (Correction("kolanoskopia", "kolonoskopia"),)
 
 
 def test_a_word_beginning_is_completed_without_a_correction() -> None:
@@ -62,3 +62,70 @@ def test_with_never_finds_without_and_numbers_never_change() -> None:
 
 def test_literal_words_alone_never_make_a_partial_match() -> None:
     assert ranked(("bez", "nie"), "bez").hits == ()
+
+
+def test_a_word_any_index_knows_is_never_corrected() -> None:
+    index = WordIndex([("karta", 1.0)], {})
+    result = index.rank(("kxrta",), [("kxrta",)], limit=10, fixed=frozenset({"kxrta"}))
+    assert result.corrections == ()
+    assert result.hits == ()
+
+
+def test_four_letters_are_never_corrected_and_five_take_one_edit() -> None:
+    assert ranked(("abce",), "abcd").corrections == ()
+    assert ranked(("karta",), "kxrta").corrections == (Correction("kxrta", "karta"),)
+
+
+def test_seven_letters_take_one_edit_and_eight_take_two() -> None:
+    assert ranked(("abcdefg",), "abxdexg").corrections == ()
+    assert ranked(("abcdefgh",), "abxdefxh").corrections == (
+        Correction("abxdefxh", "abcdefgh"),
+    )
+
+
+def test_two_equally_close_words_are_no_correction() -> None:
+    result = ranked(("karta", "kurta"), "kxrta")
+    assert result.corrections == ()
+    assert result.hits == ()
+
+
+def test_a_correction_never_swaps_one_operation_ending_for_another() -> None:
+    assert ranked(("xyzotomia",), "xyzektomia").corrections == ()
+    assert ranked(("xyzektomia",), "xyzektomie").corrections == (
+        Correction("xyzektomie", "xyzektomia"),
+    )
+
+
+def test_a_compound_the_word_formation_table_reads_is_no_misspelling() -> None:
+    assert ranked(("tonsilotomia",), "tonsilektomia").corrections == ()
+
+
+def test_an_expansion_slot_reaches_the_polish_words_it_stands_for() -> None:
+    index = WordIndex(
+        [("wycięcie migdałków", 1.0), ("wycięcie nerki", 1.0)],
+        {"migdałków": ["migdałek"]},
+    )
+    result = index.rank_slots(
+        (
+            Slot(
+                "tonsilektomia",
+                (
+                    ("tonsilektomia", (), 1.0),
+                    ("migdałek", ("migdałek",), 0.9),
+                ),
+                False,
+            ),
+            Slot("tonsilektomia", (("wycięcie", ("wycięcie",), 0.9),), False),
+        ),
+        ("tonsilektomia",),
+        limit=10,
+    )
+    assert [(hit.position, hit.matched, hit.kind) for hit in result.hits] == [
+        (0, 2, "expanded"),
+        (1, 1, "expanded"),
+    ]
+
+
+def test_a_genitive_plural_that_drops_the_ending_is_reached() -> None:
+    result = ranked(("wycięcie żył",), "żyła")
+    assert [hit.kind for hit in result.hits] == ["stem"]
