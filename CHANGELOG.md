@@ -27,7 +27,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   consolidated-text announcement, not an order). `parse_hospital_listing` skips a
   card only when its title is exactly that and its link is the matching
   `obwieszczenie-prezesa-nfz,<id>.html` path; any other unrecognised title or a
-  mismatched link still fails, and the 128-card bound counts skipped cards (#395).
+  mismatched link still fails, a skipped card must carry a valid `dd.mm.yyyy`
+  calendar date like an order card, and the 128-card bound counts skipped cards
+  (#395).
 
 ### Changed
 

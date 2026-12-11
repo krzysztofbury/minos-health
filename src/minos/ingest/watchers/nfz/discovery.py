@@ -282,6 +282,16 @@ def parse_listing_cards(body: bytes) -> tuple[dict[str, str], ...]:
     return tuple(parser.items)
 
 
+def _listing_date(item: dict[str, str]) -> str:
+    raw_date = " ".join(item.get("date", "").split())
+    if _DATE.fullmatch(raw_date) is None:
+        raise NfzListingError("NFZ listing date is invalid")
+    try:
+        return datetime.strptime(raw_date, "%d.%m.%Y").date().isoformat()
+    except ValueError:
+        raise NfzListingError("NFZ listing calendar date is invalid") from None
+
+
 def parse_hospital_listing(body: bytes) -> tuple[HospitalOrderCandidate, ...]:
     candidates: list[HospitalOrderCandidate] = []
     seen_ids: set[int] = set()
@@ -291,19 +301,14 @@ def parse_hospital_listing(body: bytes) -> tuple[HospitalOrderCandidate, ...]:
         if title == _NOTICE_TITLE:
             if _NOTICE_PATH.fullmatch(item.get("href", "")) is None:
                 raise NfzListingError("NFZ listing notice URL conflicts with its title")
+            _ = _listing_date(item)
             continue
         match = _ACT_NUMBER.fullmatch(title)
         if match is None:
             raise NfzListingError("NFZ listing order title is invalid")
         number, year, department = match.groups()
         act_number = f"{number}/{year}/{department}"
-        raw_date = " ".join(item.get("date", "").split())
-        if _DATE.fullmatch(raw_date) is None:
-            raise NfzListingError("NFZ listing date is invalid")
-        try:
-            published_date = datetime.strptime(raw_date, "%d.%m.%Y").date().isoformat()
-        except ValueError:
-            raise NfzListingError("NFZ listing calendar date is invalid") from None
+        published_date = _listing_date(item)
         path = item.get("href", "")
         expected_prefix = (
             _LISTING_URL + "zarzadzenie-nr-" + act_number.replace("/", "").lower() + ","

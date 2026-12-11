@@ -90,8 +90,9 @@ are notification-only unless product scope changes. The listing can also carry
 "Obwieszczenie Prezesa NFZ" cards (consolidated-text announcements, not
 orders): the parser skips a card only when that exact title sits on its
 matching `obwieszczenie-prezesa-nfz,<id>.html` link, counts it toward the
-128-card bound, and still fails on any other title that is not an order number
-or whose link disagrees. Projects are monitored at
+128-card bound, requires the same valid `dd.mm.yyyy` date as an order card, and
+still fails on any other title that is not an order number or whose link
+disagrees. Projects are monitored at
 <https://www.nfz.gov.pl/zarzadzenia-prezesa/projekty-zarzadzen/> and never
 treated as issued rules.
 

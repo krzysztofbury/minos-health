@@ -1,4 +1,5 @@
 import gzip
+import re
 
 import httpx
 import pytest
@@ -167,6 +168,47 @@ def test_listing_still_rejects_notice_cards_that_disagree_or_are_unknown(
 ) -> None:
     card = _LIVE_NOTICE_CARD.format(path=path, title=title)
     with pytest.raises(NfzListingError):
+        _ = parse_hospital_listing((card + _ORDER_102).encode())
+
+
+def test_listing_skips_two_notice_cards_and_still_yields_the_order() -> None:
+    first = _LIVE_NOTICE_CARD.format(
+        path=_NOTICE_PATH, title="Obwieszczenie Prezesa NFZ"
+    )
+    second = _LIVE_NOTICE_CARD.format(
+        path=_NOTICE_PATH.replace(",7993", ",7994"),
+        title="Obwieszczenie Prezesa NFZ",
+    )
+    candidates = parse_hospital_listing((first + second + _ORDER_102).encode())
+    assert [item.act_number for item in candidates] == ["102/2026/DSOZ"]
+
+
+@pytest.mark.parametrize(
+    "date_block",
+    [
+        "10.12.26",
+        "31.02.2026",
+        "2026-12-10",
+        "",
+    ],
+)
+def test_listing_rejects_a_notice_card_with_an_invalid_or_empty_date(
+    date_block: str,
+) -> None:
+    card = _LIVE_NOTICE_CARD.format(
+        path=_NOTICE_PATH, title="Obwieszczenie Prezesa NFZ"
+    ).replace("10.12.2026", date_block)
+    with pytest.raises(NfzListingError, match="date is invalid|calendar date"):
+        _ = parse_hospital_listing((card + _ORDER_102).encode())
+
+
+def test_listing_rejects_a_notice_card_without_a_date_element() -> None:
+    card = _LIVE_NOTICE_CARD.format(
+        path=_NOTICE_PATH, title="Obwieszczenie Prezesa NFZ"
+    )
+    card = re.sub(r'\t*<div class="date">.*?</div>\n', "", card, flags=re.DOTALL)
+    assert 'class="date"' not in card
+    with pytest.raises(NfzListingError, match="date is invalid"):
         _ = parse_hospital_listing((card + _ORDER_102).encode())
 
 
