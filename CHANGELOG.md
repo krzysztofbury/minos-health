@@ -40,6 +40,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   `scripts/generate_name_vocabulary.py` proposes glossary terms offline with a
   local language model and filters names proposed elsewhere for ICD-9 codes
   and JGP groups; neither measured table met the keep rule, so none ships.
+  `scripts/evaluate_icd10_names.py` scores ICD-10 search on 297 everyday
+  diagnosis names (`tests/evaluation/icd10-lay-names-v1.json`) and gates the
+  same job.
   `scripts/evaluate_name_search.py` scores 295 price-list names
   (`tests/evaluation/name-to-points-v1.json`) without printing them and gates
   the manual search acceptance job. The indexes are built before readiness:

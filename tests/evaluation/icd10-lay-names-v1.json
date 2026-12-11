@@ -1,0 +1,2910 @@
+{
+ "version": 1,
+ "description": "Everyday diagnosis names, as patients and clinicians say them, labelled with the ICD-10 codes they mean in the Polish 2008 edition, most specific first; a category code accepts its subcodes.",
+ "review_status": "labelled by an automated review against the pinned ICD-10 release; not practitioner validated",
+ "service_date": "2026-12-11",
+ "split": "Cases at even positions (0-based) are the development half used to choose changes; odd positions are the held-out half.",
+ "cases": [
+  {
+   "name": "zatorowość płucna",
+   "icd10": [
+    "I26.9",
+    "I26"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "przewlekła obturacyjna choroba płuc",
+   "icd10": [
+    "J44.9",
+    "J44"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "astma oskrzelowa",
+   "icd10": [
+    "J45.9",
+    "J45"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "choroby śródmiąższowe płuc",
+   "icd10": [
+    "J84.9",
+    "J84"
+   ],
+   "specialty": "internal",
+   "confidence": "medium",
+   "note": "Plural umbrella term; J84 category is the best fit."
+  },
+  {
+   "name": "choroba wrzodowa",
+   "icd10": [
+    "K27.9",
+    "K27",
+    "K25",
+    "K26"
+   ],
+   "specialty": "internal",
+   "confidence": "medium",
+   "note": "Site not given; K27 is peptic ulcer of unspecified site, K25 and K26 if the site is stomach or duodenum."
+  },
+  {
+   "name": "zapalenie trzustki",
+   "icd10": [
+    "K85.9",
+    "K85",
+    "K86.1"
+   ],
+   "specialty": "internal",
+   "confidence": "medium",
+   "note": "Acute or chronic not stated; acute is the usual reading."
+  },
+  {
+   "name": "niedokrwistości",
+   "icd10": [
+    "D64.9"
+   ],
+   "specialty": "internal",
+   "confidence": "medium",
+   "note": "Plural, unspecified anaemia."
+  },
+  {
+   "name": "niewydolność nerek",
+   "icd10": [
+    "N19",
+    "N18.9",
+    "N17.9"
+   ],
+   "specialty": "internal",
+   "confidence": "medium",
+   "note": "Acute or chronic not stated; N19 is unspecified renal failure."
+  },
+  {
+   "name": "zakażenia układu moczowego",
+   "icd10": [
+    "N39.0"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "gruźlicy płuc",
+   "icd10": [
+    "A16.2",
+    "A15.0",
+    "A16",
+    "A15"
+   ],
+   "specialty": "internal",
+   "confidence": "medium",
+   "note": "Genitive; A16.2 without bacteriological confirmation, A15.0 if confirmed."
+  },
+  {
+   "name": "przewlekłej obturacyjnej choroby płuc (POCHP)",
+   "icd10": [
+    "J44.9",
+    "J44"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": "Genitive form with the abbreviation in brackets."
+  },
+  {
+   "name": "zapalenia oskrzeli",
+   "icd10": [
+    "J40",
+    "J20.9",
+    "J42"
+   ],
+   "specialty": "internal",
+   "confidence": "medium",
+   "note": "Acute or chronic not stated; J40 is bronchitis not specified as acute or chronic."
+  },
+  {
+   "name": "krwawienie z przewodu pokarmowego",
+   "icd10": [
+    "K92.2"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "reumatoidalnego zapalenia stawów",
+   "icd10": [
+    "M06.9",
+    "M05.9"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": "Genitive; seropositivity not stated."
+  },
+  {
+   "name": "zesztywniającego zapalenia stawów kręgosłupa",
+   "icd10": [
+    "M45"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Choroba refluksowa przełyku",
+   "icd10": [
+    "K21.9",
+    "K21.0",
+    "K21"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Choroba Leśniowskiego i Crohna",
+   "icd10": [
+    "K50.9",
+    "K50"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": "Polish eponym form of Crohn disease."
+  },
+  {
+   "name": "Choroba Whipple’a",
+   "icd10": [
+    "K90.8"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": "Whipple disease is indexed to K90.8 (with M14.8 for joint involvement)."
+  },
+  {
+   "name": "Kamica przewodowa",
+   "icd10": [
+    "K80.5",
+    "K80.3",
+    "K80.4"
+   ],
+   "specialty": "internal",
+   "confidence": "medium",
+   "note": "Choledocholithiasis; K80.5 without cholangitis or cholecystitis."
+  },
+  {
+   "name": "Helicobacter pylori",
+   "icd10": [
+    "B96.8",
+    "K29.7"
+   ],
+   "specialty": "internal",
+   "confidence": "low",
+   "note": "Organism name, not a diagnosis; B96.8 is the supplementary organism code, K29.7 if read as H. pylori gastritis."
+  },
+  {
+   "name": "Nieodczynność tarczycy",
+   "icd10": [
+    "E03.9",
+    "E03"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": "Typo for niedoczynność (hypothyroidism)."
+  },
+  {
+   "name": "Choroba Hashimoto",
+   "icd10": [
+    "E06.3"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Guzki tarczycy",
+   "icd10": [
+    "E04.1",
+    "E04.2",
+    "E04.9"
+   ],
+   "specialty": "internal",
+   "confidence": "medium",
+   "note": "Single vs multiple nodules not stated."
+  },
+  {
+   "name": "Choroba Gravesa i Basedowa",
+   "icd10": [
+    "E05.0"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Incydentaloma nadnerczy",
+   "icd10": [
+    "D44.1",
+    "D35.0",
+    "E27.8"
+   ],
+   "specialty": "internal",
+   "confidence": "low",
+   "note": "Incidental adrenal mass of unknown nature; no index entry, coders vary."
+  },
+  {
+   "name": "Dna moczanowa",
+   "icd10": [
+    "M10.9",
+    "M10.0",
+    "M10"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Łuszczycowe zapalenie stawów",
+   "icd10": [
+    "L40.5",
+    "M07.3"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": "Dagger L40.5 with asterisk M07.3."
+  },
+  {
+   "name": "Guzki Heberdena i Boucharda",
+   "icd10": [
+    "M15.1",
+    "M15.2"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": "Two eponyms, one code each."
+  },
+  {
+   "name": "Obturacyjny bezdech senny",
+   "icd10": [
+    "G47.3"
+   ],
+   "specialty": "internal",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Zapalenie opłucnej",
+   "icd10": [
+    "R09.1",
+    "J90",
+    "A16.5"
+   ],
+   "specialty": "internal",
+   "confidence": "medium",
+   "note": "Pleurisy without effusion is R09.1; with effusion J90; tuberculous A16.5."
+  },
+  {
+   "name": "Covidowe zapalenie płuc",
+   "icd10": [
+    "U07.1",
+    "J12.8"
+   ],
+   "specialty": "internal",
+   "confidence": "medium",
+   "note": "Colloquial adjective; COVID-19 code plus viral pneumonia."
+  },
+  {
+   "name": "nadciśnienie tętnicze",
+   "icd10": [
+    "I10"
+   ],
+   "specialty": "cardiology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "niewydolność serca",
+   "icd10": [
+    "I50.9",
+    "I50"
+   ],
+   "specialty": "cardiology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "ostre zespoły wieńcowe",
+   "icd10": [
+    "I24.9",
+    "I21",
+    "I20.0"
+   ],
+   "specialty": "cardiology",
+   "confidence": "medium",
+   "note": "Umbrella term for MI and unstable angina; I24.9 acute ischaemic heart disease unspecified."
+  },
+  {
+   "name": "zawał serca",
+   "icd10": [
+    "I21.9",
+    "I21"
+   ],
+   "specialty": "cardiology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "niestabilna dławica",
+   "icd10": [
+    "I20.0"
+   ],
+   "specialty": "cardiology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "infekcyjne zapalenie wsierdzia",
+   "icd10": [
+    "I33.0"
+   ],
+   "specialty": "cardiology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "nabyte wady zastawkowe",
+   "icd10": [
+    "I38",
+    "I35.9",
+    "I34.9",
+    "I08.9"
+   ],
+   "specialty": "cardiology",
+   "confidence": "low",
+   "note": "Valve not named; I38 endocarditis valve unspecified is the nearest catch-all, rheumatic origin would be I05 to I09."
+  },
+  {
+   "name": "migotanie przedsionków",
+   "icd10": [
+    "I48"
+   ],
+   "specialty": "cardiology",
+   "confidence": "high",
+   "note": "Use the subcode the release offers if any."
+  },
+  {
+   "name": "zespół chorej zatoki",
+   "icd10": [
+    "I49.5"
+   ],
+   "specialty": "cardiology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "bloki przedsionkowo- komorowe",
+   "icd10": [
+    "I44.3",
+    "I44.0",
+    "I44.1",
+    "I44.2"
+   ],
+   "specialty": "cardiology",
+   "confidence": "medium",
+   "note": "Stray space after the hyphen; degree not stated."
+  },
+  {
+   "name": "powikłane nadciśnienie tętnicze",
+   "icd10": [
+    "I11.9",
+    "I12.9",
+    "I13.9",
+    "I15.9"
+   ],
+   "specialty": "cardiology",
+   "confidence": "low",
+   "note": "Complicated hypertension; the code depends on which organ is involved."
+  },
+  {
+   "name": "chorobę niedokrwienną serca",
+   "icd10": [
+    "I25.9",
+    "I25"
+   ],
+   "specialty": "cardiology",
+   "confidence": "high",
+   "note": "Accusative form."
+  },
+  {
+   "name": "płucnym nadciśnieniem tętniczym",
+   "icd10": [
+    "I27.0",
+    "I27.2",
+    "I27.8"
+   ],
+   "specialty": "cardiology",
+   "confidence": "medium",
+   "note": "Instrumental form; primary PAH is I27.0."
+  },
+  {
+   "name": "hiperlipidemią rodzinną",
+   "icd10": [
+    "E78.0",
+    "E78.4",
+    "E78.2"
+   ],
+   "specialty": "cardiology",
+   "confidence": "medium",
+   "note": "Familial hypercholesterolaemia is E78.0; familial combined hyperlipidaemia E78.4."
+  },
+  {
+   "name": "niewydolność krążenia",
+   "icd10": [
+    "I50.9",
+    "I50"
+   ],
+   "specialty": "cardiology",
+   "confidence": "medium",
+   "note": "Colloquial for heart failure; could also mean circulatory failure R57."
+  },
+  {
+   "name": "zaburzenia rytmu serca",
+   "icd10": [
+    "I49.9"
+   ],
+   "specialty": "cardiology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "chorobę wieńcową",
+   "icd10": [
+    "I25.1",
+    "I25.9"
+   ],
+   "specialty": "cardiology",
+   "confidence": "high",
+   "note": "Accusative form."
+  },
+  {
+   "name": "wady serca",
+   "icd10": [
+    "Q24.9",
+    "I51.9"
+   ],
+   "specialty": "cardiology",
+   "confidence": "low",
+   "note": "Congenital or acquired not stated."
+  },
+  {
+   "name": "stabilna dławica piersiowa",
+   "icd10": [
+    "I20.8",
+    "I20.9"
+   ],
+   "specialty": "cardiology",
+   "confidence": "medium",
+   "note": "ICD-10 has no separate stable angina code; I20.8 other forms or I20.9 unspecified."
+  },
+  {
+   "name": "zapalenie mięśnia sercowego",
+   "icd10": [
+    "I40.9",
+    "I51.4"
+   ],
+   "specialty": "cardiology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "arytmie komorowe",
+   "icd10": [
+    "I47.2",
+    "I49.3",
+    "I49.0"
+   ],
+   "specialty": "cardiology",
+   "confidence": "low",
+   "note": "Ventricular tachycardia, premature beats or fibrillation; not specific."
+  },
+  {
+   "name": "zespołu preekscytacji",
+   "icd10": [
+    "I45.6"
+   ],
+   "specialty": "cardiology",
+   "confidence": "high",
+   "note": "Genitive form."
+  },
+  {
+   "name": "Udary mózgu",
+   "icd10": [
+    "I64",
+    "I63.9",
+    "I61.9"
+   ],
+   "specialty": "neurology",
+   "confidence": "medium",
+   "note": "Type not stated; I64 is stroke not specified as haemorrhage or infarction."
+  },
+  {
+   "name": "krwawienia podpajęczynówkowe",
+   "icd10": [
+    "I60.9",
+    "I60"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": "Plural; traumatic SAH would be S06.6."
+  },
+  {
+   "name": "Padaczka",
+   "icd10": [
+    "G40.9",
+    "G40"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "stany padaczkowe",
+   "icd10": [
+    "G41.9",
+    "G41"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "choroba Parkinsona",
+   "icd10": [
+    "G20"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "choroba Alzheimera",
+   "icd10": [
+    "G30.9",
+    "F00.9"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": "Dagger G30.9 with asterisk F00.9."
+  },
+  {
+   "name": "polineuropatie",
+   "icd10": [
+    "G62.9",
+    "G62"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "zawroty głowy",
+   "icd10": [
+    "R42"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "omdlenia",
+   "icd10": [
+    "R55"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "rwa kulszowa",
+   "icd10": [
+    "M54.3",
+    "M54.4"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": "M54.4 if with lumbago; M51.1 if a disc is named."
+  },
+  {
+   "name": "neuropatii obwodowych",
+   "icd10": [
+    "G62.9",
+    "G64"
+   ],
+   "specialty": "neurology",
+   "confidence": "medium",
+   "note": "Genitive plural."
+  },
+  {
+   "name": "Stwardnienie rozsiane",
+   "icd10": [
+    "G35"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Migrena",
+   "icd10": [
+    "G43.9",
+    "G43"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Bóle krzyża",
+   "icd10": [
+    "M54.5"
+   ],
+   "specialty": "neurology",
+   "confidence": "medium",
+   "note": "Colloquial low back pain."
+  },
+  {
+   "name": "Klasyczny nerwoból nerwu trójdzielnego",
+   "icd10": [
+    "G50.0"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Krwiak podtwardówkowy",
+   "icd10": [
+    "S06.5",
+    "I62.0"
+   ],
+   "specialty": "neurology",
+   "confidence": "medium",
+   "note": "Traumatic is S06.5, non-traumatic I62.0."
+  },
+  {
+   "name": "Rdzeniowy zanik mięśni (SMA)",
+   "icd10": [
+    "G12.1",
+    "G12.0",
+    "G12.9"
+   ],
+   "specialty": "neurology",
+   "confidence": "medium",
+   "note": "Type not stated; G12.0 is type I, G12.1 other inherited forms."
+  },
+  {
+   "name": "Neuroborelioza",
+   "icd10": [
+    "A69.2",
+    "G01"
+   ],
+   "specialty": "neurology",
+   "confidence": "medium",
+   "note": "Lyme disease A69.2 with asterisk G01 or G63.0 by manifestation."
+  },
+  {
+   "name": "Bóle kręgosłupa lędźwiowego, lumbago",
+   "icd10": [
+    "M54.5"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Otępienie",
+   "icd10": [
+    "F03"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Zespół Tourette'a",
+   "icd10": [
+    "F95.2"
+   ],
+   "specialty": "neurology",
+   "confidence": "high",
+   "note": "Classified in chapter F."
+  },
+  {
+   "name": "Schizofrenia",
+   "icd10": [
+    "F20.9",
+    "F20"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Majaczenie alkoholowe",
+   "icd10": [
+    "F10.4"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": "Delirium tremens is withdrawal with delirium."
+  },
+  {
+   "name": "Zaburzenia depresyjne",
+   "icd10": [
+    "F32.9",
+    "F33.9"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "medium",
+   "note": "Single episode or recurrent not stated."
+  },
+  {
+   "name": "Choroba afektywna dwubiegunowa",
+   "icd10": [
+    "F31.9",
+    "F31"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Zespół zależności alkoholowej",
+   "icd10": [
+    "F10.2"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Zaburzenia lękowe",
+   "icd10": [
+    "F41.9",
+    "F41"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Zaburzenia osobowości",
+   "icd10": [
+    "F60.9",
+    "F60"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Uzależnienia mieszane",
+   "icd10": [
+    "F19.2"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "medium",
+   "note": "Multiple drug use dependence."
+  },
+  {
+   "name": "Zespół abstynencyjny",
+   "icd10": [
+    "F10.3",
+    "F19.3"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "medium",
+   "note": "Substance not stated; F10.3 is the usual reading in a psychiatric setting."
+  },
+  {
+   "name": "Ostry stan psychotyczny",
+   "icd10": [
+    "F23.9",
+    "F23"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "Depresja",
+   "icd10": [
+    "F32.9",
+    "F32",
+    "F33.9"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Zaburzenie obsesyjno-kompulsyjne",
+   "icd10": [
+    "F42.9",
+    "F42"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Zaburzenia urojeniowe",
+   "icd10": [
+    "F22.0",
+    "F22.9"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Depresja i psychoza poporodowa",
+   "icd10": [
+    "F53.0",
+    "F53.1"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "medium",
+   "note": "Two conditions; mild puerperal depression is F53.0, puerperal psychosis F53.1."
+  },
+  {
+   "name": "anoreksja",
+   "icd10": [
+    "F50.0"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": "Lay name for anorexia nervosa; R63.0 is anorexia as a symptom."
+  },
+  {
+   "name": "Dysmorfofobia",
+   "icd10": [
+    "F45.2"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": "Body dysmorphic disorder is under hypochondriacal disorder."
+  },
+  {
+   "name": "Zespół nadpobudliwości psychoruchowej z deficytem uwagi (ADHD)",
+   "icd10": [
+    "F90.0",
+    "F90.9"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Depresja maskowana",
+   "icd10": [
+    "F32.8",
+    "F32.9"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "low",
+   "note": "Masked depression has no index entry; F32.8 other depressive episodes."
+  },
+  {
+   "name": "Zaburzenia nerwicowe (lękowe) związane ze stresem i pod postacią somatyczną",
+   "icd10": [
+    "F48.9",
+    "F41.9",
+    "F45.9"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "low",
+   "note": "Restates the F40 to F48 block title; no single code."
+  },
+  {
+   "name": "zaburzeń psychotycznych",
+   "icd10": [
+    "F29"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "medium",
+   "note": "Genitive plural, unspecified psychosis."
+  },
+  {
+   "name": "zaburzeń nastroju",
+   "icd10": [
+    "F39"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "medium",
+   "note": "Genitive plural, unspecified mood disorder."
+  },
+  {
+   "name": "zaburzenia odżywiania",
+   "icd10": [
+    "F50.9",
+    "F50"
+   ],
+   "specialty": "psychiatry",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "kamicy pęcherzyka żółciowego",
+   "icd10": [
+    "K80.2",
+    "K80.1",
+    "K80"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": "Genitive; K80.2 without cholecystitis, K80.1 with chronic cholecystitis."
+  },
+  {
+   "name": "hemoroidy",
+   "icd10": [
+    "I84.9",
+    "I84"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": "This release keeps haemorrhoids in I84 (no K64)."
+  },
+  {
+   "name": "torbiele okołoogonowe",
+   "icd10": [
+    "L05.9",
+    "L05"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": "Colloquial for pilonidal cyst."
+  },
+  {
+   "name": "nowotworów przewodu pokarmowego",
+   "icd10": [
+    "C26.9",
+    "C26"
+   ],
+   "specialty": "oncology",
+   "confidence": "low",
+   "note": "Organ named only as the digestive tract; real cases code by organ (C15 to C21)."
+  },
+  {
+   "name": "przepukliny pachwinowej",
+   "icd10": [
+    "K40.9",
+    "K40"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": "Genitive; unilateral without obstruction or gangrene assumed."
+  },
+  {
+   "name": "przepukliny rozworu przełykowego przepony",
+   "icd10": [
+    "K44.9",
+    "K44"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "ahalazji przełyku",
+   "icd10": [
+    "K22.0"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": "Misspelling of achalazji."
+  },
+  {
+   "name": "kamicy żółciowej",
+   "icd10": [
+    "K80.2",
+    "K80.8",
+    "K80"
+   ],
+   "specialty": "surgery",
+   "confidence": "medium",
+   "note": "Site within the biliary tree not stated."
+  },
+  {
+   "name": "zatoka włosowa (torbiel pilonidalna)",
+   "icd10": [
+    "L05.9",
+    "L05"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "żylaki odbytu",
+   "icd10": [
+    "I84.9",
+    "I84"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": "Lay name for haemorrhoids."
+  },
+  {
+   "name": "szczeliny odbytu",
+   "icd10": [
+    "K60.2",
+    "K60.0",
+    "K60.1"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": "Acute or chronic not stated."
+  },
+  {
+   "name": "przetoki okołoodbytnicze",
+   "icd10": [
+    "K60.3"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "polipy odbytnicy",
+   "icd10": [
+    "K62.1"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "stopy cukrzycowej",
+   "icd10": [
+    "E11.5",
+    "E10.5",
+    "E14.5"
+   ],
+   "specialty": "surgery",
+   "confidence": "medium",
+   "note": "Diabetes type not stated; E11.5 is the commonest."
+  },
+  {
+   "name": "odleżyn",
+   "icd10": [
+    "L89"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": "Genitive plural."
+  },
+  {
+   "name": "zarostowej miażdżycy tętnic kończyn dolnych",
+   "icd10": [
+    "I70.2"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "wole guzowate",
+   "icd10": [
+    "E04.2",
+    "E04.1",
+    "E04.9"
+   ],
+   "specialty": "surgery",
+   "confidence": "medium",
+   "note": "Single or multiple nodules not stated."
+  },
+  {
+   "name": "tłuszczaki",
+   "icd10": [
+    "D17.9",
+    "D17"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": "Site not stated."
+  },
+  {
+   "name": "przewlekłej niewydolności żylnej",
+   "icd10": [
+    "I87.2"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "choroby i zespołu Reynauda",
+   "icd10": [
+    "I73.0"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": "Eponym misspelled as Reynauda (Raynaud)."
+  },
+  {
+   "name": "nadmiernej potliwości skóry rąk",
+   "icd10": [
+    "R61.0",
+    "L74.8"
+   ],
+   "specialty": "surgery",
+   "confidence": "low",
+   "note": "Localised hyperhidrosis; this release may not have a dedicated code."
+  },
+  {
+   "name": "przewlekłego zapalenia trzustki",
+   "icd10": [
+    "K86.1"
+   ],
+   "specialty": "surgery",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "halluxy",
+   "icd10": [
+    "M20.1"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": "Plural loanword for hallux valgus."
+  },
+  {
+   "name": "łokieć tenisisty/golfisty",
+   "icd10": [
+    "M77.1",
+    "M77.0"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": "Lateral epicondylitis M77.1, medial M77.0."
+  },
+  {
+   "name": "zespół cieśni nadgarstka",
+   "icd10": [
+    "G56.0"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "zespole rowka nerwu łokciowego",
+   "icd10": [
+    "G56.2"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": "Locative form."
+  },
+  {
+   "name": "skoliozy",
+   "icd10": [
+    "M41.9",
+    "M41"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "płaskostopie",
+   "icd10": [
+    "M21.4",
+    "Q66.5"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": "Acquired M21.4, congenital Q66.5."
+  },
+  {
+   "name": "uszkodzenia łąkotek",
+   "icd10": [
+    "S83.2",
+    "M23.2",
+    "M23.3"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "medium",
+   "note": "Fresh tear S83.2, old or degenerative M23.2."
+  },
+  {
+   "name": "torbieli Bakera",
+   "icd10": [
+    "M71.2"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "palucha sztywnego (hallux rigidus)",
+   "icd10": [
+    "M20.2"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "zapalenie ścięgna Achillesa",
+   "icd10": [
+    "M76.6"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "ostroga piętowa",
+   "icd10": [
+    "M77.3"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "zespół de Quervaina",
+   "icd10": [
+    "M65.4"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "złamania, zwichnięcia, skręcenia",
+   "icd10": [
+    "T14.2",
+    "T14.3"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "low",
+   "note": "Three injury types without a body region; only T14 fits."
+  },
+  {
+   "name": "Bóle kręgosłupa (dyskopatie, rwa kulszowa)",
+   "icd10": [
+    "M51.1",
+    "M54.4",
+    "M54.9"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "low",
+   "note": "Mixes symptom and two diagnoses; region not stated."
+  },
+  {
+   "name": "trzaskający palec",
+   "icd10": [
+    "M65.3"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": "Colloquial for trigger finger."
+  },
+  {
+   "name": "Choroba zwyrodnieniowa stawów (kolanowych, biodrowych, kręgosłupa)",
+   "icd10": [
+    "M17.9",
+    "M16.9",
+    "M47.9",
+    "M19.9"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "medium",
+   "note": "Three sites; one code each."
+  },
+  {
+   "name": "zespół ciasnoty podbarkowej",
+   "icd10": [
+    "M75.4"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "zapalenie rozcięgna podeszwowego",
+   "icd10": [
+    "M72.2"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Leczenie choroby Dupuytrena",
+   "icd10": [
+    "M72.0"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": "Phrase includes the word for treatment."
+  },
+  {
+   "name": "Bark zamrożony",
+   "icd10": [
+    "M75.0"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Złamanie szyjki kości udowej",
+   "icd10": [
+    "S72.0"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "skręcenie kostki",
+   "icd10": [
+    "S93.4"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": "Colloquial for ankle sprain."
+  },
+  {
+   "name": "Uszkodzenie stożka rotatorów",
+   "icd10": [
+    "M75.1",
+    "S46.0"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "medium",
+   "note": "Degenerative M75.1, traumatic S46.0."
+  },
+  {
+   "name": "Kolano skoczka",
+   "icd10": [
+    "M76.5"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "high",
+   "note": "Colloquial for patellar tendinitis."
+  },
+  {
+   "name": "Złamanie kompresyjne kręgu",
+   "icd10": [
+    "S32.0",
+    "S22.0",
+    "M80.9",
+    "M48.5"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "low",
+   "note": "Level and cause not stated; osteoporotic collapse would be M80."
+  },
+  {
+   "name": "Więzadło krzyżowe przednie i tylne",
+   "icd10": [
+    "S83.5",
+    "M23.5"
+   ],
+   "specialty": "orthopaedics",
+   "confidence": "low",
+   "note": "Names a structure, not an injury; ACL tear is S83.5."
+  },
+  {
+   "name": "kamica moczowa",
+   "icd10": [
+    "N20.9",
+    "N20"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "łagodny rozrost gruczołu krokowego",
+   "icd10": [
+    "N40"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "nietrzymanie moczu",
+   "icd10": [
+    "R32",
+    "N39.4",
+    "N39.3"
+   ],
+   "specialty": "urology",
+   "confidence": "medium",
+   "note": "Type not stated; R32 unspecified incontinence."
+  },
+  {
+   "name": "zaburzenia wzwodów",
+   "icd10": [
+    "N48.4",
+    "F52.2"
+   ],
+   "specialty": "urology",
+   "confidence": "medium",
+   "note": "Organic N48.4, psychogenic F52.2."
+  },
+  {
+   "name": "raka pęcherza moczowego",
+   "icd10": [
+    "C67.9",
+    "C67"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": "Genitive."
+  },
+  {
+   "name": "raka gruczołu krokowego",
+   "icd10": [
+    "C61"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": "Genitive."
+  },
+  {
+   "name": "raka prącia",
+   "icd10": [
+    "C60.9",
+    "C60"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": "Genitive."
+  },
+  {
+   "name": "raka cewki moczowej",
+   "icd10": [
+    "C68.0"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": "Genitive."
+  },
+  {
+   "name": "raka moczowodu lub miedniczki nerkowej",
+   "icd10": [
+    "C66",
+    "C65"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": "Two sites, one code each."
+  },
+  {
+   "name": "śródmiąższowe zapalenie pęcherza moczowego",
+   "icd10": [
+    "N30.1"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "przewlekłe zapalenie gruczołu krokowego",
+   "icd10": [
+    "N41.1"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Kamica nerki i moczowodu",
+   "icd10": [
+    "N20.2"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Kamica pęcherza moczowego",
+   "icd10": [
+    "N21.0"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "wnętrostwo (niezstąpione jądra)",
+   "icd10": [
+    "Q53.9",
+    "Q53.1",
+    "Q53.2"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": "Unilateral or bilateral not stated."
+  },
+  {
+   "name": "Zwężenie cewki moczowej",
+   "icd10": [
+    "N35.9",
+    "N35"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Guz jądra",
+   "icd10": [
+    "C62.9",
+    "D40.1",
+    "D29.2"
+   ],
+   "specialty": "urology",
+   "confidence": "low",
+   "note": "Mass of unstated behaviour; most testicular tumours are malignant."
+  },
+  {
+   "name": "choroba Peyroniego",
+   "icd10": [
+    "N48.6"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": "The Polish title of N48.6 reads as balanitis; Peyronie disease is an inclusion term."
+  },
+  {
+   "name": "stulejka",
+   "icd10": [
+    "N47"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Kamica nerkowa",
+   "icd10": [
+    "N20.0"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "kamienia na nerkach",
+   "icd10": [
+    "N20.0"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": "Colloquial, inflected."
+  },
+  {
+   "name": "Kolka nerkowa",
+   "icd10": [
+    "N23"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Łagodny przerost prostaty",
+   "icd10": [
+    "N40"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": "Lay variant of rozrost."
+  },
+  {
+   "name": "nefrolitaza",
+   "icd10": [
+    "N20.0"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "zapalenia prostaty",
+   "icd10": [
+    "N41.9",
+    "N41"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": "Genitive."
+  },
+  {
+   "name": "Żylaki powrózka nasiennego",
+   "icd10": [
+    "I86.1"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Wodniak jądra",
+   "icd10": [
+    "N43.3",
+    "N43"
+   ],
+   "specialty": "urology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Torbiele jajników",
+   "icd10": [
+    "N83.2",
+    "N83.0",
+    "N83.1"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Mięśniaki macicy",
+   "icd10": [
+    "D25.9",
+    "D25"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Niepłodność",
+   "icd10": [
+    "N97.9",
+    "N46"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "medium",
+   "note": "Sex not stated; female N97.9, male N46."
+  },
+  {
+   "name": "Przedwczesna niewydolność jajników",
+   "icd10": [
+    "E28.3"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Zespół policystycznych jajników (PCOS)",
+   "icd10": [
+    "E28.2"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Zapalenie narządów miednicy mniejszej",
+   "icd10": [
+    "N73.9",
+    "N73"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Bakteryjne zapalenie pochwy",
+   "icd10": [
+    "N76.0",
+    "N76.1"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": "Bacterial vaginosis; acute vaginitis N76.0."
+  },
+  {
+   "name": "Grzybica pochwy",
+   "icd10": [
+    "B37.3"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Endometrioza",
+   "icd10": [
+    "N80.9",
+    "N80"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "nadżerek",
+   "icd10": [
+    "N86"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": "Genitive plural of the lay word for cervical ectropion."
+  },
+  {
+   "name": "Brak miesiączki",
+   "icd10": [
+    "N91.2",
+    "N91.1",
+    "N91.0"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "niewydolność ciałka żółtego",
+   "icd10": [
+    "E28.8",
+    "N97.0"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "low",
+   "note": "Luteal phase defect; no index entry."
+  },
+  {
+   "name": "nowotwory złośliwe żeńskich narządów płciowych",
+   "icd10": [
+    "C57.9"
+   ],
+   "specialty": "oncology",
+   "confidence": "low",
+   "note": "Organ not named; C57.9 is female genital organ unspecified."
+  },
+  {
+   "name": "obniżenie narządu rodnego",
+   "icd10": [
+    "N81.9",
+    "N81"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "wysiłkowe nietrzymanie moczu",
+   "icd10": [
+    "N39.3"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "niedrożności jajowodów",
+   "icd10": [
+    "N97.1"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "medium",
+   "note": "Genitive; coded as tubal infertility when the context is fertility."
+  },
+  {
+   "name": "polipów endometroidalnych",
+   "icd10": [
+    "N84.0"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "medium",
+   "note": "Misspelling of endometrialnych; endometrial polyp."
+  },
+  {
+   "name": "wad macicy",
+   "icd10": [
+    "Q51.9",
+    "Q51"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "rak trzonu macicy",
+   "icd10": [
+    "C54.9",
+    "C54.1"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "rak sromu",
+   "icd10": [
+    "C51.9"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "kłykcin",
+   "icd10": [
+    "A63.0"
+   ],
+   "specialty": "gynaecology",
+   "confidence": "medium",
+   "note": "Short colloquial form of anogenital warts."
+  },
+  {
+   "name": "Rak płuca",
+   "icd10": [
+    "C34.9"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Rak szyjki macicy",
+   "icd10": [
+    "C53.9"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Rak jelita grubego",
+   "icd10": [
+    "C18.9",
+    "C19",
+    "C20"
+   ],
+   "specialty": "oncology",
+   "confidence": "medium",
+   "note": "Colon C18.9; rectum would be C20."
+  },
+  {
+   "name": "Rak piersi",
+   "icd10": [
+    "C50.9"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Nowotwory złośliwe trzustki",
+   "icd10": [
+    "C25.9"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Glejak wielopostaciowy mózgu",
+   "icd10": [
+    "C71.9"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Oponiaki",
+   "icd10": [
+    "D32.9",
+    "D32.0"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": "Benign by default; site cerebral vs spinal not stated."
+  },
+  {
+   "name": "Rak endometrium",
+   "icd10": [
+    "C54.1"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Rak jajnika",
+   "icd10": [
+    "C56"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Przerzuty do wątroby",
+   "icd10": [
+    "C78.7"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Rak dróg żółciowych",
+   "icd10": [
+    "C24.9",
+    "C22.1"
+   ],
+   "specialty": "oncology",
+   "confidence": "medium",
+   "note": "Intrahepatic bile duct cancer is C22.1."
+  },
+  {
+   "name": "Potrójnie ujemny rak piersi (TNBC)",
+   "icd10": [
+    "C50.9"
+   ],
+   "specialty": "oncology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "nowotworów płuc",
+   "icd10": [
+    "C34.9",
+    "D38.1"
+   ],
+   "specialty": "oncology",
+   "confidence": "medium",
+   "note": "Behaviour not stated; in a pulmonology setting almost always malignant."
+  },
+  {
+   "name": "nowotworów śródpiersia i opłucnej",
+   "icd10": [
+    "C38.3",
+    "C38.4",
+    "C45.0"
+   ],
+   "specialty": "oncology",
+   "confidence": "low",
+   "note": "Two sites and behaviour not stated."
+  },
+  {
+   "name": "Nowotwory mózgu",
+   "icd10": [
+    "C71.9",
+    "D33.2",
+    "D43.2"
+   ],
+   "specialty": "oncology",
+   "confidence": "medium",
+   "note": "Behaviour not stated."
+  },
+  {
+   "name": "Przewlekłe zapalenie zatok przynosowych z polipami lub bez polipów",
+   "icd10": [
+    "J32.9",
+    "J33.9"
+   ],
+   "specialty": "ENT",
+   "confidence": "medium",
+   "note": "Polyps coded with J33 alongside J32."
+  },
+  {
+   "name": "Skrzywienie przegrody nosa",
+   "icd10": [
+    "J34.2"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Przerost małżowin nosowych",
+   "icd10": [
+    "J34.3"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Kamice ślinianek",
+   "icd10": [
+    "K11.5"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Przewlekłe ropne zapalenie migdałków podniebiennych",
+   "icd10": [
+    "J35.0"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Przerost migdałków podniebiennych",
+   "icd10": [
+    "J35.1"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Guzy ślinianek przyusznych i podżuchwowych",
+   "icd10": [
+    "D11.0",
+    "D11.7",
+    "C07",
+    "C08.0"
+   ],
+   "specialty": "ENT",
+   "confidence": "low",
+   "note": "Two glands and behaviour not stated."
+  },
+  {
+   "name": "Guzy gardła dolnego i krtani",
+   "icd10": [
+    "C13.9",
+    "C32.9",
+    "D37.0",
+    "D38.0"
+   ],
+   "specialty": "ENT",
+   "confidence": "low",
+   "note": "Two sites and behaviour not stated."
+  },
+  {
+   "name": "Zaburzenia drożności dróg łzowych",
+   "icd10": [
+    "H04.5"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "przerost migdałka gardłowego",
+   "icd10": [
+    "J35.2"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "trzeci migdałek",
+   "icd10": [
+    "J35.2"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": "Colloquial for adenoid hypertrophy."
+  },
+  {
+   "name": "perforacje błony bębenkowej",
+   "icd10": [
+    "H72.9",
+    "S09.2"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": "Traumatic perforation is S09.2."
+  },
+  {
+   "name": "wysięk w jamie bębenkowej",
+   "icd10": [
+    "H65.9",
+    "H65.3"
+   ],
+   "specialty": "ENT",
+   "confidence": "medium",
+   "note": "Otitis media with effusion; acute vs chronic not stated."
+  },
+  {
+   "name": "przewlekła chrypka",
+   "icd10": [
+    "R49.0"
+   ],
+   "specialty": "ENT",
+   "confidence": "medium",
+   "note": "Symptom; J37.0 if read as chronic laryngitis."
+  },
+  {
+   "name": "choroba Ménière’a",
+   "icd10": [
+    "H81.0"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "BPPV",
+   "icd10": [
+    "H81.1"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": "English abbreviation for benign paroxysmal positional vertigo."
+  },
+  {
+   "name": "niedosłuch przewodzeniowy",
+   "icd10": [
+    "H90.2",
+    "H90.0",
+    "H90.1"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "nagła głuchota",
+   "icd10": [
+    "H91.2"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "szumy uszne",
+   "icd10": [
+    "H93.1"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "chrapanie",
+   "icd10": [
+    "R06.5"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": "The release title of R06.5 names mouth breathing; snoring is an inclusion term."
+  },
+  {
+   "name": "polipy nosa i zatok",
+   "icd10": [
+    "J33.9",
+    "J33.0",
+    "J33.8"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Angina",
+   "icd10": [
+    "J03.9",
+    "J02.0"
+   ],
+   "specialty": "ENT",
+   "confidence": "medium",
+   "note": "Lay word for tonsillitis; streptococcal J03.0."
+  },
+  {
+   "name": "Ciała obce w uchu",
+   "icd10": [
+    "T16"
+   ],
+   "specialty": "ENT",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "zwyrodnienie plamki żółtej",
+   "icd10": [
+    "H35.3"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "retinopatię cukrzycową",
+   "icd10": [
+    "H36.0",
+    "E11.3",
+    "E10.3",
+    "E14.3"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": "Accusative form."
+  },
+  {
+   "name": "jaskry",
+   "icd10": [
+    "H40.9",
+    "H40"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": "Genitive."
+  },
+  {
+   "name": "zeza",
+   "icd10": [
+    "H50.9",
+    "H50"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": "Genitive."
+  },
+  {
+   "name": "odwarstwienie siatkówki",
+   "icd10": [
+    "H33.2",
+    "H33.0"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "gradówka",
+   "icd10": [
+    "H00.1"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "jęczmień",
+   "icd10": [
+    "H00.0"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "opadnięcie powiek",
+   "icd10": [
+    "H02.4"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "skrzydlik",
+   "icd10": [
+    "H11.0"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "otwory i błony nasiatkówkowe plamki zółtej",
+   "icd10": [
+    "H35.3",
+    "H35.8"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "medium",
+   "note": "Typo zółtej for żółtej; macular hole and epiretinal membrane both index to H35.3."
+  },
+  {
+   "name": "retinopatia cukrzycowa",
+   "icd10": [
+    "H36.0",
+    "E11.3",
+    "E10.3",
+    "E14.3"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": "Dagger E1x.3 with asterisk H36.0."
+  },
+  {
+   "name": "jaskra z otwartym kątem przesącza",
+   "icd10": [
+    "H40.1"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": "Truncated form of przesączania."
+  },
+  {
+   "name": "jaskra pierwotna z zamkniętym kątem przesącza",
+   "icd10": [
+    "H40.2"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "zapalenie nerwu wzrokowego",
+   "icd10": [
+    "H46"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "zanik nerwu wzrokowego",
+   "icd10": [
+    "H47.2"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "przewlekłe zapalenie tęczówki i c. rzęstkowego",
+   "icd10": [
+    "H20.1"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": "Abbreviated c. for ciała and misspelled rzęskowego."
+  },
+  {
+   "name": "starczego zwyrodnienia plamki",
+   "icd10": [
+    "H35.3"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": "Genitive."
+  },
+  {
+   "name": "wytrzeszcz oczodołu",
+   "icd10": [
+    "H05.2",
+    "E05.0"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "medium",
+   "note": "Thyroid eye disease would add E05.0 with H06.2."
+  },
+  {
+   "name": "niedomykalość powiek",
+   "icd10": [
+    "H02.2"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "zaćmy",
+   "icd10": [
+    "H26.9",
+    "H25.9"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "medium",
+   "note": "Plural; age-related cataract would be H25."
+  },
+  {
+   "name": "Zespół suchego oka",
+   "icd10": [
+    "H04.1",
+    "M35.0"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "high",
+   "note": "M35.0 only when part of Sjögren syndrome."
+  },
+  {
+   "name": "Alergiczne zapalenie spojówek",
+   "icd10": [
+    "H10.1",
+    "H10.4"
+   ],
+   "specialty": "ophthalmology",
+   "confidence": "medium",
+   "note": "Acute atopic H10.1, chronic allergic H10.4."
+  },
+  {
+   "name": "Moczenie nocne",
+   "icd10": [
+    "F98.0",
+    "N39.4"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "medium",
+   "note": "Non-organic enuresis F98.0; R32 also used."
+  },
+  {
+   "name": "Drgawki",
+   "icd10": [
+    "R56.8",
+    "R56.0"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "medium",
+   "note": "Febrile seizures in children would be R56.0."
+  },
+  {
+   "name": "Kłębuszkowe zapalenie nerek",
+   "icd10": [
+    "N05.9",
+    "N03.9",
+    "N00.9"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "medium",
+   "note": "Acute vs chronic not stated."
+  },
+  {
+   "name": "Zapalenie oskrzelików",
+   "icd10": [
+    "J21.9",
+    "J21"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Zapalenie krtani, tchawicy i oskrzeli",
+   "icd10": [
+    "J04.2",
+    "J20.9"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "medium",
+   "note": "Laryngotracheitis J04.2 plus bronchitis."
+  },
+  {
+   "name": "Zapalenie zatok bocznych nosa",
+   "icd10": [
+    "J01.9",
+    "J32.9"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "medium",
+   "note": "Colloquial for sinusitis (boczne for przynosowe); acute assumed in children."
+  },
+  {
+   "name": "Zapalenie ucha środkowego",
+   "icd10": [
+    "H66.9",
+    "H65.9"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Zapalenie węzłów chłonnych",
+   "icd10": [
+    "I88.9",
+    "L04.9"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "medium",
+   "note": "Non-specific I88.9; acute lymphadenitis L04."
+  },
+  {
+   "name": "Neuroinfekcja",
+   "icd10": [
+    "G04.9",
+    "G03.9",
+    "A86"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "low",
+   "note": "Jargon for any CNS infection."
+  },
+  {
+   "name": "Nerwice dziecięce",
+   "icd10": [
+    "F93.9",
+    "F48.9"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "low",
+   "note": "Old umbrella term."
+  },
+  {
+   "name": "Zapalenie jamy ustnej",
+   "icd10": [
+    "K12.1",
+    "B00.2"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "high",
+   "note": "Herpetic gingivostomatitis is B00.2."
+  },
+  {
+   "name": "Cukrzyca: śpiączki",
+   "icd10": [
+    "E10.0",
+    "E10.1"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "low",
+   "note": "Diabetic coma or ketoacidosis in a child; type 1 assumed."
+  },
+  {
+   "name": "Zapalenie stawów biodrowych",
+   "icd10": [
+    "M13.1",
+    "M12.8",
+    "M00.9"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "low",
+   "note": "Transient synovitis of the hip in children is M65.8 or M12.8; septic M00."
+  },
+  {
+   "name": "zapalenie węzłów chłonnych śródbrzusza",
+   "icd10": [
+    "I88.0"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "ostre zapalenie krtani",
+   "icd10": [
+    "J04.0"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "zaostrzenie astmy oskrzelowej",
+   "icd10": [
+    "J45.9",
+    "J46"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "medium",
+   "note": "J46 only if severe."
+  },
+  {
+   "name": "alergię pokarmową",
+   "icd10": [
+    "T78.1",
+    "K52.2",
+    "L27.2"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "medium",
+   "note": "Accusative; code by manifestation."
+  },
+  {
+   "name": "zakażenie dróg moczowych",
+   "icd10": [
+    "N39.0"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "high",
+   "note": "Lay variant of zakażenie układu moczowego."
+  },
+  {
+   "name": "kolki jelitowe",
+   "icd10": [
+    "R10.4"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "high",
+   "note": "Infant colic."
+  },
+  {
+   "name": "gorączka reumatyczna",
+   "icd10": [
+    "I00",
+    "I01.9"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "trombocytopenię",
+   "icd10": [
+    "D69.6"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "high",
+   "note": "Accusative."
+  },
+  {
+   "name": "wirusowe i bakteryjne zapalenia jelit",
+   "icd10": [
+    "A08.4",
+    "A04.9",
+    "A09"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "medium",
+   "note": "Two aetiologies."
+  },
+  {
+   "name": "wrzodziejącego zapalenia jelita grubego",
+   "icd10": [
+    "K51.9",
+    "K51"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "high",
+   "note": "Genitive."
+  },
+  {
+   "name": "Choroba dłoni, stóp i jamy ustnej",
+   "icd10": [
+    "B08.4"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Biegunka ostra",
+   "icd10": [
+    "A09",
+    "K52.9"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "medium",
+   "note": "Infectious presumed A09."
+  },
+  {
+   "name": "Choroba Hirschprunga",
+   "icd10": [
+    "Q43.1"
+   ],
+   "specialty": "paediatrics",
+   "confidence": "high",
+   "note": "Misspelling of Hirschsprunga."
+  },
+  {
+   "name": "półpasiec",
+   "icd10": [
+    "B02.9",
+    "B02"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "brodawki wirusowe",
+   "icd10": [
+    "B07"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "grzybica skóry",
+   "icd10": [
+    "B35.9",
+    "B36.9"
+   ],
+   "specialty": "dermatology",
+   "confidence": "medium",
+   "note": ""
+  },
+  {
+   "name": "łuszczyca",
+   "icd10": [
+    "L40.9",
+    "L40.0"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "trądzik różowaty",
+   "icd10": [
+    "L71.9",
+    "L71"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "trądzik pospolity",
+   "icd10": [
+    "L70.0"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "trądzik niemowlęcy",
+   "icd10": [
+    "L70.4"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "atopowe zapalenie skóry",
+   "icd10": [
+    "L20.9",
+    "L20"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "łysienie plackowate",
+   "icd10": [
+    "L63.9",
+    "L63"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "łysienia na podłożu androgenicznym",
+   "icd10": [
+    "L64.9",
+    "L64"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": "Genitive, descriptive form."
+  },
+  {
+   "name": "pokrzywka i rumień",
+   "icd10": [
+    "L50.9",
+    "L53.9"
+   ],
+   "specialty": "dermatology",
+   "confidence": "medium",
+   "note": "Two conditions."
+  },
+  {
+   "name": "choroby o podłożu łojotokowym",
+   "icd10": [
+    "L21.9",
+    "L21"
+   ],
+   "specialty": "dermatology",
+   "confidence": "low",
+   "note": "Vague umbrella; seborrhoeic dermatitis assumed."
+  },
+  {
+   "name": "brodawki łojotokowe",
+   "icd10": [
+    "L82"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "opryszczka",
+   "icd10": [
+    "B00.9",
+    "B00.1"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "wypryski",
+   "icd10": [
+    "L30.9"
+   ],
+   "specialty": "dermatology",
+   "confidence": "medium",
+   "note": "Plural lay form of eczema."
+  },
+  {
+   "name": "Brodawki wirusowe narządów płciowych",
+   "icd10": [
+    "A63.0"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "kłykcinami kończystymi",
+   "icd10": [
+    "A63.0"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": "Instrumental form."
+  },
+  {
+   "name": "Chlamydioza dróg moczowo-płciowych",
+   "icd10": [
+    "A56.2",
+    "A56.0",
+    "A56.1"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": ""
+  },
+  {
+   "name": "Czerniak",
+   "icd10": [
+    "C43.9"
+   ],
+   "specialty": "dermatology",
+   "confidence": "high",
+   "note": "Skin melanoma assumed."
+  },
+  {
+   "name": "Nowotwory złośliwe skóry",
+   "icd10": [
+    "C44.9",
+    "C43.9"
+   ],
+   "specialty": "dermatology",
+   "confidence": "medium",
+   "note": "Melanoma would be C43."
+  }
+ ]
+}

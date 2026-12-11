@@ -502,6 +502,46 @@ fixture identity record. The composed manifest has the conditions and
 attachment 9 lists but not the settlement statistics or ICD-11, so the floors
 were measured on that composition (built locally from the same pinned archive).
 
+## Everyday Diagnosis Names (ICD-10)
+
+`tests/evaluation/icd10-lay-names-v1.json` holds 297 everyday diagnosis names
+as patients and clinicians say them, each with the ICD-10 codes it means in the
+Polish 2008 edition (most specific first), a specialty, a confidence and a
+note; 25 are low-confidence guesses. The halves split as in the price-list
+set: even positions development, odd held out.
+
+```sh
+uv run python -m scripts.evaluate_icd10_names --bundle PATH \
+  [--output REPORT] [--gate]
+```
+
+It searches ICD-10 in the release in force last, ten results per name, and
+reports by position: right code first, in the top 5 and in the top 10, for
+high and medium confidence names and for high only, per half and overall. A
+returned code is right when the name lists it, or lists the category it belongs
+to. `--gate` exits 1 below overall top 5 0.73, first 0.49 or held-out top 5
+0.74, the CI-composed bundle's result rounded down; the manual search
+acceptance job runs it.
+
+Results on 2026-12-11, high and medium confidence (n=272: 137 development, 135
+held out), first, top 5 and top 10:
+
+| Bundle | Half | Baseline |
+| --- | --- | --- |
+| Production selector | Development | 64, 98, 106 |
+| | Held out | 70, 102, 110 |
+| CI composed | Development | 64, 99, 105 |
+| | Held out | 70, 101, 111 |
+
+Inclusion terms are carried and ranked already: the ICD-10 source's inclusion
+terms ("Choroba Peyroniego" under N48.6, "Chrapanie" under R06.5) are stored as
+context documents of their code, the strict stages match them as typed, and
+name ranking weighs them below titles. Searching either name returns its code
+first, so no change was needed. The development misses are names whose words
+the source does not use: "rak" for a malignant neoplasm ("nowotwór
+złośliwy"), lay or Latin-derived single words no dictionary knows, and
+synonyms of the title's words.
+
 ## Known Limits
 
 - Words under four letters never match alone; negation reaches only the next
