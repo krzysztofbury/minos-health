@@ -54,8 +54,9 @@ below.
   only for queries typed without Polish diacritics: a typed `ą` is deliberate,
   so `rąk` (hands) never retrieves `rak` (cancer) as a folded match.
 - Folded results display `bez polskich znaków`; source strings remain intact.
-- Explicit spelling suggestions still require user acceptance. The gold typo
-  case is not silently corrected to improve a metric.
+- Spelling: until #403 suggestions required user acceptance. Since the owner
+  decision of 2026-12-11 a misspelt word is searched as its nearest source word
+  and the correction is always reported (`spelling`); it is never silent.
 - Requests still use POST bodies. No query URLs, cookies, browser storage,
   query logs, model calls or external search calls are introduced.
 - The complete search, including source selection and rewrites, retains its

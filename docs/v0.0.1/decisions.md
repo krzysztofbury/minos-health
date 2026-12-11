@@ -744,6 +744,40 @@ is not a replacement for, or a claim of parity with, Polish morphological analys
 Its pinned code/license concatenate with the UI into the existing exact-route
 asset, without a CDN or frontend framework. See [catalog-search.md](catalog-search.md).
 
+### Name Search: Partial Words, Reported Corrections And Settled Groups (#403, 2026-12-11)
+
+The owner approved three changes to search on 2026-12-11, for the ICD-10,
+ICD-9, ICD-11 and JGP search alike. Exact code and exact description precedence
+and every earlier stage stay as they were; the changes only add results after
+them. See [name-search.md](name-search.md).
+
+- **Partial match.** A name that matches only some of the query words is
+  returned after the names that match every word, fuller matches first,
+  labelled `partial_tokens`. A word inside a longer source word is found too
+  (`substring`). Qualifiers stay literal: a word typed after `bez`/`nie` counts
+  only in a name with that negation, "bez" and "z" never answer each other,
+  differing numbers exclude a name, and literal words alone never match.
+- **Automatic spelling correction, always reported.** This replaces "explicit
+  spelling suggestions require acceptance". A word that reaches no source word
+  by form, folding or a word beginning, and is one edit (two from eight letters)
+  from one, is searched as that word; `spelling` names the corrected query and
+  each typed/used pair, the "showing results for" notice. Suggestions remain for
+  queries nothing answers.
+- **NFZ settlement statistics may order groups.** Groups reached through lists or
+  names rank commonly settled groups first. Statistics never decide which
+  groups a name reaches.
+
+Further choices in the same change: adult groups rank before groups with an
+under-18 age condition; a consultation, imaging or laboratory name opens no
+hospital group by a generic rule (the best procedure explains the name but is
+on no list that alone satisfies an in-force procedural group); a subcategory
+title that refines its coded parent is ranked with the parent's title; queries
+accept 16 words instead of 8, since price-list names run to fifteen. The
+indexes are built in memory from the verified bundle before readiness rather
+than in a new schema: no migration or rebuild of released bundles, at about
+52 MiB and 3 s more start time per API process, which the API load check must
+confirm before a release.
+
 ### Ingestion Model
 
 Watchers-first. A dedicated watcher container on Mikr.us uses APScheduler and a

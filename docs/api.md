@@ -89,11 +89,14 @@ the dictionary pages, MCP and the grouper use that one rule.
 Search returns `api: 1` plus the shared CLI v1 envelope: selected release and
 dataset identities, database/source checksums, search/morphology versions,
 labelled match evidence, exact source attributes, complete ancestor context,
-explicit morphological alternatives, spelling suggestions and a disclaimer.
-Suggestions are not automatically executed. Empty results return HTTP 200 with
-`status: "no_results"`, not an invented code.
+explicit morphological alternatives, spelling suggestions, a `spelling` notice
+when a misspelt word was searched as its nearest source word (#403), and a
+disclaimer. Suggestions are not automatically executed. Empty results return HTTP 200 with
+`status: "no_results"`, not an invented code. With `system: "jgp"` each group
+also carries its catalog base points and the answer lists the procedures the
+name reaches and `groups_withheld`; see [name search](v0.0.1/name-search.md).
 
-Inputs are strict JSON, at most 4 KiB, with a 256-character/eight-token query,
+Inputs are strict JSON, at most 4 KiB, with a 256-character/sixteen-token query,
 an explicit system/release and 1-20 results. A `service_date` (`YYYY-MM-DD`)
 may replace the release: the search then answers from the release in force on
 that Polish calendar day, and a pinned release that does not govern the given

@@ -70,7 +70,8 @@ for bounded ZIP/XML validation, typed-cell policy and full-source evidence.
 Results are deduplicated by release-local source node. Ordering is exact code,
 exact literal normalized description, indexed code/token prefixes, explicitly
 labelled Polish morphology tokens, then substring
-only if the indexed stages returned nothing. Within a text stage, results are
+only if the indexed stages returned nothing, then partial, inner-word and
+corrected name matches ([name search](name-search.md)). Within a text stage, results are
 ordered lexically and structurally, never clinically: a match in the code's own
 title before a match only in inclusion or other uncoded text, a title that
 begins with the query before one that only contains it, a broader code before
@@ -122,7 +123,8 @@ SGJP homonym suffixes are removed only from additional lemma search keys.
 alternatives in JSON and text. Ambiguity is not contextual disambiguation, synonym
 enrichment, clinical interpretation or arbitrary natural-language reasoning.
 Qualifiers, numbers and negation are not discarded. Parent labels are not
-implicitly copied into child descriptions. English lookup remains literal.
+copied into child descriptions; only name ranking reads a refining
+subcategory title together with its coded parent's. English lookup remains literal.
 Source-word analysis is cached only during a bounded build; queries are never
 persistently cached. An incompatible/missing analyzer or dictionary fails closed.
 
@@ -133,10 +135,13 @@ than four characters, numeric/code-shaped input, and protected qualifiers are
 not corrected. Maximum distance is one below eight characters and two otherwise.
 Up to three suggestions are returned, ordered by distance and lexical value.
 They do not execute a replacement query or appear as authoritative results.
+Since #403 (owner decision 2026-12-11) name ranking searches a misspelt word
+as its nearest source word when nothing else reaches it, labels those results
+`corrected_tokens` and always reports the correction in `spelling`.
 
 ## Bounds And Exit Codes
 
-Search accepts at most 256 characters, eight tokens, and 64 characters per token.
+Search accepts at most 256 characters, sixteen tokens, and 64 characters per token.
 Substring fallback needs at least three characters and never handles code-shaped
 input. A shared 2-second query deadline and two million SQLite virtual-machine
 operations cover all retrieval/context stages. Each hit permits 256 ancestors,
@@ -186,7 +191,8 @@ Search success and no-results each write one UTF-8 JSON object to stdout:
 - `results`: array of objects with `node_ordinal` integer, `code` string or
   null, `source_code`, `label`, `kind`, `match_type` strings. Kinds are
   `classification`, `range`, `modifier`, `text`, `container`; match types are
-  `exact_code`, `exact_description`, `prefix_tokens`, `morphology_tokens`, `substring`.
+  `exact_code`, `exact_description`, `prefix_tokens`, `morphology_tokens`, `substring`,
+  `partial_tokens`, `corrected_tokens` (and `folded_tokens`, `synonym_tokens`).
 - Each result's `source_attributes` is an object of exact source attribute names
   to source strings, empty when absent. CZS ICD-9 entries expose `status` (`A` or
   `N`) and supplied `data_od`/`data_do` bounds, plus source annotations. Text
@@ -201,6 +207,8 @@ Search success and no-results each write one UTF-8 JSON object to stdout:
   null, `source_code`, `label`, `kind` strings. `context.edges` contains
   `parent`, `child` integers and `type: "contains"`.
 - `suggestions`: array of `query`, `replacement` strings and `distance` integer.
+- `spelling`: null, or `query` (the query as searched) and `corrections`, an
+  array of `typed` and `used` strings, when a correction produced a result.
 - `provenance`: `publisher`, `source_version`, `source_sha256`, `license`
   strings and `notices` array of strings. `disclaimer`: reference-only string.
 

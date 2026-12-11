@@ -15,6 +15,20 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- Name search (#403): ICD-10, ICD-9, ICD-11 and JGP search now return names
+  matching only some words (fuller matches first), words inside longer words
+  ("kolonoskopia" finds "Fiberokolonoskopia") and misspelt words searched as
+  their nearest source word, with the correction reported in `spelling`.
+  Typed negation, "with"/"without" and numbers are never reversed. JGP search
+  reaches groups through the procedures and diagnoses on attachment 9 lists,
+  orders adult groups before under-18 ones and commonly settled groups first,
+  withholds hospital groups for consultation, imaging and laboratory names, and
+  returns each group's catalog base points and the matching procedures; the MCP
+  `search_codes` JGP hits carry the base points. Queries accept 16 words.
+  `scripts/evaluate_name_search.py` scores 295 price-list names
+  (`tests/evaluation/name-to-points-v1.json`) without printing them and has a
+  `--gate` mode. The indexes are built before readiness: about 52 MiB and 3 s
+  more per API process. See `docs/v0.0.1/name-search.md`.
 - Adopted Architecture Profile: Tier 1 in `AGENTS.md` and added a deterministic
   AST import-boundary test (`tests/test_architecture_boundaries.py`) enforcing
   dependency direction for `minos.domain`, `minos.store`, and `minos.grouper`

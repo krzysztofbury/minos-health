@@ -14,7 +14,9 @@ response. The result heading shows `stan na YYYY-MM-DD`; a knowledge-horizon
 notice remains visible when today exceeds reviewed source coverage.
 
 Results carry code, unchanged source name, catalog (1a/1ae), governing act and
-the dated group-page URL. No points are shown in search. Group pages retain the
+the dated group-page URL. Since #403 the API also returns each group's catalog
+base points and the procedures a name reaches ([name search](name-search.md));
+the home page does not show them yet. Group pages retain the
 base-points-without-modifiers label. **Więcej opcji** opens the dated catalog;
 the home page has no date, catalog or scope controls.
 
@@ -22,6 +24,8 @@ the home page has no date, catalog or scope controls.
 
 - Exact code, then code prefix, then name tokens, then pinned Morfeusz2/SGJP
   alternatives, then the same conservative Polish folding fallback as ICD.
+  Groups reached through procedure and diagnosis lists and partly matching
+  names follow (#403).
 - Stable source order breaks ties. Numbers, short operators and negation stay
   literal. Deliberately typed diacritics are not broadened.
 - A read-only shared index is built once from verified catalog rows before

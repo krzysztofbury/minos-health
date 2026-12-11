@@ -313,6 +313,14 @@ Lexical results are authoritative source matches and use this precedence:
 4. Explicitly labelled Polish morphological token match using pinned Morfeusz2
    and SGJP, with literal keys retained and ambiguous alternatives disclosed.
 5. A bounded normalized substring fallback when the indexed stages are empty.
+6. Names matching only some words, a word inside a longer word, or a reported
+   spelling correction, fuller matches first and each labelled; typed
+   qualifiers, negation and numbers are never reversed (#403).
+
+For JGP, groups also follow from the procedures and diagnoses whose attachment
+9 lists name them, ordered adult before under-18 and by NFZ settlement counts,
+each with its catalog base points on the service date. See
+`docs/v0.0.1/name-search.md`.
 
 Numbers, code tokens and short grammatical operators remain literal in every
 stage. No classification-specific inflection or spelling dictionary is maintained.
