@@ -28,10 +28,11 @@ from minos.store.reference import open_reference_bundle
 FIXTURE = (
     Path(__file__).resolve().parents[1] / "tests/evaluation/name-to-points-v1.json"
 )
-# Why: floors are the measured production-selector result rounded down (#403).
-GATE_TOP5 = 0.77
-GATE_FIRST = 0.56
-GATE_NON_HOSPITAL_WITH_GROUPS = 9
+# Why: floors are the CI-composed bundle result rounded down (#403).
+GATE_TOP5 = 0.83
+GATE_FIRST = 0.53
+GATE_HELD_OUT_TOP5 = 0.78
+GATE_NON_HOSPITAL_WITH_GROUPS = 6
 
 
 class Case(BaseModel):
@@ -140,6 +141,32 @@ def _miss(
     return "right_procedure_found_group_ranked_below_5"
 
 
+def _share_of(summary: dict[str, dict[str, object]], key: str) -> float:
+    shares = cast(dict[str, dict[str, object]], summary["high_and_medium"])
+    share = shares[key]["share"]
+    return 0.0 if share is None else cast(float, share)
+
+
+def gate_failures(
+    overall: dict[str, dict[str, object]], held_out: dict[str, dict[str, object]]
+) -> list[str]:
+    """Each measured floor the report falls below, by name."""
+    leaking = cast(int, overall["non_hospital_names"]["with_groups"])
+    return [
+        name
+        for name, failed in (
+            ("group_top5", _share_of(overall, "group_top5") < GATE_TOP5),
+            ("group_first", _share_of(overall, "group_first") < GATE_FIRST),
+            (
+                "held_out_group_top5",
+                _share_of(held_out, "group_top5") < GATE_HELD_OUT_TOP5,
+            ),
+            ("non_hospital_names_with_groups", leaking > GATE_NON_HOSPITAL_WITH_GROUPS),
+        )
+        if failed
+    ]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     _ = parser.add_argument("--bundle", type=Path, required=True)
@@ -221,25 +248,16 @@ def main() -> None:
             ),
             "cases": rows,
         }
-    overall = cast(dict[str, dict[str, object]], report["overall"])
-    shares = cast(dict[str, dict[str, object]], overall["high_and_medium"])
-    top5 = cast(float, shares["group_top5"]["share"])
-    first = cast(float, shares["group_first"]["share"])
-    leaking = cast(int, overall["non_hospital_names"]["with_groups"])
-    failures = [
-        name
-        for name, failed in (
-            ("group_top5", top5 < GATE_TOP5),
-            ("group_first", first < GATE_FIRST),
-            ("non_hospital_names_with_groups", leaking > GATE_NON_HOSPITAL_WITH_GROUPS),
-        )
-        if failed
-    ]
+    failures = gate_failures(
+        cast(dict[str, dict[str, object]], report["overall"]),
+        cast(dict[str, dict[str, object]], report["held_out_half"]),
+    )
     report["gate"] = {
         "enforced": args.gate,
         "floors": {
             "group_top5": GATE_TOP5,
             "group_first": GATE_FIRST,
+            "held_out_group_top5": GATE_HELD_OUT_TOP5,
             "non_hospital_names_with_groups_at_most": GATE_NON_HOSPITAL_WITH_GROUPS,
         },
         "failures": failures,
