@@ -1,6 +1,9 @@
+import pytest
+
 from scripts.generate_name_vocabulary import (
     Procedure,
     finished,
+    local_endpoint,
     normal_term,
     parse,
     prompt,
@@ -45,3 +48,24 @@ def test_a_term_is_polish_letters_in_at_most_three_words() -> None:
     assert normal_term("wymiana (całkowita)") is None
     assert normal_term("balon tnący®") is None
     assert normal_term("wymiana stawu biodrowego całkowita") is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:11435/v1",
+        "http://localhost:8080/v1/",
+        "http://192.168.1.20:8000/v1",
+        "http://[::1]:9000/v1",
+    ],
+)
+def test_a_loopback_or_private_endpoint_is_accepted(url: str) -> None:
+    assert local_endpoint(url) == url.rstrip("/")
+
+
+@pytest.mark.parametrize(
+    "url", ["https://api.example.com/v1", "http://8.8.8.8/v1", "http://intranet/v1"]
+)
+def test_a_public_or_named_endpoint_is_refused(url: str) -> None:
+    with pytest.raises(SystemExit):
+        _ = local_endpoint(url)

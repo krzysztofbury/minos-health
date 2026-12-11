@@ -17,6 +17,7 @@ MINOS_VOCABULARY_KEY_FILE instead. See docs/v0.0.1/name-search.md.
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -207,11 +208,31 @@ def complete(
     return text, chunks
 
 
+def local_endpoint(url: str) -> str:
+    """The endpoint, if it is on this machine or a private network.
+
+    The key and the dictionary titles never leave for a public host or a proxy.
+    """
+    host = httpx.URL(url).host
+    if host == "localhost":
+        return url.rstrip("/")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        raise SystemExit(
+            "--endpoint must be a loopback or private IP address"
+        ) from None
+    if not (address.is_loopback or address.is_private):
+        raise SystemExit("--endpoint must be a loopback or private IP address")
+    return url.rstrip("/")
+
+
 def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
 def generate(args: argparse.Namespace) -> None:
+    endpoint = local_endpoint(cast(str, args.endpoint))
     key = Path(cast(str, args.key_file)).expanduser().read_text().strip()
     work = cast(Path, args.work)
     batches = work / "batches"
@@ -220,11 +241,10 @@ def generate(args: argparse.Namespace) -> None:
         release, items = procedures(connection)
         identity = dataset_identity(manifest.dataset)
     template = _sha256(PROMPT)
-    endpoint = cast(str, args.endpoint).rstrip("/")
     model = cast(str, args.model)
     headers = {"Authorization": "Bearer " + key}
     started = time.time()
-    with httpx.Client(timeout=900) as client:
+    with httpx.Client(timeout=900, trust_env=False) as client:
         run = {
             "dataset": identity,
             "icd9_release": release,
