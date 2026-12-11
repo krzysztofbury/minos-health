@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import cast
@@ -7,12 +8,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from minos.domain.morphology import PolishMorphology
-from minos.domain.reference import QueryLimitError
-from minos.domain.search import SearchRequest, prepare_query
+from minos.domain.reference import QueryLimitError, QueryTimeoutError
+from minos.domain.search import Correction, SearchRequest, prepare_query
 from minos.http.app import create_app
+from minos.store import name_search
 from minos.store.bundle_cache import BundleCache
 from minos.store.jgp_search import build_group_index
+from minos.store.name_dictionary import (
+    Dictionary,
+    NameMatches,
+    NameQuery,
+    rank_query,
+)
 from minos.store.name_search import answer_name, prepare
+from minos.store.query_budget import QueryBudget, query_budget
 from minos.store.reference import open_reference_bundle
 from minos.store.search import search_reference
 from tests.integration.test_search_jgp import ranked_bundle
@@ -75,6 +84,68 @@ def test_a_misspelt_name_shows_the_spelling_it_used(ranked_bundle: Path) -> None
     assert groups(found)[0]["code"] == "A01"
 
 
+def test_a_typo_two_dictionaries_correct_differently_lists_both(
+    ranked_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = rank_query
+    calls: list[Dictionary] = []
+
+    def ranking(
+        dictionary: Dictionary,
+        query: NameQuery,
+        budget: QueryBudget,
+        *,
+        limit: int,
+        exclude: frozenset[int] | None = None,
+    ) -> NameMatches:
+        found = real(dictionary, query, budget, limit=limit, exclude=exclude)
+        calls.append(dictionary)
+        if len(calls) == 2:
+            return NameMatches(found.candidates, (Correction("numerc", "numerical"),))
+        return found
+
+    monkeypatch.setattr("minos.store.name_search.rank_query", ranking)
+    spelling = cast(
+        dict[str, object],
+        answer(ranked_bundle, "synthetic numerc procedure")["spelling"],
+    )
+    assert spelling["query"] == "synthetic numeric / numerical procedure"
+    assert [
+        (item["typed"], item["used"])
+        for item in cast(list[dict[str, object]], spelling["corrections"])
+    ] == [("numerc", "numeric"), ("numerc", "numerical")]
+
+
+def test_procedure_labels_after_an_expired_lease_raise_its_timeout(
+    ranked_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    monkeypatch.setattr("minos.store.query_budget.time.monotonic", lambda: clock[0])
+    real = cast(Callable[..., list[dict[str, object]]], name_search.ordered_groups)
+
+    def late(*arguments: object, **options: object) -> list[dict[str, object]]:
+        clock[0] = 100.0
+        return real(*arguments, **options)
+
+    monkeypatch.setattr(name_search, "ordered_groups", late)
+    with open_reference_bundle(ranked_bundle) as (connection, _manifest):
+        analyzer = PolishMorphology()
+        cache = BundleCache()
+        index = build_group_index(connection, analyzer)
+        prepare(connection, cache, analyzer)
+        with query_budget(connection):
+            with pytest.raises(QueryTimeoutError):
+                _ = answer_name(
+                    connection,
+                    index,
+                    prepare_query("synthetic numeric procedure"),
+                    DAY,
+                    analyzer,
+                    cache,
+                )
+            clock[0] = 0.0
+
+
 def test_a_procedure_on_no_group_list_withholds_hospital_groups(
     ranked_bundle: Path,
 ) -> None:
@@ -133,11 +204,8 @@ def test_http_search_answers_a_name_with_points_and_never_logs_it(
     assert "numeric" not in caplog.text
 
 
-def test_mcp_search_returns_the_group_base_points(
-    ranked_bundle: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("minos.http.app.today_in_poland", lambda: DAY)
-    with TestClient(create_app(ranked_bundle)) as client:
+def mcp_jgp(bundle: Path, query: str) -> dict[str, object]:
+    with TestClient(create_app(bundle)) as client:
         response = client.post(
             "/mcp",
             headers={
@@ -151,30 +219,34 @@ def test_mcp_search_returns_the_group_base_points(
                 "method": "tools/call",
                 "params": {
                     "name": "search_codes",
-                    "arguments": {
-                        "query": "synthetic numeric procedure",
-                        "systems": ["jgp"],
-                    },
+                    "arguments": {"query": query, "systems": ["jgp"]},
                 },
             },
         )
     result = cast(dict[str, object], response.json())["result"]
-    systems = cast(
+    return cast(
         list[dict[str, object]],
         cast(dict[str, object], cast(dict[str, object], result)["structuredContent"])[
             "systems"
         ],
-    )
-    assert systems[0]["spelling"] is None
-    assert systems[0]["groups_withheld"] is None
-    assert cast(list[dict[str, object]], systems[0]["procedures"])[0] == {
+    )[0]
+
+
+def test_mcp_search_returns_the_group_base_points(
+    ranked_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("minos.http.app.today_in_poland", lambda: DAY)
+    system = mcp_jgp(ranked_bundle, "synthetic numeric procedure")
+    assert system["spelling"] is None
+    assert system["groups_withheld"] is None
+    assert cast(list[dict[str, object]], system["procedures"])[0] == {
         "code": "00.00001",
         "title": "Synthetic numeric procedure",
         "match_type": "prefix_tokens",
         "group_count": 1,
         "groups": ["A01"],
     }
-    assert cast(list[dict[str, object]], systems[0]["results"])[0] == {
+    assert cast(list[dict[str, object]], system["results"])[0] == {
         "code": "A01",
         "label": "Zabiegi wewnątrzczaszkowe *",
         "catalog": "1a",
@@ -182,3 +254,23 @@ def test_mcp_search_returns_the_group_base_points(
         "match_type": "procedure_list",
         "hospitalization_display": "13586.00",
     }
+
+
+def test_mcp_search_reports_the_spelling_it_used(
+    ranked_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("minos.http.app.today_in_poland", lambda: DAY)
+    system = mcp_jgp(ranked_bundle, "synthetic numerc procedure")
+    assert system["spelling"] == {
+        "query": "synthetic numeric procedure",
+        "corrections": [
+            {
+                "typed": "numerc",
+                "used": "numeric",
+                "source": "spelling",
+                "review_status": None,
+                "typed_kept": False,
+            }
+        ],
+    }
+    assert cast(list[dict[str, object]], system["results"])[0]["code"] == "A01"

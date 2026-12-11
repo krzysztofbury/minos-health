@@ -60,7 +60,7 @@ def test_an_unknown_compound_is_searched_by_its_pieces_and_reported() -> None:
     assert query.expansions == (
         Correction(
             "tonsilektomia",
-            "migdałek wycięcie",
+            "migdałek podniebienny wycięcie usunięcie resekcja",
             "word_formation",
             "proposed",
         ),

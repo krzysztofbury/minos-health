@@ -612,9 +612,10 @@ def _evidence(
         words.slots, words.typed, limit=200, budget=budget
     )
     reported.extend(names.corrections)
-    corrections = tuple({item.typed: item for item in reversed(reported)}.values())[
-        ::-1
-    ]
+    unique: dict[tuple[str, str], Correction] = {}
+    for item in reported:
+        _ = unique.setdefault((item.typed, item.used), item)
+    corrections = tuple(unique.values())
     named: dict[str, float] = {}
     for hit in names.hits:
         code = today.catalog.groups[hit.position].code
@@ -736,7 +737,8 @@ def _procedure_answer(
         return {"status": "not_covered", "results": []}
     lists = today.lists
     release = today.conditions.icd9_release_id
-    labels = _labels(connection, release, [item.code for item in procedures])
+    with query_budget(connection):
+        labels = _labels(connection, release, [item.code for item in procedures])
     results: list[dict[str, object]] = []
     for item in procedures:
         groups = sorted(

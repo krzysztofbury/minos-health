@@ -321,7 +321,7 @@ def name_query(
         expansions.append(
             Correction(
                 " ".join(meaning.typed),
-                " ".join(word for part in pieces for word in part.words[:1])
+                " ".join(word for part in pieces for word in part.words)
                 if not kept
                 else " ".join(pieces[0].words)
                 if pieces
@@ -420,11 +420,17 @@ def spelling_answer(
     if not corrections:
         return None
     searched = " ".join(query.tokens)
+    shown: dict[str, list[str]] = {}
     for item in corrections:
-        shown = f"{item.typed} ({item.used})" if item.kept else item.used
-        found = re.search(r"(?<!\w)" + re.escape(item.typed) + r"(?!\w)", searched)
+        text = f"{item.typed} ({item.used})" if item.kept else item.used
+        if text not in shown.setdefault(item.typed, []):
+            shown[item.typed].append(text)
+    for typed, texts in shown.items():
+        found = re.search(r"(?<!\w)" + re.escape(typed) + r"(?!\w)", searched)
         if found is not None:
-            searched = searched[: found.start()] + shown + searched[found.end() :]
+            searched = (
+                searched[: found.start()] + " / ".join(texts) + searched[found.end() :]
+            )
     return {
         "query": searched,
         "corrections": [
