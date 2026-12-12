@@ -106,6 +106,7 @@ try {
       return { clip: { x: box.left + scrollX - 5, y: box.top + scrollY - 5, width: box.width + 10, height: box.height + 10, scale: 1 }, color: getComputedStyle(link).outlineColor };
     })()`);
     assert.ok(ring, `${label}: Tab reaches the unfolded rows`);
+    await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
     const strip = await send("Page.captureScreenshot", { format: "png", clip: ring.clip });
     const edges = await evaluate(`(async () => {
       const image = new Image();
@@ -229,12 +230,14 @@ try {
   const typedAnswer = await evaluate(`fetch("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ system: "jgp", query: ${JSON.stringify(typed.code)}, limit: 10 }) }).then(response => response.json())`);
   const coded = await evaluate(`(() => ({
     lead: document.querySelector(".result-group").getAttribute("aria-labelledby"),
+    empties: [...document.querySelectorAll(".result-group")].map(section => section.dataset.resultCount === "0" && !section.querySelector(".procedure-block:not([hidden])")),
     count: document.querySelector("#group-jgp").closest(".result-toggle").querySelector(".result-count").textContent,
     empty: Boolean(document.querySelector("#results-jgp > .result-list .group-message")) && document.querySelector("#results-jgp > .result-list").checkVisibility(),
     rows: [...document.querySelectorAll("#results-jgp .procedure")].map(row => ({ code: row.querySelector(".result .code-chip").textContent.trim(), unlisted: row.classList.contains("is-unlisted"), children: row.querySelectorAll(".procedure-child").length })),
     childGroups: [...document.querySelectorAll("#results-jgp .procedure-children > li")].map(entry => [...entry.querySelectorAll(":scope > .procedure-groups .procedure-group")].map(link => [link.querySelector(".code-chip").textContent.trim(), link.querySelector(".points").textContent])),
   }))()`);
   assert.notEqual(coded.lead, "group-jgp", "a typed code keeps the dictionaries first");
+  assert.ok(coded.empties.some(Boolean) && coded.empties.every((empty, index) => !empty || coded.empties.slice(index).every(Boolean)), "for a typed code, empty sections follow the answers");
   assert.deepEqual(coded.rows, [{ code: typed.code, unlisted: !typed.billable, children: typed.billable_children.length }], "a typed procedure code shows its own row");
   assert.deepEqual([coded.count, coded.empty], ["", false], "the procedure row answers a typed code without an empty group list above it");
   const typedRow = typedAnswer.procedures.results[0];
@@ -258,7 +261,7 @@ try {
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
-  console.log("Name points browser passed: desktop/phone, JGP first for a name, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold that opens in place, adult before under-18, a typed procedure code with its own row and its children's points, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
+  console.log("Name points browser passed: desktop/phone, JGP first for a name, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold that opens in place, adult before under-18, a typed procedure code with its own row and its children's points and empty sections last, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

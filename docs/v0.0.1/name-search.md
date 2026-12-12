@@ -315,7 +315,10 @@ two to five screens down below the ICD-10 and ICD-9 sections.
   ma własnych grup. Grupy kodów szczegółowych:" and shows 45.231 and 45.239,
   each with its first groups and points (the rest fold as for any row). When
   procedure rows answer and no group matches, the JGP card drops its "0
-  wyników" count and its empty-list line rather than contradict them. Each row links to the procedure's dated code page and shows its
+  wyników" count and its empty-list line rather than contradict them. For a
+  typed code, a section with no results moves below the others once it
+  answers, so "45.23" leads with the ICD-9 entry and the JGP card rather
+  than an empty ICD-10 section. Each row links to the procedure's dated code page and shows its
   groups with points, adult groups first as the API orders them. A row shows three groups,
   or all four when there are four; the rest unfold in place under a native
   `details` disclosure ("Pozostałe 4 grupy") without leaving the page. A code
@@ -368,7 +371,7 @@ keyboard without motion and from a pointer in at most 250 ms easing out,
 reduced motion opens it at once, the focus ring of a group inside the fold is
 drawn whole, every procedure link is at least 44 px tall at 360 px, the
 closest spelling correction is said once above the sections and related
-words open the JGP section, markup injected into `spelling` renders as text, search stays in POST bodies, and
+words open the JGP section, a typed code's empty sections come last, markup injected into `spelling` renders as text, search stays in POST bodies, and
 nothing overflows. It needs a name that reaches a listed
 procedure (NAME, default "kolonoskopia") and a name that reaches a code on no
 list with more than four listed children (FOLD_NAME, default "resekcja",

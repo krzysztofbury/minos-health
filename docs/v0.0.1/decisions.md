@@ -899,7 +899,10 @@ The home page (2026-12-12):
   their groups and points, so the typed code reaches points on the page: one
   label lookup and at most ten in-memory group lookups, only for code
   queries, within the answer's existing bounds. The card then drops its
-  empty group line, which would contradict the row.
+  empty group line, which would contradict the row, and an empty section
+  moves below the others when it answers. That move can shift the page once,
+  within the first moments of a code search; for a name the order is fixed
+  up front instead.
 
 ### Ingestion Model
 

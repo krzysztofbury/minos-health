@@ -676,6 +676,8 @@
     } }).then(function (answer) {
       if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
       fillGroup(group, system, query, answer, FIRST_PAGE);
+      // Why: for a typed code an empty section must not lead the page, so it moves below the answers.
+      if (CODE_QUERY.test(query.toLowerCase()) && answer.results.length === 0 && group.extra.hidden) groups.append(group.section);
       group.section.dataset.searchState = answer.status === "not_covered" ? "uncovered" : "ready";
       group.section.dataset.resultCount = String(answer.results.length);
       return answer.results.length;
