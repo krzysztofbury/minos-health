@@ -1037,8 +1037,11 @@ query time.
 
 On 2026-12-12 the owner accepted this result for the release, short of that
 target, as an improvement on the previous search: top 5 184 of 213 (86.4 %)
-and held-out top 5 92 of 109 (84.4 %). The 88 to 90 % target stays as the
-goal for later releases.
+and held-out top 5 92 of 109 (84.4 %). The owner accepted these two numbers;
+the fall in development top 5 (94 to 92 of 104) and high-confidence top 5 (79
+to 77 of 89) is a trade the developer made for them and disclosed in
+[Name Search](name-search.md). The 88 to 90 % target stays as the goal for
+later releases.
 
 ### Walkthrough Fixes (#403, 2026-12-12)
 
