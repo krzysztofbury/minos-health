@@ -145,8 +145,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
-- The privacy policy says the home search keeps its place (scroll and open
-  lists) with the query in the tab's history entry, never in the link or on the
+- The privacy policy says the home search keeps its place (scroll, open
+  lists, the "Pokaż wszystkie" and "Pokaż więcej" choices, the followed result
+  link and the heading layout) with the query in the tab's history entry, never in the link or on the
   server, and is in force from 14.12.2026 (#403); that date must match the
   release day.
 - On a phone with results the home search folds its source chips behind a
