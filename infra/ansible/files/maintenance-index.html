@@ -61,7 +61,8 @@
               </button>
               <ul class="suggestions" id="suggestions" role="listbox" aria-label="Podpowiedzi" hidden></ul>
             </div>
-            <fieldset class="filters">
+            <button class="filters-toggle" id="filters-toggle" type="button" aria-expanded="false" aria-controls="filters"><span>Źródła (<span id="filters-count">3</span>)</span><span class="chevron" aria-hidden="true"></span></button>
+            <fieldset class="filters" id="filters">
               <legend class="visually-hidden">Źródła, w których szukasz</legend>
               <label class="filter"><input type="checkbox" name="system" value="icd10-pl" checked disabled><span><strong>ICD-10</strong> rozpoznania</span></label>
               <label class="filter"><input type="checkbox" name="system" value="icd9-pl" checked disabled><span><strong>ICD-9</strong> procedury</span></label>
@@ -80,6 +81,7 @@
       <section class="results shell shell-narrow" id="results" aria-label="Wyniki wyszukiwania" hidden>
         <p class="results-status" id="results-status" role="status" aria-live="polite"></p>
         <div id="result-groups"></div>
+        <p class="search-help results-help">Wyszukiwarka jest chwilowo niedostępna. Słowniki i zarządzenia znajdziesz w <a href="/zrodla">Źródłach danych</a>.</p>
       </section>
 
       <section class="start shell shell-narrow" id="start" aria-label="Na skróty">

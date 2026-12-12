@@ -120,6 +120,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- On a phone with results the home search folds its source chips behind a
+  "Źródła (N)" button and moves the patient-data note below the results
+  (#403), so the first points of a typed name sit in the first screen.
 - Home search suggestions rank by match strength across sources (#403): an
   exact title or code leads, related-word hits come last, and equal matches
   keep their dictionary together ("kolonoskopia" leads with 45.23, not Z94.8).

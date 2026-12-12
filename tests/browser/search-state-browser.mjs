@@ -370,7 +370,8 @@ try {
   await evaluate("localStorage.clear(); true");
   const layout = () => evaluate(String.raw`(() => {
     const box = selector => { const node = document.querySelector(selector); if (!node || !node.checkVisibility()) return null; const rect = node.getBoundingClientRect(); return { top: Math.round(rect.top + scrollY), bottom: Math.round(rect.bottom + scrollY), height: Math.round(rect.height) }; };
-    return { query: box("#query"), title: box("#search-title").height > 1, points: box("#results-jgp .points") };
+    const toggle = document.querySelector("#filters-toggle");
+    return { query: box("#query"), title: box("#search-title").height > 1, toggle: box("#filters-toggle"), label: toggle.textContent, expanded: toggle.getAttribute("aria-expanded"), filters: box("#filters"), help: box("#search-help"), resultsHelp: box(".results-help"), points: box("#results-jgp .points"), overflow: document.documentElement.scrollWidth > innerWidth };
   })()`);
   for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 360, 740]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
@@ -381,10 +382,22 @@ try {
     const typed = await layout();
     assert.equal(typed.query.top, before.query.top, name + ": a search typed on the page keeps the search box where it was");
     assert.ok(typed.title, name + ": a typed search keeps the heading");
+    if (width < 500) {
+      assert.deepEqual([typed.filters, typed.label, typed.expanded, typed.help, Boolean(typed.resultsHelp)], [null, "Źródła (3)", "false", null, true], name + ": with results the sources fold behind one button and the note moves below the results");
+      assert.ok(typed.toggle.height >= 44, name + ": the sources button is a 44 px target");
+      assert.ok(typed.points.bottom <= height, name + ": the first points of a typed search sit in the first screen");
+      await evaluate('document.querySelector("#filters-toggle").click(); true');
+      const opened = await layout();
+      assert.deepEqual([opened.expanded, Boolean(opened.filters), opened.overflow], ["true", true, false], name + ": the sources button unfolds the sources in place");
+      assert.equal(opened.query.top, typed.query.top, name + ": unfolding the sources leaves the search box in place");
+    } else {
+      assert.deepEqual([typed.toggle, Boolean(typed.filters), Boolean(typed.help), typed.resultsHelp], [null, true, true, null], name + ": wide screens keep the sources and the note in place");
+    }
     await open(home + "#" + new URLSearchParams({ q: query }).toString());
     await wait(settled);
     const linked = await layout();
     assert.equal(linked.title, false, name + ": a page opened with a search gives the heading's space to the results");
+    assert.ok(linked.points.bottom <= height, name + ": the first points of a linked search sit in the first screen");
   }
 
   assert.deepEqual(errors, []);
@@ -392,7 +405,7 @@ try {
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
   assert.ok(searches.every(request => !("ward" in JSON.parse(request.postData || "{}"))), "the ward never leaves the browser");
-  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, stays silent over an answer with no groups, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies; a search typed on the page leaves the box in place, a linked one gives the heading's space to the results.");
+  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, stays silent over an answer with no groups, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies; a search typed on the page leaves the box in place, a linked one gives the heading's space to the results, and on a phone the sources fold behind one button with the note below the results.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

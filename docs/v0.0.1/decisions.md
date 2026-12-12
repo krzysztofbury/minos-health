@@ -1057,6 +1057,11 @@ A real-browser walkthrough of the finished flows asked for these changes.
   ([name-search.md](name-search.md#from-names-to-groups)). With a ward, the
   card takes the ward's groups from the procedure rows the answer holds, so a
   children's ward sees its hernia groups in the card.
+- **Sources fold on a phone once results show.** Of the two remedies named
+  (fold the chips, or move the notes under the results) both are applied: the
+  chips fold behind a "Źródła (N)" button on its own row, since sharing the
+  ward's row would cut the children's wards' "dla", and the patient-data note
+  repeats below the results while the one above is hidden.
 - **The heading stays for a typed search.** Hiding it on the first search
   moved the box the reader had just typed in about 130 px up. Of the two
   remedies the walkthrough named, keeping the heading was chosen over

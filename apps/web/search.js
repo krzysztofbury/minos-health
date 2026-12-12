@@ -46,6 +46,8 @@
   var preferenceInfo = document.getElementById("filter-preferences");
   var preferenceStatus = document.getElementById("filter-preferences-status");
   var resetFilters = document.getElementById("reset-filters");
+  var filtersToggle = document.getElementById("filters-toggle");
+  var filtersCount = document.getElementById("filters-count");
   var wardSelect = document.getElementById("ward-select");
   var wardClear = document.getElementById("ward-clear");
   var wardStatus = document.getElementById("ward-status");
@@ -219,6 +221,7 @@
 
 
   function syncReset() {
+    filtersCount.textContent = String(boxes.filter(function (box) { return box.checked && !box.disabled; }).length);
     resetFilters.hidden = boxes.every(function (box) {
       return box.disabled || box.checked === (DEFAULT_SYSTEMS.indexOf(box.value) >= 0);
     });
@@ -587,6 +590,7 @@
     results.hidden = true;
     start.hidden = false;
     hero.classList.remove("is-compact");
+    form.classList.remove("has-results");
     jgpGroup = null;
   }
 
@@ -1068,6 +1072,7 @@
     var systems = selectedSystems();
     if (searchController) searchController.abort();
     results.hidden = false;
+    form.classList.add("has-results");
     statusLine.classList.remove("is-error");
     spellings = new Map();
     searchedQuery = query;
@@ -1166,6 +1171,9 @@
     wardChanged();
   });
   window.addEventListener("popstate", function () { showFragment(readFragment()); });
+  filtersToggle.addEventListener("click", function () {
+    filtersToggle.setAttribute("aria-expanded", filtersToggle.getAttribute("aria-expanded") === "true" ? "false" : "true");
+  });
   resetFilters.addEventListener("click", function () {
     var focused = document.activeElement === resetFilters;
     viewSystems = null;

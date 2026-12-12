@@ -336,6 +336,14 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
   group's name, and a
   "poniżej 18 r.ż." badge for a group with an under-18 age condition. The
   section foot repeats `points_label`.
+- On a phone (40rem and narrower) with results, the source chips fold behind
+  one "Źródła (3)" button that names how many sources are selected, and the
+  note about patient data moves below the results; the ward picker keeps its
+  row and its full width, so every children's ward still shows its "dla". At
+  360x740 the first points for "kolonoskopia" end at 716 px for a typed search
+  and 577 px for a linked one; the chips, the ward row and the notes had pushed
+  them to 757 px, below the first screen. These measurements supersede the
+  earlier first-screen figures in this document.
 - A search typed on the page keeps the heading above the search box, so the
   box being typed in stays where it was; hiding the heading on the first
   search moved the box up about 130 px. A page that opens with a search (a
