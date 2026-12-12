@@ -226,7 +226,8 @@ query as searched, a kept typed word shown as "typed (used)") and
 and catalog rankings behind a JGP answer all contribute, one item per typed
 and used pair: when two dictionaries correct a typo to different words, both
 are listed and the query shows them as "used / other". MCP `search_codes`
-carries the same `spelling`, plus `groups_withheld` and `procedures` for JGP.
+carries the same `spelling`, plus `groups_withheld` and `procedures` for JGP,
+each procedure with `billable` and its `billable_children` (#406).
 
 ### Qualifiers
 

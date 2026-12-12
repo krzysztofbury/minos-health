@@ -990,8 +990,8 @@ default. This replaces the stepped builder.
   annex 2 specialty code (part VIII of the department code); a children's ward
   takes the odd code one above its adult ward (paragraph 9 section 4). Unit
   tests check every code against the pinned annex and the derived codes. The
-  dictionaries answer carries `wards` for the codes its bundle lists. The
-  MCP `get_case_dictionaries` tool does not carry them yet.
+  dictionaries answer carries `wards` for the codes its bundle lists, and the
+  MCP `get_case_dictionaries` tool carries them as `everyday_wards` (#406).
 - **The remembered ward is read, never written.** The ward kept by the home
   search in `minos.search.ward.v1` is the grouper's default ward. The key holds
   a ward slug from a fixed list, the owner's earlier storage decision; the

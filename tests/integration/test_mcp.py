@@ -238,6 +238,10 @@ def test_group_case_summary_drops_traces_that_detail_keeps(
         for item in cast(list[Json], cast(Json, dictionaries["specialties"])["entries"])
     ]
     assert ward_codes and all(code.startswith("4") for code in ward_codes)
+    assert dictionaries["everyday_wards"] == [
+        {"name": "interna (choroby wewnętrzne)", "specialty": "4000"},
+        {"name": "pediatria", "specialty": "4401"},
+    ]
     assert [
         cast(Json, dictionaries[name])["eli"]
         for name in ("specialties", "discharge_modes")
