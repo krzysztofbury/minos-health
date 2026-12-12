@@ -771,6 +771,7 @@ def create_app(
             "disclaimer": DISCLAIMER,
             "dataset_id": dataset_identity(pool.manifest.dataset),
             "jgp_search": bool(pool.group_index),
+            "jgp_wards": list(pool.offered_wards),
             "grouping": {
                 "available": bool(
                     pool.manifest.dataset.characteristics

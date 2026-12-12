@@ -114,12 +114,17 @@ try {
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
   await send("Network.setBlockedURLs", { urls: ["*plausible.io*"] });
   // Why: DOMContentLoaded follows the deferred page script, so this is the ward the page decided before any answer could paint.
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: 'document.addEventListener("DOMContentLoaded", () => { const select = document.querySelector("#ward-select"); window.__wardAtLoad = select ? [select.value, document.querySelector("#ward-clear").hidden] : null; });' });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: 'document.addEventListener("DOMContentLoaded", () => { const select = document.querySelector("#ward-select"); window.__wardAtLoad = select ? [select.value, document.querySelector("#ward-clear").hidden] : null; window.__wardsBuilt = select ? [...select.options].map(option => option.value).filter(Boolean) : []; });' });
 
   await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await open();
   await ready();
   await evaluate("localStorage.clear(); true");
+  const offered = (await evaluate('fetch("/api/v1/releases", { credentials: "omit" }).then(response => response.json())')).jgp_wards;
+  const built = await evaluate("window.__wardsBuilt");
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#ward-select option")].map(option => option.value).filter(Boolean)'), offered, "the picker offers exactly the wards the API says some catalog group falls in");
+  const unoffered = built.find(slug => !offered.includes(slug));
+  assert.ok(unoffered, "this bundle's catalog leaves at least one built ward without groups, so dropping it is exercised");
   const answer = await answerFor(query);
   const groups = allGroups(answer);
   assert.ok(groups.every(group => Array.isArray(group.wards)), "every group in the answer names its wards");
@@ -195,6 +200,13 @@ try {
     await wait("Boolean(window.__wardAtLoad)");
     assert.deepEqual([(await evaluate("window.__wardAtLoad"))[0], await stored()], ["", null], label + " is dropped, not applied");
   }
+  const kept = JSON.stringify({ version: 1, ward: unoffered, expires_at_ms: Date.now() + 60000 });
+  await evaluate(`localStorage.setItem(${JSON.stringify(WARD_KEY)}, ${JSON.stringify(kept)}); true`);
+  await open();
+  await ready();
+  await search();
+  assert.deepEqual([await evaluate('[document.querySelector("#ward-select").value, document.querySelector("#ward-clear").hidden]'), (await shown()).notice, await stored()], [["", true], null, kept], "a remembered ward no group falls in is not applied, and stays stored for a later catalog");
+  await evaluate("localStorage.clear(); true");
 
 
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });

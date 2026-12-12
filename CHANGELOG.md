@@ -65,7 +65,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   to the catalog's scope of services for that ward. Each JGP group entry
   carries `wards`, positions in the answer's own `wards` list, read from the
   attachment 1a "Zakresy świadczeń" columns through a reviewed ward table (`minos.domain.wards`); the page filters the
-  answer it holds, so the ward never leaves the browser. The JGP card counts
+  answer it holds, so the ward never leaves the browser. The picker offers the
+  wards some catalog group falls in, which `/api/v1/releases` lists as
+  `jgp_wards`. The JGP card counts
   the groups it hid and offers "Pokaż wszystkie". The choice is remembered for
   90 days in localStorage (`minos.search.ward.v1`) and cleared by its own
   button. `tests/browser/search-state-browser.mjs` checks it.

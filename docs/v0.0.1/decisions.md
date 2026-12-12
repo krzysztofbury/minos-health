@@ -945,7 +945,10 @@ The home page (2026-12-12):
   and validation; "Przywróć domyślne filtry" leaves it, and its own clear
   button removes it. This is the owner-requested extension of browser-local
   storage that the filter decision above reserves for review: a ward slug
-  from a fixed list, no query, code or identifier. The picker's row puts the
+  from a fixed list, no query, code or identifier. The picker offers only
+  the wards some group of the bundle's catalog falls in (`jgp_wards` in the
+  releases answer), rather than a static list whose empty wards would hide
+  everything. The picker's row puts the
   first points for a name at 0.94 screens at 360 px (0.87 before) and 1.05
   with a ward chosen, under its notice.
 - **The search lives in the URL fragment.** The owner chose the fragment for

@@ -17,7 +17,7 @@ from minos.store.bundle_cache import BundleCache
 from minos.store.comparison_snapshot import build_comparison_cache
 from minos.store.jgp_comparison import catalog_versions
 from minos.store.jgp_search import GroupIndex, build_group_index
-from minos.store.name_search import prepare
+from minos.store.name_search import offered_wards, prepare
 from minos.store.query_budget import DEFAULT_SECONDS, query_budget
 from minos.store.reference import open_reference_bundle
 
@@ -71,6 +71,9 @@ class ReferencePool:
             # Why: name indexes take seconds to build; a request must never pay that.
             began = time.monotonic()
             prepare(self._leases[0].connection, cache, self._leases[0].analyzer)
+            self.offered_wards = offered_wards(
+                self._leases[0].connection, cache, self._leases[0].analyzer
+            )
             LOGGER.info(
                 json.dumps(
                     {

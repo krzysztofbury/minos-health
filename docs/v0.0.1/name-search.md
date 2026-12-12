@@ -386,7 +386,13 @@ specjalistyczna") and a referral-level column ("neonatologia-drugi p.ref.")
 join the everyday ward. Three wards carry the name staff use first, with the
 catalog's in brackets: "interna (choroby wewnętrzne)", "pulmonologia
 (choroby płuc)" and "laryngologia (otorynolaryngologia)". The 64 wards are a
-native `select` in name order, built into the page at site build. A test fails
+native `select` in name order, built into the page at site build. The page then
+offers only the wards at least one group of the bundle's catalog falls in,
+which `GET /api/v1/releases` lists as `jgp_wards` (read once when the API
+starts): a ward no group falls in would only hide every group. No group of any
+reviewed catalog is marked for "anestezjologia i intensywna terapia", so that
+ward is not offered. A remembered ward the list leaves out is not applied and
+stays stored for a later catalog. A test fails
 when a column label has no ward or a marker of a column places a group in no
 ward, and index building fails on a label no ward names, so a source change
 cannot silently drop groups.

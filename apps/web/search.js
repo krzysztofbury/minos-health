@@ -189,6 +189,19 @@
     }
   }
 
+  // Why: a ward no catalog group falls in would only hide every group; a remembered one left out stays stored for a later catalog.
+  function offerWards(offered) {
+    Array.prototype.slice.call(wardSelect.options).forEach(function (option) {
+      if (!option.value || offered.indexOf(option.value) >= 0) return;
+      option.remove();
+      wardNames.delete(option.value);
+    });
+    if (!wardNames.has(storedWard)) storedWard = "";
+    if (!wardNames.has(viewWard)) viewWard = "";
+    if (pendingFragment && !wardNames.has(pendingFragment.ward)) pendingFragment.ward = "";
+    syncWard();
+  }
+
   // Why: the clear button shares the picker's row, so showing it narrows the picker and never moves what lies below.
   function syncWard() {
     wardSelect.value = viewWard;
@@ -1121,6 +1134,7 @@
         if (SYSTEMS[release.system] && !releases[release.system]) releases[release.system] = release;
       });
       if (answer.jgp_search) releases.jgp = { system: "jgp" };
+      if (answer.jgp_search && Array.isArray(answer.jgp_wards) && answer.jgp_wards.length) offerWards(answer.jgp_wards);
       applyPreference();
       preferenceInfo.hidden = false;
       resetFilters.disabled = false;

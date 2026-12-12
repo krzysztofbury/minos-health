@@ -446,6 +446,23 @@ def _settled_for(
     return cache.get(("group_settlements",), lambda: _settled(connection))
 
 
+def offered_wards(
+    connection: sqlite3.Connection, cache: BundleCache, analyzer: PolishMorphology
+) -> tuple[str, ...]:
+    """Wards at least one group of the bundle's catalog falls in, in picker
+    order; a ward no group falls in would only hide everything."""
+    if not has_table(connection, "group_definition"):
+        return ()
+    named: set[str] = set()
+    for (catalog,) in cast(
+        list[tuple[str]],
+        connection.execute("SELECT id FROM catalog_release ORDER BY id").fetchall(),
+    ):
+        for group in _catalog_for(connection, cache, catalog, analyzer).groups:
+            named.update(group.wards)
+    return tuple(ward.slug for ward in WARDS if ward.slug in named)
+
+
 def prepare(
     connection: sqlite3.Connection, cache: BundleCache, analyzer: PolishMorphology
 ) -> None:

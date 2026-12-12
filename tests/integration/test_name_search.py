@@ -243,6 +243,24 @@ def test_http_search_names_each_groups_wards_from_its_catalog_scopes(
     )
 
 
+def test_releases_offer_only_wards_some_catalog_group_falls_in(
+    ranked_bundle: Path,
+) -> None:
+    with TestClient(create_app(ranked_bundle)) as client:
+        offered = cast(list[str], client.get("/api/v1/releases").json()["jgp_wards"])
+    assert offered == [
+        "alergologia",
+        "alergologia-dla-dzieci",
+        "chirurgia-dziecieca",
+        "chirurgia-ogolna",
+        "interna",
+        "neonatologia",
+        "neurochirurgia",
+        "neurochirurgia-dla-dzieci",
+        "ortopedia-i-traumatologia",
+    ]
+
+
 def test_an_answer_names_each_ward_once_and_groups_point_into_that_list(
     ranked_bundle: Path,
 ) -> None:
