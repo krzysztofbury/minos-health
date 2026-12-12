@@ -85,8 +85,8 @@ uv run python -m scripts.generate_name_vocabulary filter \
 ```
 
 `--endpoint`, `--model` and `--key-file` replace the variables; nothing has
-a default. `generate` asks a local language model behind an OpenAI-compatible
-chat endpoint on the workstation, never a hosted service, and sends only
+a default. `generate` asks a local language model behind a chat-completions
+endpoint on the workstation, never a hosted service, and sends only
 dictionary titles:
 
 - batches of eight codes, with the Polish prompt in the script: two worked

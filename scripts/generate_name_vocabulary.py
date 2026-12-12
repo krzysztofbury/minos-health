@@ -1,6 +1,6 @@
 """Propose name-search vocabulary with a local language model, offline (#403).
 
-`generate` asks a local language model behind an OpenAI-compatible endpoint
+`generate` asks a local language model behind a chat-completions endpoint
 for the other names of every billable ICD-9 PL procedure (a code on any
 attachment 9 list), from dictionary titles only, in resumable batches
 checkpointed under `--work`. `filter` turns the answers into a glossary of

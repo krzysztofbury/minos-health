@@ -817,7 +817,7 @@ The owner's decisions for the third round (2026-12-11):
 
 - **A local language model may propose vocabulary offline, never at query
   time.** Search itself stays deterministic, private and model-free. A local
-  language model behind an OpenAI-compatible endpoint proposed other names for
+  language model behind a chat-completions endpoint proposed other names for
   every billable ICD-9 PL procedure from the dictionary titles only (never the
   name fixture), and a generic filter kept the ones that map to the
   procedure's own title words without crossing a procedure family. The
