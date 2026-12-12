@@ -1,5 +1,5 @@
 /* Home search: grouped results and suggestions while typing.
-   Queries travel only in POST bodies, never in URLs, storage or analytics. */
+   Queries reach the server only in POST bodies; the page keeps the search in the URL fragment, never in storage or analytics. */
 (function () {
   "use strict";
 

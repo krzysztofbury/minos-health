@@ -57,8 +57,10 @@ below.
 - Spelling: until #403 suggestions required user acceptance. Since the owner
   decision of 2026-12-11 a misspelt word is searched as its nearest source word
   and the correction is always reported (`spelling`); it is never silent.
-- Requests still use POST bodies. No query URLs, cookies, browser storage,
-  query logs, model calls or external search calls are introduced.
+- Requests still use POST bodies. No query URLs sent to a server, cookies,
+  browser storage, query logs, model calls or external search calls are
+  introduced. Since #403 the home search keeps its query in the URL fragment,
+  which browsers never send ([decisions](decisions.md)).
 - The complete search, including source selection and rewrites, retains its
   shared SQL/time budget. Membership selection deliberately avoids nested
   progress-handler contexts that could clear that budget.

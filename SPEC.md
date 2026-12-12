@@ -402,8 +402,12 @@ queries, or encounter payloads in production logs.
   explicit accepted decision.
 - Plausible Analytics is allowed for sanitized pageviews and its related
   aggregate engagement duration and scroll-depth measurements, without cookies
-  or custom event properties. Public URLs must not contain medical queries or
-  patient data; custom events require an explicit allowlist and privacy review.
+  or custom event properties. No URL sent to a server may carry a medical query
+  or patient data. The home search keeps its state in the URL fragment (#403),
+  which browsers never send in requests or referrers and the analytics
+  transform drops, so a copied link reproduces a search without the query
+  reaching a server; custom events require an explicit allowlist and privacy
+  review.
 - Grouping is stateless: encounter inputs are evaluated in memory and
   discarded.
 - Logs use request IDs, route templates, bounded durations, status classes,
