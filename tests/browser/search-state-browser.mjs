@@ -387,12 +387,13 @@ try {
   await new Promise(resolve => setTimeout(resolve, 600));
   const left = await place();
   assert.ok(left.y > 740 && left.open.length === 2, "the place to come back to is below the first screen with two folds open");
-  await evaluate('document.querySelectorAll("#results-jgp .procedure-list a.result")[3].click(); true');
+  const clicked = await evaluate('(() => { const link = document.querySelectorAll("#results-jgp .procedure-list a.result")[3]; link.focus({ preventScroll: true }); link.click(); return link.getAttribute("href"); })()');
   await wait('location.pathname !== "/"');
   await evaluate("history.back(); true");
   await wait('location.pathname === "/" && ' + settled);
   await near(left.y, "back from a procedure page returns to the scroll");
   assert.deepEqual(await place(), { ...left, fresh: true }, "back from a procedure page renders the search again with its scroll and open folds");
+  assert.equal(await evaluate('document.activeElement.getAttribute("href")'), clicked, "back from a procedure page returns focus to the link that opened it");
   await evaluate("window.scrollBy(0, 150); window.__before = true; true");
   await new Promise(resolve => setTimeout(resolve, 600));
   const moved = await place();

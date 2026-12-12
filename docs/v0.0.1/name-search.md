@@ -575,7 +575,8 @@ reload ignores a write made while the page hides. Back from a procedure page,
 a reload or Back from a newer search renders the search again with those
 settings, opens the folds (at most 100 ids are read back) without their animation and scrolls back once the
 search has settled and fonts have loaded. A wheel, touch or key press before
-then cancels the jump. Browser scroll restoration is manual on this page, as
+then cancels the jump. The entry also keeps the result link that had focus, so
+Back from a procedure page returns focus to the link that opened it. Browser scroll restoration is manual on this page, as
 the browser would restore the scroll before the results exist. The query still reaches the server
 only in POST bodies: no request URL or referrer carries the fragment, and the
 analytics transform (`plausible-init.js`) sends only the page path. The query
