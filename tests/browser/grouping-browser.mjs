@@ -113,6 +113,7 @@ try {
     assert.deepEqual(JSON.parse(grouped[0].body).encounter.stays[0].department, ward);
     assert.equal(await evaluate("document.querySelector('.lead-group .group-code').textContent"), await evaluate("document.querySelector('.verdict-group.is-top').dataset.group"));
     assert.ok(await evaluate("/\\d pkt$/.test(document.querySelector('.lead-points strong').textContent)"));
+    if (await evaluate("document.querySelectorAll('.verdict-group').length === 1")) assert.equal(await evaluate("document.querySelector('.verdict-group .group-code, .verdict-group .verdict-points')"), null, "a sole group is not repeated under the lead");
     assert.ok(await evaluate(`document.querySelector('.verdict-group[data-group="${expected}"] .explain').open`));
     assert.equal(await evaluate("location.pathname + location.search + location.hash"), "/gruper");
     assert.equal(await evaluate("localStorage.length + sessionStorage.length"), 0);
@@ -206,11 +207,13 @@ try {
       busy = true;
       const first = grouped.length;
       let sawBusy = false;
+      const focused = [];
       for (let i = 0; i < 17; i++) {
         await set("#age", String(e.age_completed_years + 2 + (i % 2)));
-        await evaluate("(() => { const again = document.querySelector('#result-head .result-error .button'); if (again) again.click(); })()");
+        const retried = await evaluate("(() => { const again = document.querySelector('#result-head .result-error .button'); if (!again) return null; again.click(); return document.activeElement === document.getElementById('result-head'); })()");
+        if (retried !== null) focused.push(retried);
         await pause(700);
-        sawBusy = sawBusy || await evaluate("document.getElementById('result-head').textContent.includes('zajęty')");
+        sawBusy = sawBusy || await evaluate("document.getElementById('group-status').textContent.includes('zajęty') && !document.getElementById('result-head').textContent.includes('zajęty')");
       }
       busy = false;
       const times = grouped.slice(first).map(request => request.at);
@@ -218,7 +221,8 @@ try {
       const gaps = times.slice(1).map((at, i) => at - times[i]);
       assert.ok(Math.min(...gaps) >= 1000, "requests stay spaced under 429: " + gaps.map(Math.round).join(","));
       assert.ok(times.every(start => times.filter(at => at >= start && at < start + 10000).length <= 10), "at most 10 requests in any 10 s");
-      assert.ok(sawBusy, "the page says the grouper is busy");
+      assert.ok(sawBusy, "the page says the grouper is busy, once");
+      assert.ok(focused.length && focused.every(Boolean), "a retry leaves focus on the result head");
       await set("#age", String(e.age_completed_years));
       await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
     }

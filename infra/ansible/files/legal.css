@@ -94,7 +94,10 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .grouper-result { min-width: 0; padding: 1.25rem 1.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 .result-status { min-height: 2lh; margin-block: 0.25rem 0.5rem; color: var(--muted); font-size: var(--text-sm); }
 .result-head { min-height: 10rem; }
+.grouper-result .result-head, .grouper-result #group-answer, .peek-text { transition: opacity 150ms var(--ease-out); }
 .grouper-result.is-stale .result-head, .grouper-result.is-stale #group-answer { opacity: 0.5; }
+.result-head:focus { outline: none; }
+.result-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .result-lead { padding: 1rem 1.1rem; border-left: 5px solid var(--ok); border-radius: var(--radius); background: var(--ok-bg); }
 .result-lead.is-empty { border-left-color: var(--warn); background: var(--warn-bg); }
 .lead-points { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.6rem; margin: 0; }

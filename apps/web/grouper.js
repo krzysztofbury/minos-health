@@ -430,7 +430,8 @@
     if (!names.length) return "Wynik nieaktualny: popraw pola oznaczone błędem.";
     return "Wynik nieaktualny: uzupełnij " + names[0] + (names.length > 1 ? " i " + (names.length - 1) + " " + plural(names.length - 1, "inne pole", "inne pola", "innych pól") : "") + ".";
   }
-  function setStale(on) { result.classList.toggle("is-stale", on); peekBox.classList.toggle("is-stale", on); result.setAttribute("aria-busy", String(on)); }
+  function setStale(on) { result.classList.toggle("is-stale", on); peekBox.classList.toggle("is-stale", on); head.setAttribute("aria-busy", String(on)); answer.setAttribute("aria-busy", String(on)); }
+  function say(text) { if (status.textContent !== text) status.textContent = text; }
   function peek(text) { if (peekText.textContent !== text) peekText.textContent = text; }
   function paintNeeds(found) {
     painted = "needs"; shownKey = null; setStale(false); answer.replaceChildren();
@@ -459,15 +460,15 @@
     clearTimeout(timer); timer = 0;
     if (found.length) {
       sequence++; wantedKey = null;
-      if (painted === "result" || painted === "none") { setStale(true); status.textContent = needsText(found); }
+      if (painted === "result" || painted === "none") { setStale(true); say(needsText(found)); }
       else paintNeeds(found);
       return;
     }
     if (radio("product-report") === "unknown") { sequence++; wantedKey = null; paintReport(); return; }
     var key = JSON.stringify(payload());
-    if (key === shownKey && delay !== "again") { sequence++; wantedKey = null; setStale(false); status.textContent = finalStatus; return; }
+    if (key === shownKey && delay !== "again") { sequence++; wantedKey = null; setStale(false); say(finalStatus); return; }
     if (key !== wantedKey) { sequence++; wantedKey = key; }
-    if (painted === "result" || painted === "none") { setStale(true); status.textContent = "Przeliczam wynik po zmianie..."; }
+    if (painted === "result" || painted === "none") { setStale(true); say("Przeliczam wynik po zmianie..."); }
     dueAt = performance.now() + (delay === "again" ? 0 : delay);
     timer = setTimeout(send, Math.max(0, dueAt - performance.now()));
   }
@@ -479,7 +480,7 @@
     var key = wantedKey, version = sequence;
     inflight = true; lastStart = performance.now();
     if (painted !== "result" && painted !== "none") { painted = "pending"; setStale(false); answer.replaceChildren(); head.replaceChildren(el("p", "Sprawdzam warunki grup...", "result-pending")); peek("Sprawdzam warunki grup..."); }
-    status.textContent = painted === "pending" ? "" : "Przeliczam wynik po zmianie...";
+    say(painted === "pending" ? "" : "Przeliczam wynik po zmianie...");
     window.MinosRequest("/api/v1/group", { method: "POST", headers: { "Content-Type": "application/json" }, body: key, cache: "no-store", credentials: "omit" }, { retry: false }).then(function (data) {
       // Why: an answer that arrives for facts no longer on screen would show a result for another case.
       if (version !== sequence) return;
@@ -489,9 +490,9 @@
       if (version !== sequence) return;
       wantedKey = null; shownKey = null; painted = "error"; setStale(false); answer.replaceChildren();
       var message = error.code === "invalid_request" ? "Serwer nie przyjął danych przypadku. Sprawdź daty, oddziały i kody." : error.code === "busy" ? "Gruper jest chwilowo zajęty. Spróbuj ponownie za kilka sekund." : "Nie udało się ocenić przypadku w limicie czasu. To nie oznacza braku grupy.";
-      var box = el("div", undefined, "result-error"); box.append(el("p", message, "group-notice"));
-      button(box, "Spróbuj ponownie", "button", function () { refresh("again"); });
-      head.replaceChildren(box); status.textContent = message; peek(error.code === "busy" ? "Gruper zajęty: spróbuj ponownie" : "Brak wyniku: spróbuj ponownie");
+      var box = el("div", undefined, "result-error");
+      button(box, "Spróbuj ponownie", "button", function () { head.focus(); refresh("again"); });
+      head.replaceChildren(box); say(message); peek(error.code === "busy" ? "Gruper zajęty: spróbuj ponownie" : "Brak wyniku: spróbuj ponownie");
     }).finally(function () { inflight = false; if (wantedKey) send(); });
   }
   function paintReport() {
@@ -647,11 +648,18 @@
     valid.forEach(function (group, index) {
       var card = el("article", undefined, "verdict-group group-valid" + (index === 0 ? " is-top" : "")); card.dataset.group = group.group;
       var top2 = el("div", undefined, "verdict-head"), name2 = el("div", undefined, "verdict-name"), worth2 = el("div", undefined, "verdict-points");
-      name2.append(el("span", group.group, "group-code"), el("span", group.title, "group-title"), el("span", "Katalog " + group.catalog + (group.product_code ? ", produkt " + group.product_code : ""), "group-help"));
-      var value2 = group.final_points ? group.final_points.total_hundredths : group.base_points.total_hundredths;
-      worth2.append(el("strong", points(value2)), el("span", group.final_points ? (declared.length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe", "group-help"));
-      if (group.final_points && group.final_points.total_hundredths !== group.base_points.total_hundredths) worth2.append(el("span", "bazowe " + points(group.base_points.total_hundredths), "group-help"));
-      top2.append(name2, worth2); card.append(top2);
+      var catalog = el("span", "Katalog " + group.catalog + (group.product_code ? ", produkt " + group.product_code : ""), "group-help");
+      var based = group.final_points && group.final_points.total_hundredths !== group.base_points.total_hundredths ? el("span", "bazowe " + points(group.base_points.total_hundredths), "group-help") : null;
+      // Why: the lead already names the only qualifying group and its points, so its card keeps just what the lead lacks.
+      if (n === 1) { card.classList.add("is-sole"); name2.append(catalog); if (based) name2.append(based); top2.append(name2); }
+      else {
+        name2.append(el("span", group.group, "group-code"), el("span", group.title, "group-title"), catalog);
+        var value2 = group.final_points ? group.final_points.total_hundredths : group.base_points.total_hundredths;
+        worth2.append(el("strong", points(value2)), el("span", group.final_points ? (declared.length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe", "group-help"));
+        if (based) worth2.append(based);
+        top2.append(name2, worth2);
+      }
+      card.append(top2);
       if (index === 0 && n > 1) card.append(el("p", "Najwyższa wartość wśród spełniających grup", "badge"));
       if (group.final_points) group.final_points.notes.forEach(function (note) { card.append(el("p", note, "group-help")); });
       modifierBox(card, group);
