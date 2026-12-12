@@ -148,9 +148,17 @@ async function submitTyped(query, systems) {
   await press("Enter", 13);
   await wait(`document.querySelectorAll('.result-group').length === ${systems.length} && [...document.querySelectorAll('.result-group')].every(node => ['ready', 'uncovered'].includes(node.dataset.searchState))`);
   assert.deepEqual(searchRequests().slice(before).map(request => JSON.parse(request.postData).system).sort(), [...systems].sort(), "Typed submission must naturally fan out once per source");
-  const named = !/^(?=.*[0-9])[a-z0-9]+(?:[.-][a-z0-9]+)*\.?$/.test(query.trim().toLowerCase());
-  const shown = named && systems.includes("jgp") ? ["jgp", ...systems.filter(system => system !== "jgp")] : systems;
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.result-group')].map(node => node.getAttribute('aria-labelledby').replace('group-', ''))"), shown, "A name puts JGP first; a code keeps the selected order");
+  const lower = query.trim().toLowerCase();
+  const code = /^(?=.*[0-9])[a-z0-9]+(?:[.-][a-z0-9]+)*\.?$/.test(lower);
+  const digits = code && /^[0-9]/.test(lower);
+  const lead = (code ? (digits ? ["jgp", "icd9-pl"] : []) : ["jgp"]).filter(system => systems.includes(system));
+  const last = (digits ? ["icd10-pl"] : []).filter(system => systems.includes(system));
+  const planned = [...lead, ...systems.filter(system => !lead.includes(system) && !last.includes(system)), ...last];
+  const sections = await evaluate("[...document.querySelectorAll('.result-group')].map(node => [node.getAttribute('aria-labelledby').replace('group-', ''), node.dataset.searchState === 'ready' && node.dataset.resultCount === '0' && !node.querySelector('.procedure-block:not([hidden])')])");
+  const empty = new Set(sections.filter(([, none]) => none).map(([system]) => system));
+  const expected = code ? [...planned.filter(system => !empty.has(system)), ...planned.filter(system => empty.has(system))] : planned;
+  assert.deepEqual(sections.map(([system]) => system), expected, "A name or a digit-led code puts JGP first; a typed code puts its empty sections last, each part in the selected order");
+  return empty;
 }
 async function snapshot(name) {
   await evaluate("document.fonts.ready.then(() => true)");
@@ -254,7 +262,8 @@ async function blockedStorage() {
       }
       assert.ok(await evaluate("window.__blockedCalls > 0"), `${mode} guard was not exercised`);
       // Working search is the important fallback, not just lack of exceptions.
-      await submitTyped("E11", await selected());
+      const empty = await submitTyped("E11", await selected());
+      if ((await selected()).includes("icd9-pl")) assert.ok(empty.has("icd9-pl"), "E11 leaves the ICD-9 section empty, so the typed-code order is exercised");
     } finally {
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: script.identifier });
       await openHome(true);

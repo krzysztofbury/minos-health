@@ -237,7 +237,7 @@ try {
     rows: [...document.querySelectorAll("#results-jgp .procedure")].map(row => ({ code: row.querySelector(".result .code-chip").textContent.trim(), unlisted: row.classList.contains("is-unlisted"), children: row.querySelectorAll(".procedure-child").length })),
     childGroups: [...document.querySelectorAll("#results-jgp .procedure-children > li")].map(entry => [...entry.querySelectorAll(":scope > .procedure-groups .procedure-group")].map(link => [link.querySelector(".code-chip").textContent.trim(), link.querySelector(".points").textContent])),
   }))()`);
-  assert.notEqual(coded.lead, "group-jgp", "a typed code keeps the dictionaries first");
+  assert.equal(coded.lead, "group-jgp", "a typed procedure code leads with groups and points");
   assert.ok(coded.empties.some(Boolean) && coded.empties.every((empty, index) => !empty || coded.empties.slice(index).every(Boolean)), "for a typed code, empty sections follow the answers");
   assert.deepEqual(coded.rows, [{ code: typed.code, unlisted: !typed.billable, children: typed.billable_children.length }], "a typed procedure code shows its own row");
   assert.deepEqual([coded.count, coded.empty], ["", false], "the procedure row answers a typed code without an empty group list above it");
@@ -246,6 +246,14 @@ try {
     assert.deepEqual(coded.childGroups.slice(0, 3), typedRow.billable_children.slice(0, 3).map(child => child.groups.slice(0, child.groups.length > 4 ? 3 : child.groups.length).map(group => [group.code, display(group.hospitalization_hundredths)])), "a typed code on no list shows its children's groups and points");
     assert.ok(coded.childGroups.flat().length > 0, "a typed code reaches points");
   }
+  const groupCode = answered.results.map(group => group.code).find(code => /^[A-Z]{2}/.test(code));
+  assert.ok(groupCode, "the name must reach a group whose code no dictionary uses (two leading letters)");
+  await search(groupCode);
+  await wait('[...document.querySelectorAll(".result-group")].every(node => node.dataset.searchState !== "pending")');
+  const settled = await evaluate('[...document.querySelectorAll(".result-group")].map(node => [node.getAttribute("aria-labelledby"), node.dataset.resultCount === "0" && !node.querySelector(".procedure-block:not([hidden])")])');
+  assert.equal(settled[0][0], "group-jgp", "a typed group code answered only by JGP moves the empty dictionaries below it");
+  assert.ok(settled.every(([, empty], index) => !empty || settled.slice(index).every(([, rest]) => rest)), "empty sections settle after the answers");
+  await search(typed.code);
   const codeImage = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
   await writeFile(path.join(output, "name-points-code.png"), Buffer.from(codeImage.data, "base64"));
 
@@ -262,7 +270,7 @@ try {
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
-  console.log("Name points browser passed: desktop/phone, JGP first for a name, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold that opens in place, adult before under-18, a typed procedure code with its own row and its children's points and empty sections last, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
+  console.log("Name points browser passed: desktop/phone, JGP first for a name, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold that opens in place, adult before under-18, a typed procedure code with its own row and its children's points and empty sections settled last, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

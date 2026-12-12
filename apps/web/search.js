@@ -34,6 +34,7 @@
   var noticeBox = document.getElementById("search-notices");
   var spellings = new Map();
   var searchedQuery = "";
+  var searchedCode = false;
   var jgpGroup = null;
   var relatedLine = element("p", "search-notice is-quiet");
   var start = document.getElementById("start");
@@ -676,8 +677,6 @@
     } }).then(function (answer) {
       if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
       fillGroup(group, system, query, answer, FIRST_PAGE);
-      // Why: for a typed code an empty section must not lead the page, so it moves below the answers.
-      if (CODE_QUERY.test(query.toLowerCase()) && answer.results.length === 0 && group.extra.hidden) groups.append(group.section);
       group.section.dataset.searchState = answer.status === "not_covered" ? "uncovered" : "ready";
       group.section.dataset.resultCount = String(answer.results.length);
       return answer.results.length;
@@ -693,9 +692,33 @@
     });
   }
 
+  // Why: groups and points lead for a name and for a digit-led code, which no ICD-10 code is; the order is set before anything renders.
+  function sectionOrder(query, systems) {
+    var code = CODE_QUERY.test(query.toLowerCase());
+    var digits = code && /^[0-9]/.test(query);
+    var lead = !code ? ["jgp"] : digits ? ["jgp", "icd9-pl"] : [];
+    var last = digits ? ["icd10-pl"] : [];
+    function picked(system) { return systems.indexOf(system) >= 0; }
+    return lead.filter(picked)
+      .concat(systems.filter(function (system) { return lead.indexOf(system) < 0 && last.indexOf(system) < 0; }))
+      .concat(last.filter(picked));
+  }
+
+  function emptySection(section) {
+    return section.dataset.searchState === "ready" && section.dataset.resultCount === "0" && !section.querySelector(".procedure-block:not([hidden])");
+  }
+
+  // Why: for a typed code empty sections follow the answers, moved once when the last section settles so arrival order never decides.
+  function settleOrder(sections) {
+    if (!searchedCode) return;
+    var ordered = sections.filter(function (section) { return !emptySection(section); }).concat(sections.filter(emptySection));
+    if (ordered.some(function (section, index) { return section !== sections[index]; })) ordered.forEach(function (section) { groups.append(section); });
+  }
+
   function summarizeResults() {
     var sections = Array.from(groups.children);
     if (sections.some(function (section) { return section.dataset.searchState === "pending"; })) return;
+    settleOrder(sections);
     var failures = sections.filter(function (section) { return section.dataset.searchState === "failed"; }).length;
     if (failures) {
       statusLine.textContent = failures === sections.length ? "Nie udało się zakończyć wyszukiwania. Powody i przyciski ponowienia znajdziesz poniżej." : "Część słowników nie odpowiedziała. Dostępne wyniki i opcje ponowienia znajdziesz poniżej.";
@@ -733,10 +756,8 @@
     searchController = new AbortController();
     start.hidden = true;
     groups.replaceChildren();
-    // Why: for a name, groups and points lead the page; a typed code keeps the dictionaries first.
-    if (!CODE_QUERY.test(query.toLowerCase()) && systems.indexOf("jgp") >= 0) {
-      systems = ["jgp"].concat(systems.filter(function (system) { return system !== "jgp"; }));
-    }
+    searchedCode = CODE_QUERY.test(query.toLowerCase());
+    systems = sectionOrder(query, systems);
     statusLine.textContent = "Szukam w: " + systems.map(function (system) { return SYSTEMS[system].name; }).join(", ") + ".";
     Promise.all(systems.map(function (system) {
       var group = groupSection(system);

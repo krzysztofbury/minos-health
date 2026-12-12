@@ -873,8 +873,10 @@ The home page (2026-12-12):
   `textContent`.
 - **For a name, groups and points lead.** When JGP is selected and the query
   is not a code, the JGP section comes first, decided when the search starts
-  rather than when its answer arrives, so nothing moves under the reader; a
-  typed code keeps the dictionaries first. Rows with groups come before codes
+  rather than when its answer arrives, so nothing moves under the reader. A
+  digit-led code also leads with JGP, then ICD-9, with ICD-10 last, since no
+  ICD-10 code starts with a digit and the job is points; another typed code
+  keeps the selected order. Rows with groups come before codes
   on no list, each kind in the answer's order, and a greyed code shows three
   of its children before a fold. Points read larger than the group name.
 - **Spelling is said once, in words.** The page gathers every section's
@@ -899,10 +901,12 @@ The home page (2026-12-12):
   their groups and points, so the typed code reaches points on the page: one
   label lookup and at most ten in-memory group lookups, only for code
   queries, within the answer's existing bounds. The card then drops its
-  empty group line, which would contradict the row, and an empty section
-  moves below the others when it answers. That move can shift the page once,
-  within the first moments of a code search; for a name the order is fixed
-  up front instead.
+  empty group line, which would contradict the row. For a typed code, when
+  the last section has answered, sections with no hits and no procedure rows
+  move below the others in one stable partition, each part in its planned
+  order. Moving each empty section as it answered made the order depend on
+  arrival and broke the filter browser check; the single step is
+  deterministic and shifts the page at most once. For a name nothing moves.
 
 ### Ingestion Model
 
