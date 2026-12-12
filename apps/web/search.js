@@ -16,6 +16,7 @@
   var MAX_RESULTS = 20;
   var SUGGEST_LIMIT = 4;
   var SUGGEST_DELAY_MS = 220;
+  var PLACE_DELAY_MS = 300;
   var HANDOFF_KEY = "minos.dictionary.query";
   var FILTER_KEY = "minos.search.filters.v1";
   var WARD_KEY = "minos.search.ward.v1";
@@ -61,6 +62,9 @@
   var storedWard = "";
   var viewWard = "";
   var showOutside = false;
+  var raised = new Set();
+  var restoring = null;
+  var placeTimer = 0;
   var jgpGroup = null;
 
   var releases = {};
@@ -528,6 +532,7 @@
       showOutside = !showOutside;
       rerenderJgp();
       announceWard();
+      savePlace();
     });
     line.append(toggle);
     return line;
@@ -636,8 +641,10 @@
   }
 
   // Why: a native disclosure unfolds in place and stays findable while closed.
-  function restFold(label, others, allText, href) {
+  function restFold(label, others, allText, href, key) {
     var more = element("details", "procedure-more");
+    more.id = "fold-" + key;
+    more.addEventListener("toggle", savePlace);
     var summary = element("summary");
     var chevron = element("span", "chevron");
     chevron.setAttribute("aria-hidden", "true");
@@ -657,7 +664,7 @@
   }
 
   // Why: groups past the answer's cap are not in hand, so they count as the rest whatever their ward and the code page lists them.
-  function groupNodes(answered, total, code, href) {
+  function groupNodes(answered, total, code, href, key) {
     var listed = answered.filter(function (group) { return !hidden(group); });
     var beyond = Math.max(0, total - answered.length);
     var shown = preview(listed.length);
@@ -673,12 +680,12 @@
       var others = element("ul", "procedure-groups");
       others.setAttribute("aria-label", "Pozostałe grupy JGP procedury " + code);
       listed.slice(shown).forEach(function (group) { others.append(groupLine(group)); });
-      nodes.push(restFold("Pozostałe " + rest + " " + plural(rest, "grupa", "grupy", "grup"), others, beyond > 0 ? "Wszystkie " + total + " " + plural(total, "grupa", "grupy", "grup") + " na stronie procedury" : "", href));
+      nodes.push(restFold("Pozostałe " + rest + " " + plural(rest, "grupa", "grupy", "grup"), others, beyond > 0 ? "Wszystkie " + total + " " + plural(total, "grupa", "grupy", "grup") + " na stronie procedury" : "", href, "groups-" + key));
     }
     return nodes;
   }
 
-  function childLine(child, serviceDate) {
+  function childLine(child, serviceDate, parent) {
     var entry = element("li");
     var target = element("a", "procedure-child");
     target.href = dictionaryHref("icd9-pl", child.code) + "/jgp/" + encodeURIComponent(serviceDate);
@@ -686,7 +693,7 @@
     entry.append(target);
     if (Array.isArray(child.groups) && child.groups.length) {
       var total = Number.isSafeInteger(child.group_count) ? child.group_count : child.groups.length;
-      var nodes = groupNodes(child.groups, total, child.code, target.href);
+      var nodes = groupNodes(child.groups, total, child.code, target.href, parent + "-" + child.code);
       if (!nodes.length) entry.append(element("p", "procedure-note", "Żadna z grup tego kodu nie jest w zakresie oddziału."));
       nodes.forEach(function (node) { entry.append(node); });
     }
@@ -707,14 +714,14 @@
     var shown = preview(children.length);
     var below = element("ul", "procedure-groups procedure-children");
     below.setAttribute("aria-label", "Kody szczegółowe procedury " + procedure.code);
-    children.slice(0, shown).forEach(function (child) { below.append(childLine(child, serviceDate)); });
+    children.slice(0, shown).forEach(function (child) { below.append(childLine(child, serviceDate, procedure.code)); });
     item.append(below);
     if (shown < children.length || count > children.length) {
       var rest = count - shown;
       var others = element("ul", "procedure-groups procedure-children");
       others.setAttribute("aria-label", "Pozostałe kody szczegółowe procedury " + procedure.code);
-      children.slice(shown).forEach(function (child) { others.append(childLine(child, serviceDate)); });
-      item.append(restFold("Pozostałe " + rest + " " + plural(rest, "kod szczegółowy", "kody szczegółowe", "kodów szczegółowych"), others, count > children.length ? "Wszystkie kody szczegółowe (" + count + ") na stronie procedury" : "", href));
+      children.slice(shown).forEach(function (child) { others.append(childLine(child, serviceDate, procedure.code)); });
+      item.append(restFold("Pozostałe " + rest + " " + plural(rest, "kod szczegółowy", "kody szczegółowe", "kodów szczegółowych"), others, count > children.length ? "Wszystkie kody szczegółowe (" + count + ") na stronie procedury" : "", href, "children-" + procedure.code));
     }
     return item;
   }
@@ -728,7 +735,7 @@
     var listed = Array.isArray(procedure.groups) ? procedure.groups : [];
     var total = Number.isSafeInteger(procedure.group_count) ? procedure.group_count : listed.length;
     if (!listed.length) return unlistedRow(item, procedure, serviceDate, link.href);
-    var nodes = groupNodes(listed, total, procedure.code, link.href);
+    var nodes = groupNodes(listed, total, procedure.code, link.href, procedure.code);
     if (!nodes.length) return null;
     nodes.forEach(function (node) { item.append(node); });
     return item;
@@ -781,7 +788,7 @@
       others.setAttribute("aria-label", "Grupy dopasowane słabiej");
       card.tail.forEach(function (hit) { others.append(hitItem(system, hit)); });
       var fold = element("li", "result-fold");
-      fold.append(restFold("Słabiej dopasowane: " + card.tail.length + " " + plural(card.tail.length, "grupa", "grupy", "grup"), others, "", ""));
+      fold.append(restFold("Słabiej dopasowane: " + card.tail.length + " " + plural(card.tail.length, "grupa", "grupy", "grup"), others, "", "", system + "-tail"));
       listNode.append(fold);
     }
   }
@@ -941,7 +948,9 @@
       more.addEventListener("click", function () {
         more.disabled = true;
         lookup(system, query, MAX_RESULTS).then(function (next) {
+          raised.add(system);
           fillGroup(group, system, query, next, MAX_RESULTS);
+          savePlace();
         }).catch(function (error) {
           more.disabled = false;
           var previous = group.foot.querySelector(".is-error");
@@ -982,6 +991,7 @@
   }
 
   function loadGroup(group, system, query) {
+    var limit = raised.has(system) ? MAX_RESULTS : FIRST_PAGE;
     group.count.textContent = "Szukam…";
     group.answer = null;
     var signal = searchController ? searchController.signal : undefined;
@@ -999,12 +1009,12 @@
     var waiting = window.setTimeout(function () {
       if (!signal || !signal.aborted) group.count.textContent = "Wciąż szukam. Przygotowanie wyników trwa dłużej niż zwykle…";
     }, 500);
-    return lookup(system, query, FIRST_PAGE, signal, { onRetry: function () {
+    return lookup(system, query, limit, signal, { onRetry: function () {
       window.clearTimeout(waiting);
       if (!signal || !signal.aborted) group.count.textContent = "Serwis jest zajęty. Ponawiam za chwilę…";
     } }).then(function (answer) {
       if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
-      fillGroup(group, system, query, answer, FIRST_PAGE);
+      fillGroup(group, system, query, answer, limit);
       group.section.dataset.searchState = answer.status === "not_covered" ? "uncovered" : "ready";
       group.section.dataset.resultCount = String(answer.results.length);
       return answer.results.length;
@@ -1061,7 +1071,42 @@
       statusNote = total ? { text: "Kliknij pozycję, aby zobaczyć jej opis i miejsce w słowniku.", important: false } : { text: "Nic nie znaleziono. Sprawdź pisownię albo wpisz kod.", important: true };
     }
     renderStatus();
+    var place = restoring;
+    // Why: a late web font changes line heights, so the scroll returns once fonts have settled.
+    if (place) document.fonts.ready.then(function () { if (restoring === place) applyPlace(place); });
   }
+
+  // Why: Back and reload render the search again after a fetch, so the scroll and open folds ride in the history entry and return once it settles.
+  function savePlace() {
+    if (restoring || results.hidden || !searchedQuery || !groups.childElementCount) return;
+    var open = Array.from(groups.querySelectorAll("details[open][id]")).map(function (node) { return node.id; });
+    window.history.replaceState({ place: { query: searchedQuery, y: Math.round(window.scrollY), open: open, outside: showOutside, raised: Array.from(raised) } }, "", window.location.href);
+  }
+
+  function placeFor(query) {
+    var state = window.history.state;
+    var place = state && typeof state === "object" ? state.place : null;
+    if (!place || typeof place !== "object" || place.query !== query || !Number.isFinite(place.y) || !Array.isArray(place.open) || !Array.isArray(place.raised)) return null;
+    return {
+      y: Math.max(0, place.y),
+      open: place.open.filter(function (id) { return typeof id === "string"; }),
+      outside: place.outside === true,
+      raised: place.raised.filter(function (system) { return ORDER.indexOf(system) >= 0; }),
+    };
+  }
+
+  function applyPlace(place) {
+    restoring = null;
+    results.classList.add("is-restoring");
+    place.open.forEach(function (id) {
+      var node = document.getElementById(id);
+      if (node && node.tagName === "DETAILS" && groups.contains(node)) node.open = true;
+    });
+    window.scrollTo(0, place.y);
+    window.requestAnimationFrame(function () { results.classList.remove("is-restoring"); });
+  }
+
+  function dropPlace() { restoring = null; }
 
   function runSearch(mode) {
     window.clearTimeout(suggestTimer);
@@ -1070,13 +1115,17 @@
     var query = normalize(input.value);
     var problem = validate(query);
     var systems = selectedSystems();
+    if (mode === "push") savePlace();
+    var place = mode === "none" ? placeFor(query) : null;
     if (searchController) searchController.abort();
     results.hidden = false;
     form.classList.add("has-results");
     statusLine.classList.remove("is-error");
     spellings = new Map();
     searchedQuery = query;
-    showOutside = false;
+    showOutside = place ? place.outside : false;
+    raised = new Set(place ? place.raised : []);
+    restoring = place;
     jgpGroup = null;
     statusNote = { text: "", important: false };
     showSpelling();
@@ -1171,6 +1220,14 @@
     wardChanged();
   });
   window.addEventListener("popstate", function () { showFragment(readFragment()); });
+  window.addEventListener("pagehide", savePlace);
+  // Why: a reload ignores a history write made while the page hides, so the place is also kept once scrolling rests.
+  window.addEventListener("scroll", function () {
+    window.clearTimeout(placeTimer);
+    placeTimer = window.setTimeout(savePlace, PLACE_DELAY_MS);
+  }, { passive: true });
+  ["wheel", "touchstart", "keydown"].forEach(function (name) { window.addEventListener(name, dropPlace, { passive: true }); });
+  window.history.scrollRestoration = "manual";
   filtersToggle.addEventListener("click", function () {
     filtersToggle.setAttribute("aria-expanded", filtersToggle.getAttribute("aria-expanded") === "true" ? "false" : "true");
   });

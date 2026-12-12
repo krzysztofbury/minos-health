@@ -91,6 +91,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Back from a procedure page, a reload and Back from a newer search return the
+  home search to where it was left (#403): the scroll, the open folds, a
+  ward's "Pokaż wszystkie" and "Pokaż więcej" ride in the history entry and
+  come back once the search has rendered again.
 - The home search box no longer jumps up when the first search starts (#403):
   a typed search keeps the heading; a page opened with a search starts without
   it.

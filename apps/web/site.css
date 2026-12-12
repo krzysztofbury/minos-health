@@ -437,7 +437,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 /* Why: keyboard toggles repeat, so only a pointer unfold animates. */
 @media (prefers-reduced-motion: no-preference) {
   .procedure-more::details-content { transition: block-size 200ms var(--ease-out), content-visibility 200ms allow-discrete; }
-  .procedure-more:has(> summary:focus-visible)::details-content { transition: none; }
+  .procedure-more:has(> summary:focus-visible)::details-content, .is-restoring .procedure-more::details-content { transition: none; }
 }
 .group-message.is-error { color: var(--bad); }
 .start { padding-top: 1.5rem; }

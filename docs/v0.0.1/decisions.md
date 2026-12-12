@@ -1057,6 +1057,13 @@ A real-browser walkthrough of the finished flows asked for these changes.
   ([name-search.md](name-search.md#from-names-to-groups)). With a ward, the
   card takes the ward's groups from the procedure rows the answer holds, so a
   children's ward sees its hernia groups in the card.
+- **The search entry keeps its place.** The scroll, open folds and the ward's
+  "Pokaż wszystkie" live in `history.state`, not in the fragment: a shared
+  link reproduces the search, not where one reader stood in it. Each fold has
+  a stable id from its section and code, so the list re-rendered from a new
+  answer opens the same folds. The place is saved when scrolling rests rather
+  than only on `pagehide`, because Chrome drops a history write made while a
+  reloading page hides.
 - **Sources fold on a phone once results show.** Of the two remedies named
   (fold the chips, or move the notes under the results) both are applied: the
   chips fold behind a "Źródła (N)" button on its own row, since sharing the

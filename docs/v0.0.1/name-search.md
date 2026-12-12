@@ -551,7 +551,17 @@ A search of new words adds one history entry. Searching the same words again,
 changing a source or changing the ward replaces the entry, and typing or
 suggestions change nothing, so Back and Forward step through searches and
 search again from the entry's fragment. Back past the first search returns to
-the empty page with the remembered ward. The query still reaches the server
+the empty page with the remembered ward. The entry also keeps the place: the
+scroll, the ids of open folds, a ward's "Pokaż wszystkie" and the sources
+whose "Pokaż więcej" was used go into `history.state` when scrolling rests
+(300 ms), a fold, "Pokaż wszystkie" or "Pokaż więcej" changes, a new
+search starts or the page hides, since a
+reload ignores a write made while the page hides. Back from a procedure page,
+a reload or Back from a newer search renders the search again with those
+settings, opens the folds without their animation and scrolls back once the
+search has settled and fonts have loaded. A wheel, touch or key press before
+then cancels the jump. Browser scroll restoration is manual on this page, as
+the browser would restore the scroll before the results exist. The query still reaches the server
 only in POST bodies: no request URL or referrer carries the fragment, and the
 analytics transform (`plausible-init.js`) sends only the page path. The query
 does show in the address bar, the browser history and a copied link.

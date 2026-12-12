@@ -367,6 +367,49 @@ try {
   assert.ok(served.every(request => !Object.entries(request.headers || {}).some(([name, value]) => name.toLowerCase() === "referer" && (value.includes("#") || encoded.some(text => value.includes(text))))), "no referrer carries the fragment or the query");
   assert.ok(served.filter(request => request.postData && encoded.some(text => request.postData.includes(text))).every(request => request.url.endsWith("/api/v1/search")), "the query travels only in search POST bodies");
 
+  const place = () => evaluate('({ y: Math.round(scrollY), open: [...document.querySelectorAll("#results details[open]")].map(node => node.id), fresh: window.__before !== true })');
+  const near = async (y, message) => {
+    let now = null;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      now = await evaluate("Math.round(scrollY)");
+      if (Math.abs(now - y) <= 2) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.fail(`${message}: scrolled to ${now}, left at ${y}`);
+  };
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 740, deviceScaleFactor: 1, mobile: true });
+  await open(home + "#" + new URLSearchParams({ q: second }).toString());
+  await wait(settled);
+  const folds = await evaluate('[...document.querySelectorAll("#results-jgp details.procedure-more")].map(node => node.id)');
+  assert.ok(folds.length >= 2 && new Set(folds).size === folds.length && folds.every(Boolean), "every fold has its own id");
+  await evaluate(`(() => { for (const id of ${JSON.stringify([folds[0], folds.at(-1)])}) document.getElementById(id).open = true; return true; })()`);
+  await evaluate('document.querySelectorAll("#results-jgp .procedure-list a.result")[3].scrollIntoView({ block: "center" }); window.__before = true; true');
+  await new Promise(resolve => setTimeout(resolve, 600));
+  const left = await place();
+  assert.ok(left.y > 740 && left.open.length === 2, "the place to come back to is below the first screen with two folds open");
+  await evaluate('document.querySelectorAll("#results-jgp .procedure-list a.result")[3].click(); true');
+  await wait('location.pathname !== "/"');
+  await evaluate("history.back(); true");
+  await wait('location.pathname === "/" && ' + settled);
+  await near(left.y, "back from a procedure page returns to the scroll");
+  assert.deepEqual(await place(), { ...left, fresh: true }, "back from a procedure page renders the search again with its scroll and open folds");
+  await evaluate("window.scrollBy(0, 150); window.__before = true; true");
+  await new Promise(resolve => setTimeout(resolve, 600));
+  const moved = await place();
+  await send("Page.reload", {});
+  await wait('document.readyState === "complete" && ' + settled);
+  await near(moved.y, "a reload returns to the scroll");
+  assert.deepEqual(await place(), { ...moved, fresh: true }, "a reload keeps the scroll and open folds");
+  await evaluate('document.querySelector("#query").focus(); document.querySelector("#query").select(); true');
+  await send("Input.insertText", { text: query });
+  const typing = await place();
+  await key("Enter", 13);
+  await wait(settled + ` && document.querySelector("#query").value === ${JSON.stringify(query)}`);
+  await evaluate("history.back(); true");
+  await wait(`document.querySelector("#query").value === ${JSON.stringify(second)} && ${settled}`);
+  await near(typing.y, "back from a newer search returns to where the earlier one was left");
+  assert.deepEqual((await place()).open, moved.open, "back from a newer search returns to the earlier one where it was left, folds open");
+
   await evaluate("localStorage.clear(); true");
   const layout = () => evaluate(String.raw`(() => {
     const box = selector => { const node = document.querySelector(selector); if (!node || !node.checkVisibility()) return null; const rect = node.getBoundingClientRect(); return { top: Math.round(rect.top + scrollY), bottom: Math.round(rect.bottom + scrollY), height: Math.round(rect.height) }; };
@@ -405,7 +448,7 @@ try {
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
   assert.ok(searches.every(request => !("ward" in JSON.parse(request.postData || "{}"))), "the ward never leaves the browser");
-  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, stays silent over an answer with no groups, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies; a search typed on the page leaves the box in place, a linked one gives the heading's space to the results, and on a phone the sources fold behind one button with the note below the results.");
+  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, stays silent over an answer with no groups, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies; a search typed on the page leaves the box in place, a linked one gives the heading's space to the results, on a phone the sources fold behind one button with the note below the results, and Back from a procedure page, a reload or Back from a newer search return to the same scroll and open folds.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");
