@@ -314,6 +314,21 @@ try {
     await send("Page.navigate", { url: new URL("/gruper", url).href });
     await wait(`document.querySelector('#wards input[role=combobox]') && document.querySelector('#wards input[role=combobox]').value === ${JSON.stringify(ward)}`);
     assert.ok(await evaluate("document.querySelector('#wards .field-hint').textContent.includes('Twój oddział')"));
+    const note = () => evaluate("(() => { const n = document.querySelector('#wards .ward-age-note'); return n && !n.hidden && n.checkVisibility() ? n.textContent : ''; })()");
+    const children = await evaluate(`fetch("/api/v1/grouping/dictionaries").then(r => r.json()).then(d => { const next = String(Number(${JSON.stringify(ward)}) + 1).padStart(4, "0"); return d.specialties.entries.some(s => s.code === next && s.derived) ? next : null; })`);
+    assert.equal(await note(), "", "no age, no ward note");
+    await set("#age", "10");
+    if (children) assert.ok((await note()).includes(children), "a remembered adult ward on a child names the children's code: " + await note());
+    await evaluate("document.querySelector('#wards .ward-row').scrollIntoView({ block: 'center' })");
+    await shot("grouping-ward-note", false);
+    await set("#age", "51");
+    assert.equal(await note(), "", "an adult on an adult ward needs no note");
+    if (children) {
+      await set("#wards input[role=combobox]", children);
+      assert.ok((await note()).includes("dla dzieci") && (await note()).includes(ward), "a children's ward on an adult names the adult code: " + await note());
+      await set("#age", "17");
+      assert.equal(await note(), "", "a child on a children's ward needs no note");
+    }
     assert.equal(await evaluate("localStorage.length"), 1);
     await evaluate("localStorage.clear()");
   }

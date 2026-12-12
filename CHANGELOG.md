@@ -91,6 +91,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The grouper names a ward that does not fit the age (#403): a children's ward
+  for an adult, or an adult ward for a child when a children's code exists,
+  as with a ward remembered from the home search.
 - Home search suggestions show up to two lines of a name (#403), so similar
   codes such as K40.0 and K40.2 no longer end in the same ellipsis.
 - Grouper points read like the rest of the site (#403): "3 959 pkt", not

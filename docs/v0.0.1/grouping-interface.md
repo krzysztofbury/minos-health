@@ -102,7 +102,11 @@ specialty names, and a typed number matches code prefixes. The ward remembered
 on the home search (localStorage `minos.search.ward.v1`) is the default ward;
 the grouper only reads that key, with the home search's checks (exactly the
 three fields, version 1, a ward this bundle offers, an expiry no more than 90
-days ahead), and writes nothing. Diagnoses and procedures
+days ahead), and writes nothing. Each ward names an age mismatch under its
+field: a children's ward (a code derived by § 9 ust. 4, or a name for
+children, newborns or paediatrics) with an age of 18 or more, or an adult ward
+whose children's code exists with an age under 18, which the note names
+("Dla dzieci: 4501"). The note never blocks grouping. Diagnoses and procedures
 are found by name or code through the POST search API's name search, showing
 eight suggestions without ranges and without a category whose subcodes are
 offered, and saying which typed word was corrected. A closed suggestion list

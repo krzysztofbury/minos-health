@@ -1057,6 +1057,11 @@ A real-browser walkthrough of the finished flows asked for these changes.
   ([name-search.md](name-search.md#from-names-to-groups)). With a ward, the
   card takes the ward's groups from the procedure rows the answer holds, so a
   children's ward sees its hernia groups in the card.
+- **A ward that does not fit the age gets a note, not a blank field.** Of the
+  two remedies named, prefilling the remembered ward only while the age is
+  empty would change nothing, since the age is empty whenever the page opens;
+  the note under the ward names the mismatch and the matching code instead,
+  and grouping still runs on what was entered.
 - **One points format on the pages that read points.** The home search and
   the grouper share `window.MinosPoints` (spaced thousands, a fraction only
   when there is one), as the JGP page headlines already did on the server.

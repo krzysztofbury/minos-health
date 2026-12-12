@@ -201,7 +201,8 @@
     var search = combobox(row, "Oddział", Object.assign(wardSearch(), { after: wardOptions }));
     var dates = el("div", undefined, "field-grid fact-details"); row.append(dates);
     var start = dateField(dates, "Przyjęcie na oddział"), end = dateField(dates, "Wypis z oddziału");
-    var ward = { id: "ward" + (++nextId), row: row, title: title, search: search, start: start, end: end, dates: dates };
+    var note = el("p", undefined, "field-hint ward-age-note"); note.hidden = true; note.setAttribute("aria-live", "polite"); search.hint.after(note);
+    var ward = { id: "ward" + (++nextId), row: row, title: title, search: search, start: start, end: end, dates: dates, note: note };
     ward.remove = button(top, "Usuń", "link-button", function () {
       if (wards.length === 1) return;
       search.close(); wards.splice(wards.indexOf(ward), 1); row.remove(); wardOptions(); refresh(0);
@@ -397,6 +398,20 @@
       return everydayBySlug.get(stored.ward);
     } catch (error) { return null; }
   }
+  function childrens(entry) { return entry.derived || /dzieci|dziecię|pediatr|noworod|neonatolog/i.test(entry.name); }
+  // Why: the ward remembered from the home search follows a case silently, so a children's ward on an adult, or an adult ward with a children's code on a child, is named beside it.
+  function wardAgeNotes() {
+    var age = /^\d{1,3}$/.test(value("age")) ? Number(value("age")) : null;
+    wards.forEach(function (ward) {
+      var entry = specialtyByCode.get(ward.search.input.value.trim()), text = "";
+      if (entry && age !== null) {
+        var kids = childrens(entry), other = specialtyByCode.get(String(Number(entry.code) + (kids ? -1 : 1)).padStart(4, "0"));
+        if (kids && age >= 18) text = "Pacjent ma 18 lat lub więcej, a to oddział dla dzieci." + (entry.derived && other && !other.derived ? " Dla dorosłych: " + other.code + " (" + other.name + ")." : " Sprawdź oddział.");
+        else if (!kids && age < 18 && other && other.derived) text = "Pacjent ma mniej niż 18 lat, a to oddział dla dorosłych. Dla dzieci: " + other.code + " (" + specialtyName(other) + ").";
+      }
+      ward.note.textContent = text; ward.note.hidden = !text;
+    });
+  }
   function defaultWard() {
     var first = wards[0], ward = rememberedWard();
     if (!first || wards.length > 1 || first.search.input.value || !ward) return;
@@ -498,7 +513,7 @@
   }
   function reveal(input) { var more = byId("more-facts"); if (more.contains(input)) more.open = true; input.focus(); }
   function refresh(delay) {
-    syncChoices();
+    syncChoices(); wardAgeNotes();
     var found = problems();
     showErrors(found);
     clearTimeout(timer); timer = 0;
