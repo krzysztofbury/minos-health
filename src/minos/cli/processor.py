@@ -19,6 +19,7 @@ from minos.ingest.processor import (
     manual_eli,
     manual_icd11,
     manual_jgp,
+    manual_ranks,
     manual_statistics,
     mark_statistics_alerted,
     run_processor,
@@ -33,6 +34,7 @@ from minos.ingest.watchers.uptime_kuma import (
 
 KUMA_SOURCE = "data-update"
 ACTIVATION_SOURCE = "data-activation"
+MAX_REPORT_PARTS = 12
 
 
 class _Arguments(BaseModel):
@@ -82,6 +84,7 @@ def execute_processor(
         manual = manual_jgp(paths)
         icd11 = manual_icd11(paths)
         eli = manual_eli(paths)
+        ranks = manual_ranks(paths)
         report = manual_statistics(paths)
     except ProcessorError as error:
         return _report(targets, kuma_factory, failure=error.failure)
@@ -95,6 +98,7 @@ def execute_processor(
         manual=manual,
         icd11=icd11,
         eli=eli,
+        ranks=ranks,
         statistics=report.month if report is not None and fresh else None,
         pending=report.month if report is not None and not fresh else None,
     )
@@ -190,10 +194,13 @@ def _report(
     manual: tuple[int, ...] = (),
     icd11: str | None = None,
     eli: tuple[str, ...] = (),
+    ranks: tuple[str, ...] = (),
     statistics: str | None = None,
     pending: str | None = None,
 ) -> int:
-    up, message = _message(failure, verdicts, manual, icd11, eli, statistics, pending)
+    up, message = _message(
+        failure, verdicts, manual, icd11, eli, ranks, statistics, pending
+    )
     summary: dict[str, object] = {"version": 1}
     if failure is None:
         summary["verdicts"] = [
@@ -210,6 +217,8 @@ def _report(
             summary["manual_icd11"] = icd11
         if eli:
             summary["manual_eli"] = list(eli)
+        if ranks:
+            summary["manual_ranks"] = list(ranks)
         if statistics is not None:
             summary["manual_statistics"] = statistics
         if pending is not None:
@@ -233,6 +242,7 @@ def _message(
     manual: tuple[int, ...],
     icd11: str | None,
     eli: tuple[str, ...] = (),
+    ranks: tuple[str, ...] = (),
     statistics: str | None = None,
     pending: str | None = None,
 ) -> tuple[bool, str]:
@@ -248,6 +258,7 @@ def _message(
         and not manual
         and icd11 is None
         and not eli
+        and not ranks
         and statistics is None
         and pending is None
     ):
@@ -265,6 +276,7 @@ def _message(
         parts.append(f"manual icd11 {icd11}")
     # A Dziennik Ustaw amendment of a grouping dictionary waits for review.
     parts += [f"manual eli {name}" for name in eli]
+    parts += [f"manual ranks {release}" for release in ranks]
     # A new NFZ monthly report waits for a reviewed release to pin it (#283).
     if statistics is not None:
         parts.append(f"manual statistics {statistics}")
@@ -275,7 +287,11 @@ def _message(
         not manual
         and icd11 is None
         and not eli
+        and not ranks
         and statistics is None
         and all(item.report.decision == "would_activate" for item in reported)
     )
+    if len(parts) > MAX_REPORT_PARTS:
+        hidden = len(parts) - MAX_REPORT_PARTS + 1
+        parts = [*parts[: MAX_REPORT_PARTS - 1], f"more {hidden}"]
     return up, "; ".join(parts)

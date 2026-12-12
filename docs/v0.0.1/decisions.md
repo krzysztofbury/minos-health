@@ -1150,7 +1150,12 @@ procedure page said no rank list was selected.
   binding, so its pages show no rank until a reviewed manifest names it. A test
   fails when the reviewed manifest's ICD-9 release in force today has no rank
   list, and `deploy_validation plan` samples the rank from the release in force
-  that day and refuses a bundle without one (#367).
+  that day and refuses a bundle without one (#367). The processor holds the
+  `data-update` monitor down with `manual ranks <release id>` while a live
+  release in force or starting later has no rank list (#410), so the owner
+  hears of it within a run of the activation, not at the next release. It
+  alerts rather than refusing the candidate, because the dictionary update is
+  correct and wanted, and only the owner can confirm which rank list applies.
 
 ### Ingestion Model
 
