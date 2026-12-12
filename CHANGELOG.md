@@ -91,6 +91,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Counts agree with their numbers in Polish (#403): "Wszystkie 33 grupy" (was
+  "33 grup"), "3 najlepsze dopasowania" (was "najlepszych dopasowań"), "2
+  pozycje najwyższego poziomu" (was "pozycji") and "co najmniej 2 różne listy i
+  3 procedury" (was "różnych list i 3 procedur"). The home search, dictionaries and grouper share one rule,
+  `window.MinosPlural` in `request.js`, and the server pages share
+  `plural_pl` in `minos.http.pages`.
 - The NFZ watcher no longer fails every run with `source_drift` at the CZS MODTAR
   display check after slowniki.nfz.gov.pl moved to a new server (#398). The
   current-version redirect may now have an empty body: the observation records

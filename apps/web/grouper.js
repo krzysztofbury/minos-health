@@ -22,7 +22,7 @@
   function byId(id) { return document.getElementById(id); }
   function value(id) { return byId(id).value.trim(); }
   function radio(name) { var checked = form.querySelector("input[name='" + name + "']:checked"); return checked ? checked.value : ""; }
-  function plural(n, one, few, many) { var tens = n % 100, units = n % 10; return n === 1 ? one : units >= 2 && units <= 4 && (tens < 12 || tens > 14) ? few : many; }
+  var plural = window.MinosPlural;
   function points(n) { return n === null || n === undefined ? "nieustalone" : (n / 100).toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " pkt"; }
   function button(parent, text, cls, callback) { var node = el("button", text, cls); node.type = "button"; node.addEventListener("click", callback); parent.append(node); return node; }
   function chip(text, cls) { return el("span", text, "code-chip" + (cls ? " " + cls : "")); }

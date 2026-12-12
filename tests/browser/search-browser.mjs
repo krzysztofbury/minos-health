@@ -93,6 +93,7 @@ try {
     await shoot(`${name}-icd10`);
     await send("Page.navigate", { url: new URL("/slowniki/icd-9", url).href });
     await wait('document.querySelectorAll(\'#tree > [role="treeitem"]\').length === 2 && !document.querySelector("#unplaced").hidden');
+    assert.match(await evaluate('document.querySelector("#tree-status").textContent'), /^2 pozycje najwyższego poziomu\./, "two roots take the Polish few form");
     assert.equal(await evaluate('document.querySelector("#unplaced-list").textContent.includes("00.00001")'), true);
     assert.equal(await overflow(), false);
   }

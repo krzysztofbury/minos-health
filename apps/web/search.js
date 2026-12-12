@@ -261,13 +261,7 @@
     return whole + (fraction ? "," + String(fraction).padStart(2, "0") : "") + "\u00a0pkt";
   }
 
-  function plural(count, one, few, many) {
-    var tens = count % 100;
-    var units = count % 10;
-    if (count === 1) return one;
-    if (units >= 2 && units <= 4 && (tens < 12 || tens > 14)) return few;
-    return many;
-  }
+  var plural = window.MinosPlural;
 
   function normalize(text) {
     return text.replace(/\s+/g, " ").trim();
@@ -672,7 +666,7 @@
       var others = element("ul", "procedure-groups");
       others.setAttribute("aria-label", "Pozostałe grupy JGP procedury " + code);
       listed.slice(shown).forEach(function (group) { others.append(groupLine(group)); });
-      nodes.push(restFold("Pozostałe " + rest + " " + plural(rest, "grupa", "grupy", "grup"), others, beyond > 0 ? "Wszystkie " + total + " grup na stronie procedury" : "", href));
+      nodes.push(restFold("Pozostałe " + rest + " " + plural(rest, "grupa", "grupy", "grup"), others, beyond > 0 ? "Wszystkie " + total + " " + plural(total, "grupa", "grupy", "grup") + " na stronie procedury" : "", href));
     }
     return nodes;
   }
@@ -905,7 +899,7 @@
     if (datedMembership) group.foot.append(element("p", "group-message", "Obecność na listach załącznika 9 na " + plDate(datedMembership.jgp_membership.service_date) + ". Nie oznacza typowego leczenia ani kwalifikacji hospitalizacji."));
     // Why: the hidden count rides on the card's count line, so the ward adds no row above the first group.
     group.count.textContent = (answer.truncated
-      ? visible + " najlepszych dopasowań"
+      ? visible + " " + plural(visible, "najlepsze dopasowanie", "najlepsze dopasowania", "najlepszych dopasowań")
       : visible + " " + plural(visible, "wynik", "wyniki", "wyników")) + (hiddenText ? " · " + hiddenText : "");
     if (answer.truncated && limit < MAX_RESULTS) {
       var more = element("button", "button button-quiet", "Pokaż więcej");

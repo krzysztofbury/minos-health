@@ -1,4 +1,4 @@
-/* Bounded recovery for idempotent lookups. Queries stay in POST bodies. */
+/* Shared page helpers: bounded recovery for idempotent lookups and Polish count agreement. Queries stay in POST bodies. */
 (function () {
   "use strict";
   function pause(milliseconds, signal) {
@@ -9,6 +9,14 @@
       signal.addEventListener("abort", abort, { once: true });
     });
   }
+  // Why: every page that counts loads this script first, so 1 grupa, 22 grupy, 25 grup follow one rule.
+  window.MinosPlural = function (count, one, few, many) {
+    var tens = count % 100;
+    var units = count % 10;
+    if (count === 1) return one;
+    if (units >= 2 && units <= 4 && (tens < 12 || tens > 14)) return few;
+    return many;
+  };
   window.MinosRequest = function (url, options, state) {
     options = options || {};
     state = state || {};

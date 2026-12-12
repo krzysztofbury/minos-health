@@ -242,7 +242,7 @@ try {
   const bigRow = await evaluate(`(() => { const row = [...document.querySelectorAll("#results-jgp .procedure")].find(node => node.querySelector(".result .code-chip").textContent.trim() === ${JSON.stringify(bigCode)}); const fold = row.querySelector(".procedure-more"); return { summary: fold.querySelector("summary").textContent.trim(), all: fold.querySelector(".procedure-all").textContent.trim(), first: row.querySelectorAll(":scope > .procedure-groups:not(.procedure-more *) > li").length }; })()`);
   const inHand = big.groups.filter(inWard(bigWard)).length;
   const rest = inHand + big.group_count - big.groups.length - preview(inHand);
-  assert.deepEqual(bigRow, { summary: "Pozostałe " + rest + " " + (rest === 1 ? "grupa" : [2, 3, 4].includes(rest % 10) && ![12, 13, 14].includes(rest % 100) ? "grupy" : "grup"), all: "Wszystkie " + big.group_count + " grup na stronie procedury", first: preview(inHand) }, "groups past the answer's twenty count as the rest whatever their ward, behind the code page link");
+  assert.deepEqual(bigRow, { summary: "Pozostałe " + rest + " " + (rest === 1 ? "grupa" : [2, 3, 4].includes(rest % 10) && ![12, 13, 14].includes(rest % 100) ? "grupy" : "grup"), all: "Wszystkie " + big.group_count + " " + (big.group_count % 10 >= 2 && big.group_count % 10 <= 4 && (big.group_count % 100 < 12 || big.group_count % 100 > 14) ? "grupy" : "grup") + " na stronie procedury", first: preview(inHand) }, "groups past the answer's twenty count as the rest whatever their ward, behind the code page link");
 
   const family = (await answerFor(childCode)).procedures.results.find(procedure => procedure.code === childCode);
   const children = family.billable_children.filter(child => child.groups && child.groups.length);
