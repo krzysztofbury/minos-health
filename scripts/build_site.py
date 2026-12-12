@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, final
 
+from minos.domain.wards import WARDS
+
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "apps/web"
 SITE = WEB / "site"
@@ -120,6 +122,26 @@ def _dictionary_tabs(current: str) -> str:
     return "\n".join(tabs)
 
 
+# Why: the maintenance edge has no search, so it has no ward picker either.
+WARD_PICKER = (
+    '            <div class="ward">\n'
+    + '              <label class="ward-label" for="ward-select">Mój oddział</label>\n'
+    + '              <select id="ward-select" name="ward" aria-describedby="ward-hint">\n'
+    + '                <option value="">Wszystkie oddziały</option>\n'
+    + "".join(
+        f'                <option value="{ward.slug}">{html.escape(ward.name)}</option>\n'
+        for ward in WARDS
+    )
+    + "              </select>\n"
+    + '              <button class="ward-clear" id="ward-clear" type="button"'
+    + ' aria-label="Wyczyść oddział" title="Wyczyść oddział" hidden>'
+    + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+    + '<path d="M6 6l12 12M18 6 6 18"/></svg></button>\n'
+    + '              <p class="visually-hidden" id="ward-hint">Zawęża tylko grupy JGP'
+    + " do zakresu świadczeń oddziału w katalogu.</p>\n"
+    + "            </div>\n"
+)
+
 JGP_SHORTCUT = (
     '          <li><a class="start-link" href="/jgp"><strong>Grupy JGP</strong>'
     + "<span>Punkty bazowe grup na wybrany dzień</span></a></li>\n"
@@ -193,6 +215,7 @@ PAGES = (
         values={
             "search_disabled": " disabled",
             "search_help": UNAVAILABLE_HELP,
+            "ward_picker": "",
             # The maintenance edge has no reference API, so no JGP pages.
             "jgp_shortcut": "",
         },
@@ -213,6 +236,7 @@ PAGES = (
         values={
             "search_disabled": "",
             "search_help": LIVE_HELP,
+            "ward_picker": WARD_PICKER,
             "jgp_shortcut": JGP_SHORTCUT,
         },
     ),

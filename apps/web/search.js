@@ -18,6 +18,7 @@
   var SUGGEST_DELAY_MS = 220;
   var HANDOFF_KEY = "minos.dictionary.query";
   var FILTER_KEY = "minos.search.filters.v1";
+  var WARD_KEY = "minos.search.ward.v1";
   var FILTER_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   // Why: a fold that reveals a single group is not worth its click.
   var GROUP_PREVIEW = 3;
@@ -41,8 +42,15 @@
   var preferenceInfo = document.getElementById("filter-preferences");
   var preferenceStatus = document.getElementById("filter-preferences-status");
   var resetFilters = document.getElementById("reset-filters");
+  var wardSelect = document.getElementById("ward-select");
+  var wardClear = document.getElementById("ward-clear");
+  var wardNames = new Map(Array.prototype.slice.call(wardSelect.options).filter(function (option) { return option.value; }).map(function (option) { return [option.value, option.textContent]; }));
   // Keep user intent separate from availability; a missing release is temporary.
   var preferredSystems = DEFAULT_SYSTEMS.slice();
+  var storedWard = "";
+  var viewWard = "";
+  var showOutside = false;
+  var jgpGroup = null;
 
   var releases = {};
   var suggestTimer = 0;
@@ -120,6 +128,68 @@
     syncReset();
   }
 
+  function validWard(value, now_ms) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    if (Object.keys(value).sort().join(",") !== "expires_at_ms,version,ward") return false;
+    if (value.version !== 1 || typeof value.ward !== "string" || !wardNames.has(value.ward)) return false;
+    return Number.isSafeInteger(value.expires_at_ms) && value.expires_at_ms > now_ms && value.expires_at_ms <= now_ms + FILTER_TTL_MS;
+  }
+
+  function removeWard() {
+    try {
+      window.localStorage.removeItem(WARD_KEY);
+      return true;
+    } catch (error) {
+      preferenceFailure("Nie udało się usunąć zapamiętanego oddziału. Możesz usunąć dane tej strony w ustawieniach przeglądarki.");
+      return false;
+    }
+  }
+
+  function restoreWard() {
+    var raw;
+    try {
+      raw = window.localStorage.getItem(WARD_KEY);
+    } catch (error) {
+      preferenceFailure("Nie udało się odczytać zapamiętanego oddziału. Pokazuję grupy wszystkich oddziałów.");
+      return;
+    }
+    if (raw === null) return;
+    if (raw.length <= 256) {
+      try {
+        var value = JSON.parse(raw);
+        if (validWard(value, Date.now())) {
+          storedWard = value.ward;
+          return;
+        }
+      } catch (error) { /* Why: malformed data is not a preference. */ }
+    }
+    removeWard();
+  }
+
+  function saveWard(ward) {
+    storedWard = ward;
+    if (!ward) {
+      if (removeWard()) preferenceStatus.textContent = "";
+      return;
+    }
+    var value = { version: 1, ward: ward, expires_at_ms: Date.now() + FILTER_TTL_MS };
+    if (!validWard(value, Date.now())) return;
+    try {
+      window.localStorage.setItem(WARD_KEY, JSON.stringify(value));
+      preferenceStatus.textContent = "";
+    } catch (error) {
+      preferenceFailure("Nie udało się zapamiętać oddziału. Twój wybór działa do opuszczenia tej strony.");
+    }
+  }
+
+  // Why: the clear button shares the picker's row, so showing it narrows the picker and never moves what lies below.
+  function syncWard() {
+    wardSelect.value = viewWard;
+    wardSelect.classList.toggle("is-set", Boolean(viewWard));
+    wardClear.hidden = !viewWard;
+  }
+
+
   function syncReset() {
     resetFilters.hidden = boxes.every(function (box) {
       return box.disabled || box.checked === (DEFAULT_SYSTEMS.indexOf(box.value) >= 0);
@@ -134,6 +204,9 @@
   }
 
   restorePreference();
+  restoreWard();
+  viewWard = storedWard;
+  syncWard();
 
   // Visible dates read DD.MM.RRRR; requests and links keep ISO.
   function plDate(value) {
@@ -363,6 +436,68 @@
     return element("p", "search-notice is-quiet", "Szukam też pod pokrewnymi hasłami: " + terms.join(", ") + "." + (unreviewed ? " Te hasła nie są jeszcze sprawdzone przez lekarza." : ""));
   }
 
+  // Why: a group without a ward list (an older API) is never hidden, so the filter cannot drop what it cannot place.
+  function outside(group) {
+    return Boolean(viewWard) && Array.isArray(group.wards) && group.wards.indexOf(viewWard) < 0;
+  }
+
+  function hidden(group) {
+    return !showOutside && outside(group);
+  }
+
+  function outsideBadge() {
+    var badge = element("span", "badge badge-muted", "poza oddziałem");
+    badge.title = "Katalog nie wymienia tej grupy w zakresie świadczeń oddziału: " + wardNames.get(viewWard);
+    return badge;
+  }
+
+  function answerGroups(answer) {
+    var found = [];
+    answer.results.forEach(function (group) { found.push(group); });
+    var listed = answer.procedures && Array.isArray(answer.procedures.results) ? answer.procedures.results : [];
+    listed.forEach(function (procedure) {
+      (Array.isArray(procedure.groups) ? procedure.groups : []).forEach(function (group) { found.push(group); });
+      (Array.isArray(procedure.billable_children) ? procedure.billable_children : []).forEach(function (child) {
+        (Array.isArray(child.groups) ? child.groups : []).forEach(function (group) { found.push(group); });
+      });
+    });
+    return found;
+  }
+
+  // Why: the ward narrows what the answer already holds, so the filter costs no request and the count names every group it hid.
+  function wardNotice(answer) {
+    if (!viewWard) return null;
+    var found = answerGroups(answer);
+    if (!found.length) return null;
+    var away = new Set();
+    found.forEach(function (group) { if (outside(group)) away.add(group.code); });
+    var line = element("p", "search-notice ward-notice");
+    line.append("Oddział: ", element("strong", "", wardNames.get(viewWard)), ". ");
+    if (!away.size) {
+      line.append("Wszystkie grupy są w jego zakresie.");
+      return line;
+    }
+    var count = away.size;
+    var groupsWord = plural(count, "grupę", "grupy", "grup");
+    line.append(showOutside ? "Pokazuję też " + count + " " + groupsWord + " spoza jego zakresu, oznaczone „poza oddziałem”. " : "Ukryto " + count + " " + groupsWord + " spoza jego zakresu. ");
+    var toggle = element("button", "button button-quiet ward-toggle", showOutside ? "Tylko mój oddział" : "Pokaż wszystkie");
+    toggle.type = "button";
+    toggle.addEventListener("click", function () {
+      showOutside = !showOutside;
+      rerenderJgp();
+    });
+    line.append(toggle);
+    return line;
+  }
+
+  function rerenderJgp() {
+    if (!jgpGroup || !jgpGroup.answer || !jgpGroup.section.isConnected) return;
+    var focused = document.activeElement && document.activeElement.classList.contains("ward-toggle");
+    fillGroup(jgpGroup, "jgp", searchedQuery, jgpGroup.answer, jgpGroup.limit);
+    var toggle = jgpGroup.notes.querySelector(".ward-toggle");
+    if (focused && toggle) toggle.focus();
+  }
+
   function groupLine(group) {
     var item = element("li");
     var link = element("a", "procedure-group");
@@ -371,6 +506,7 @@
     var value = points(group.hospitalization_hundredths);
     link.append(value ? element("span", "points", value) : element("span", "points is-missing", "bez punktów"));
     if (group.under_18) link.append(underAge());
+    if (outside(group)) link.append(outsideBadge());
     item.append(link);
     return item;
   }
@@ -396,18 +532,24 @@
     return count <= GROUP_PREVIEW + 1 ? count : GROUP_PREVIEW;
   }
 
-  function groupNodes(listed, total, code, href) {
+  // Why: groups past the answer's cap are not in hand, so they count as the rest whatever their ward and the code page lists them.
+  function groupNodes(answered, total, code, href) {
+    var listed = answered.filter(function (group) { return !hidden(group); });
+    var beyond = Math.max(0, total - answered.length);
     var shown = preview(listed.length);
-    var first = element("ul", "procedure-groups");
-    first.setAttribute("aria-label", "Grupy JGP procedury " + code);
-    listed.slice(0, shown).forEach(function (group) { first.append(groupLine(group)); });
-    var nodes = [first];
-    if (shown < listed.length || total > listed.length) {
-      var rest = total - shown;
+    var nodes = [];
+    if (shown) {
+      var first = element("ul", "procedure-groups");
+      first.setAttribute("aria-label", "Grupy JGP procedury " + code);
+      listed.slice(0, shown).forEach(function (group) { first.append(groupLine(group)); });
+      nodes.push(first);
+    }
+    if (shown < listed.length || beyond > 0) {
+      var rest = listed.length + beyond - shown;
       var others = element("ul", "procedure-groups");
       others.setAttribute("aria-label", "Pozostałe grupy JGP procedury " + code);
       listed.slice(shown).forEach(function (group) { others.append(groupLine(group)); });
-      nodes.push(restFold("Pozostałe " + rest + " " + plural(rest, "grupa", "grupy", "grup"), others, total > listed.length ? "Wszystkie " + total + " grup na stronie procedury" : "", href));
+      nodes.push(restFold("Pozostałe " + rest + " " + plural(rest, "grupa", "grupy", "grup"), others, beyond > 0 ? "Wszystkie " + total + " grup na stronie procedury" : "", href));
     }
     return nodes;
   }
@@ -460,7 +602,9 @@
     var listed = Array.isArray(procedure.groups) ? procedure.groups : [];
     var total = Number.isSafeInteger(procedure.group_count) ? procedure.group_count : listed.length;
     if (!listed.length) return unlistedRow(item, procedure, serviceDate, link.href);
-    groupNodes(listed, total, procedure.code, link.href).forEach(function (node) { item.append(node); });
+    var nodes = groupNodes(listed, total, procedure.code, link.href);
+    if (!nodes.length) return null;
+    nodes.forEach(function (node) { item.append(node); });
     return item;
   }
 
@@ -477,14 +621,19 @@
     listNode.setAttribute("aria-labelledby", heading.id);
     var hasGroups = function (procedure) { return Array.isArray(procedure.groups) && procedure.groups.length > 0; };
     found.results.filter(hasGroups).concat(found.results.filter(function (procedure) { return !hasGroups(procedure); }))
-      .forEach(function (procedure) { listNode.append(procedureRow(procedure, answer.service_date)); });
-    node.append(heading, listNode);
+      .forEach(function (procedure) {
+        var row = procedureRow(procedure, answer.service_date);
+        if (row) listNode.append(row);
+      });
+    node.append(heading, listNode.childElementCount ? listNode : element("p", "group-message", "Żadna z tych procedur nie ma grup w zakresie oddziału."));
     node.hidden = false;
   }
 
   function renderHits(system, answer, listNode) {
     listNode.replaceChildren();
-    answer.results.forEach(function (hit) {
+    var hits = system === "jgp" ? answer.results.filter(function (hit) { return !hidden(hit); }) : answer.results;
+    if (!hits.length) listNode.append(element("li", "group-message", "Żadna z tych grup nie jest w zakresie oddziału."));
+    hits.forEach(function (hit) {
       var item = element("li");
       var link = element("a", "result");
       link.href = system === "jgp" ? hit.href : dictionaryHref(system, hit.code) + (hit.jgp_membership && hit.jgp_membership.service_date ? "/jgp/" + encodeURIComponent(hit.jgp_membership.service_date) : "");
@@ -498,6 +647,7 @@
       if (system === "jgp") {
         if (points(hit.hospitalization_hundredths)) meta.append(element("span", "points", points(hit.hospitalization_hundredths)));
         if (hit.under_18) meta.append(underAge());
+        if (outside(hit)) meta.append(outsideBadge());
         meta.append(element("span", "badge badge-muted", hit.catalog), element("span", "", hit.act_number));
       }
       if (hit.jgp_membership && hit.jgp_membership.group_count) {
@@ -564,11 +714,16 @@
     if (system === "jgp" && answer.name_ranking === "limit_reached") {
       group.notes.append(element("p", "search-notice", "Dopasowanie nazwy przekroczyło limit czasu. Pokazujemy tylko grupy, których nazwa zawiera wszystkie wpisane słowa."));
     }
+    var ward = system === "jgp" ? wardNotice(answer) : null;
+    if (ward) group.notes.append(ward);
     group.notes.hidden = group.notes.childElementCount === 0;
   }
 
   function fillGroup(group, system, query, answer, limit) {
     var shown = answer.results.length;
+    group.answer = answer;
+    group.limit = limit;
+    var visible = system === "jgp" ? answer.results.filter(function (hit) { return !hidden(hit); }).length : shown;
     group.body.hidden = false;
     group.foot.replaceChildren();
     fillNotes(group, system, answer);
@@ -618,8 +773,8 @@
     var datedMembership = answer.results.find(function (hit) { return hit.jgp_membership && hit.jgp_membership.group_count; });
     if (datedMembership) group.foot.append(element("p", "group-message", "Obecność na listach załącznika 9 na " + plDate(datedMembership.jgp_membership.service_date) + ". Nie oznacza typowego leczenia ani kwalifikacji hospitalizacji."));
     group.count.textContent = answer.truncated
-      ? shown + " najlepszych dopasowań"
-      : shown + " " + plural(shown, "wynik", "wyniki", "wyników");
+      ? visible + " najlepszych dopasowań"
+      : visible + " " + plural(visible, "wynik", "wyniki", "wyników");
     if (answer.truncated && limit < MAX_RESULTS) {
       var more = element("button", "button button-quiet", "Pokaż więcej");
       more.type = "button";
@@ -666,6 +821,7 @@
 
   function loadGroup(group, system, query) {
     group.count.textContent = "Szukam…";
+    group.answer = null;
     var signal = searchController ? searchController.signal : undefined;
     group.section.setAttribute("aria-busy", "true");
     group.section.dataset.searchState = "pending";
@@ -755,6 +911,8 @@
     statusLine.classList.remove("is-error");
     spellings = new Map();
     searchedQuery = query;
+    showOutside = false;
+    jgpGroup = null;
     statusNote = { text: "", important: false };
     showSpelling();
     if (problem || !systems.length) {
@@ -774,6 +932,7 @@
     renderStatus();
     Promise.all(systems.map(function (system) {
       var group = groupSection(system);
+      if (system === "jgp") jgpGroup = group;
       groups.append(group.section);
       return loadGroup(group, system, query);
     })).catch(function () { /* A newer search replaced this one. */ });
@@ -824,6 +983,21 @@
       syncReset();
       filtersChanged();
     });
+  });
+  wardSelect.addEventListener("change", function () {
+    viewWard = wardNames.has(wardSelect.value) ? wardSelect.value : "";
+    showOutside = false;
+    saveWard(viewWard);
+    syncWard();
+    rerenderJgp();
+  });
+  wardClear.addEventListener("click", function () {
+    viewWard = "";
+    showOutside = false;
+    saveWard("");
+    syncWard();
+    wardSelect.focus();
+    rerenderJgp();
   });
   resetFilters.addEventListener("click", function () {
     var focused = document.activeElement === resetFilters;

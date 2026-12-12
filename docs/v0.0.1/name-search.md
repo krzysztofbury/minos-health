@@ -372,6 +372,51 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
   Browsers without `interpolate-size` open it at once too. Nothing above the
   summary moves.
 
+### My Ward
+
+"Mój oddział" under the source chips narrows JGP groups to one ward. A ward is
+an everyday name over the catalog's "Zakresy świadczeń" columns (attachment 1a
+and 1ae): `minos.domain.wards` names, for each of the 68 reviewed column
+labels, the wards it belongs to and the column markers that place a group
+there. A two-name column such as "gastroenterologia / gastroenterologia dla
+dzieci" splits by the catalog legend: marker 1 is the adult ward, 2 the
+children's ward and 3 both. A specialist column ("gastroenterologia
+specjalistyczna") and a referral-level column ("neonatologia-drugi p.ref.")
+join the everyday ward. Three wards carry the name staff use first, with the
+catalog's in brackets: "interna (choroby wewnętrzne)", "pulmonologia
+(choroby płuc)" and "laryngologia (otorynolaryngologia)". The 64 wards are a
+native `select` in name order, built into the page at site build. A test fails
+when a column label has no ward or a marker of a column places a group in no
+ward, and index building fails on a label no ward names, so a source change
+cannot silently drop groups.
+
+Every group entry of the JGP answer carries `wards`, the slugs of the wards its
+catalog row places it in, read once per release into the in-memory name index.
+The page narrows the answer it already holds: the ward never travels to the
+server, choosing or clearing it costs no request, and the JGP card says how
+many it hid: "Oddział: gastroenterologia. Ukryto 6 grup spoza jego zakresu."
+with a "Pokaż wszystkie" button that shows every group again, each one outside
+the ward badged "poza oddziałem", and "Tylko mój oddział" to narrow again.
+The count is the distinct group codes hidden across the group list, the
+procedures' groups and a typed code's children. A procedure whose groups in
+hand are all outside the ward drops out unless it has more groups than the
+answer's twenty per code: those are not in hand, so they stay in its fold and
+its code page link whatever their ward. A
+group without `wards` (an older API) is never hidden. The ICD sections are not
+narrowed. The section order, the result counts that decide it and the API
+answer are the same with or without a ward.
+
+The choice is remembered in localStorage under `minos.search.ward.v1`
+(`version`, `ward`, `expires_at_ms`, 90 days from the choice, never extended
+by reading) and only on an explicit choice; the round button beside the picker
+or "Wszystkie oddziały" removes that key alone. A record with another shape,
+an unknown ward or an expiry past 90 days is removed, not applied. The page
+script reads it before the first search, so painted points never move for
+it. The picker shares one row with its clear button, which appears beside it
+and moves nothing below. At 360 px the first points sit at 0.94 screens
+without a ward (0.87 before the picker) and at 1.05 screens with one, below
+the notice; the first group's code and name stay within the first screen.
+
 The procedure rows come from the JGP answer, not from the ICD-9 section: the
 answer names the ICD-9 release the attachment 9 lists bind, while the ICD-9
 section searches the release in force, which can be a newer one (on
@@ -409,6 +454,25 @@ checked:
 ```sh
 node tests/browser/name-points-browser.mjs /usr/bin/chromium \
   http://minoshealth.pl:8080/ OUTPUT_DIR [NAME [FOLD_NAME]]
+```
+
+`tests/browser/search-state-browser.mjs` checks the ward on the same locally
+served bundle at 1280 and 360 px: it picks a ward that NAME reaches groups
+both inside and outside of, in its group list and in its procedures' groups
+(chirurgia dziecięca for "kolonoskopia", the first such ward in the list), and checks
+that the stored record has exactly its three fields and a 90-day expiry, that
+a reload has the ward chosen with its clear button when the page script has
+run, that painted points never move with the ward restored and one section
+500 ms late, that only the ward's groups show in the answer's order with the
+hidden count in the notice, that "Pokaż wszystkie" from the keyboard brings
+back every group with the outside ones badged, keeps focus and starts no
+animation, that the toggle narrows again, that clearing removes the record and
+returns focus to the picker, that bad records are dropped, 44 px targets,
+no overflow, and that the ward never appears in a request:
+
+```sh
+node tests/browser/search-state-browser.mjs /usr/bin/chromium \
+  http://minoshealth.pl:8080/ OUTPUT_DIR [NAME]
 ```
 
 ## Index, Budget And Bounds

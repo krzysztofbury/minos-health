@@ -207,6 +207,33 @@ def test_http_search_answers_a_name_with_points_and_never_logs_it(
     assert "numeric" not in caplog.text
 
 
+def test_http_search_names_each_groups_wards_from_its_catalog_scopes(
+    ranked_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("minos.http.app.today_in_poland", lambda: DAY)
+    with TestClient(create_app(ranked_bundle)) as client:
+        named, chest = (
+            cast(
+                dict[str, object],
+                client.post(
+                    "/api/v1/search", json={"system": "jgp", "query": query}
+                ).json(),
+            )
+            for query in (
+                "synthetic numeric procedure",
+                "duże zabiegi klatki piersiowej",
+            )
+        )
+    a01 = ["chirurgia-ogolna", "neurochirurgia", "neurochirurgia-dla-dzieci"]
+    assert (groups(named)[0]["code"], groups(named)[0]["wards"]) == ("A01", a01)
+    listed = cast(list[dict[str, object]], procedures(named)[0]["groups"])
+    assert [(group["code"], group["wards"]) for group in listed] == [("A01", a01)]
+    assert (groups(chest)[0]["code"], groups(chest)[0]["wards"]) == (
+        "PZD02",
+        ["chirurgia-dziecieca"],
+    )
+
+
 @pytest.fixture
 def family_bundle(ranked_bundle: Path, tmp_path: Path) -> Path:
     """The ranked bundle with 00.0000, a code on no list above the listed 00.00001."""

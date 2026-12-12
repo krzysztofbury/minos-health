@@ -50,7 +50,8 @@ def candidate(code: str, score: float, matched: int) -> Candidate:
 
 def day(codes: tuple[str, ...], under_18: frozenset[str]) -> Day:
     groups = tuple(
-        CatalogGroup(code, code, "1a", "2026-01-01", None, True, 100) for code in codes
+        CatalogGroup(code, code, "1a", "2026-01-01", None, True, 100, ())
+        for code in codes
     )
     return Day(
         "2026-10-04",

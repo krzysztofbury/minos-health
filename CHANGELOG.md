@@ -60,6 +60,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
   JGP section says when groups were withheld for a non-hospital name or
   name ranking ran out of time. `tests/browser/name-points-browser.mjs` checks
   it on a licensed local bundle.
+- "Mój oddział" on the home search (#403): a ward picked by its everyday name
+  ("chirurgia ogólna", "interna (choroby wewnętrzne)") narrows the JGP groups
+  to the catalog's scope of services for that ward. Each JGP group entry
+  carries `wards`, read from the attachment 1a "Zakresy świadczeń" columns
+  through a reviewed ward table (`minos.domain.wards`); the page filters the
+  answer it holds, so the ward never leaves the browser. The JGP card counts
+  the groups it hid and offers "Pokaż wszystkie". The choice is remembered for
+  90 days in localStorage (`minos.search.ward.v1`) and cleared by its own
+  button. `tests/browser/search-state-browser.mjs` checks it.
 - Codes on no JGP list point to their billable codes (#403): the JGP answer's
   procedures carry `billable_children` and `billable_child_count`, the
   listed codes below a code on no list (45.23 to 45.231 and 45.239), and the

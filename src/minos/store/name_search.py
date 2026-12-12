@@ -23,6 +23,7 @@ from minos.domain.search import (
     SearchQuery,
     text_tokens,
 )
+from minos.domain.wards import wards_of
 from minos.ingest.jgp_conditions_manifest import ConditionsManifest
 from minos.store.bundle_cache import BundleCache
 from minos.store.jgp_ruleset import POINTS_KIND, POINTS_LABEL, points_display
@@ -43,6 +44,8 @@ from minos.store.word_index import WordIndex
 
 MAX_LIST_ROWS = 600_000
 MAX_CONDITIONS = 20_000
+# Why: 20,000 rows by 68 scope columns would be 1.36 million; a release has about 4,000 marks.
+MAX_SCOPE_MARKS = 200_000
 CANDIDATES = 30
 GROUPS_PER_CODE = 20
 CHILDREN_PER_CODE = 10
@@ -80,6 +83,7 @@ class CatalogGroup:
     end: str | None
     procedural: bool
     hospitalization: int | None
+    wards: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -102,11 +106,11 @@ def _catalog(
     connection: sqlite3.Connection, release: str, analyzer: PolishMorphology
 ) -> Catalog:
     rows = cast(
-        list[tuple[str, str, str, str, str | None, int, int | None]],
+        list[tuple[str, str, str, str, str | None, int, int | None, int]],
         connection.execute(
             """SELECT grouped.code, grouped.name, grouped.catalog,
                 grouped.service_from, grouped.service_to, grouped.procedural,
-                value.amount
+                value.amount, grouped.source_row
             FROM group_definition AS grouped
             LEFT JOIN group_base_value AS value
               ON value.release_id=grouped.release_id
@@ -120,9 +124,19 @@ def _catalog(
     )
     if len(rows) > 20_000:
         raise ArtifactError("name index exceeds group bound")
+    marks = _scope_marks(connection, release)
     groups = tuple(
-        CatalogGroup(code, name, catalog, start, end, bool(procedural), amount)
-        for code, name, catalog, start, end, procedural, amount in rows
+        CatalogGroup(
+            code,
+            name,
+            catalog,
+            start,
+            end,
+            bool(procedural),
+            amount,
+            wards_of(marks.get((catalog, row), ())),
+        )
+        for code, name, catalog, start, end, procedural, amount, row in rows
     )
     texts = [normalize_description(group.name) for group in groups]
     lemmas: dict[str, tuple[str, ...]] = {}
@@ -131,6 +145,29 @@ def _catalog(
             if token not in lemmas and len(token) <= 64:
                 lemmas[token] = analyzer.variants(token)
     return Catalog(WordIndex([(text, 1.0) for text in texts], lemmas), groups)
+
+
+def _scope_marks(
+    connection: sqlite3.Connection, release: str
+) -> dict[tuple[str, int], list[tuple[str, int]]]:
+    """Each catalog row's "Zakresy świadczeń" labels with their markers."""
+    rows = cast(
+        list[tuple[str, int, str, int]],
+        connection.execute(
+            """SELECT mark.catalog, mark.source_row, scope.label, mark.marker
+            FROM group_scope AS mark JOIN catalog_scope AS scope
+              ON scope.release_id=mark.release_id AND scope.catalog=mark.catalog
+             AND scope.position=mark.position
+            WHERE mark.release_id=? LIMIT ?""",
+            (release, MAX_SCOPE_MARKS + 1),
+        ).fetchall(),
+    )
+    if len(rows) > MAX_SCOPE_MARKS:
+        raise ArtifactError("name index exceeds scope bound")
+    marks: dict[tuple[str, int], list[tuple[str, int]]] = {}
+    for catalog, row, label, marker in rows:
+        marks.setdefault((catalog, row), []).append((label, marker))
+    return marks
 
 
 def procedure_options(
@@ -479,6 +516,7 @@ class Day:
             if group.hospitalization is None
             else points_display(group.hospitalization),
             "href": f"/jgp/{self.date_text}/{group.code}",
+            "wards": list(group.wards),
         }
 
 

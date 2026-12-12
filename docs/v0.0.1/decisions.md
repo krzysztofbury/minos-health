@@ -919,6 +919,30 @@ The home page (2026-12-12):
   changes are moved, and when every section is empty nothing moves. Moving each empty section as it answered made the order depend on
   arrival and broke the filter browser check; the single step is
   deterministic and shifts the page at most once. For a name nothing moves.
+- **"My ward" narrows in the browser.** The owner's done list asks for a ward
+  choice that narrows results by the catalog's scope of services and is
+  remembered in the browser. Wards are everyday names over the 68 reviewed
+  "Zakresy świadczeń" column labels, split by the catalog's column markers
+  into adult and children's wards, in a reviewed table in `minos.domain`
+  (64 wards; "interna", "pulmonologia" and "laryngologia" lead with the
+  name staff use). Each group entry carries its wards and the page filters
+  the answer it holds. A server filter (the ward in the POST body, validated
+  at the edge) would fill the result limit with the ward's groups, but it
+  sends the ward on every search, costs a request for "show all" and needs
+  the counts from the server; the browser filter costs no request and no
+  server work, keeps the ward on the device, and adds about 4 to 12 KB raw
+  (about 15 to 20% gzipped) to a JGP answer. The cost is that groups past a
+  procedure's twenty in the answer are not narrowed: they stay behind its
+  fold and code page link. The card always says how many groups it hid and
+  offers "Pokaż wszystkie"; nothing is hidden silently, and the ward never
+  changes the section order. The choice is stored only on an explicit change
+  in its own key, `minos.search.ward.v1`, with the filters' 90-day expiry
+  and validation; "Przywróć domyślne filtry" leaves it, and its own clear
+  button removes it. This is the owner-requested extension of browser-local
+  storage that the filter decision above reserves for review: a ward slug
+  from a fixed list, no query, code or identifier. The picker's row puts the
+  first points for a name at 0.94 screens at 360 px (0.87 before) and 1.05
+  with a ward chosen, under its notice.
 
 ### Ingestion Model
 
