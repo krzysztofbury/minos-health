@@ -1,5 +1,5 @@
       <div class="shell page-head">
-        <p class="page-meta">Dokument obowiązuje od 22.10.2026</p>
+        <p class="page-meta">Dokument obowiązuje od 14.12.2026</p>
         <h1>Polityka prywatności</h1>
         <p class="page-lead">Opisujemy tutaj, jakie dane mogą być przetwarzane podczas korzystania z minoshealth.pl. Serwis udostępnia wyszukiwarkę rozpoznań ICD-10 PL, procedur ICD-9 PL i grup JGP, przeglądanie słowników oraz grup JGP z warunkami grupowania i punktami bazowymi, Gruper dla zanonimizowanego pobytu, serwer MCP dla agentów AI, strony informacyjne i publiczny rejestr pochodzenia danych. Nie ma kont, płatności ani obsługi danych pacjentów; Gruper i serwer MCP przetwarzają wyłącznie zanonimizowane fakty kliniczne, w pamięci, bez zapisu.</p>
       </div>
@@ -103,7 +103,11 @@
           fragmentu adresu do serwera ani jako strony odsyłającej, a do
           Plausible trafia tylko ścieżka „/”. Fraza jest jednak widoczna w pasku
           adresu, w historii przeglądarki i w każdej kopii linku. Otwarcie
-          takiego linku nie zmienia zapamiętanych filtrów ani oddziału.
+          takiego linku nie zmienia zapamiętanych filtrów ani oddziału. Miejsce
+          w wynikach (przewinięcie i rozwinięte listy) strona zapisuje razem z
+          frazą w stanie tego wpisu historii karty, aby przycisk Wstecz i
+          odświeżenie wracały w to samo miejsce. Ten stan nie trafia do linku
+          ani do serwera i znika razem z historią karty.
         </p>
         <p>
           Strona główna zlicza w Plausible wyłącznie odsłonę adresu „/”; treść

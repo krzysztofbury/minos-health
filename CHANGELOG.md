@@ -144,6 +144,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The privacy policy says the home search keeps its place (scroll and open
+  lists) with the query in the tab's history entry, never in the link or on the
+  server, and is in force from 14.12.2026 (#403); that date must match the
+  release day.
 - On a phone with results the home search folds its source chips behind a
   "Źródła (N)" button and moves the patient-data note below the results
   (#403), so the first points of a typed name sit in the first screen.
