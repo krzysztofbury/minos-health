@@ -257,10 +257,7 @@ def test_a_code_on_no_list_leads_to_the_codes_below_it_a_group_lists_that_day() 
     assert billable_children(today, "45.9") == []
 
 
-def test_a_code_on_no_list_names_ten_listed_children_with_labels_and_counts_all() -> (
-    None
-):
-    children = [f"45.23{number:02d}" for number in range(11)]
+def titled(codes: list[str]) -> sqlite3.Connection:
     connection = sqlite3.connect(":memory:")
     _ = connection.executescript(
         """CREATE TABLE concept (source_release_id TEXT, lookup_code TEXT,
@@ -269,7 +266,7 @@ def test_a_code_on_no_list_names_ten_listed_children_with_labels_and_counts_all(
             node_ordinal INTEGER, language TEXT, description_type TEXT,
             source_text TEXT);"""
     )
-    for ordinal, code in enumerate(["45.23", *children]):
+    for ordinal, code in enumerate(codes):
         _ = connection.execute(
             "INSERT INTO concept VALUES ('icd9', ?, ?)", (code, ordinal)
         )
@@ -277,8 +274,12 @@ def test_a_code_on_no_list_names_ten_listed_children_with_labels_and_counts_all(
             "INSERT INTO concept_description VALUES ('icd9', ?, 'pl', 'preferred', ?)",
             (ordinal, f"Title {code}"),
         )
-    base = day(("A01",), frozenset())
-    today = Day(
+    return connection
+
+
+def listed_day(groups: tuple[str, ...], procedures: dict[str, tuple[str, ...]]) -> Day:
+    base = day(groups, frozenset())
+    return Day(
         base.date_text,
         base.act,
         base.catalog,
@@ -289,11 +290,37 @@ def test_a_code_on_no_list_names_ten_listed_children_with_labels_and_counts_all(
             ConditionsManifest,
             cast(object, SimpleNamespace(icd9_release_id="icd9", release_id="lists")),
         ),
-        lists(procedures={code: ("A01",) for code in children}),
+        lists(procedures=procedures),
     )
-    answer = procedure_answer(connection, today, [candidate("45.23", 1.0, 1)])
+
+
+def test_a_code_on_no_list_names_ten_listed_children_with_labels_and_counts_all() -> (
+    None
+):
+    children = [f"45.23{number:02d}" for number in range(11)]
+    today = listed_day(("A01",), {code: ("A01",) for code in children})
+    answer = procedure_answer(
+        titled(["45.23", *children]), today, [candidate("45.23", 1.0, 1)]
+    )
     (row,) = cast(list[dict[str, object]], answer["results"])
     listed = cast(list[dict[str, str]], row["billable_children"])
     assert (row["billable"], row["billable_child_count"]) == (False, 11)
     assert [child["code"] for child in listed] == children[:10]
     assert listed[9] == {"code": "45.2309", "label": "Title 45.2309"}
+
+
+def test_a_typed_code_gives_ten_children_twenty_groups_each_and_counts_all() -> None:
+    children = [f"45.23{number:02d}" for number in range(11)]
+    groups = tuple(f"G{number:02d}" for number in range(21))
+    procedures: dict[str, tuple[str, ...]] = {code: ("G00",) for code in children}
+    procedures[children[0]] = groups
+    typed = Candidate(0, 0, "45.23", 1.0, 1, "exact_code")
+    answer = procedure_answer(
+        titled(["45.23", *children]), listed_day(groups, procedures), [typed]
+    )
+    (row,) = cast(list[dict[str, object]], answer["results"])
+    listed = cast(list[dict[str, object]], row["billable_children"])
+    assert (len(listed), row["billable_child_count"]) == (10, 11)
+    first, second = listed[0], listed[1]
+    assert (first["group_count"], len(cast(list[object], first["groups"]))) == (21, 20)
+    assert (second["group_count"], len(cast(list[object], second["groups"]))) == (1, 1)
