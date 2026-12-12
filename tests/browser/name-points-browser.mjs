@@ -278,6 +278,14 @@ try {
   const systems = byCode.map(item => item.system);
   assert.equal(byCode[0].code, "I10", "the first code under I1 leads");
   assert.ok(systems.lastIndexOf("ICD-10") < systems.findIndex(system => system !== "ICD-10") || !systems.some(system => system !== "ICD-10"), "equally strong codes keep their dictionary together");
+  await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  const wideAlike = await suggested("jednostronna przepuklina pachwinowa");
+  const wide = await evaluate(`[...document.querySelectorAll("#suggestions .suggestion-label")].map(label => ({ lines: Math.round(label.getBoundingClientRect().height / parseFloat(getComputedStyle(label).lineHeight)), cut: label.scrollHeight > label.clientHeight + 1 }))`);
+  assert.ok(wide.some(label => label.lines === 2) && wide.every(label => label.lines <= 2), "wide suggestions take up to two lines of a name: " + JSON.stringify(wide));
+  assert.ok(wideAlike.every((item, index) => !item.code.startsWith("K40") || !wide[index].cut), "names that start alike show whole and read apart on a wide screen: " + JSON.stringify(wide));
+  await suggested("operacja");
+  const long = await evaluate(`[...document.querySelectorAll("#suggestions .suggestion-label")].map(label => ({ lines: Math.round(label.getBoundingClientRect().height / parseFloat(getComputedStyle(label).lineHeight)), cut: label.scrollHeight > label.clientHeight + 1 }))`);
+  assert.ok(long.some(label => label.cut) && long.every(label => label.lines <= 2), "a name too long for two lines stops at two on a wide screen: " + JSON.stringify(long));
   await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
   const alike = await suggested("jednostronna przepuklina pachwinowa");
   const phone = await evaluate(`[...document.querySelectorAll("#suggestions .suggestion")].map(node => {
