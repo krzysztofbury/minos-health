@@ -148,7 +148,7 @@ try {
   assert.deepEqual(await evaluate("Object.keys(localStorage)"), [WARD_KEY], "choosing a ward stores nothing else");
 
   let wardTop = null;
-  for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 360, 780]]) {
+  for (const [name, width, height] of [["desktop", 1280, 900], ["wide-phone", 430, 900], ["phone", 360, 780]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
     await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/search", requestStage: "Request" }] });
     shape = async system => { if (system === "icd10-pl") await new Promise(resolve => setTimeout(resolve, 500)); };
@@ -184,7 +184,7 @@ try {
       const widest = Math.max(...[...select.options].map(option => option.textContent).filter(text => text.endsWith(" dla dzieci")).map(text => canvas.measureText(text.slice(0, -" dzieci".length)).width));
       return { label: select.labels[0].textContent, labelShown: select.labels[0].getBoundingClientRect().width > 1, first: select.options[0].textContent, children: widest <= room };
     })()`);
-    assert.deepEqual(picker, width < 500 ? { label: "Mój oddział", labelShown: false, first: "Mój oddział: wszystkie", children: true } : { label: "Mój oddział", labelShown: true, first: "Wszystkie oddziały", children: true }, name + ": at 400 px and below the label gives the picker its width, the first option names the picker, and every children's ward shows its 'dla'");
+    assert.deepEqual(picker, width <= 480 ? { label: "Mój oddział", labelShown: false, first: "Mój oddział: wszystkie", children: true } : { label: "Mój oddział", labelShown: true, first: "Wszystkie oddziały", children: true }, name + ": at 480 px and below the label gives the picker its width, the first option names the picker, and every children's ward shows its 'dla'");
     const image = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
     await writeFile(path.join(output, "ward-" + name + ".png"), Buffer.from(image.data, "base64"));
 
@@ -351,7 +351,7 @@ try {
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
   assert.ok(searches.every(request => !("ward" in JSON.parse(request.postData || "{}"))), "the ward never leaves the browser");
-  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, 44 px targets and no overflow at 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies.");
+  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

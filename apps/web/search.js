@@ -48,7 +48,7 @@
   var wardSelect = document.getElementById("ward-select");
   var wardClear = document.getElementById("ward-clear");
   var wardStatus = document.getElementById("ward-status");
-  var narrowWard = window.matchMedia("(max-width: 25rem)");
+  var narrowWard = window.matchMedia("(max-width: 30rem)");
   var wardNames = new Map(Array.prototype.slice.call(wardSelect.options).filter(function (option) { return option.value; }).map(function (option) { return [option.value, option.textContent]; }));
   // Keep user intent separate from availability; a missing release is temporary.
   var preferredSystems = DEFAULT_SYSTEMS.slice();
@@ -191,7 +191,7 @@
     }
   }
 
-  // Why: at 400 px and below the visible label gives its width to the picker, so the first option names the picker instead.
+  // Why: at 480 px and below the visible label gives its width to the picker, so the first option names the picker instead.
   function nameAllWards() {
     wardSelect.options[0].textContent = narrowWard.matches ? "Mój oddział: wszystkie" : "Wszystkie oddziały";
   }

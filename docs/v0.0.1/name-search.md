@@ -433,9 +433,9 @@ or "Wszystkie oddziały" removes that key alone. A record with another shape,
 an unknown ward or an expiry past 90 days is removed, not applied. The page
 script reads it before the first search, so painted points never move for
 it. The picker shares one row with its clear button, which appears beside it
-and moves nothing below. At 400 px and below the visible label gives its width
-to the picker (it stays the picker's label for assistive technology) and the
-first option reads "Mój oddział: wszystkie"; at 360 px every children's ward
+and moves nothing below. At 480 px (30rem) and below the visible label gives its
+width to the picker (it stays the picker's label for assistive technology) and
+the first option reads "Mój oddział: wszystkie"; at 430 and 360 px every children's ward
 then shows at least its "dla", so it never reads as the adult ward. At 360x780 the first points for
 "kolonoskopia" sit at 0.94 screens (0.87 before the picker) with or without a
 ward: the ward adds no row above the first group, which the browser check
@@ -505,7 +505,7 @@ analytics transform (`plausible-init.js`) sends only the page path. The query
 does show in the address bar, the browser history and a copied link.
 
 `tests/browser/search-state-browser.mjs` checks the ward on the same locally
-served bundle at 1280 and 360 px: it picks a ward that NAME reaches groups
+served bundle at 1280, 430 and 360 px: it picks a ward that NAME reaches groups
 both inside and outside of, in its group list and in its procedures' groups
 (chirurgia dziecięca for "kolonoskopia", the first such ward in the list), and checks
 that the stored record has exactly its three fields and a 90-day expiry, that
