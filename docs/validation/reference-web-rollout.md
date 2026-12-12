@@ -85,7 +85,7 @@ measurements below retain their original context.
   limit of 600 connections and tasks is a backstop above what the edge can send. Capacity saturation is
   explicit HTTP 429/503, not partial results or an unbounded queue (#296).
 - JSON bodies: 4 KiB; body-read deadline: 2 seconds; query: 256 characters and
-  eight tokens; output: at most 20 results and the shared 512 Ki-character budget.
+  sixteen tokens; output: at most 20 results and the shared 512 Ki-character budget.
 - SQL retrieval keeps the two-million-VM-step ceiling. Its time limit is 2.4 s, so a
   cold read answers instead of failing; a page that still times out retries itself.
 - API: non-root UID 10004, read-only root/data, no capabilities or outbound
@@ -191,7 +191,7 @@ the same immutable service restored readiness. Independent synthetic-data
 container/browser/load acceptance also passed.
 
 Missing, changed and incorrectly selected artifacts fail closed in API integration
-tests. The 4 KiB/256-character/eight-token/result-count limits and query-free log
+tests. The 4 KiB/256-character/sixteen-token/result-count limits and query-free log
 allowlist are exercised at the HTTP boundary. The workflow security test permits
 package write only for the exact manual-main publication job after verification.
 

@@ -1,0 +1,714 @@
+{
+ "version": 1,
+ "kind": "glossary",
+ "review_status": "proposed",
+ "proposed_by": "Coding agent for issue #403, written from common Polish clinical abbreviations and eponyms; not clinically reviewed",
+ "description": "Abbreviations, eponyms, Latin terms and Polish equivalents of procedure words, each mapped to the Polish words dictionary titles use. An entry maps a term to words only, never to a code or a group.",
+ "entries": [
+  {
+   "term": "usg",
+   "means": "ultrasonografia",
+   "status": "proposed"
+  },
+  {
+   "term": "tk",
+   "means": "tomografia komputerowa",
+   "status": "proposed"
+  },
+  {
+   "term": "angio tk",
+   "means": "angiografia tomografia komputerowa",
+   "status": "proposed"
+  },
+  {
+   "term": "mri",
+   "means": "rezonans magnetyczny",
+   "status": "proposed"
+  },
+  {
+   "term": "rm",
+   "means": "rezonans magnetyczny",
+   "status": "proposed"
+  },
+  {
+   "term": "rmn",
+   "means": "rezonans magnetyczny",
+   "status": "proposed"
+  },
+  {
+   "term": "rtg",
+   "means": "rentgenowskie zdjęcie",
+   "status": "proposed"
+  },
+  {
+   "term": "ekg",
+   "means": "elektrokardiografia",
+   "status": "proposed"
+  },
+  {
+   "term": "eeg",
+   "means": "elektroencefalografia",
+   "status": "proposed"
+  },
+  {
+   "term": "emg",
+   "means": "elektromiografia",
+   "status": "proposed"
+  },
+  {
+   "term": "echo serca",
+   "means": "echokardiografia",
+   "status": "proposed"
+  },
+  {
+   "term": "ktg",
+   "means": "kardiotokografia",
+   "status": "proposed"
+  },
+  {
+   "term": "holter",
+   "means": "holter monitorowanie elektrokardiograficzne",
+   "status": "proposed"
+  },
+  {
+   "term": "abpm",
+   "means": "ciśnienie tętnicze monitorowanie",
+   "status": "proposed"
+  },
+  {
+   "term": "spiro",
+   "means": "spirometryczne badanie",
+   "status": "proposed"
+  },
+  {
+   "term": "dexa",
+   "means": "densytometria",
+   "status": "proposed"
+  },
+  {
+   "term": "dxa",
+   "means": "densytometria",
+   "status": "proposed"
+  },
+  {
+   "term": "spect",
+   "means": "tomografia emisyjna pojedynczego fotonu",
+   "status": "proposed"
+  },
+  {
+   "term": "oct",
+   "means": "optyczna koherentna tomografia",
+   "status": "proposed"
+  },
+  {
+   "term": "soct",
+   "means": "optyczna koherentna tomografia",
+   "status": "proposed"
+  },
+  {
+   "term": "ercp",
+   "means": "endoskopowa wsteczna cholangiopankreatografia",
+   "status": "proposed"
+  },
+  {
+   "term": "mrcp",
+   "means": "cholangiopankreatografia rezonansu magnetycznego",
+   "status": "proposed"
+  },
+  {
+   "term": "eus",
+   "means": "ultrasonografia endoskopowa",
+   "status": "proposed"
+  },
+  {
+   "term": "ebus",
+   "means": "ultrasonografia oskrzeli endoskopowa",
+   "status": "proposed"
+  },
+  {
+   "term": "turp",
+   "means": "przezcewkowa resekcja gruczołu krokowego",
+   "status": "proposed"
+  },
+  {
+   "term": "tur p",
+   "means": "przezcewkowa resekcja gruczołu krokowego",
+   "status": "proposed"
+  },
+  {
+   "term": "turt",
+   "means": "przezcewkowa resekcja guza pęcherza moczowego",
+   "status": "proposed"
+  },
+  {
+   "term": "turbt",
+   "means": "przezcewkowa resekcja guza pęcherza moczowego",
+   "status": "proposed"
+  },
+  {
+   "term": "tur b",
+   "means": "przezcewkowa resekcja guza pęcherza moczowego",
+   "status": "proposed"
+  },
+  {
+   "term": "tur t",
+   "means": "przezcewkowa resekcja guza pęcherza moczowego",
+   "status": "proposed"
+  },
+  {
+   "term": "eswl",
+   "means": "pozaustrojowe kruszenie kamieni",
+   "status": "proposed"
+  },
+  {
+   "term": "pcnl",
+   "means": "przezskórne usunięcie kamienia nerki",
+   "status": "proposed"
+  },
+  {
+   "term": "urs",
+   "means": "wziernikowanie moczowodu",
+   "status": "proposed"
+  },
+  {
+   "term": "rirs",
+   "means": "wziernikowanie moczowodu nerki",
+   "status": "proposed"
+  },
+  {
+   "term": "hsg",
+   "means": "histerosalpingografia",
+   "status": "proposed"
+  },
+  {
+   "term": "lsc",
+   "means": "laparoskopia",
+   "status": "proposed"
+  },
+  {
+   "term": "lps",
+   "means": "laparoskopia",
+   "status": "proposed"
+  },
+  {
+   "term": "vats",
+   "means": "torakoskopia",
+   "status": "proposed"
+  },
+  {
+   "term": "pci",
+   "means": "przezskórna interwencja wieńcowa",
+   "status": "proposed"
+  },
+  {
+   "term": "ptca",
+   "means": "przezskórna angioplastyka wieńcowa",
+   "status": "proposed"
+  },
+  {
+   "term": "cabg",
+   "means": "pomostowanie aortalno wieńcowe",
+   "status": "proposed"
+  },
+  {
+   "term": "tavi",
+   "means": "przezcewnikowe wszczepienie zastawki aortalnej",
+   "status": "proposed"
+  },
+  {
+   "term": "tavr",
+   "means": "przezcewnikowe wszczepienie zastawki aortalnej",
+   "status": "proposed"
+  },
+  {
+   "term": "acl",
+   "means": "więzadło krzyżowe przednie",
+   "status": "proposed"
+  },
+  {
+   "term": "pcl",
+   "means": "więzadło krzyżowe tylne",
+   "status": "proposed"
+  },
+  {
+   "term": "mcl",
+   "means": "więzadło poboczne przyśrodkowe",
+   "status": "proposed"
+  },
+  {
+   "term": "lcl",
+   "means": "więzadło poboczne boczne",
+   "status": "proposed"
+  },
+  {
+   "term": "fess",
+   "means": "endoskopowa operacja zatok",
+   "status": "proposed"
+  },
+  {
+   "term": "ivf",
+   "means": "zapłodnienie pozaustrojowe",
+   "status": "proposed"
+  },
+  {
+   "term": "in vitro",
+   "means": "zapłodnienie pozaustrojowe",
+   "status": "proposed"
+  },
+  {
+   "term": "icsi",
+   "means": "wstrzyknięcie plemnika komórki jajowej",
+   "status": "proposed"
+  },
+  {
+   "term": "iui",
+   "means": "inseminacja domaciczna",
+   "status": "proposed"
+  },
+  {
+   "term": "fako",
+   "means": "usunięcie soczewki zaćmy",
+   "status": "proposed"
+  },
+  {
+   "term": "phaco",
+   "means": "usunięcie soczewki zaćmy",
+   "status": "proposed"
+  },
+  {
+   "term": "iol",
+   "means": "soczewka wewnątrzgałkowa",
+   "status": "proposed"
+  },
+  {
+   "term": "lasik",
+   "means": "laserowa korekcja wzroku",
+   "status": "proposed"
+  },
+  {
+   "term": "prk",
+   "means": "laserowa korekcja rogówki",
+   "status": "proposed"
+  },
+  {
+   "term": "slt",
+   "means": "laserowa trabekuloplastyka",
+   "status": "proposed"
+  },
+  {
+   "term": "yag",
+   "means": "laser kapsulotomia",
+   "status": "proposed"
+  },
+  {
+   "term": "npwt",
+   "means": "podciśnienie leczenie rany",
+   "status": "proposed"
+  },
+  {
+   "term": "hipec",
+   "means": "dootrzewnowa chemioterapia w hipertermii",
+   "status": "proposed"
+  },
+  {
+   "term": "rfa",
+   "means": "ablacja prądem o częstotliwości radiowej",
+   "status": "proposed"
+  },
+  {
+   "term": "tvt",
+   "means": "taśma podwieszenie cewki moczowej",
+   "status": "proposed"
+  },
+  {
+   "term": "plif",
+   "means": "spondylodeza międzytrzonowa",
+   "status": "proposed"
+  },
+  {
+   "term": "tlif",
+   "means": "spondylodeza międzytrzonowa",
+   "status": "proposed"
+  },
+  {
+   "term": "alif",
+   "means": "spondylodeza międzytrzonowa",
+   "status": "proposed"
+  },
+  {
+   "term": "acdf",
+   "means": "wycięcie krążka międzykręgowego spondylodeza szyjna",
+   "status": "proposed"
+  },
+  {
+   "term": "cpap",
+   "means": "ciągłe dodatnie ciśnienie w drogach oddechowych",
+   "status": "proposed"
+  },
+  {
+   "term": "whipple",
+   "means": "wycięcie głowy trzustki dwunastnicy",
+   "status": "proposed"
+  },
+  {
+   "term": "whipplea",
+   "means": "wycięcie głowy trzustki dwunastnicy",
+   "status": "proposed"
+  },
+  {
+   "term": "billroth",
+   "means": "resekcja żołądka",
+   "status": "proposed"
+  },
+  {
+   "term": "nissen",
+   "means": "fundoplikacja",
+   "status": "proposed"
+  },
+  {
+   "term": "nissena",
+   "means": "fundoplikacja",
+   "status": "proposed"
+  },
+  {
+   "term": "lichtenstein",
+   "means": "plastyka przepukliny pachwinowej",
+   "status": "proposed"
+  },
+  {
+   "term": "lichtensteina",
+   "means": "plastyka przepukliny pachwinowej",
+   "status": "proposed"
+  },
+  {
+   "term": "shouldice",
+   "means": "plastyka przepukliny pachwinowej",
+   "status": "proposed"
+  },
+  {
+   "term": "bassini",
+   "means": "plastyka przepukliny pachwinowej",
+   "status": "proposed"
+  },
+  {
+   "term": "milligan",
+   "means": "wycięcie hemoroidów",
+   "status": "proposed"
+  },
+  {
+   "term": "morgan",
+   "means": "wycięcie hemoroidów",
+   "status": "proposed"
+  },
+  {
+   "term": "milligana",
+   "means": "wycięcie hemoroidów",
+   "status": "proposed"
+  },
+  {
+   "term": "longo",
+   "means": "umocowanie hemoroidów",
+   "status": "proposed"
+  },
+  {
+   "term": "latarjet",
+   "means": "stabilizacja stawu ramiennego",
+   "status": "proposed"
+  },
+  {
+   "term": "bankart",
+   "means": "stabilizacja stawu ramiennego",
+   "status": "proposed"
+  },
+  {
+   "term": "bankarta",
+   "means": "stabilizacja stawu ramiennego",
+   "status": "proposed"
+  },
+  {
+   "term": "burch",
+   "means": "podwieszenie pochwy",
+   "status": "proposed"
+  },
+  {
+   "term": "burcha",
+   "means": "podwieszenie pochwy",
+   "status": "proposed"
+  },
+  {
+   "term": "wertheim",
+   "means": "radykalne wycięcie macicy",
+   "status": "proposed"
+  },
+  {
+   "term": "wertheima",
+   "means": "radykalne wycięcie macicy",
+   "status": "proposed"
+  },
+  {
+   "term": "manchester",
+   "means": "amputacja szyjki macicy",
+   "status": "proposed"
+  },
+  {
+   "term": "hartmann",
+   "means": "resekcja odbytnicy kolostomia",
+   "status": "proposed"
+  },
+  {
+   "term": "hartmanna",
+   "means": "resekcja odbytnicy kolostomia",
+   "status": "proposed"
+  },
+  {
+   "term": "weil",
+   "means": "osteotomia",
+   "status": "proposed"
+  },
+  {
+   "term": "weila",
+   "means": "osteotomia",
+   "status": "proposed"
+  },
+  {
+   "term": "halluks",
+   "means": "paluch koślawy",
+   "status": "proposed"
+  },
+  {
+   "term": "hallux",
+   "means": "paluch koślawy",
+   "status": "proposed"
+  },
+  {
+   "term": "haluks",
+   "means": "paluch koślawy",
+   "status": "proposed"
+  },
+  {
+   "term": "halluksy",
+   "means": "paluch koślawy",
+   "status": "proposed"
+  },
+  {
+   "term": "haluksy",
+   "means": "paluch koślawy",
+   "status": "proposed"
+  },
+  {
+   "term": "valgus",
+   "means": "koślawy",
+   "status": "proposed"
+  },
+  {
+   "term": "varus",
+   "means": "szpotawy",
+   "status": "proposed"
+  },
+  {
+   "term": "prostata",
+   "means": "gruczoł krokowy stercz",
+   "status": "proposed"
+  },
+  {
+   "term": "prostaty",
+   "means": "gruczoł krokowy stercz",
+   "status": "proposed"
+  },
+  {
+   "term": "pacemaker",
+   "means": "stymulator serca",
+   "status": "proposed"
+  },
+  {
+   "term": "rozrusznik",
+   "means": "stymulator serca",
+   "status": "proposed"
+  },
+  {
+   "term": "rozrusznika",
+   "means": "stymulator serca",
+   "status": "proposed"
+  },
+  {
+   "term": "kawitacja",
+   "means": "ultradźwięki",
+   "status": "proposed"
+  },
+  {
+   "term": "usunięcie",
+   "means": "wycięcie resekcja ekstrakcja",
+   "status": "proposed"
+  },
+  {
+   "term": "wycięcie",
+   "means": "usunięcie resekcja",
+   "status": "proposed"
+  },
+  {
+   "term": "resekcja",
+   "means": "wycięcie usunięcie",
+   "status": "proposed"
+  },
+  {
+   "term": "wyłuszczenie",
+   "means": "wycięcie usunięcie",
+   "status": "proposed"
+  },
+  {
+   "term": "nacięcie",
+   "means": "przecięcie otwarcie",
+   "status": "proposed"
+  },
+  {
+   "term": "przecięcie",
+   "means": "nacięcie",
+   "status": "proposed"
+  },
+  {
+   "term": "założenie",
+   "means": "wszczepienie implantacja wprowadzenie",
+   "status": "proposed"
+  },
+  {
+   "term": "wszczepienie",
+   "means": "założenie implantacja",
+   "status": "proposed"
+  },
+  {
+   "term": "implantacja",
+   "means": "wszczepienie założenie",
+   "status": "proposed"
+  },
+  {
+   "term": "operacja",
+   "means": "zabieg",
+   "status": "proposed"
+  },
+  {
+   "term": "zabieg",
+   "means": "operacja",
+   "status": "proposed"
+  },
+  {
+   "term": "naprawa",
+   "means": "plastyka rekonstrukcja",
+   "status": "proposed"
+  },
+  {
+   "term": "rekonstrukcja",
+   "means": "plastyka naprawa odtworzenie",
+   "status": "proposed"
+  },
+  {
+   "term": "odtworzenie",
+   "means": "rekonstrukcja plastyka",
+   "status": "proposed"
+  },
+  {
+   "term": "zszycie",
+   "means": "szycie zeszycie",
+   "status": "proposed"
+  },
+  {
+   "term": "szycie",
+   "means": "zszycie zeszycie",
+   "status": "proposed"
+  },
+  {
+   "term": "punkcja",
+   "means": "nakłucie",
+   "status": "proposed"
+  },
+  {
+   "term": "nakłucie",
+   "means": "punkcja",
+   "status": "proposed"
+  },
+  {
+   "term": "amputacja",
+   "means": "odjęcie",
+   "status": "proposed"
+  },
+  {
+   "term": "odjęcie",
+   "means": "amputacja",
+   "status": "proposed"
+  },
+  {
+   "term": "ostrzyknięcie",
+   "means": "wstrzyknięcie iniekcja",
+   "status": "proposed"
+  },
+  {
+   "term": "wstrzyknięcie",
+   "means": "iniekcja",
+   "status": "proposed"
+  },
+  {
+   "term": "iniekcja",
+   "means": "wstrzyknięcie",
+   "status": "proposed"
+  },
+  {
+   "term": "drenaż",
+   "means": "drenowanie",
+   "status": "proposed"
+  },
+  {
+   "term": "torbiel",
+   "means": "cysta",
+   "status": "proposed"
+  },
+  {
+   "term": "cysta",
+   "means": "torbiel",
+   "status": "proposed"
+  },
+  {
+   "term": "usztywnienie",
+   "means": "artrodeza spondylodeza",
+   "status": "proposed"
+  },
+  {
+   "term": "zespolenie",
+   "means": "anastomoza",
+   "status": "proposed"
+  },
+  {
+   "term": "endoproteza",
+   "means": "proteza",
+   "status": "proposed"
+  },
+  {
+   "term": "wymiana",
+   "means": "zastąpienie",
+   "status": "proposed"
+  },
+  {
+   "term": "kruszenie",
+   "means": "litotrypsja",
+   "status": "proposed"
+  },
+  {
+   "term": "odbarczenie",
+   "means": "dekompresja",
+   "status": "proposed"
+  },
+  {
+   "term": "dekompresja",
+   "means": "odbarczenie",
+   "status": "proposed"
+  },
+  {
+   "term": "udrożnienie",
+   "means": "rekanalizacja",
+   "status": "proposed"
+  },
+  {
+   "term": "plastyka",
+   "means": "rekonstrukcja naprawa",
+   "status": "proposed"
+  }
+ ]
+}

@@ -160,6 +160,9 @@ class SystemHits(_Open):
     service_date: str | None = None
     results: list[Json] = []
     truncated: bool = False
+    spelling: Json | None = None
+    groups_withheld: str | None = None
+    procedures: list[Json] = []
 
 
 class SearchResult(_Open):
@@ -504,7 +507,14 @@ def _hit(system: str, hit: Json) -> Json:
     if system == "jgp":
         return {
             key: hit[key]
-            for key in ("code", "label", "catalog", "act_number", "match_type")
+            for key in (
+                "code",
+                "label",
+                "catalog",
+                "act_number",
+                "match_type",
+                "hospitalization_display",
+            )
             if key in hit
         }
     attributes = _obj(hit.get("source_attributes"))
@@ -529,6 +539,17 @@ def _hit(system: str, hit: Json) -> Json:
     if membership.get("group_count") is not None:
         result["jgp_group_count"] = membership["group_count"]
     return result
+
+
+def _procedure(item: Json) -> Json:
+    """An ICD-9 PL procedure a group name reached, with its group codes only."""
+    return {
+        "code": item.get("code"),
+        "title": item.get("label"),
+        "match_type": item.get("match_type"),
+        "group_count": item.get("group_count"),
+        "groups": [group.get("code") for group in _objects(item.get("groups"))],
+    }
 
 
 def _notes(node: Json) -> Json:
@@ -746,6 +767,14 @@ class _Tools:
                         _hit(system, hit) for hit in _objects(answer.get("results"))
                     ],
                     truncated=bool(answer.get("truncated")),
+                    spelling=_obj(answer.get("spelling")) or None,
+                    groups_withheld=_text(answer.get("groups_withheld")),
+                    procedures=[
+                        _procedure(item)
+                        for item in _objects(
+                            _obj(answer.get("procedures")).get("results")
+                        )
+                    ],
                 )
             )
         return SearchResult(notice=NOTICE, query=query, systems=outcomes)

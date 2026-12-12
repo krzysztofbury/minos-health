@@ -15,6 +15,75 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- Name search (#403): ICD-10, ICD-9, ICD-11 and JGP search now return names
+  matching only some words (fuller matches first), words inside longer words
+  ("kolonoskopia" finds "Fiberokolonoskopia") and misspelt words searched as
+  their nearest source word, with the correction reported in `spelling`.
+  Typed negation, "with"/"without" and numbers are never reversed. JGP search
+  reaches groups through the procedures and diagnoses on attachment 9 lists,
+  orders adult groups before under-18 ones and commonly settled groups first,
+  withholds hospital groups for likely non-hospital names (non-operative ICD-9
+  chapters on no defining list), and returns each group's catalog base points
+  and the matching procedures; the MCP `search_codes` JGP hits carry the base
+  points, `spelling`, `groups_withheld` and the procedures. Compounds,
+  abbreviations and eponyms are widened to Polish words through a pinned
+  word-formation table and glossary (all entries proposed, not clinically
+  reviewed), each use reported with its review status. Results contradicting a
+  typed qualifier rank last. Queries accept 16 words; the strict stages share
+  the request's operation budget so broad queries answer instead of failing.
+  The every-word stages start from the rarest query word and name ranking
+  merges postings with set operations. Results are unchanged except where an
+  old stage ran out of its budget share, mostly on ICD-11; that stage now
+  answers. Four concurrent broad ICD-11 requests take about 250 ms at p95
+  (target 300 ms), the other dictionaries under 125 ms (target 150 ms);
+  `scripts/check_search_latency.py` checks this.
+  `scripts/generate_name_vocabulary.py` proposes glossary terms offline with a
+  local language model and filters names proposed elsewhere for ICD-9 codes
+  JGP groups and ICD-10 codes; no measured table met the keep rule, so none
+  ships.
+  `scripts/evaluate_icd10_names.py` scores ICD-10 search on 297 everyday
+  diagnosis names (`tests/evaluation/icd10-lay-names-v1.json`) and gates the
+  same job.
+  `scripts/evaluate_name_search.py` scores 295 price-list names
+  (`tests/evaluation/name-to-points-v1.json`) without printing them and gates
+  the manual search acceptance job. The indexes are built before readiness:
+  about 52 MiB and 3.5 s more per API process. See
+  `docs/v0.0.1/name-search.md`.
+- Home search shows names as points (#403): for a name, the JGP section leads
+  the page; its group rows carry their catalog base points, and the procedures
+  a name reaches follow with their groups and points, adult groups first and
+  codes on no list last; the rest of a procedure's groups unfold in place.
+  The status line above the sections says which typed word was corrected
+  ("Pokazuję wyniki dla:") and keeps its height on a phone, so painted points
+  stay put while answers arrive; a quieter line in each section names the related
+  words its answer searched too ("Szukam też pod pokrewnymi hasłami:"), and the
+  JGP section says when groups were withheld for a non-hospital name or
+  name ranking ran out of time. `tests/browser/name-points-browser.mjs` checks
+  it on a licensed local bundle.
+- "Mój oddział" on the home search (#403): a ward picked by its everyday name
+  ("chirurgia ogólna", "interna (choroby wewnętrzne)") narrows the JGP groups
+  to the catalog's scope of services for that ward. Each JGP group entry
+  carries `wards`, positions in the answer's own `wards` list, read from the
+  attachment 1a "Zakresy świadczeń" columns through a reviewed ward table (`minos.domain.wards`); the page filters the
+  answer it holds, so the ward never leaves the browser. The picker offers the
+  wards some catalog group falls in, which `/api/v1/releases` lists as
+  `jgp_wards`. The JGP card's count
+  line counts the groups it hid ("3 wyniki · 6 ukrytych"), a notice after the
+  group list offers "Pokaż wszystkie", and a ward change over groups is announced politely. The choice is remembered for
+  90 days in localStorage (`minos.search.ward.v1`) and cleared by its own
+  button. `tests/browser/search-state-browser.mjs` checks it.
+- Shareable home search (#403): the query, selected sources and ward are kept
+  in the URL fragment (`#q=...&zrodla=icd10,icd9,jgp&oddzial=...`), restored
+  on load and on Back and Forward, one history entry per search of new words.
+  A fragment is never sent to the server, in a referrer or to analytics; the
+  query still reaches the API only in POST bodies, and a link changes nothing
+  the browser remembers.
+- Codes on no JGP list point to their billable codes (#403): the JGP answer's
+  procedures carry `billable_children` and `billable_child_count`, the
+  listed codes below a code on no list (45.23 to 45.231 and 45.239), and the
+  home search greys such a row and links each child's code page. A typed
+  procedure code such as "45.23" answers with its own row, its children
+  carrying their groups and points.
 - Adopted Architecture Profile: Tier 1 in `AGENTS.md` and added a deterministic
   AST import-boundary test (`tests/test_architecture_boundaries.py`) enforcing
   dependency direction for `minos.domain`, `minos.store`, and `minos.grouper`
@@ -22,6 +91,40 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Grouper suggestions reopened after a change of the service day or release
+  ask again (#403) instead of showing the answer kept for the old day.
+- The grouper's phone result bar moves focus to the result (#403) instead of
+  leaving it on the page body, adds no history entry, and points down with an
+  arrow rather than a disclosure chevron.
+- JGP results name their catalog in words (#403): "katalog 1a", with the
+  annex of the NFZ order in its title, instead of a bare "1a".
+- The grouper names a ward that does not fit the age (#403): a children's ward
+  for an adult, or an adult ward for a child when a children's code exists,
+  as with a ward remembered from the home search.
+- Home search suggestions show up to two lines of a name (#403), and on a
+  phone the whole name under the code and source tag, so similar codes such as
+  K40.3, K40.4 and K40.9 no longer end in the same ellipsis.
+- Grouper points read like the rest of the site (#403): "3 959 pkt", not
+  "3959,00 pkt", from one formatter the home search shares. A short stay says
+  so and names the full value ("krótki pobyt (2 dni), bez modyfikatorów;
+  pełna wartość 4 067 pkt"); the grouping API adds
+  `base_points.standard_hundredths` for it.
+- Grouper suggestions open on the phone screen (#403): a list that would fall
+  below the screen or the keyboard moves its field to the top once, then
+  opens below or above the field, wherever there is room.
+- Back from a procedure page, a reload and Back from a newer search return the
+  home search to where it was left (#403): the scroll, the open folds, a
+  ward's "Pokaż wszystkie" and "Pokaż więcej" ride in the history entry and
+  come back once the search has rendered again.
+- The home search box no longer jumps up when the first search starts (#403):
+  a typed search keeps the heading; a page opened with a search starts without
+  it.
+- Counts agree with their numbers in Polish (#403): "Wszystkie 33 grupy" (was
+  "33 grup"), "3 najlepsze dopasowania" (was "najlepszych dopasowań"), "2
+  pozycje najwyższego poziomu" (was "pozycji") and "co najmniej 2 różne listy i
+  3 procedury" (was "różnych list i 3 procedur"). The home search, dictionaries and grouper share one rule,
+  `window.MinosPlural` in `request.js`, and the server pages share
+  `plural_pl` in `minos.http.pages`.
 - The NFZ watcher no longer fails every run with `source_drift` at the CZS MODTAR
   display check after slowniki.nfz.gov.pl moved to a new server (#398). The
   current-version redirect may now have an empty body: the observation records
@@ -41,6 +144,50 @@ signed-release and deployment-acceptance gates remain #41/#27.
   (#395).
 
 ### Changed
+
+- The privacy policy says the home search keeps its place (scroll, open
+  lists, the "Pokaż wszystkie" and "Pokaż więcej" choices, the followed result
+  link and the heading layout) with the query in the tab's history entry, never in the link or on the
+  server, and is in force from 12.12.2026 (#403); that date must match the
+  release day.
+- On a phone with results the home search folds its source chips behind a
+  "Źródła (N)" button and moves the patient-data note below the results
+  (#403), so the first points of a typed name sit in the first screen.
+- Home search suggestions rank by match strength across sources (#403): an
+  exact title or code leads, related-word hits come last, and equal matches
+  keep their dictionary together ("kolonoskopia" leads with 45.23, not Z94.8).
+- The JGP card leads with the groups the best procedures reach (#403): a
+  group only weakly matching procedures or partly matching group names reach
+  is marked `secondary` in the JGP answer (none on a day without procedure
+  lists), follows every other group and
+  folds under "Słabiej dopasowane" on the home page; with a ward the card also
+  takes the ward's groups from the procedure rows. Price-list top 5 rose from
+  183 to 184 of 213, the first group from 129 to 134; development top 5 fell
+  from 94 to 92 and high-confidence top 5 from 79 to 77. The evaluation floors
+  rose to the new CI-composed result (top 5 0.83, first 0.54, held-out 0.80).
+- The grouper asks for a whole stay on one screen (#403): diagnoses and
+  procedures picked by name ("przepuklina pachwinowa" finds K40.9) or code,
+  the stay's dates, age and ward, and the remaining facts folded under
+  "Pozostałe fakty" with defaults preselected (hospitalization, service date
+  and reporting month from the discharge date, no discharge mode, a complete
+  report without products). Once the required facts are filled the group and
+  its points appear without a click and follow every edit: typing settles for
+  500 ms, requests start at most once per 1.1 s and neither a busy answer nor
+  a busy code suggestion is retried automatically, an edit dims the old answer
+  instead of clearing it, and painted points do not move. The result stays in
+  view beside the form, and on a phone a bar at the bottom of the screen shows
+  the group and points. The ward is found by
+  its everyday name ("chirurgia ogólna" is specialty 4500), the home search's
+  remembered ward is preselected and only read, and
+  `GET /api/v1/grouping/dictionaries` lists the everyday wards as `wards`.
+  A `?` explanation opens on click, tap, Enter or hover, not on focus, and
+  closes with Escape.
+  Case facts still travel only in POST bodies. See
+  `docs/v0.0.1/grouping-interface.md`.
+
+- Suggestions start at three letters, or at two characters of a code ("I1",
+  "45"), on the home search (two characters for everything before) and in
+  the grouper's diagnosis, procedure and ward fields (#403).
 
 - Pinned Debian Bookworm `util-linux` (`2.38.1-5+deb12u4`, `bsdutils`
   `1:2.38.1-5+deb12u4`, CVE-2026-53613) and `glibc` (`libc-bin`/`libc6`

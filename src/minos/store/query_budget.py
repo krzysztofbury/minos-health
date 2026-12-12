@@ -15,12 +15,13 @@ from minos.domain.reference import ArtifactError, QueryLimitError, QueryTimeoutE
 # lease is borrowed, so with the 0.5 s lease wait a lease is free again before the
 # edge gives up at 3 s.
 DEFAULT_SECONDS = 2.4
+DEFAULT_OPERATIONS = 2_000_000
 
 
 @final
 class QueryBudget:
     def __init__(
-        self, *, seconds: float = DEFAULT_SECONDS, operations: int = 2_000_000
+        self, *, seconds: float = DEFAULT_SECONDS, operations: int = DEFAULT_OPERATIONS
     ) -> None:
         self._deadline = time.monotonic() + seconds
         self._maximum_operations = operations
@@ -29,6 +30,14 @@ class QueryBudget:
     @property
     def operations(self) -> int:
         return self._operations
+
+    @property
+    def remaining(self) -> int:
+        return self._maximum_operations - self._operations
+
+    def within(self, other: QueryBudget) -> None:
+        """Never outlive an enclosing budget's deadline."""
+        self._deadline = min(self._deadline, other._deadline)
 
     def check(self) -> None:
         if time.monotonic() > self._deadline:
@@ -49,12 +58,20 @@ _ACTIVE: ContextVar[tuple[tuple[sqlite3.Connection, QueryBudget], ...]] = Contex
 )
 
 
+def remaining_operations(connection: sqlite3.Connection) -> int:
+    """Operations left before any budget enclosing this connection stops it."""
+    return min(
+        (item.remaining for owner, item in _ACTIVE.get() if owner is connection),
+        default=DEFAULT_OPERATIONS,
+    )
+
+
 @contextmanager
 def query_budget(
     connection: sqlite3.Connection,
     *,
     seconds: float = DEFAULT_SECONDS,
-    operations: int = 2_000_000,
+    operations: int = DEFAULT_OPERATIONS,
     shared: QueryBudget | None = None,
 ) -> Generator[QueryBudget]:
     budget = (
@@ -63,6 +80,10 @@ def query_budget(
         else QueryBudget(seconds=seconds, operations=operations)
     )
     previous = _ACTIVE.get()
+    if shared is None:
+        for owner, item in previous:
+            if owner is connection:
+                budget.within(item)
     active = (*previous, (connection, budget))
     token = _ACTIVE.set(active)
 

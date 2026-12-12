@@ -73,8 +73,8 @@ from minos.store.jgp_condition_reference import (
     characteristics_calendar,
     code_memberships,
 )
-from minos.store.jgp_search import search_groups
 from minos.store.komunikat import procedure_rank_evidence
+from minos.store.name_search import answer_name
 from minos.store.search import search_reference
 from minos.store.tree import (
     Hierarchy,
@@ -170,12 +170,13 @@ def lookup(pool: ReferencePool, payload: Lookup) -> dict[str, object]:
             try:
                 if not pool.group_index:
                     raise NoRulesetForDate("bundle has no group catalogs")
-                return search_groups(
+                return answer_name(
                     lease.connection,
                     pool.group_index,
                     query,
                     day,
                     lease.analyzer,
+                    lease.cache,
                     limit=payload.limit,
                 )
             except NoRulesetForDate:
@@ -770,6 +771,7 @@ def create_app(
             "disclaimer": DISCLAIMER,
             "dataset_id": dataset_identity(pool.manifest.dataset),
             "jgp_search": bool(pool.group_index),
+            "jgp_wards": list(pool.offered_wards),
             "grouping": {
                 "available": bool(
                     pool.manifest.dataset.characteristics

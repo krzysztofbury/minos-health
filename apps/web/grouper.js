@@ -1,44 +1,55 @@
-/* Stepped stateless encounter builder. No URL state, storage, analytics or input logging. */
+/* One-screen stateless encounter builder. No URL state, storage writes, analytics or input logging. */
 (function () {
   "use strict";
-  var NAMES = ["Hospitalizacja", "Pobyty na oddziałach", "Rozpoznania", "Procedury i produkty", "Wynik"];
-  var RESULT = 4, CODE = /^[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
+  var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
+  var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8, TIP_GAP_PX = 8, TIP_GRACE_MS = 150;
+  // Why: typing settles before a request, requests start at most once per 1.1 s and nothing retries between them, under the edge's 10 per 10 s per-client rule.
+  var SETTLE_MS = 500, SPACING_MS = 1100, WARD_KEY = "minos.search.ward.v1", WARD_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
+  var result = document.getElementById("group-result"), head = document.getElementById("result-head");
+  var siteHeader = document.querySelector(".site-header");
+  var peekBox = document.getElementById("result-peek"), peekText = document.getElementById("peek-text");
   var answer = document.getElementById("group-answer"), status = document.getElementById("group-status");
-  var errorsBox = document.getElementById("step-errors"), summary = document.getElementById("case-summary");
-  var back = document.getElementById("step-back"), next = document.getElementById("step-next");
-  var current = 0, reached = 0, releases = {}, sequence = 0, controller = null, nextId = 0;
+  var releases = {}, nextId = 0, touched = new WeakSet();
   var wards = [], secondary = [], procedures = [], products = [], principal = null, declared = [];
+  var shownKey = null, wantedKey = null, dueAt = 0, timer = 0, inflight = false, lastStart = -Infinity, sequence = 0, painted = "needs", focusSymbol = "";
   var MARK = { met: "✓", not_met: "✗", undetermined: "?" };
   var SPOKEN = { met: "spełniony: ", not_met: "niespełniony: ", undetermined: "nierozstrzygnięty: " };
   var CMP = { lt: "<", le: "≤", gt: ">", ge: "≥" };
   var KINDS = { diagnosis_presence: 1, procedure_presence: 1, procedure_count: 1, patient_age: 1, episode_duration: 1, discharge_mode: 1, all: 1, any: 1 };
   var FACT = { completed_years: "wiek", duration_days: "czas pobytu", discharge_mode: "tryb wypisu" };
   var MODES = { hospitalization: "hospitalizacja", planned: "hospitalizacja planowa", one_day: "leczenie jednego dnia" };
-  var REPORTS = { empty: "Kompletny raport bez produktów", unknown: "Raport niepełny lub nieznany", present: "Kompletny raport z produktami" };
   var PRODUCT_CLASS = { W: "wyłączony z grupowania (katalog 1w): pominięto procedury z jego okresu", Wpartial: "wyłączony z grupowania (katalog 1w), bez obu dat: procedury z możliwego okresu są nierozstrzygnięte", neutral: "nie wpływa na grupowanie", unknown: "nie ustalono w odczytanych katalogach aktu: wpływ nierozstrzygnięty" };
 
   function el(tag, text, cls) { var node = document.createElement(tag); if (text !== undefined && text !== null) node.textContent = text; if (cls) node.className = cls; return node; }
   function byId(id) { return document.getElementById(id); }
   function value(id) { return byId(id).value.trim(); }
   function radio(name) { var checked = form.querySelector("input[name='" + name + "']:checked"); return checked ? checked.value : ""; }
-  function plural(n, one, few, many) { var tens = n % 100, units = n % 10; return n === 1 ? one : units >= 2 && units <= 4 && (tens < 12 || tens > 14) ? few : many; }
-  function points(n) { return n === null || n === undefined ? "nieustalone" : (n / 100).toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " pkt"; }
+  var plural = window.MinosPlural;
+  function points(n) { return window.MinosPoints(n) || "nieustalone"; }
+  var SHORT_STAY = { same_day_discharge: "wypis w dniu przyjęcia", one_day_stay: "1 dzień", two_day_stay: "2 dni" };
+  // Why: a short stay pays less than the group's full value, so the points say which value they are and name the full one.
+  function basis(group) {
+    var base = group.base_points, text = group.final_points ? (declared.length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe";
+    if (base.reason !== "short_stay_value" || !Number.isSafeInteger(base.standard_hundredths) || base.standard_hundredths === base.total_hundredths) return text;
+    return "krótki pobyt (" + (SHORT_STAY[base.measure] || "skrócony") + "), " + text + "; pełna wartość " + points(base.standard_hundredths);
+  }
   function button(parent, text, cls, callback) { var node = el("button", text, cls); node.type = "button"; node.addEventListener("click", callback); parent.append(node); return node; }
   function chip(text, cls) { return el("span", text, "code-chip" + (cls ? " " + cls : "")); }
 
   /* Dates are typed as DD.MM.RRRR whatever the browser language; the API receives ISO (datepicker.js). */
   var DATES = window.MinosDates, iso = DATES.iso, isoMonth = DATES.isoMonth, pl = DATES.pl, plMonth = DATES.plMonth, mask = DATES.mask;
   /* One field anatomy everywhere: a label row (label, optional marker, ? tip) above
-     the control, so controls in a row always start at the same height. */
+     the control, then a hint and an error line, so controls in a row start at the same height. */
   function field(parent, title, options) {
     options = options || {};
-    var wrap = el("div", undefined, "field"), head = el("div", undefined, "field-label"), label = el("label", title), id = "field-" + (++nextId);
+    var wrap = el("div", undefined, "field"), top = el("div", undefined, "field-label"), label = el("label", title), id = "field-" + (++nextId);
     if (options.optional) { label.append(" "); label.append(el("span", "(opcjonalnie)", "optional")); }
-    head.append(label); if (options.tip) head.append(tipButton(options.tip, title));
+    top.append(label); if (options.tip) top.append(tipButton(options.tip, title));
     var control = el("div", undefined, "control" + (options.control ? " " + options.control : ""));
-    label.htmlFor = id; wrap.append(head, control); parent.append(wrap);
-    return { wrap: wrap, label: label, control: control, id: id };
+    var error = el("p", undefined, "field-error"); error.id = id + "-error"; error.hidden = true;
+    label.htmlFor = id; wrap.append(top, control, error); parent.append(wrap);
+    return { wrap: wrap, label: label, control: control, id: id, error: error };
   }
   function tipButton(text, about) { var b = el("button", "?", "tip"); b.type = "button"; b.dataset.tip = text; b.setAttribute("aria-label", "Wyjaśnienie: " + about); b.setAttribute("aria-expanded", "false"); return b; }
   function calendarButton(kind, label) {
@@ -50,13 +61,13 @@
     [rect, path].forEach(function (shape) { shape.setAttribute("fill", "none"); shape.setAttribute("stroke", "currentColor"); shape.setAttribute("stroke-width", "1.6"); shape.setAttribute("stroke-linecap", "round"); });
     svg.append(rect, path); b.append(svg); return b;
   }
-  function dateField(parent, title, required, optional) {
+  function dateField(parent, title, optional) {
     var f = field(parent, title, { optional: optional, control: "control-picker" }), input = el("input");
-    input.type = "text"; input.className = "date-pl"; input.inputMode = "numeric"; input.maxLength = 10; input.placeholder = "DD.MM.RRRR"; input.required = !!required; input.id = f.id;
+    input.type = "text"; input.className = "date-pl"; input.inputMode = "numeric"; input.maxLength = 10; input.placeholder = "DD.MM.RRRR"; input.autocomplete = "off"; input.required = !optional; input.id = f.id;
     f.control.append(input, calendarButton("date", title + ": wybierz z kalendarza")); return input;
   }
 
-  var tooltip = byId("tooltip"), tipOwner = null, tipPinned = false;
+  var tooltip = byId("tooltip"), tipOwner = null, tipPinned = false, tipTimer = 0;
   function showTip(owner, pinned) {
     if (tipOwner && tipOwner !== owner) hideTip(true);
     tipOwner = owner; tipPinned = tipPinned || !!pinned; tooltip.textContent = owner.dataset.tip; tooltip.hidden = false;
@@ -64,10 +75,13 @@
     var r = owner.getBoundingClientRect(), width = Math.min(320, document.documentElement.clientWidth - 32);
     tooltip.style.width = width + "px";
     tooltip.style.left = Math.max(16, Math.min(r.left + r.width / 2 - width / 2, document.documentElement.clientWidth - width - 16)) + window.scrollX + "px";
-    tooltip.style.top = r.bottom + window.scrollY + 8 + "px";
+    var ceiling = siteHeader ? Math.max(0, siteHeader.getBoundingClientRect().bottom) : 0, above = r.top - TIP_GAP_PX - tooltip.offsetHeight >= ceiling;
+    tooltip.classList.toggle("is-above", above);
+    tooltip.style.top = (above ? r.top - TIP_GAP_PX - tooltip.offsetHeight : r.bottom + TIP_GAP_PX) + window.scrollY + "px";
   }
   function hideTip(force) {
     if (!tipOwner || (tipPinned && !force)) return;
+    clearTimeout(tipTimer);
     tipOwner.removeAttribute("aria-describedby"); tipOwner.setAttribute("aria-expanded", "false"); tipOwner = null; tipPinned = false; tooltip.hidden = true;
   }
   document.addEventListener("click", function (event) {
@@ -75,16 +89,22 @@
     if (tip) { if (tipOwner === tip && tipPinned) hideTip(true); else showTip(tip, true); return; }
     if (!event.target.closest || !event.target.closest(".tooltip")) hideTip(true);
   });
-  document.addEventListener("mouseover", function (event) { var tip = event.target.closest && event.target.closest(".tip"); if (tip && !tipPinned) showTip(tip, false); });
-  document.addEventListener("mouseout", function (event) { var tip = event.target.closest && event.target.closest(".tip"); if (tip) hideTip(false); });
-  document.addEventListener("focusin", function (event) { if (event.target.classList && event.target.classList.contains("tip") && !tipPinned) showTip(event.target, false); });
+  document.addEventListener("mouseover", function (event) {
+    var over = event.target.closest && event.target.closest(".tip, .tooltip");
+    if (over) clearTimeout(tipTimer);
+    if (over && over.classList.contains("tip") && !tipPinned) showTip(over, false);
+  });
+  document.addEventListener("mouseout", function (event) {
+    var from = event.target.closest && event.target.closest(".tip, .tooltip"), to = event.relatedTarget;
+    if (from && !(to && to.closest && (to.closest(".tooltip") || to.closest(".tip") === tipOwner))) { clearTimeout(tipTimer); tipTimer = setTimeout(function () { hideTip(false); }, TIP_GRACE_MS); }
+  });
+  document.addEventListener("keydown", function (event) { if (event.key === "Escape" && tipOwner) hideTip(true); });
   document.addEventListener("focusout", function (event) { if (event.target.classList && event.target.classList.contains("tip")) hideTip(true); });
 
-  /* Calendar in Polish whatever the browser language; typing stays the fast path. */
   var calendar = DATES.attach({ beforeOpen: function () { hideTip(true); }, fallback: function () { return iso(value("discharged")) || iso(value("admitted")); } });
 
-  function serviceDate() { return radio("service-mode") === "discharge" ? iso(value("discharged")) : radio("service-mode") === "other" ? iso(value("service-date")) : ""; }
-  function reportingMonth() { var d = iso(value("discharged")); return radio("month-mode") === "discharge" ? (d ? d.slice(0, 7) : "") : radio("month-mode") === "other" ? isoMonth(value("reporting-month")) : ""; }
+  function serviceDate() { return radio("service-mode") === "discharge" ? iso(value("discharged")) : iso(value("service-date")); }
+  function reportingMonth() { var d = iso(value("discharged")); return radio("month-mode") === "discharge" ? (d ? d.slice(0, 7) : "") : isoMonth(value("reporting-month")); }
   function dischargeMode() { var s = byId("discharge-select").value; return s === "other" ? value("discharge-mode") : s; }
   function syncChoices() {
     var d = iso(value("discharged"));
@@ -96,138 +116,148 @@
     var chosen = byId("discharge-select").selectedOptions[0], full = chosen && chosen.dataset.full;
     byId("discharge-full").hidden = !full; byId("discharge-full").textContent = full ? chosen.value + ": " + full : "";
     byId("product-list").hidden = radio("product-report") !== "present";
+    var admitted = iso(value("admitted")), days = admitted && d && d >= admitted ? Math.round((Date.parse(d) - Date.parse(admitted)) / 86400000) : null;
+    byId("stay-length").textContent = days === null ? "" : "Pobyt: " + days + " " + plural(days, "dzień", "dni", "dni") + (days === 0 ? " (przyjęcie i wypis tego samego dnia)" : "");
+    var report = { empty: "raport bez produktów", present: "raport z produktami", unknown: "raport niepełny" }[radio("product-report")];
+    var mode = dischargeMode() ? "tryb wypisu " + dischargeMode() : "bez trybu wypisu";
+    var dates = radio("service-mode") === "discharge" && radio("month-mode") === "discharge" ? "świadczenie i sprawozdanie z daty wypisu" : "świadczenie " + (pl(serviceDate()) || "?") + ", sprawozdanie " + (plMonth(reportingMonth()) || "?");
+    byId("more-summary").textContent = [MODES[radio("hospitalization")], mode, dates, report].join(", ");
+    var many = wards.length > 1;
+    wards.forEach(function (ward, i) { ward.title.textContent = many ? "Oddział " + (i + 1) : ""; ward.dates.hidden = !many; ward.remove.hidden = !many; ward.search.label.textContent = many ? "Specjalność oddziału " + (i + 1) : "Oddział"; });
+    [principal].concat(secondary, procedures).forEach(function (item) { if (item && item.where) item.where.wrap.hidden = !many; });
+    procedures.forEach(function (item) { item.remove.hidden = procedures.length === 1; });
   }
 
-  /* Any edit makes an earlier answer obsolete; an in-flight response is refused by sequence. */
-  function invalidate() { sequence++; if (controller) controller.abort(); answer.replaceChildren(); status.textContent = ""; syncChoices(); renderSummary(); }
-
-  function showStep(index, focus) {
-    current = index; reached = Math.max(reached, index);
-    form.querySelectorAll(".wizard-step").forEach(function (section) { section.hidden = Number(section.dataset.step) !== index; });
-    document.querySelectorAll("[data-goto]").forEach(function (item) {
-      var target = Number(item.dataset.goto);
-      item.disabled = target > reached; item.parentElement.className = target === index ? "is-current" : target <= reached ? "is-done" : "";
-      if (target === index) item.setAttribute("aria-current", "step"); else item.removeAttribute("aria-current");
-    });
-    byId("wizard-progress").textContent = "Krok " + (index + 1) + " z " + NAMES.length + ": " + NAMES[index];
-    back.hidden = index === 0; next.hidden = index === RESULT;
-    next.textContent = index === RESULT - 1 ? "Sprawdź grupowanie" : "Dalej: " + NAMES[index + 1];
-    form.classList.toggle("is-result", index === RESULT);
-    clearErrors();
-    if (index === 1) prefillWard();
-    renderSummary();
-    if (focus) { var wizard = document.querySelector(".wizard"); byId("step-" + index + "-title").focus({ preventScroll: true }); if (wizard.getBoundingClientRect().top < 0) wizard.scrollIntoView({ block: "start" }); }
-    if (index === RESULT) evaluateCase();
-  }
-
-  function clearErrors() { errorsBox.hidden = true; errorsBox.replaceChildren(); form.querySelectorAll("[aria-invalid]").forEach(function (input) { input.removeAttribute("aria-invalid"); }); form.querySelectorAll(".choice.is-invalid").forEach(function (group) { group.classList.remove("is-invalid"); }); }
-  // A corrected field drops its error mark at once; the list refreshes on the next step change.
-  function clearMark(target) { if (target.type === "radio") { var group = target.closest(".choice"); if (group) group.classList.remove("is-invalid"); } else if (target.removeAttribute) target.removeAttribute("aria-invalid"); }
-  function problems(index) {
+  function problems() {
     var found = [];
-    function add(input, message) { found.push({ input: input, message: message }); }
+    function add(input, name, message, empty) { found.push({ input: input, name: name, message: message, empty: !!empty }); }
     var admitted = iso(value("admitted")), discharged = iso(value("discharged"));
     function inEpisode(date) { return !admitted || !discharged || (date >= admitted && date <= discharged); }
-    if (index === 0) {
-      if (!admitted) add(byId("admitted"), "Podaj datę przyjęcia jako DD.MM.RRRR.");
-      if (!discharged) add(byId("discharged"), "Podaj datę wypisu jako DD.MM.RRRR.");
-      else if (admitted && discharged < admitted) add(byId("discharged"), "Wypis nie może być wcześniejszy niż przyjęcie.");
-      if (!/^\d{1,3}$/.test(value("age")) || Number(value("age")) > 200) add(byId("age"), "Podaj wiek w ukończonych latach (0-200).");
-      if (byId("discharge-select").value === "other" && !(/^\d{1,2}$/.test(value("discharge-mode")) && Number(value("discharge-mode")) >= 1)) add(byId("discharge-mode"), "Kod trybu wypisu to liczba od 1 do 99.");
-      if (!radio("service-mode")) add(form.querySelector("input[name=service-mode]"), "Wybierz dzień świadczenia: dzień wypisu albo inny dzień.");
-      else if (radio("service-mode") === "other" && !iso(value("service-date"))) add(byId("service-date"), "Podaj dzień świadczenia jako DD.MM.RRRR.");
-      else if (serviceDate() && !inEpisode(serviceDate())) add(byId("service-date"), "Dzień świadczenia musi mieścić się między przyjęciem a wypisem.");
-      if (!radio("month-mode")) add(form.querySelector("input[name=month-mode]"), "Wybierz miesiąc sprawozdawczy: miesiąc wypisu albo inny miesiąc.");
-      else if (radio("month-mode") === "other" && !isoMonth(value("reporting-month"))) add(byId("reporting-month"), "Podaj miesiąc sprawozdawczy jako MM.RRRR.");
+    function date(input, name, required, message) {
+      var text = input.value.trim(), parsed = iso(text);
+      if (!text) { if (required) add(input, name, "", true); return ""; }
+      if (!parsed) { add(input, name, message || "Podaj datę jako DD.MM.RRRR."); return ""; }
+      if (!inEpisode(parsed)) add(input, name, "Data musi mieścić się między przyjęciem a wypisem.");
+      return parsed;
     }
-    if (index === 1) {
-      if (!wards.length) add(byId("add-ward"), "Dodaj co najmniej jeden pobyt.");
-      wards.forEach(function (ward, i) {
-        var name = "Pobyt " + (i + 1) + ": ", start = iso(ward.start.value), end = iso(ward.end.value);
-        if (!/^[0-9]{4}$/.test(ward.department.value.trim())) add(ward.department, name + "wybierz specjalność z listy albo wpisz 4-cyfrowy kod.");
-        if (!start || !end) add(start ? ward.end : ward.start, name + "podaj obie daty jako DD.MM.RRRR.");
-        else if (end < start) add(ward.end, name + "wypis nie może być wcześniejszy niż przyjęcie.");
-        else if (!inEpisode(start) || !inEpisode(end)) add(ward.start, name + "daty muszą mieścić się w hospitalizacji.");
-      });
+    function codeRow(item, name, required, example) {
+      var text = item.search.input.value.trim();
+      if (!text) { if (required) add(item.search.input, name, "", true); return; }
+      if (!CODE.test(code(item))) add(item.search.input, name, "Wybierz podpowiedź albo wpisz dokładny kod, np. " + example + ".");
     }
-    if (index === 2) {
-      if (!CODE.test(code(principal))) add(principal.search.input, "Rozpoznanie zasadnicze: wybierz podpowiedź albo wpisz dokładny kod ICD-10, np. K40.9.");
-      secondary.forEach(function (item, i) { if (!CODE.test(code(item))) add(item.search.input, "Rozpoznanie współistniejące " + (i + 1) + ": wybierz kod albo usuń wiersz."); });
-    }
-    if (index === 3) {
-      procedures.forEach(function (item, i) {
-        var name = "Procedura " + (i + 1) + ": ", when = item.date.value.trim();
-        if (!CODE.test(code(item))) add(item.search.input, name + "wybierz kod ICD-9 albo usuń wiersz.");
-        if (when && !iso(when)) add(item.date, name + "podaj datę jako DD.MM.RRRR albo zostaw puste pole.");
-        else if (when && !inEpisode(iso(when))) add(item.date, name + "data musi mieścić się w hospitalizacji.");
-      });
-      if (radio("product-report") === "present") {
-        if (!products.length) add(byId("add-product"), "Dodaj produkty z raportu albo wybierz raport bez produktów.");
-        products.forEach(function (item, i) {
-          var name = "Produkt " + (i + 1) + ": ", start = item.start.value.trim(), end = item.end.value.trim();
-          if (!PRODUCT.test(item.code.value.trim())) add(item.code, name + "wpisz kod produktu rozliczeniowego, np. 5.52.01.0001363.");
-          [[item.start, start], [item.end, end]].forEach(function (pair) {
-            if (pair[1] && !iso(pair[1])) add(pair[0], name + "podaj datę jako DD.MM.RRRR albo zostaw puste pole.");
-            else if (pair[1] && !inEpisode(iso(pair[1]))) add(pair[0], name + "data musi mieścić się w hospitalizacji.");
-          });
-          if (iso(start) && iso(end) && iso(end) < iso(start)) add(item.end, name + "koniec nie może być wcześniejszy niż początek.");
-        });
+    codeRow(principal, "rozpoznanie zasadnicze", true, "K40.9");
+    procedures.forEach(function (item, i) {
+      codeRow(item, "procedura " + (i + 1), false, "53.03");
+      if (item.search.input.value.trim()) date(item.date, "data procedury " + (i + 1), false);
+    });
+    secondary.forEach(function (item, i) { codeRow(item, "rozpoznanie współistniejące " + (i + 1), false, "E11.9"); });
+    var admittedText = value("admitted"), dischargedText = value("discharged");
+    if (!admittedText) add(byId("admitted"), "data przyjęcia", "", true); else if (!admitted) add(byId("admitted"), "data przyjęcia", "Podaj datę przyjęcia jako DD.MM.RRRR.");
+    if (!dischargedText) add(byId("discharged"), "data wypisu", "", true); else if (!discharged) add(byId("discharged"), "data wypisu", "Podaj datę wypisu jako DD.MM.RRRR.");
+    else if (admitted && discharged < admitted) add(byId("discharged"), "data wypisu", "Wypis nie może być wcześniejszy niż przyjęcie.");
+    if (!value("age")) add(byId("age"), "wiek", "", true); else if (!/^\d{1,3}$/.test(value("age")) || Number(value("age")) > 200) add(byId("age"), "wiek", "Podaj wiek w ukończonych latach (0-200).");
+    wards.forEach(function (ward, i) {
+      var name = wards.length > 1 ? "oddział " + (i + 1) : "oddział", department = ward.search.input.value.trim();
+      if (!department) add(ward.search.input, name, "", true);
+      else if (!/^[0-9]{4}$/.test(department)) add(ward.search.input, name, "Wybierz oddział z podpowiedzi albo wpisz 4-cyfrowy kod specjalności.");
+      if (wards.length > 1) {
+        var start = date(ward.start, name + ": przyjęcie", true), end = date(ward.end, name + ": wypis", true);
+        if (start && end && end < start) add(ward.end, name + ": wypis", "Wypis z oddziału nie może być wcześniejszy niż przyjęcie.");
       }
+    });
+    if (byId("discharge-select").value === "other" && !(/^\d{1,2}$/.test(value("discharge-mode")) && Number(value("discharge-mode")) >= 1)) add(byId("discharge-mode"), "kod trybu wypisu", value("discharge-mode") ? "Kod trybu wypisu to liczba od 1 do 99." : "", !value("discharge-mode"));
+    if (radio("service-mode") === "other") date(byId("service-date"), "dzień świadczenia", true);
+    if (radio("month-mode") === "other" && !isoMonth(value("reporting-month"))) add(byId("reporting-month"), "miesiąc sprawozdawczy", value("reporting-month") ? "Podaj miesiąc jako MM.RRRR." : "", !value("reporting-month"));
+    if (radio("product-report") === "present") {
+      if (!products.length) add(byId("add-product"), "produkty z raportu", "", true);
+      products.forEach(function (item, i) {
+        var name = "produkt " + (i + 1), text = item.code.value.trim();
+        if (!text) add(item.code, name, "", true); else if (!PRODUCT.test(text)) add(item.code, name, "Wpisz kod produktu rozliczeniowego, np. 5.52.01.0001363.");
+        var start = date(item.start, name + ": początek", false), end = date(item.end, name + ": koniec", false);
+        if (start && end && end < start) add(item.end, name + ": koniec", "Koniec nie może być wcześniejszy niż początek.");
+      });
     }
     return found;
   }
-  function showProblems(found) {
-    clearErrors();
-    if (!found.length) return true;
-    errorsBox.append(el("p", "Popraw przed przejściem dalej:"));
-    var list = el("ul");
-    found.forEach(function (item) {
-      if (item.input.type === "radio") item.input.closest(".choice").classList.add("is-invalid"); else item.input.setAttribute("aria-invalid", "true");
-      var entry = el("li"); button(entry, item.message, "link-button", function () { item.input.focus(); }); list.append(entry);
+  // Why: an error before the user leaves or changes a field scolds them for typing.
+  function showErrors(found) {
+    form.querySelectorAll(".field-error").forEach(function (error) {
+      var input = byId(error.id.slice(0, -"-error".length));
+      var problem = input && found.filter(function (item) { return item.input === input && item.message && touched.has(input); })[0];
+      error.hidden = !problem; error.textContent = problem ? problem.message : "";
+      if (!input) return;
+      input.setAttribute("aria-invalid", problem ? "true" : "false");
+      var ids = (input.getAttribute("aria-describedby") || "").split(/\s+/).filter(function (id) { return id && id !== error.id; });
+      if (problem) ids.push(error.id);
+      if (ids.length) input.setAttribute("aria-describedby", ids.join(" ")); else input.removeAttribute("aria-describedby");
     });
-    errorsBox.append(list); errorsBox.hidden = false; found[0].input.focus();
-    return false;
   }
-  function firstInvalid() { for (var i = 0; i < RESULT; i++) { var found = problems(i); if (found.length) return { step: i, found: found }; } return null; }
 
-  /* Stays, diagnoses and procedures keep every occurrence; attribution stays explicit. */
-  function prefillWard() {
-    var first = wards[0];
-    if (first && !first.start.value && !first.end.value && iso(value("admitted")) && iso(value("discharged"))) { first.start.value = value("admitted"); first.end.value = value("discharged"); renderSummary(); }
-  }
-  function refreshAttributions() {
-    form.querySelectorAll("select[data-diagnosis]").forEach(function (select) {
-      var old = select.value; select.replaceChildren(new Option("Nie określono", ""));
-      if (select.dataset.diagnosis === "yes") select.append(new Option("Cała hospitalizacja", "episode"));
-      wards.forEach(function (ward, index) { select.append(new Option("Pobyt " + (index + 1) + (ward.department.value ? " (" + ward.department.value + ")" : ""), ward.id)); });
-      select.value = old; if (select.selectedIndex < 0) select.value = "";
+  // Why: with one ward the stay is the whole hospitalization, so its dates and every attribution follow from it.
+  function wardOptions() {
+    [principal].concat(secondary, procedures).forEach(function (item) {
+      if (!item || !item.where) return;
+      var select = item.where.select, old = select.value;
+      select.replaceChildren(new Option("Nie określono", ""));
+      if (item.diagnosis) select.append(new Option("Cała hospitalizacja", "episode"));
+      wards.forEach(function (ward, index) { select.append(new Option("Oddział " + (index + 1) + (ward.search.state.label ? " (" + ward.search.state.label + ")" : ward.search.input.value ? " (" + ward.search.input.value.trim() + ")" : ""), ward.id)); });
+      select.value = old; if (select.selectedIndex < 0) select.value = item.diagnosis ? "episode" : "";
     });
   }
   function addWard() {
-    if (wards.length >= 100) return;
-    var row = el("div", undefined, "fact-row"), head = el("div", undefined, "fact-head"), title = el("h3", "Pobyt " + (wards.length + 1));
-    head.append(title); row.append(head);
-    var search = combobox(row, "Specjalność oddziału", Object.assign(specialtySearch(), { after: refreshAttributions }));
-    var grid = el("div", undefined, "field-grid fact-details"); row.append(grid);
-    var start = dateField(grid, "Przyjęcie na oddział", true), end = dateField(grid, "Wypis z oddziału", true);
-    var ward = { id: "ward" + (++nextId), row: row, title: title, department: search.input, search: search, start: start, end: end };
-    button(head, "Usuń", "link-button", function () {
+    if (wards.length >= 100) return null;
+    var row = el("div", undefined, "fact-row ward-row"), top = el("div", undefined, "fact-head"), title = el("h3");
+    top.append(title); row.append(top);
+    var search = combobox(row, "Oddział", Object.assign(wardSearch(), { after: wardOptions }));
+    var dates = el("div", undefined, "field-grid fact-details"); row.append(dates);
+    var start = dateField(dates, "Przyjęcie na oddział"), end = dateField(dates, "Wypis z oddziału");
+    var note = el("p", undefined, "field-hint ward-age-note"); note.id = search.input.id + "-note"; note.setAttribute("aria-live", "polite"); search.hint.after(note);
+    search.input.setAttribute("aria-describedby", search.input.getAttribute("aria-describedby") + " " + note.id);
+    var ward = { id: "ward" + (++nextId), row: row, title: title, search: search, start: start, end: end, dates: dates, note: note };
+    ward.remove = button(top, "Usuń", "link-button", function () {
       if (wards.length === 1) return;
-      search.close(); wards.splice(wards.indexOf(ward), 1); row.remove(); wards.forEach(function (w, i) { w.title.textContent = "Pobyt " + (i + 1); }); refreshAttributions(); invalidate();
+      search.close(); wards.splice(wards.indexOf(ward), 1); row.remove(); wardOptions(); refresh(0);
     });
-    search.input.addEventListener("input", refreshAttributions);
-    wards.push(ward); byId("wards").append(row); refreshAttributions();
+    search.input.addEventListener("input", wardOptions);
+    wards.push(ward); byId("wards").append(row);
+    return ward;
+  }
+  function addCode(kind) {
+    var diagnosis = kind !== "procedure", array = kind === "secondary" ? secondary : procedures;
+    if ((kind === "secondary" && array.length >= 100) || (kind === "procedure" && array.length >= 1000)) return null;
+    var row = el("div", undefined, "fact-row code-row"), top = el("div", undefined, "fact-head");
+    row.append(top);
+    var label = kind === "principal" ? "Rozpoznanie zasadnicze (ICD-10)" : diagnosis ? "Rozpoznanie współistniejące (ICD-10)" : "Procedura (ICD-9)";
+    var search = combobox(row, label, icdSearch(diagnosis ? "icd10-pl" : "icd9-pl", diagnosis ? "np. przepuklina albo K40.9" : "np. operacja przepukliny albo 53.03"));
+    var item = { row: row, search: search, diagnosis: diagnosis, date: null, where: null };
+    var details = el("div", undefined, "field-grid fact-details"); row.append(details);
+    if (!diagnosis) item.date = dateField(details, "Data wykonania", true);
+    var where = field(details, diagnosis ? "Poziom zgłoszenia" : "Oddział wykonania", { tip: diagnosis ? "Cała hospitalizacja: rozpoznanie zgłoszone na poziomie hospitalizacji. Oddział: rozpoznanie przypisane do pobytu na oddziale. Nie określono, gdy dokumentacja tego nie podaje." : "Oddział, na którym wykonano procedurę. Nie określono, gdy dokumentacja tego nie podaje." });
+    var select = el("select"); select.id = where.id; where.control.append(select); item.where = { wrap: where.wrap, select: select };
+    if (!details.children.length) details.remove();
+    if (kind === "principal") principal = item;
+    else {
+      array.push(item);
+      item.remove = button(top, "Usuń", "link-button", function () { search.close(); array.splice(array.indexOf(item), 1); row.remove(); renumber(array, kind); refresh(0); (kind === "procedure" ? procedures[procedures.length - 1].search.input : byId("add-secondary")).focus(); });
+      renumber(array, kind);
+    }
+    byId(kind === "procedure" ? "procedures" : kind).append(row); wardOptions();
+    if (diagnosis) select.value = "episode";
+    return item;
+  }
+  function renumber(array, kind) {
+    array.forEach(function (item, i) { item.search.label.textContent = kind === "procedure" ? (array.length > 1 ? "Procedura " + (i + 1) + " (ICD-9)" : "Procedura (ICD-9)") : "Rozpoznanie współistniejące " + (i + 1) + " (ICD-10)"; });
   }
   /* Products keep every occurrence; a missing date stays unknown, never assumed. */
   function addProduct() {
     if (products.length >= 1000) return null;
-    var row = el("div", undefined, "fact-row"), head = el("div", undefined, "fact-head"), title = el("h3");
-    head.append(title); row.append(head);
+    var row = el("div", undefined, "fact-row"), top = el("div", undefined, "fact-head"), title = el("h3");
+    top.append(title); row.append(top);
     var grid = el("div", undefined, "field-grid field-grid-3 fact-details"); row.append(grid);
     var f = field(grid, "Kod produktu", { tip: "Kod produktu rozliczeniowego z raportu, np. 5.52.01.0001363. Rodzaj produktu ustalamy według katalogów aktu obowiązującego w dniu świadczenia." });
     var input = el("input"); input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 15; input.placeholder = "5.00.00.0000000"; input.autocomplete = "off"; input.spellcheck = false; f.control.append(input);
-    var item = { row: row, title: title, code: input, start: dateField(grid, "Początek", false, true), end: dateField(grid, "Koniec", false, true) };
-    button(head, "Usuń", "link-button", function () { products.splice(products.indexOf(item), 1); row.remove(); renumberProducts(); invalidate(); });
+    var item = { row: row, title: title, code: input, start: dateField(grid, "Początek", true), end: dateField(grid, "Koniec", true) };
+    button(top, "Usuń", "link-button", function () { products.splice(products.indexOf(item), 1); row.remove(); renumberProducts(); refresh(0); byId("add-product").focus(); });
     products.push(item); renumberProducts(); byId("products").append(row);
     return item;
   }
@@ -235,79 +265,177 @@
 
   function combobox(parent, title, settings) {
     var f = field(parent, title, { tip: settings.tip, control: "search-box" }), input = el("input"), list = el("ul", undefined, "suggestions");
-    var hint = el("p", settings.idle, "field-hint"); hint.setAttribute("aria-live", "polite");
-    var id = "list-" + (++nextId), active = -1, options = [], request = null, delay = 0, generation = 0, state = { label: "" };
-    input.type = "text"; input.required = true; input.maxLength = 120; input.spellcheck = false; input.id = f.id; input.placeholder = settings.placeholder || "";
-    input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", id); list.id = id; list.setAttribute("role", "listbox"); list.hidden = true;
-    f.control.append(input, list); f.wrap.append(hint);
+    var hint = el("p", settings.idle, "field-hint"); hint.id = f.id + "-hint"; hint.setAttribute("aria-live", "polite");
+    var id = "list-" + (++nextId), active = -1, options = [], request = null, delay = 0, generation = 0, state = { label: "" }, moved = false;
+    input.type = "text"; input.maxLength = 120; input.spellcheck = false; input.autocomplete = "off"; input.setAttribute("autocorrect", "off"); input.setAttribute("autocapitalize", "none"); input.id = f.id; input.placeholder = settings.placeholder || "";
+    input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", id); input.setAttribute("aria-describedby", hint.id);
+    list.id = id; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", title); list.hidden = true;
+    f.control.append(input, list); f.wrap.insertBefore(hint, f.error);
     function close() { generation++; clearTimeout(delay); if (request) request.abort(); request = null; list.hidden = true; list.replaceChildren(); options = []; active = -1; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
-    function choose(hit) { var picked = settings.pick(hit); input.value = picked.value; state.label = picked.label; hint.textContent = picked.hint || picked.label; close(); if (settings.after) settings.after(); invalidate(); }
-    function show(hits) {
+    function choose(hit) { var picked = settings.pick(hit); input.value = picked.value; state.label = picked.label; hint.textContent = picked.hint || picked.label; close(); touched.add(input); if (settings.after) settings.after(); refresh(0); }
+    function show(hits, note) {
       options = hits; list.replaceChildren();
       hits.forEach(function (hit, index) { var item = el("li", undefined, "suggestion"); item.id = id + "-" + index; item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false"); settings.render(hit).forEach(function (node) { item.append(node); }); item.addEventListener("pointerdown", function (event) { event.preventDefault(); }); item.addEventListener("click", function () { choose(hit); }); list.append(item); });
       list.hidden = !hits.length; input.setAttribute("aria-expanded", String(!!hits.length));
-      if (!state.label) hint.textContent = hits.length ? "Strzałki i Enter wybierają podpowiedź." : settings.empty;
+      fit();
+      if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Strzałki i Enter wybierają podpowiedź." : settings.empty);
+    }
+    // Why: on a phone a list opened low on the screen falls below the fold and the keyboard, so the field rises to the top once; after that the list takes the larger room, below or above.
+    function fit() {
+      list.classList.remove("is-above"); list.style.removeProperty("max-height");
+      if (list.hidden) return;
+      var floor = 0, ceiling = 0;
+      function measure() {
+        var view = window.visualViewport;
+        floor = view ? view.offsetTop + view.height : window.innerHeight; ceiling = view ? view.offsetTop : 0;
+        if (peekBox && peekBox.checkVisibility()) floor = Math.min(floor, peekBox.getBoundingClientRect().top);
+        if (siteHeader) ceiling = Math.max(ceiling, siteHeader.getBoundingClientRect().bottom);
+      }
+      measure();
+      if (list.getBoundingClientRect().bottom > floor && !moved) { moved = true; f.wrap.scrollIntoView({ block: "start", behavior: "instant" }); measure(); }
+      var need = list.offsetHeight, top = list.getBoundingClientRect().top, below = Math.floor(floor - top - LIST_GAP_PX), above = Math.floor(input.getBoundingClientRect().top - ceiling - 2 * LIST_GAP_PX);
+      if (need <= below) return;
+      if (below < LIST_MIN_PX && above > below) { list.classList.add("is-above"); if (need > above) list.style.setProperty("max-height", above + "px"); return; }
+      list.style.setProperty("max-height", Math.max(below, LIST_ROW_PX) + "px");
+    }
+    function set(entry) { state.label = entry ? entry.label : ""; input.value = entry ? entry.value : ""; hint.textContent = entry ? entry.hint || entry.label : settings.idle; }
+    var last = { key: "", hits: [], note: "", failed: false };
+    // Why: the same words can answer differently on another service day or release, so a kept answer is reused only for the same words in the same scope.
+    function keyFor(query) { return query + "\n" + (settings.scope ? settings.scope() : ""); }
+    function run(query, wait) {
+      var version = generation;
+      delay = setTimeout(function () {
+        var key = keyFor(query);
+        request = settings.lookup(query, function (hits, note) { if (generation === version && input.isConnected) { last = { key: key, hits: hits, note: note, failed: false }; show(hits, note); } }, function () { if (generation === version) { last = { key: key, hits: [], note: "", failed: true }; hint.textContent = settings.failed; } });
+      }, wait);
+    }
+    function reopen() {
+      var query = input.value.trim();
+      if (!list.hidden || !window.MinosSuggestable(query)) return;
+      clearTimeout(delay); if (request) request.abort(); request = null;
+      // Why: a held key or repeated focus must not become a request burst, so a known answer is reused, empty ones too, and a retry waits for the settle delay.
+      if (last.key === keyFor(query) && !last.failed) show(last.hits, last.note); else run(query, settings.delay);
     }
     input.addEventListener("input", function () {
       close(); state.label = ""; hint.textContent = settings.idle;
-      var query = input.value.trim(), version = generation;
+      var query = input.value.trim();
       if (!query) return;
       var exact = settings.exact ? settings.exact(query) : null;
       if (exact) { state.label = exact.label; hint.textContent = exact.hint; }
-      delay = setTimeout(function () {
-        request = settings.lookup(query, function (hits) { if (generation === version && input.isConnected) show(hits); }, function () { if (generation === version) hint.textContent = settings.failed; });
-      }, settings.delay);
+      if (window.MinosSuggestable(query)) run(query, settings.delay);
     });
+    // Why: a field left with unresolved text still asks for a suggestion, so coming back to it offers them again.
+    input.addEventListener("focus", function () { if (!state.label) reopen(); });
     input.addEventListener("keydown", function (event) {
-      if (event.key === "Escape") { close(); return; }
-      if (!options.length) return;
+      if (event.key === "Escape") { if (options.length) event.preventDefault(); close(); return; }
+      if (event.key === "ArrowDown" && !options.length && !event.isComposing) { event.preventDefault(); if (!event.repeat) reopen(); return; }
+      if (!options.length || event.isComposing) return;
       if (event.key === "Enter" && active >= 0) { event.preventDefault(); choose(options[active]); }
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); active = (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length; Array.from(list.children).forEach(function (node, i) { node.setAttribute("aria-selected", String(i === active)); }); input.setAttribute("aria-activedescendant", list.children[active].id); list.children[active].scrollIntoView({ block: "nearest" }); }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault(); active = (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+        Array.from(list.children).forEach(function (node, i) { node.setAttribute("aria-selected", String(i === active)); });
+        input.setAttribute("aria-activedescendant", list.children[active].id); list.children[active].scrollIntoView({ block: "nearest" });
+      }
     });
     input.addEventListener("blur", close);
-    return { input: input, close: close, state: state, hint: hint };
+    if (window.visualViewport) {
+      input.addEventListener("focus", function () { window.visualViewport.addEventListener("resize", fit); });
+      input.addEventListener("blur", function () { window.visualViewport.removeEventListener("resize", fit); });
+    }
+    return { input: input, close: close, state: state, hint: hint, label: f.label, set: set };
   }
-  function icdSearch(system) {
+  // Why: a category whose subcodes are also offered is not the code a report carries, so the list shows the subcodes in its place.
+  function reportable(hits) {
+    var codes = hits.map(function (hit) { return hit.code || ""; });
+    return hits.filter(function (hit) { return hit.kind !== "range" && hit.code && !codes.some(function (other) { return other !== hit.code && other.indexOf(hit.code) === 0; }); });
+  }
+  function icdSearch(system, placeholder) {
     return {
-      idle: "Wpisz kod lub opis.", empty: "Brak podpowiedzi. Możesz wpisać dokładny kod z dokumentacji.", failed: "Podpowiedzi są chwilowo niedostępne. Możesz wpisać dokładny kod.", delay: 220,
+      scope: function () { var release = releases[system]; return (serviceDate() || "") + "|" + (release ? release.release_id : ""); },
+      placeholder: placeholder, idle: "Wpisz nazwę lub kod.", empty: "Brak podpowiedzi. Możesz wpisać dokładny kod z dokumentacji.", failed: "Podpowiedzi są chwilowo niedostępne. Możesz wpisać dokładny kod.", delay: 220,
       lookup: function (query, done, fail) {
         var release = releases[system], day = serviceDate(), controller = new AbortController();
         if (!release) return null;
-        // A dated case suggests codes from the release in force on its service day.
-        var body = day ? { system: system, service_date: day, query: query, limit: 6 } : { system: system, release_id: release.release_id, query: query, limit: 6 };
-        window.MinosRequest("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", signal: controller.signal,
-          body: JSON.stringify(body) }).then(function (data) { done(data.results || []); }).catch(fail);
+        var body = day ? { system: system, service_date: day, query: query, limit: 10 } : { system: system, release_id: release.release_id, query: query, limit: 10 };
+        window.MinosRequest("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", signal: controller.signal, body: JSON.stringify(body) }, { retry: false }).then(function (data) {
+          var corrections = data.spelling && Array.isArray(data.spelling.corrections) ? data.spelling.corrections.filter(function (c) { return c.source === "spelling" && !c.typed_kept; }) : [];
+          done(reportable(data.results || []).slice(0, 8), corrections.length ? "Pokazuję podpowiedzi dla: " + corrections.map(function (c) { return c.used; }).join(", ") + "." : "");
+        }).catch(fail);
         return controller;
       },
       render: function (hit) { return [chip(hit.code), el("span", hit.label, "suggestion-label")]; },
       pick: function (hit) { return { value: hit.code, label: hit.label }; }
     };
   }
-  var specialties = [], specialtyByCode = {};
-  function fold(text) { return text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ł/g, "l"); }
+  var specialties = [], specialtyByCode = new Map(), everyday = [], everydayBySlug = new Map();
+  function fold(text) { return text.toLowerCase().normalize("NFD").replace(/[\u{300}-\u{36f}]/gu, "").replace(/ł/g, "l"); }
   function specialtyName(entry) { return entry.name + (entry.derived ? ", dla dzieci" : ""); }
-  function specialtySearch() {
+  function everydayOf(codeValue) { return (everyday.filter(function (w) { return w.code === codeValue; })[0] || {}).everyday; }
+  function wardPick(entry) {
+    var official = specialtyByCode.get(entry.code), name = official ? specialtyName(official) : "";
+    if (entry.everyday) return { value: entry.code, label: entry.everyday, hint: entry.everyday + (name ? ": " + name : "") };
+    return { value: entry.code, label: name, hint: name + (official && official.derived ? " (kod wyprowadzony z § 9 ust. 4)" : "") };
+  }
+  // Why: staff name the ward they work on, but the grouper needs its specialty code, so the search offers both.
+  function wardSearch() {
     return {
-      tip: "Kod specjalności komórki organizacyjnej (część VIII kodu resortowego), ten sam co w sprawozdaniu świadczenia. Szukaj nazwą oddziału albo wpisz 4 cyfry. Kod decyduje o wyłączeniu pobytu z grupowania.",
-      placeholder: "np. chirurgiczny albo 4500", idle: "Szukaj nazwą oddziału albo wpisz kod.", empty: "Brak takiej specjalności w załączniku nr 2. Wpisz 4-cyfrowy kod z dokumentacji.", failed: "", delay: 60,
+      tip: "Specjalność komórki organizacyjnej (część VIII kodu resortowego), ta sama co w sprawozdaniu świadczenia. Szukaj nazwą oddziału, np. interna, albo wpisz 4 cyfry. Kod decyduje o wyłączeniu pobytu z grupowania.",
+      placeholder: "np. chirurgia ogólna, interna albo 4500", idle: "Szukaj nazwą oddziału albo wpisz kod.", empty: "Brak takiego oddziału. Wpisz 4-cyfrowy kod specjalności z dokumentacji.", failed: "", delay: 60,
       lookup: function (query, done) {
-        var q = fold(query), digits = /^\d+$/.test(q);
-        var hits = specialties.filter(function (entry) { return digits ? entry.code.indexOf(q) === 0 : entry.folded.indexOf(q) >= 0; });
-        hits.sort(function (a, b) { return a.rank - b.rank || (a.folded.indexOf(q) === 0 ? 0 : 1) - (b.folded.indexOf(q) === 0 ? 0 : 1) || a.position - b.position; });
-        done(hits.slice(0, 8)); return null;
+        var q = fold(query), digits = /^\d+$/.test(q), seen = {}, hits = [];
+        function take(entry, rank) { if (seen[entry.code]) return; seen[entry.code] = true; hits.push({ entry: entry, rank: rank, order: hits.length }); }
+        if (digits) specialties.forEach(function (entry) { if (entry.code.indexOf(q) === 0) take({ code: entry.code, everyday: everydayOf(entry.code) }, entry.rank); });
+        else {
+          everyday.forEach(function (ward) { if (ward.folded.indexOf(q) === 0) take(ward, -2); });
+          everyday.forEach(function (ward) { if (ward.folded.indexOf(q) > 0 || ward.official.indexOf(q) >= 0) take(ward, -1); });
+          specialties.forEach(function (entry) { if (entry.folded.indexOf(q) >= 0) take({ code: entry.code }, entry.rank); });
+        }
+        hits.sort(function (a, b) { return a.rank - b.rank || a.order - b.order; });
+        done(hits.slice(0, 8).map(function (hit) { return hit.entry; })); return null;
       },
       render: function (entry) {
-        var text = el("span", undefined, "suggestion-label");
-        text.append(el("span", entry.name), el("span", entry.derived ? "dla dzieci, § 9 ust. 4" : entry.section, "suggestion-meta"));
+        var official = specialtyByCode.get(entry.code), text = el("span", undefined, "suggestion-label");
+        if (entry.everyday) text.append(el("span", entry.everyday, "suggestion-strong"), el("span", official ? specialtyName(official) : "", "suggestion-meta"));
+        else text.append(el("span", official ? official.name : entry.code), el("span", official && official.derived ? "dla dzieci, § 9 ust. 4" : official ? official.section : "", "suggestion-meta"));
         return [chip(entry.code), text];
       },
-      pick: function (entry) { return { value: entry.code, label: specialtyName(entry), hint: specialtyName(entry) + (entry.derived ? " (kod wyprowadzony z § 9 ust. 4)" : "") }; },
+      pick: wardPick,
       exact: function (query) {
         if (!/^\d{4}$/.test(query)) return null;
-        var entry = specialtyByCode[query];
-        return entry ? { label: specialtyName(entry), hint: specialtyName(entry) } : { label: "", hint: specialties.length ? "Kod spoza załącznika nr 2; zostanie przekazany bez zmian." : "Kod zostanie przekazany bez zmian." };
+        return specialtyByCode.has(query) ? wardPick({ code: query, everyday: everydayOf(query) }) : { label: "", hint: specialties.length ? "Kod spoza załącznika nr 2; zostanie przekazany bez zmian." : "Kod zostanie przekazany bez zmian." };
       }
     };
+  }
+  // Why: the ward chosen on the home search is the likeliest ward of a stay, so it is the default; the grouper only reads it and writes nothing.
+  function rememberedWard() {
+    try {
+      var raw = window.localStorage.getItem(WARD_KEY), now = Date.now();
+      if (!raw || raw.length > 256) return null;
+      var stored = JSON.parse(raw);
+      if (!stored || typeof stored !== "object" || Array.isArray(stored) || Object.keys(stored).sort().join(",") !== "expires_at_ms,version,ward") return null;
+      if (stored.version !== 1 || typeof stored.ward !== "string" || !everydayBySlug.has(stored.ward)) return null;
+      if (!Number.isSafeInteger(stored.expires_at_ms) || stored.expires_at_ms <= now || stored.expires_at_ms > now + WARD_TTL_MS) return null;
+      return everydayBySlug.get(stored.ward);
+    } catch (error) { return null; }
+  }
+  function childrens(entry) { return entry.derived || /dzieci|dziecię|pediatr|noworod|neonatolog/i.test(entry.name); }
+  // Why: the ward remembered from the home search follows a case silently, so a children's ward on an adult, or an adult ward with a children's code on a child, is named beside it.
+  function wardAgeNotes() {
+    var age = /^\d{1,3}$/.test(value("age")) ? Number(value("age")) : null;
+    wards.forEach(function (ward) {
+      var entry = specialtyByCode.get(ward.search.input.value.trim()), text = "";
+      if (entry && age !== null) {
+        var kids = childrens(entry), other = specialtyByCode.get(String(Number(entry.code) + (kids ? -1 : 1)).padStart(4, "0"));
+        if (kids && age >= 18) text = "Pacjent ma 18 lat lub więcej, a to oddział dla dzieci." + (entry.derived && other && !other.derived ? " Dla dorosłych: " + other.code + " (" + other.name + ")." : " Sprawdź oddział.");
+        else if (!kids && age < 18 && other && other.derived) text = "Pacjent ma mniej niż 18 lat, a to oddział dla dorosłych. Dla dzieci: " + other.code + " (" + specialtyName(other) + ").";
+      }
+      if (ward.note.textContent !== text) ward.note.textContent = text;
+    });
+  }
+  function defaultWard() {
+    var first = wards[0], ward = rememberedWard();
+    if (!first || wards.length > 1 || first.search.input.value || !ward) return;
+    var picked = wardPick(ward); first.search.set({ value: picked.value, label: picked.label, hint: picked.hint + " (Twój oddział z wyszukiwarki)" }); wardOptions();
   }
   /* Official names for specialties and discharge modes; older bundles keep the interim choices.
      Annex 4 names of up to 204 characters overflow a select, so the list shows a
@@ -339,44 +467,32 @@
   }
   function loadDictionaries() {
     window.MinosRequest("/api/v1/grouping/dictionaries", { cache: "default", credentials: "omit" }).then(function (data) {
-      specialties = data.specialties.entries.map(function (entry) {
-        return { code: entry.code, name: entry.name, section: entry.section, derived: entry.derived, position: specialties.length, folded: fold(entry.code + " " + entry.name), rank: (entry.section.indexOf("Oddziały szpitalne") === 0 ? 0 : 2) + (entry.derived ? 1 : 0) };
+      specialties = data.specialties.entries.map(function (entry, index) {
+        return { code: entry.code, name: entry.name, section: entry.section, derived: entry.derived, position: index, folded: fold(entry.code + " " + entry.name), rank: (entry.section.indexOf("Oddziały szpitalne") === 0 ? 0 : 2) + (entry.derived ? 1 : 0) };
       });
-      specialties.forEach(function (entry, index) { entry.position = index; specialtyByCode[entry.code] = entry; });
-      dischargeOptions(data.discharge_modes.entries); syncChoices();
-    }).catch(function () { dischargeOptions(null); });
+      specialties.forEach(function (entry) { specialtyByCode.set(entry.code, entry); });
+      everyday = (Array.isArray(data.wards) ? data.wards : []).filter(function (ward) { return specialtyByCode.has(ward.specialty); }).map(function (ward) {
+        return { code: ward.specialty, everyday: ward.name, slug: ward.slug, folded: fold(ward.name), official: specialtyByCode.get(ward.specialty).folded };
+      });
+      everyday.forEach(function (ward) { everydayBySlug.set(ward.slug, ward); });
+      dischargeOptions(data.discharge_modes.entries); defaultWard(); refresh(0);
+    }).catch(function () { dischargeOptions(null); refresh(0); });
   }
-  function addCode(kind) {
-    var diagnosis = kind !== "procedure", array = kind === "secondary" ? secondary : procedures;
-    if ((kind === "secondary" && array.length >= 100) || (kind === "procedure" && array.length >= 1000)) return null;
-    var row = el("div", undefined, "fact-row"), head = el("div", undefined, "fact-head");
-    var label = kind === "principal" ? "Rozpoznanie zasadnicze (ICD-10)" : diagnosis ? "Kod ICD-10 lub opis" : "Kod ICD-9 lub opis";
-    var title = kind === "principal" ? null : el("h3"); if (title) head.append(title);
-    row.append(head);
-    // The search owns a full row so suggestions never squeeze into a narrow column.
-    var search = combobox(row, label, icdSearch(diagnosis ? "icd10-pl" : "icd9-pl"));
-    var grid = el("div", undefined, "field-grid fact-details"); row.append(grid);
-    var where = field(grid, "Poziom zgłoszenia", { tip: diagnosis ? "Cała hospitalizacja: rozpoznanie zgłoszone na poziomie hospitalizacji. Pobyt: rozpoznanie przypisane do oddziału. Nie określono, gdy dokumentacja tego nie podaje." : "Pobyt, na którym wykonano procedurę. Nie określono, gdy dokumentacja tego nie podaje." });
-    var select = el("select"); select.id = where.id; select.dataset.diagnosis = diagnosis ? "yes" : "no"; where.control.append(select);
-    var item = { row: row, search: search, attribution: select, title: title, date: diagnosis ? null : dateField(grid, "Data wykonania", false, true) };
-    if (kind === "principal") principal = item;
-    else { array.push(item); button(head, "Usuń", "link-button", function () { search.close(); array.splice(array.indexOf(item), 1); row.remove(); renumber(array, diagnosis); invalidate(); }); renumber(array, diagnosis); }
-    byId(kind === "procedure" ? "procedures" : kind).append(row); refreshAttributions();
-    return item;
-  }
-  function renumber(array, diagnosis) { array.forEach(function (item, i) { item.title.textContent = (diagnosis ? "Rozpoznanie współistniejące " : "Procedura ") + (i + 1); }); }
+
   function code(item) { return item ? item.search.input.value.trim().toUpperCase() : ""; }
-  function codeFact(item, diagnosis) {
-    var result = { code: code(item) }, where = item.attribution.value;
-    if (where === "episode" && diagnosis) result.hospitalization_level = true;
-    else if (where) result.stay_id = where;
-    if (item.date && iso(item.date.value)) result.performed_on = iso(item.date.value);
-    return result;
+  function filled(item) { return !!item.search.input.value.trim(); }
+  function codeFact(item) {
+    var fact = { code: code(item) }, where = wards.length > 1 ? item.where.select.value : item.diagnosis ? "episode" : wards[0].id;
+    if (where === "episode" && item.diagnosis) fact.hospitalization_level = true;
+    else if (where && where !== "episode") fact.stay_id = where;
+    if (item.date && iso(item.date.value)) fact.performed_on = iso(item.date.value);
+    return fact;
   }
   function payload() {
-    var data = { admitted_on: iso(value("admitted")), discharged_on: iso(value("discharged")), age_completed_years: Number(value("age")), hospitalization_type: radio("hospitalization"),
-      principal_diagnosis: codeFact(principal, true), secondary_diagnoses: secondary.map(function (r) { return codeFact(r, true); }), procedures: procedures.map(function (r) { return codeFact(r, false); }),
-      stays: wards.map(function (w) { return { identifier: w.id, department: w.department.value.trim(), admitted_on: iso(w.start.value), discharged_on: iso(w.end.value) }; }),
+    var admitted = iso(value("admitted")), discharged = iso(value("discharged")), many = wards.length > 1;
+    var data = { admitted_on: admitted, discharged_on: discharged, age_completed_years: Number(value("age")), hospitalization_type: radio("hospitalization"),
+      principal_diagnosis: codeFact(principal), secondary_diagnoses: secondary.filter(filled).map(codeFact), procedures: procedures.filter(filled).map(codeFact),
+      stays: wards.map(function (w) { return { identifier: w.id, department: w.search.input.value.trim(), admitted_on: many ? iso(w.start.value) : admitted, discharged_on: many ? iso(w.end.value) : discharged }; }),
       product_reporting: radio("product-report") === "unknown" ? "unknown" : "complete",
       settlement_products: radio("product-report") === "present" ? products.map(function (item) {
         var fact = { code: item.code.value.trim() };
@@ -388,52 +504,95 @@
     return { schema_version: 1, encounter: data, service_date: serviceDate(), reporting_month: reportingMonth() + "-01", declared_modifiers: declared.slice() };
   }
 
-  function codeLine(item, role) {
-    var line = el("p", undefined, "case-code"), c = code(item);
-    if (!CODE.test(c)) { line.append(el("span", "Nie wybrano kodu", "is-empty")); return line; }
-    line.append(chip(c)); if (item.search.state.label) line.append(el("span", item.search.state.label)); if (role) line.append(el("span", role, "case-role"));
-    return line;
+  function needsText(found) {
+    var names = found.filter(function (item) { return item.empty || !touched.has(item.input) || !item.message; }).map(function (item) { return item.name; });
+    if (!names.length) return "Wynik nieaktualny: popraw pola oznaczone błędem.";
+    return "Wynik nieaktualny: uzupełnij " + names[0] + (names.length > 1 ? " i " + (names.length - 1) + " " + plural(names.length - 1, "inne pole", "inne pola", "innych pól") : "") + ".";
   }
-  function renderSummary() {
-    var admitted = iso(value("admitted")), discharged = iso(value("discharged")), sections = [];
-    var hosp = [];
-    if (admitted || discharged) hosp.push(el("p", (pl(admitted) || "?") + " - " + (pl(discharged) || "?"), "case-strong"));
-    var facts = [/^\d{1,3}$/.test(value("age")) ? value("age") + " " + plural(Number(value("age")), "rok", "lata", "lat") : "", MODES[radio("hospitalization")], dischargeMode() ? "tryb wypisu " + dischargeMode() : ""].filter(Boolean);
-    if (admitted || value("age")) hosp.push(el("p", facts.join(", ")));
-    if (serviceDate() || reportingMonth()) hosp.push(el("p", [serviceDate() ? "świadczenie " + pl(serviceDate()) : "", reportingMonth() ? "sprawozdanie " + plMonth(reportingMonth()) : ""].filter(Boolean).join(", "), "case-muted"));
-    sections.push(hosp);
-    sections.push(wards.filter(function (w) { return /^[0-9]{4}$/.test(w.department.value.trim()); }).map(function (w) {
-      var line = el("p", undefined, "case-code"); line.append(chip(w.department.value.trim()));
-      if (w.search.state.label) line.append(el("span", w.search.state.label));
-      line.append(el("span", iso(w.start.value) && iso(w.end.value) ? pl(iso(w.start.value)) + " - " + pl(iso(w.end.value)) : "daty do uzupełnienia", "case-role"));
-      return line;
-    }));
-    var dx = []; if (principal && (code(principal) || reached > 2)) dx.push(codeLine(principal, "zasadnicze"));
-    secondary.forEach(function (item) { dx.push(codeLine(item)); });
-    sections.push(dx);
-    var px = procedures.map(function (item) { var line = codeLine(item); if (item.date && iso(item.date.value)) line.append(el("span", pl(iso(item.date.value)), "case-role")); return line; });
-    if (!px.length && reached > 3) px.push(el("p", "Bez procedur", "case-muted"));
-    if (reached > 3) px.push(el("p", REPORTS[radio("product-report")], "case-muted"));
-    if (radio("product-report") === "present") products.forEach(function (item) {
-      var line = el("p", undefined, "case-code"), c = item.code.value.trim(), start = iso(item.start.value), end = iso(item.end.value);
-      if (!PRODUCT.test(c)) { line.append(el("span", "Nie podano kodu produktu", "is-empty")); px.push(line); return; }
-      line.append(chip(c), el("span", start || end ? (pl(start) || "?") + " - " + (pl(end) || "?") : "bez dat", "case-role")); px.push(line);
-    });
-    sections.push(px);
-    sections.push(declared.length ? [el("p", "Potwierdzone modyfikatory: " + declared.join(", "), "case-muted")] : []);
-    summary.replaceChildren();
-    // Progress belongs to the stepper; the card lists only what was entered.
-    sections.forEach(function (content, index) {
-      if (!content.length) return;
-      var li = el("li", undefined, "case-section"), head = el("div", undefined, "case-head");
-      head.append(el("h3", NAMES[index]));
-      if (index <= reached && index !== current) { var change = button(head, "Zmień", "link-button", function () { showStep(index, true); }); change.setAttribute("aria-label", "Zmień: " + NAMES[index]); }
-      var body = el("div", undefined, "case-body");
-      content.forEach(function (node) { body.append(node); });
-      li.append(head, body);
-      summary.append(li);
-    });
-    if (!summary.childNodes.length) summary.append(el("li", "Tu pojawią się wpisane dane.", "case-section is-empty"));
+  function setStale(on) { result.classList.toggle("is-stale", on); peekBox.classList.toggle("is-stale", on); head.setAttribute("aria-busy", String(on)); answer.setAttribute("aria-busy", String(on)); }
+  function say(text) { if (status.textContent !== text) status.textContent = text; }
+  function peek(text) { if (peekText.textContent !== text) peekText.textContent = text; }
+  // Why: the bar is a jump within the page, so it moves focus to the result without a history entry or a fragment in the address.
+  peekBox.addEventListener("click", function (event) {
+    event.preventDefault();
+    result.scrollIntoView({ block: "start" });
+    result.focus({ preventScroll: true });
+  });
+  function paintNeeds(found) {
+    painted = "needs"; shownKey = null; setStale(false); answer.replaceChildren();
+    var box = el("div", undefined, "result-needs"), wrong = found.filter(function (item) { return item.message && touched.has(item.input); });
+    var missing = found.filter(function (item) { return wrong.indexOf(item) < 0; });
+    if (missing.length) {
+      box.append(el("p", "Do wyniku potrzeba:", "needs-title"));
+      var list = el("ul", undefined, "needs-list");
+      missing.forEach(function (item) { var entry = el("li"); button(entry, item.name, "needs-item", function () { reveal(item.input); }); list.append(entry); });
+      box.append(list);
+    }
+    if (wrong.length) {
+      box.append(el("p", "Popraw:", "needs-title"));
+      var errors = el("ul", undefined, "needs-errors");
+      wrong.forEach(function (item) { var entry = el("li"); button(entry, item.name + ": " + item.message, "link-button", function () { reveal(item.input); }); errors.append(entry); });
+      box.append(errors);
+    }
+    head.replaceChildren(box); status.textContent = "";
+    peek(missing.length ? "Brakuje " + missing.length + " " + plural(missing.length, "pola", "pól", "pól") : "Popraw błędy w polach");
+  }
+  function reveal(input) { var more = byId("more-facts"); if (more.contains(input)) more.open = true; input.focus(); }
+  function refresh(delay) {
+    syncChoices(); wardAgeNotes();
+    var found = problems();
+    showErrors(found);
+    clearTimeout(timer); timer = 0;
+    if (found.length) {
+      sequence++; wantedKey = null;
+      if (painted === "result" || painted === "none") { setStale(true); say(needsText(found)); }
+      else paintNeeds(found);
+      return;
+    }
+    if (radio("product-report") === "unknown") { sequence++; wantedKey = null; paintReport(); return; }
+    var key = JSON.stringify(payload());
+    if (key === shownKey && delay !== "again") { sequence++; wantedKey = null; setStale(false); say(finalStatus); return; }
+    if (key !== wantedKey) { sequence++; wantedKey = key; }
+    if (painted === "result" || painted === "none") { setStale(true); say("Przeliczam wynik po zmianie..."); }
+    dueAt = performance.now() + (delay === "again" ? 0 : delay);
+    timer = setTimeout(send, Math.max(0, dueAt - performance.now()));
+  }
+  function send() {
+    timer = 0;
+    if (!wantedKey || inflight) return;
+    var wait = Math.max(dueAt, lastStart + SPACING_MS) - performance.now();
+    if (wait > 0) { timer = setTimeout(send, wait); return; }
+    var key = wantedKey, version = sequence;
+    inflight = true; lastStart = performance.now();
+    if (painted !== "result" && painted !== "none") { painted = "pending"; setStale(false); answer.replaceChildren(); head.replaceChildren(el("p", "Sprawdzam warunki grup...", "result-pending")); peek("Sprawdzam..."); }
+    say(painted === "pending" ? "" : "Przeliczam wynik po zmianie...");
+    window.MinosRequest("/api/v1/group", { method: "POST", headers: { "Content-Type": "application/json" }, body: key, cache: "no-store", credentials: "omit" }, { retry: false }).then(function (data) {
+      // Why: an answer that arrives for facts no longer on screen would show a result for another case.
+      if (version !== sequence) return;
+      if (data.schema !== "minos.grouping.v1") throw new Error("schema");
+      wantedKey = null; shownKey = key; render(data);
+    }).catch(function (error) {
+      if (version !== sequence) return;
+      wantedKey = null; shownKey = null; painted = "error"; setStale(false); answer.replaceChildren();
+      var message = error.code === "invalid_request" ? "Serwer nie przyjął danych przypadku. Sprawdź daty, oddziały i kody." : error.code === "busy" ? "Gruper jest chwilowo zajęty. Spróbuj ponownie za kilka sekund." : "Nie udało się ocenić przypadku w limicie czasu. To nie oznacza braku grupy.";
+      var box = el("div", undefined, "result-error");
+      button(box, "Spróbuj ponownie", "button", function () { head.focus(); refresh("again"); });
+      head.replaceChildren(box); say(message); peek(error.code === "busy" ? "Gruper zajęty" : "Brak wyniku");
+    }).finally(function () { inflight = false; if (wantedKey) send(); });
+  }
+  function paintReport() {
+    painted = "report"; shownKey = null; setStale(false); answer.replaceChildren();
+    var box = el("div", undefined, "result-error");
+    box.append(el("p", "Raport produktów jest niepełny, więc kwalifikacja nie została oceniona: brakujący produkt mógłby wyłączyć procedury. Podaj wszystkie produkty z raportu albo wybierz raport bez produktów.", "group-notice"));
+    var ways = el("div", undefined, "result-actions");
+    button(ways, "Raport bez produktów", "button", function () { chooseReport("empty"); });
+    button(ways, "Podaj produkty", "button button-quiet", function () { byId("more-facts").open = true; chooseReport("present"); });
+    box.append(ways); head.replaceChildren(box); status.textContent = "Brak oceny dla niepełnego raportu produktów."; peek("Raport niepełny");
+  }
+  function chooseReport(choice) {
+    var input = form.querySelector("input[name=product-report][value=" + choice + "]");
+    input.checked = true; input.dispatchEvent(new Event("change", { bubbles: true }));
+    if (choice === "present" && products.length) products[0].code.focus();
   }
 
   function lists(event) {
@@ -508,13 +667,13 @@
     var box = el("fieldset", undefined, "modifier-box");
     box.append(el("legend", "Modyfikatory dla tej grupy"), el("p", "Zaznacz tylko, jeśli dokumentacja i umowa potwierdzają wszystkie warunki. Zaznaczenie przelicza wynik.", "group-help"));
     list.forEach(function (m) {
-      var label = el("label", undefined, "modifier"), input = el("input"); input.type = "checkbox"; input.checked = m.outcome === "applied";
+      var label = el("label", undefined, "modifier"), input = el("input"); input.type = "checkbox"; input.checked = m.outcome === "applied"; input.dataset.symbol = m.symbol;
       // A confirmation re-evaluates on its own; the form-level edit handler must not cancel it.
       input.addEventListener("input", function (event) { event.stopPropagation(); });
       input.addEventListener("change", function (event) {
         event.stopPropagation();
         declared = declared.filter(function (s) { return s !== m.symbol; }); if (input.checked) declared.push(m.symbol);
-        declared.sort(); renderSummary(); evaluateCase(true);
+        declared.sort(); focusSymbol = m.symbol; refresh(0);
       });
       var text = el("span"); text.append(el("span", "Potwierdzam warunki: " + modifierName(m), "modifier-name"), el("span", m.outcome === "applied" ? "zastosowano" : "wartość +" + points(m.would_add_hundredths), "group-help"));
       label.append(input, text); box.append(label);
@@ -529,29 +688,30 @@
     return reasons.length ? reasons[0][1] : "Część warunków nie ma obsługiwanej interpretacji.";
   }
 
-  function render(data, quiet) {
-    answer.replaceChildren();
+  var finalStatus = "";
+  function render(data) {
+    setStale(false); answer.replaceChildren();
     if (data.status !== "evaluated") {
-      var why = data.status === "product_catalog_unavailable" ? "Zestaw reguł nie zawiera katalogów produktów aktu obowiązującego w dniu świadczenia, więc nie można ustalić, które procedury wyłączają podane produkty. Kwalifikacja nie została oceniona." : "Raport produktów jest niepełny, więc kwalifikacja nie została oceniona: brakujący produkt mógłby wyłączyć procedury. Podaj wszystkie produkty z raportu albo potwierdź raport bez produktów.";
-      answer.append(el("p", why, "group-notice")); status.className = "visually-hidden"; status.textContent = "Brak oceny dla tego raportu produktów.";
-      if (data.status === "unsupported_product_report") {
-        // The notice names the two ways out, so it offers them instead of a dead end.
-        var ways = el("div", undefined, "result-actions");
-        button(ways, "Potwierdź raport bez produktów", "button", function () { chooseReport("empty"); byId("step-" + RESULT + "-title").focus({ preventScroll: true }); evaluateCase(); });
-        button(ways, "Podaj produkty", "button button-quiet", function () { showStep(RESULT - 1, true); chooseReport("present"); });
-        answer.append(ways);
-      }
+      painted = "report";
+      head.replaceChildren(el("p", "Zestaw reguł nie zawiera katalogów produktów aktu obowiązującego w dniu świadczenia, więc nie można ustalić, które procedury wyłączają podane produkty. Kwalifikacja nie została oceniona.", "group-notice"));
+      finalStatus = status.textContent = "Brak oceny dla tego raportu produktów."; peek("Brak oceny");
       return;
     }
     var order = data.ranking.map(function (r) { return r.catalog + "/" + r.group; });
     var groups = data.groups.slice(), valid = order.map(function (key) { return groups.filter(function (g) { return g.catalog + "/" + g.group === key; })[0]; }).filter(Boolean);
-    var n = valid.length;
-    var verdict = el("div", undefined, "verdict");
-    verdict.append(el("h3", n ? "Obsługiwane warunki " + plural(n, "spełnia", "spełniają", "spełnia") + " " + n + " " + plural(n, "grupa", "grupy", "grup") : "Żadna grupa nie spełnia obsługiwanych warunków", "verdict-title"));
-    verdict.append(el("p", n ? "Wybór grupy należy do świadczeniodawcy. Kolejność według " + (data.tariff_status === "bound" ? "punktów z potwierdzonymi modyfikatorami." : "punktów bazowych; brak powiązania taryfy dla tej daty.") : "Sprawdź pozostałych kandydatów i nierozstrzygnięte warunki poniżej. Brak grupy w tej ocenie nie dowodzi braku możliwej grupy.", "group-help"));
-    status.className = "visually-hidden";
-    status.textContent = n ? "Gotowe: " + n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " obsługiwane warunki." : "Gotowe: żadna grupa nie spełnia obsługiwanych warunków.";
-    answer.append(verdict);
+    var n = valid.length, top = valid[0];
+    painted = n ? "result" : "none";
+    var lead = el("div", undefined, "result-lead" + (n ? "" : " is-empty"));
+    if (top) {
+      var shown = top.final_points ? top.final_points.total_hundredths : top.base_points.total_hundredths;
+      var worth = el("p", undefined, "lead-points"); worth.append(el("strong", points(shown)), el("span", basis(top), "lead-basis"));
+      var name = el("p", undefined, "lead-group"); name.append(el("span", top.group, "group-code"), el("span", top.title, "lead-title"));
+      lead.append(worth, name, el("p", n > 1 ? "Najwyższa wartość z " + n + " spełniających grup; wybór należy do świadczeniodawcy." : "Jedyna grupa, której obsługiwane warunki są spełnione.", "lead-note"));
+    } else lead.append(el("p", "Żadna grupa nie spełnia obsługiwanych warunków", "lead-none"), el("p", "Brak grupy w tej ocenie nie dowodzi braku możliwej grupy. Sprawdź kandydatów poniżej.", "lead-note"));
+    head.replaceChildren(lead);
+    peek(top ? top.group + " · " + points(top.final_points ? top.final_points.total_hundredths : top.base_points.total_hundredths) : "Brak grupy");
+    finalStatus = status.textContent = n ? "Gotowe: " + n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " obsługiwane warunki." : "Gotowe: żadna grupa nie spełnia obsługiwanych warunków.";
+    if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? "punktów z potwierdzonymi modyfikatorami." : "punktów bazowych; brak powiązania taryfy dla tej daty."), "group-help"));
     if (data.preparation.products.length) {
       var reported = el("section", undefined, "product-effects"), plist = el("ul");
       reported.append(el("h3", "Produkty w raporcie"));
@@ -563,7 +723,6 @@
         plist.append(item);
       });
       reported.append(plist);
-      // Trace ordinals follow the canonical procedure order of the preparation.
       [["product_w_interval", "Pominięte procedury: "], ["product_interval_possible", "Procedury nierozstrzygnięte przez produkty: "]].forEach(function (pair) {
         var codes = data.preparation.trace.filter(function (d) { return d.phase === "procedure_product" && d.reason === pair[0]; }).map(function (d) { return (data.preparation.procedures[d.ordinal - 1] || {}).code; }).filter(Boolean);
         if (codes.length) reported.append(el("p", pair[1] + codes.join(", "), "group-help"));
@@ -572,13 +731,20 @@
       answer.append(reported);
     }
     valid.forEach(function (group, index) {
-      var card = el("article", undefined, "verdict-group group-valid" + (index === 0 ? " is-top" : "") + (quiet ? " is-quiet" : "")); card.dataset.group = group.group;
-      var head = el("div", undefined, "verdict-head"), name = el("div", undefined, "verdict-name"), worth = el("div", undefined, "verdict-points");
-      name.append(el("span", group.group, "group-code"), el("span", group.title, "group-title"), el("span", "Katalog " + group.catalog + (group.product_code ? ", produkt " + group.product_code : ""), "group-help"));
-      var shown = group.final_points ? group.final_points.total_hundredths : group.base_points.total_hundredths;
-      worth.append(el("strong", points(shown)), el("span", group.final_points ? (declared.length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe", "group-help"));
-      if (group.final_points && group.final_points.total_hundredths !== group.base_points.total_hundredths) worth.append(el("span", "bazowe " + points(group.base_points.total_hundredths), "group-help"));
-      head.append(name, worth); card.append(head);
+      var card = el("article", undefined, "verdict-group group-valid" + (index === 0 ? " is-top" : "")); card.dataset.group = group.group;
+      var top2 = el("div", undefined, "verdict-head"), name2 = el("div", undefined, "verdict-name"), worth2 = el("div", undefined, "verdict-points");
+      var catalog = el("span", "Katalog " + group.catalog + (group.product_code ? ", produkt " + group.product_code : ""), "group-help");
+      var based = group.final_points && group.final_points.total_hundredths !== group.base_points.total_hundredths ? el("span", "bazowe " + points(group.base_points.total_hundredths), "group-help") : null;
+      // Why: the lead already names the only qualifying group and its points, so its card keeps just what the lead lacks.
+      if (n === 1) { card.classList.add("is-sole"); name2.append(catalog); if (based) name2.append(based); top2.append(name2); }
+      else {
+        name2.append(el("span", group.group, "group-code"), el("span", group.title, "group-title"), catalog);
+        var value2 = group.final_points ? group.final_points.total_hundredths : group.base_points.total_hundredths;
+        worth2.append(el("strong", points(value2)), el("span", basis(group), "group-help"));
+        if (based) worth2.append(based);
+        top2.append(name2, worth2);
+      }
+      card.append(top2);
       if (index === 0 && n > 1) card.append(el("p", "Najwyższa wartość wśród spełniających grup", "badge"));
       if (group.final_points) group.final_points.notes.forEach(function (note) { card.append(el("p", note, "group-help")); });
       modifierBox(card, group);
@@ -603,13 +769,13 @@
       [["invalid", "Nie spełniają warunków"], ["undetermined", "Nierozstrzygnięte"]].forEach(function (pair) {
         var part = rest.filter(function (g) { return g.status === pair[0]; }); if (!part.length) return;
         others.append(el("h4", pair[1] + " (" + part.length + ")"));
-        var list = el("ul", undefined, "candidate-list");
+        var plist2 = el("ul", undefined, "candidate-list");
         part.forEach(function (group) {
           var item = el("li", undefined, "candidate group-" + group.status); item.dataset.group = group.group;
           var line = el("p"); line.append(chip(group.group), el("span", " " + group.title));
-          item.append(line, el("p", firstReason(group), "group-help")); explain(item, group, false); list.append(item);
+          item.append(line, el("p", firstReason(group), "group-help")); explain(item, group, false); plist2.append(item);
         });
-        others.append(list);
+        others.append(plist2);
       });
       answer.append(others);
     }
@@ -626,81 +792,58 @@
     var identity = el("details"); identity.append(el("summary", "Tożsamość zestawu reguł"), el("pre", JSON.stringify({ dataset_id: data.dataset_id, database_sha256: data.database_sha256, sources: data.sources }, null, 2))); tech.append(identity);
     var raw = el("details"); raw.append(el("summary", "Pełny wynik JSON v1"), el("pre", JSON.stringify(data, null, 2))); tech.append(raw);
     answer.append(tech);
-    var again = el("div", undefined, "result-actions"); button(again, "Nowy przypadek", "button button-quiet", function () { clearCase(); }); answer.append(again);
-  }
-
-  function chooseReport(value) {
-    var input = form.querySelector("input[name=product-report][value=" + value + "]");
-    input.checked = true; input.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-
-  async function evaluateCase(quiet) {
-    var invalid = firstInvalid();
-    if (invalid) { showStep(invalid.step, true); showProblems(invalid.found); return; }
-    if (radio("product-report") === "unknown") { render({ status: "unsupported_product_report" }); return; }
-    var version = ++sequence; if (controller) controller.abort();
-    controller = new AbortController(); status.className = ""; status.textContent = "Sprawdzamy warunki grup...";
-    try {
-      var data = await window.MinosRequest("/api/v1/group", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()), cache: "no-store", credentials: "omit", signal: controller.signal });
-      if (version !== sequence || current !== RESULT) return;
-      if (data.schema !== "minos.grouping.v1") throw new Error("schema");
-      render(data, quiet);
-    } catch (error) {
-      if (version !== sequence || current !== RESULT) return;
-      answer.replaceChildren(); status.className = "visually-hidden";
-      var message = error.code === "invalid_request" ? "Serwer nie przyjął danych przypadku. Sprawdź daty, pobyty i kody." : error.code === "busy" ? "Gruper jest chwilowo zajęty. Spróbuj ponownie za kilka sekund." : "Nie udało się ocenić przypadku w limicie czasu. To nie oznacza braku grupy.";
-      answer.append(el("p", message, "group-notice"));
-      var retry = el("div", undefined, "result-actions"); button(retry, "Spróbuj ponownie", "button", function () { evaluateCase(); }); answer.append(retry);
-      status.textContent = message;
-    }
+    if (focusSymbol) { var box = answer.querySelector("input[data-symbol='" + focusSymbol + "']"); focusSymbol = ""; if (box) box.focus({ preventScroll: true }); }
   }
 
   function clearCase() {
-    sequence++; if (controller) controller.abort(); answer.replaceChildren(); status.textContent = "";
-    [principal].concat(secondary, procedures).filter(Boolean).forEach(function (r) { r.search.close(); });
-    form.reset(); wards = []; secondary = []; procedures = []; products = []; principal = null; declared = []; reached = 0;
+    sequence++; wantedKey = null; clearTimeout(timer); timer = 0;
+    [principal].concat(secondary, procedures, wards).filter(Boolean).forEach(function (r) { r.search.close(); });
+    form.reset(); touched = new WeakSet(); wards = []; secondary = []; procedures = []; products = []; principal = null; declared = [];
     ["wards", "principal", "secondary", "procedures", "products"].forEach(function (id) { byId(id).replaceChildren(); });
     hideTip(true); calendar.close(false);
-    addWard(); addCode("principal"); syncChoices(); showStep(0, false);
+    addWard(); addCode("principal"); addCode("procedure"); defaultWard();
+    syncChoices(); paintNeeds(problems());
   }
 
   form.addEventListener("input", function (event) {
     var target = event.target;
-    clearMark(target);
+    if (target.dataset && target.dataset.symbol) return;
+    if (target.type !== "radio") touched.delete(target);
     if (target.classList && !(event.inputType || "").startsWith("delete")) { if (target.classList.contains("date-pl")) mask(target, [2, 2, 4]); else if (target.classList.contains("month-pl")) mask(target, [2, 4]); else if (target.id === "age" || target.id === "discharge-mode") target.value = target.value.replace(/\D/g, ""); }
-    invalidate();
+    refresh(SETTLE_MS);
   });
-  form.addEventListener("change", function (event) { clearMark(event.target); invalidate(); });
-  form.addEventListener("submit", function (event) {
-    event.preventDefault();
-    if (current >= RESULT) return;
-    if (!showProblems(problems(current))) return;
-    showStep(current + 1, true);
+  form.addEventListener("change", function (event) {
+    if (event.target.dataset && event.target.dataset.symbol) return;
+    if (event.target.value) touched.add(event.target);
+    refresh(event.target.matches("select, input[type=radio]") ? 0 : SETTLE_MS);
   });
-  back.addEventListener("click", function () { if (current > 0) showStep(current - 1, true); });
-  document.querySelectorAll("[data-goto]").forEach(function (item) { item.addEventListener("click", function () { var target = Number(item.dataset.goto); if (target <= reached) showStep(target, true); }); });
-  byId("add-ward").addEventListener("click", function () { addWard(); invalidate(); wards[wards.length - 1].department.focus(); });
-  byId("add-secondary").addEventListener("click", function () { var item = addCode("secondary"); invalidate(); if (item) item.search.input.focus(); });
-  byId("add-procedure").addEventListener("click", function () { var item = addCode("procedure"); invalidate(); if (item) item.search.input.focus(); });
-  byId("add-product").addEventListener("click", function () { var item = addProduct(); invalidate(); if (item) item.code.focus(); });
-  form.querySelectorAll("input[name=product-report]").forEach(function (input) { input.addEventListener("change", function () { if (input.value === "present" && !products.length) { addProduct(); syncChoices(); products[0].code.focus(); } }); });
-  byId("clear-case").addEventListener("click", clearCase);
+  form.addEventListener("focusout", function (event) {
+    var target = event.target;
+    if (!target.matches || !target.matches("input:not([type=radio]), select") || touched.has(target) || !target.value.trim()) return;
+    touched.add(target); refresh(SETTLE_MS);
+  });
+  form.addEventListener("minos:picked", function (event) { touched.add(event.target); refresh(0); });
+  form.addEventListener("submit", function (event) { event.preventDefault(); });
+  byId("add-ward").addEventListener("click", function () {
+    var first = wards[0];
+    if (wards.length === 1 && !first.start.value && !first.end.value) { first.start.value = value("admitted"); first.end.value = value("discharged"); }
+    var ward = addWard(); wardOptions(); refresh(0); if (ward) ward.search.input.focus();
+  });
+  byId("add-secondary").addEventListener("click", function () { var item = addCode("secondary"); refresh(0); if (item) item.search.input.focus(); });
+  byId("add-procedure").addEventListener("click", function () { var item = addCode("procedure"); refresh(0); if (item) item.search.input.focus(); });
+  byId("add-product").addEventListener("click", function () { var item = addProduct(); refresh(0); if (item) item.code.focus(); });
+  form.querySelectorAll("input[name=product-report]").forEach(function (input) { input.addEventListener("change", function () { if (input.value === "present" && !products.length) addProduct(); }); });
+  byId("clear-case").addEventListener("click", function () { clearCase(); principal.search.input.focus(); });
   window.addEventListener("pagehide", clearCase);
-  if (window.matchMedia("(max-width: 55rem)").matches) byId("case-card-details").open = false;
   clearCase();
-  // The builder stays hidden without JavaScript, where its controls cannot work.
-  document.querySelector(".wizard").hidden = false;
+  // Why: the builder stays hidden without JavaScript, where its controls cannot work.
+  document.querySelector(".grouper").hidden = false;
   byId("group-availability").textContent = "Sprawdzamy dostępność zestawu reguł...";
   window.MinosRequest("/api/v1/releases", { cache: "no-store", credentials: "omit" }).then(function (data) {
-    // The API lists the release in force today first; like search, take it (#235).
-    data.releases.forEach(function (release) {
-      if (!releases[release.system]) releases[release.system] = release;
-    });
+    data.releases.forEach(function (release) { if (!releases[release.system]) releases[release.system] = release; });
     var available = data.grouping && data.grouping.available;
     fields.disabled = !available;
     if (available) loadDictionaries();
-    // The scope decides whether a result can be trusted, so it is shown above the
-    // form and repeated with the result.
     var scope = "Ocena obejmuje zatwierdzony podzbiór reguł. Warunki spoza niego pozostają nierozstrzygnięte.";
     byId("group-availability").className = available ? "group-callout" : "group-notice";
     byId("group-availability").textContent = available ? scope : "Ten zestaw danych nie zawiera źródeł wymaganych do grupowania.";

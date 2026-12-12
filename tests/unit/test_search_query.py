@@ -23,12 +23,17 @@ def test_polish_lookup_wrapper_preserves_literal_forms_and_qualifiers() -> None:
         "***",
         "a" * 257,
         "x\x1b[31m",
-        "one two three four five six seven eight nine",
+        "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen",
     ],
 )
 def test_bad_queries_do_not_become_unbounded_or_executable_searches(text: str) -> None:
     with pytest.raises(SearchInputError):
         _ = prepare_query(text)
+
+
+def test_a_sixteen_word_price_list_name_is_one_query() -> None:
+    words = tuple(f"slowo{number}" for number in range(16))
+    assert prepare_query(" ".join(words)).tokens == words
 
 
 def test_literal_operator_words_and_polish_letters_are_retained() -> None:

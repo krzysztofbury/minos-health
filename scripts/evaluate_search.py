@@ -31,6 +31,7 @@ from minos.domain.search import (
 from minos.ingest.manifest_types import Identifier, SourceText
 from minos.ingest.search_synonyms import SearchSynonym
 from minos.store.artifact import dataset_identity, read_regular_file
+from minos.store.bundle_cache import BundleCache
 from minos.store.reference import open_reference_bundle
 from minos.store.search import search_reference
 from minos.store.search_synonyms import rewrite_requests
@@ -111,6 +112,7 @@ def evaluate(
     with open_reference_bundle(bundle) as (connection, manifest):
         _validate_codes(connection, gold)
         analyzer = PolishMorphology()
+        cache = BundleCache()
         for case in gold.cases:
             rank: int | None = None
             failure: str | None = None
@@ -128,6 +130,7 @@ def evaluate(
                         service_date=gold.service_date,
                     ),
                     analyzer=analyzer,
+                    cache=cache,
                 )
                 rank = next(
                     (

@@ -1,16 +1,45 @@
-WITH matching(document_id) AS (
-    SELECT token.document_id
+WITH driver(document_id) AS MATERIALIZED (
+    SELECT DISTINCT token.document_id
     FROM json_each(:folded_ranges) AS requested
     CROSS JOIN search_word_folded AS folded
     CROSS JOIN search_token AS token
-    WHERE folded.source_release_id = :release_id AND folded.language = :language
+    WHERE json_extract(requested.value, '$.position') = :driver_position
+      AND folded.source_release_id = :release_id AND folded.language = :language
       AND folded.folded >= json_extract(requested.value, '$.lower')
       AND folded.folded < json_extract(requested.value, '$.upper')
       AND (json_extract(requested.value, '$.prefix') OR folded.folded = json_extract(requested.value, '$.lower'))
       AND token.source_release_id = folded.source_release_id
       AND token.language = folded.language AND token.word = folded.word
-    GROUP BY token.document_id
-    HAVING count(DISTINCT json_extract(requested.value, '$.position')) = :folded_token_count
+), second(document_id) AS MATERIALIZED (
+    SELECT DISTINCT token.document_id
+    FROM json_each(:folded_ranges) AS requested
+    CROSS JOIN search_word_folded AS folded
+    CROSS JOIN search_token AS token
+    WHERE json_extract(requested.value, '$.position') = :second_position
+      AND folded.source_release_id = :release_id AND folded.language = :language
+      AND folded.folded >= json_extract(requested.value, '$.lower')
+      AND folded.folded < json_extract(requested.value, '$.upper')
+      AND (json_extract(requested.value, '$.prefix') OR folded.folded = json_extract(requested.value, '$.lower'))
+      AND token.source_release_id = folded.source_release_id
+      AND token.language = folded.language AND token.word = folded.word
+), matching(document_id) AS (
+    SELECT driver.document_id FROM driver
+    WHERE (:second_position < 0 OR driver.document_id IN second) AND NOT EXISTS (
+        SELECT 1 FROM json_each(:folded_positions) AS wanted
+        WHERE wanted.value <> :driver_position AND NOT EXISTS (
+            SELECT 1 FROM json_each(:folded_ranges) AS requested
+            CROSS JOIN search_word_folded AS folded
+            CROSS JOIN search_token AS token
+            WHERE json_extract(requested.value, '$.position') = wanted.value
+              AND folded.source_release_id = :release_id AND folded.language = :language
+      AND folded.folded >= json_extract(requested.value, '$.lower')
+      AND folded.folded < json_extract(requested.value, '$.upper')
+      AND (json_extract(requested.value, '$.prefix') OR folded.folded = json_extract(requested.value, '$.lower'))
+      AND token.source_release_id = folded.source_release_id
+      AND token.language = folded.language AND token.word = folded.word
+              AND token.document_id = driver.document_id
+        )
+    )
 ), candidates(ordinal, document_id, title_rank, prefix_rank) AS (
     SELECT coalesce(owner.concept_ordinal, document.node_ordinal), document.id,
         CASE WHEN document.description_type <> 'context'

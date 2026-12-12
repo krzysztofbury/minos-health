@@ -744,6 +744,378 @@ is not a replacement for, or a claim of parity with, Polish morphological analys
 Its pinned code/license concatenate with the UI into the existing exact-route
 asset, without a CDN or frontend framework. See [catalog-search.md](catalog-search.md).
 
+### Name Search: Partial Words, Reported Corrections And Settled Groups (#403, 2026-12-11)
+
+The owner approved three changes to search on 2026-12-11, for the ICD-10,
+ICD-9, ICD-11 and JGP search alike. Exact code and exact description precedence
+and every earlier stage stay as they were; the changes only add results after
+them. See [name-search.md](name-search.md).
+
+- **Partial match.** A name that matches only some of the query words is
+  returned after the names that match every word, fuller matches first,
+  labelled `partial_tokens`. A word inside a longer source word is found too
+  (`substring`). Qualifiers stay literal: a word typed after `bez`/`nie` counts
+  only in a name with that negation, "bez" and "z" never answer each other,
+  differing numbers exclude a name, and literal words alone never match.
+- **Automatic spelling correction, always reported.** This replaces "explicit
+  spelling suggestions require acceptance". A word that reaches no source word
+  by form, folding or a word beginning, and is one edit (two from eight letters)
+  from one, is searched as that word; `spelling` names the corrected query and
+  each typed/used pair, the "showing results for" notice. Suggestions remain for
+  queries nothing answers.
+- **NFZ settlement statistics may order groups.** Groups reached through lists or
+  names rank commonly settled groups first. Statistics never decide which
+  groups a name reaches.
+
+Further choices in the same change: adult groups rank before groups with an
+under-18 age condition; a consultation, imaging or laboratory name opens no
+hospital group by a generic rule (the best procedure explains the name but is
+on no list that alone satisfies an in-force procedural group); a subcategory
+title that refines its coded parent is ranked with the parent's title; queries
+accept 16 words instead of 8, since price-list names run to fifteen. The
+indexes are built in memory from the verified bundle before readiness rather
+than in a new schema: no migration or rebuild of released bundles, at about
+52 MiB and 3 s more start time per API process, which the API load check must
+confirm before a release.
+
+The owner's rule for the second round (2026-12-11): generic and deterministic,
+no per-procedure fixes, no embeddings or models. Within it:
+
+- **A pinned word-formation table and glossary, marked proposed.** A word no
+  index knows is split into medical prefixes, stems and a final, and
+  abbreviations, eponyms, Latin terms and procedure-word equivalents are
+  widened to Polish words. Entries map terms to words, never to codes or
+  groups. A coding agent proposed every entry and none is clinically
+  reviewed; each entry and each file carries its status, and every answer that
+  uses one reports it in `spelling` with `source` and `review_status`, so a
+  reviewer the owner names can promote entries without changing the engine.
+  Forms under four letters, and abbreviations that are also ordinary words
+  or other medical abbreviations, are left out. The tables were written with
+  the whole name fixture visible, so its held-out half does not measure them
+  independently.
+- **Corrections only for unknown words.** A word known to any index, Morfeusz
+  or the tables is never corrected; a tie between unrelated words and a change
+  of final (`-ektomia` to `-stomia`) are not corrected either. This keeps a
+  valid word from turning into the opposite procedure.
+- **Non-hospital names by operative chapter.** Groups are withheld
+  (`likely_non_hospital`) when the best procedure is non-operative by the
+  ICD-9 PL chapter boundary (87 and above, lettered codes) and on no
+  defining list. The earlier "defining list" signal alone also withheld
+  groups from operative names (7 such misses in round 1, 3 now).
+- **Contradicting results last.** A result with the opposite "with"/"without"
+  qualifier, other numbers, or the sibling wording of a numbered synonym the
+  query used ranks below every other result.
+- **Strict stages share the request budget.** The every-word stages take a
+  bounded share of the 2,000,000 operations and yield no rows when it runs
+  out, so 16 common words answer through name ranking instead of failing.
+- **A gate in the manual search acceptance job**, with floors measured on the
+  bundle that job composes, rounded down.
+- **Diagnosis names through ICD-10 lists were tried and reverted**: no gain on
+  the development half.
+
+The owner's decisions for the third round (2026-12-11):
+
+- **A local language model may propose vocabulary offline, never at query
+  time.** Search itself stays deterministic, private and model-free. A local
+  language model behind a chat-completions endpoint proposed other names for
+  every billable ICD-9 PL procedure from the dictionary titles only (never the
+  name fixture), and a generic filter kept the ones that map to the
+  procedure's own title words without crossing a procedure family. The
+  repository names no model; it records the procedure (prompt, prefill,
+  temperature 0, fixed seed) so a run can be repeated and measured.
+- **Proposed vocabulary would ship as proposed.** There is no clinical
+  sign-off gate; an entry keeps `status: proposed` and every use is reported
+  in `spelling`.
+- **The generated table is not kept.** Its 300 terms left held-out top 5
+  unchanged on both bundles (89 and 86 of 109) and gained one development
+  procedure, so it fails the rule that a table ships only when held-out top 5
+  rises ([name-search.md](name-search.md#generated-vocabulary)). The script
+  stays to repeat the measurement for a new dictionary release or another
+  model. A second table from a stronger language model, given only code and
+  title, raised held-out top 5 by two names but let two more consultation,
+  imaging or lab names return groups and weakened a safety probe, and its JGP
+  group terms lowered every half, so it is not kept either.
+- **Everyday ICD-10 names are measured; generated vocabulary for them is not
+  kept.** A gated set of 297 everyday diagnosis names measures ICD-10 search.
+  Inclusion terms were already ranked. A generated ICD-10 table raised the
+  development half and the first hit but left held-out top 5 unchanged, so it
+  fails the keep rule
+  ([name-search.md](name-search.md#everyday-diagnosis-names-icd-10)).
+- **Faster, with results changed only where a stage ran out.** The
+  every-word stages start from the rarest query word, the substring stage from
+  a middle word, and name ranking merges postings with set operations. Results
+  are the same except where the old stage ran out of its budget share and
+  returned nothing, mostly on ICD-11; that stage now answers. Options that
+  change results otherwise, or gain only when words repeat, were measured and
+  not kept ([name-search.md](name-search.md#measured-cost)).
+- **About 250 ms for the broadest ICD-11 queries is accepted for now.** Under
+  four concurrent requests they take about 250 ms at p95, because the Python
+  ranking holds the interpreter lock. The owner accepted this with a 300 ms
+  target for ICD-11 (150 ms for the rest) and no compiled ranking extension.
+
+The home page (2026-12-12):
+
+- **Procedure rows come from the JGP answer.** The JGP section lists the
+  answer's `procedures` with their groups and base points, in the API's
+  order, so adult groups stay before under-18 ones and the page ranks
+  nothing. The ICD-9 section is left as dictionary search: it searches the
+  ICD-9 release in force, which can be newer than the release the attachment 9
+  lists bind (5.91 against 5.90 on 2026-12-12), and search counts membership
+  only within the bound release; attaching groups to its rows by code would
+  cross releases. The cost is that groups appear only when the JGP source is
+  selected, as it is by default.
+- **The rest of a procedure's groups unfold in place** under a native
+  `details` disclosure: three groups show, or four when that is all, and the
+  disclosure stays findable and keyboard-operable without script. It grows in
+  200 ms easing out from a pointer and opens at once from the keyboard or
+  under reduced motion.
+- **Server text is text.** `spelling` and the other notices are set with
+  `textContent`.
+- **For a name, groups and points lead.** When JGP is selected and the query
+  is not a code, the JGP section comes first, decided when the search starts
+  rather than when its answer arrives, so nothing moves under the reader. A
+  digit-led code also leads with JGP, then ICD-9, with ICD-10 last, since no
+  ICD-10 code starts with a digit and the job is points; ICD-11 codes can
+  start with a digit, so a selected ICD-11 keeps its place between ICD-9 and
+  ICD-10. Another typed code keeps the selected order. The first points sit
+  within the first screen at 360 px for a name, and just below it for a
+  digit-led code, whose own row comes first. Rows with groups come before codes
+  on no list, each kind in the answer's order, and a greyed code shows three
+  of its children before a fold. Points read larger than the group name.
+- **Spelling is said once, in words.** The page gathers every section's
+  `spelling` into one correction in the status line above the sections: a
+  typed word a spelling correction replaced is said there ("Pokazuję wyniki
+  dla:", the closest form by edit distance when sections differ), in place of
+  the routine status. The status line keeps two lines' height at 360 px from
+  the start, so the final status or a correction from a slower section never
+  moves painted points; a separate notice block above the sections did. A
+  failure or not-covered note after a correction can add one line; it comes
+  only when a search ends badly, so a third line is not reserved on every
+  phone search. Expansions go on a quieter line, "Szukam
+  też pod pokrewnymi hasłami:", with a plain caveat, in the card of the
+  section whose answer used them and naming only its words. One line for
+  all sections in the JGP card named words JGP had not searched and moved
+  its painted points when a later answer added to it. `spelling.query` stays in the API
+  for agents and is not shown, since its slashes and parentheses are
+  notation, not Polish.
+- **A code on no list points to the listed codes below it.** The answer names
+  them (`billable_children`, at most ten, with `billable_child_count`): codes
+  under it in the code hierarchy that a group in force lists on the service
+  date, the same descendants that already lend it their groups for ranking.
+  The row is greyed and links each child's dated code page, one step to the
+  billable code. A child on a list whose groups are all out of force is left
+  out.
+- **A typed procedure code gets its own row.** A code query ranks no names,
+  so the answer's `procedures` would be empty and "45.23" would end at no
+  groups. The JGP answer instead carries the typed code's row (`exact_code`)
+  when the code is in the lists' ICD-9 release, and its listed children carry
+  their groups and points, so the typed code reaches points on the page: one
+  label lookup and at most ten in-memory group lookups, only for code
+  queries, within the answer's existing bounds. The card then drops its
+  empty group line, which would contradict the row. For a typed code, when
+  the last section has answered, sections with no hits and no procedure rows
+  (answered or not covered on the day) move below the others in one stable
+  partition, each part in its planned order; only the sections whose place
+  changes are moved, and when every section is empty nothing moves. Moving each empty section as it answered made the order depend on
+  arrival and broke the filter browser check; the single step is
+  deterministic and shifts the page at most once. For a name nothing moves.
+- **"My ward" narrows in the browser.** The owner's done list asks for a ward
+  choice that narrows results by the catalog's scope of services and is
+  remembered in the browser. Wards are everyday names over the 68 reviewed
+  "Zakresy świadczeń" column labels, split by the catalog's column markers
+  into adult and children's wards, in a reviewed table in `minos.domain`
+  (64 wards; "interna", "pulmonologia", "laryngologia" and "ginekologia i
+  położnictwo" lead with the name staff use). Each group entry carries its wards and the page filters
+  the answer it holds. A server filter (the ward in the POST body, validated
+  at the edge) would fill the result limit with the ward's groups, but it
+  sends the ward on every search, costs a request for "show all" and needs
+  the counts from the server; the browser filter costs no request and no
+  server work and keeps the ward on the device. Each group names its wards by
+  position in a list the answer carries once, which bounds the cost: a group
+  has at most 39 wards and an answer names at most 64. Measured on the
+  2026-12-12 bundle over twelve names and codes at ten and twenty results, it
+  adds 0.2 to 5.0 KB raw (at most 23%; "biodro" at twenty results grows from
+  34.8 to 39.8 KB) and 0.1 to 0.6 KB gzipped; slugs on every group had cost up
+  to 28.6 KB raw (82%). The cost is that groups past a
+  procedure's twenty in the answer are not narrowed: they stay behind its
+  fold and code page link. The card always says how many groups it hid and
+  offers "Pokaż wszystkie"; nothing is hidden silently, and the ward never
+  changes the section order. The choice is stored only on an explicit change
+  in its own key, `minos.search.ward.v1`, with the filters' 90-day expiry
+  and validation; "Przywróć domyślne filtry" leaves it, and its own clear
+  button removes it. This is the owner-requested extension of browser-local
+  storage that the filter decision above reserves for review: a ward slug
+  from a fixed list, no query, code or identifier. The picker offers only
+  the wards some group of the bundle's catalog falls in (`jgp_wards` in the
+  releases answer), rather than a static list whose empty wards would hide
+  everything. The picker's row puts the
+  first points for a name at 0.94 screens at 360 px (0.87 before), with or
+  without a ward: the hidden count rides on the card's count line and the
+  notice with "Pokaż wszystkie" follows the group list.
+- **The search lives in the URL fragment.** The owner chose the fragment for
+  shareable search state: "#q=kolonoskopia&zrodla=icd10,icd9,jgp" with
+  "&oddzial=gastroenterologia" when a ward is chosen. A fragment is never
+  sent to a server, in a request or a referrer, and the analytics transform
+  sends only the page path; the browser check proves all three. Each search
+  of new words adds one history entry; searching the same words again, a
+  changed source or a changed ward replaces it, and typing changes nothing,
+  so Back steps through searches. Back and forward search again from the
+  entry's fragment. A link applies its sources and ward to that view only and
+  writes nothing to storage, since only an explicit change is remembered; a
+  link without a ward shows every group, even when a ward is remembered, so it
+  shows what its sender saw. Unknown source words or wards fall back to the
+  defaults; a fragment over 1,024 characters or with an empty query is
+  ignored and opens the quiet home page. "Pokaż wszystkie"
+  stays out of the fragment: it is a look at the hidden groups, not a state.
+
+### One-Screen Grouper (#403, 2026-12-12)
+
+The grouper page asks for a whole stay on one screen and ends on a result by
+default. This replaces the stepped builder.
+
+- **One screen, defaults preselected.** Diagnoses and procedures, then the
+  stay, then "Pozostałe fakty" folded with a summary of their values. The
+  defaults are the values a stay most often has, each listed with its reason
+  in the [grouping interface](grouping-interface.md): hospitalization,
+  service date and reporting month from the discharge date, no discharge mode,
+  a complete report without products, and with one ward its stay taking the
+  hospitalization dates and every diagnosis and procedure. This supersedes
+  the earlier rule that neither the service date nor the reporting month is
+  preselected: the discharge date is the usual answer, it is shown with its
+  value, and another date is one choice away. The diagnosis, dates and age
+  stay without defaults, since a guess would give a confident wrong result. A
+  report with unknown products is never the default, because it withholds
+  eligibility and points.
+- **Wards by everyday name.** Each ward of `minos.domain.wards` names one
+  annex 2 specialty code (part VIII of the department code); a children's ward
+  takes the odd code one above its adult ward (paragraph 9 section 4). Unit
+  tests check every code against the pinned annex and the derived codes. The
+  dictionaries answer carries `wards` for the codes its bundle lists. The
+  MCP `get_case_dictionaries` tool does not carry them yet.
+- **The remembered ward is read, never written.** The ward kept by the home
+  search in `minos.search.ward.v1` is the grouper's default ward. The key holds
+  a ward slug from a fixed list, the owner's earlier storage decision; the
+  grouper reads it and writes no storage, so case data still never reaches
+  storage, the URL, the fragment, analytics or logs.
+- **The result follows the facts.** A complete case is evaluated without a
+  click after typing settles for 500 ms; requests start at most once per
+  1.1 s, one in flight, so a person stays under the edge's per-client rule of
+  10 requests in 10 s. An edit marks the painted answer stale instead of
+  clearing it, and an answer for facts no longer on screen is discarded. The
+  result head keeps a reserved height, and the browser check measures no
+  layout shift while it updates. The cost is more requests against the
+  process-wide grouping bucket (8 tokens, refilled at 2 per second): one
+  person at the spacing limit spends about 0.9 tokens a second, so a few
+  people typing at once can meet `busy`, which the page shows with a retry.
+  The group call opts out of the shared request helper's automatic retry:
+  a retry that skipped the spacing let one busy answer cost two requests in
+  one slot, about 16 in 10 s, enough for the edge to block a whole ward
+  behind one address.
+  The bucket is unchanged; raising it needs host-capacity evidence.
+- **Name search in the builder.** Diagnoses and procedures use the #403 name
+  search through the existing POST search API, show eight suggestions, hide
+  ranges and a category whose subcodes are offered, and name any corrected
+  word.
+
+### Suggestion Threshold (#403, owner, 2026-12-12)
+
+Typed suggestions start at three characters for words and at two for
+code-shaped input: a letter and a digit ("I1", "K40") or digits ("45",
+"45.2"). Two letters match too many names to help and cost a request per
+keystroke; a code is already specific from its second character. The rule
+is one helper, `window.MinosSuggestable` in `request.js`, used by the home
+search suggestions (two characters for everything before) and by the
+grouper's diagnosis, procedure and ward fields. The existing debounce and the
+dropping of answers for text no longer in the field are unchanged.
+
+### Name Search Target (#403, owner, 2026-12-12)
+
+The owner accepts the name search at 88 to 90 % of the price-list names in
+`tests/evaluation/name-to-points-v1.json` reaching the right group in the
+first five results, with rules only: no language or embedding model runs at
+query time.
+
+On 2026-12-12 the owner accepted this result for the release, short of that
+target, as an improvement on the previous search: top 5 184 of 213 (86.4 %)
+and held-out top 5 92 of 109 (84.4 %). The owner accepted these two numbers;
+the fall in development top 5 (94 to 92 of 104) and high-confidence top 5 (79
+to 77 of 89) is a trade the developer made for them and disclosed in
+[Name Search](name-search.md). The 88 to 90 % target stays as the goal for
+later releases.
+
+### Walkthrough Fixes (#403, 2026-12-12)
+
+A real-browser walkthrough of the finished flows asked for these changes.
+
+- **Groups the best procedures reach lead; the rest fold.** A group reached
+  only through procedures scoring well below the best candidate (under 0.6 of
+  its score for a code on a list, under 0.9 for a code on no list, which
+  inherits its descendants' groups) or only through partly matching group
+  names is `secondary`: it follows every other group, and the home page folds
+  it under "Słabiej dopasowane". The walkthrough read the noise in
+  "przepuklina pachwinowa" (T06, T05, F02, K01, Q19) as group-name matches;
+  they came from the category "53" and lymph node procedures. Settlement order
+  still holds within each part, as the owner decided. The adult before
+  under-18 rule now applies within each part, so a children's group the best
+  procedures reach (PZF10) comes before an adult group only a stray word
+  reaches (T06). Ranking by the ten listed procedures alone, as the
+  walkthrough proposed, lowered top 5 on the price-list set from 183 to 180;
+  the score floors raised it to 184, the first group from 129 to 134 and
+  held-out top 5 from 89 to 92 of 109
+  ([name-search.md](name-search.md#from-names-to-groups)). Development top 5
+  fell from 94 to 92 and high-confidence top 5 from 79 to 77, a trade the
+  developer made for the overall and held-out gains and disclosed in
+  name-search.md; the owner accepted only the overall and held-out top 5
+  (see Name Search Target). The gate floors rose to the new CI-composed
+  result rounded down (top 5 0.83, first 0.54, held-out top 5 0.80), as the
+  floors rule says. With a ward, the
+  card takes the ward's groups from the procedure rows the answer holds, so a
+  children's ward sees its hernia groups in the card.
+- **A ward that does not fit the age gets a note, not a blank field.** Of the
+  two remedies named, prefilling the remembered ward only while the age is
+  empty would change nothing, since the age is empty whenever the page opens;
+  the note under the ward names the mismatch and the matching code instead,
+  and grouping still runs on what was entered.
+- **One points format on the pages that read points.** The home search and
+  the grouper share `window.MinosPoints` (spaced thousands, a fraction only
+  when there is one), as the JGP page headlines already did on the server.
+  Value tables on the JGP and comparison pages keep two decimals on every row,
+  so a column of values lines up. The grouping API adds
+  `base_points.standard_hundredths` instead of the page reading the full value
+  from the catalog, so the CLI, the API and MCP answer the same.
+- **A grouper list moves its field once, then flips.** Of the two remedies
+  named (bring the field near the top, or cap the list to the room below it)
+  the field rises on the first list that would not fit, and later lists in
+  that field never move the page again: they open above the field when the
+  room below is under three rows and the room above is larger, and scroll
+  within the room otherwise.
+- **The search entry keeps its place.** The scroll, open folds and the ward's
+  "Pokaż wszystkie" live in `history.state`, not in the fragment: a shared
+  link reproduces the search, not where one reader stood in it. Each fold has
+  a stable id from its section and code, so the list re-rendered from a new
+  answer opens the same folds. The place is saved when scrolling rests rather
+  than only on `pagehide`, because Chrome drops a history write made while a
+  reloading page hides.
+- **Sources fold on a phone once results show.** Of the two remedies named
+  (fold the chips, or move the notes under the results) both are applied: the
+  chips fold behind a "Źródła (N)" button on its own row, since sharing the
+  ward's row would cut the children's wards' "dla", and the patient-data note
+  repeats below the results while the one above is hidden.
+- **The heading stays for a typed search.** Hiding it on the first search
+  moved the box the reader had just typed in about 130 px up. Of the two
+  remedies the walkthrough named, keeping the heading was chosen over
+  reserving its empty space: the heading still names the page, and only a
+  page that opens with a search, where nothing has been typed yet, starts
+  without it.
+- **Suggestions rank by match strength across sources.** The home search
+  ranked its four-per-source suggestions one slot per source in turn, so the
+  first ICD-10 hit led even when only a related word reached it. They now rank
+  by match kind (exact, title start, word form, other, related words last),
+  an inclusion-term match after a title match of the same kind, and equal
+  kinds keep each source together in the selected order, which stops an ICD-9
+  laboratory code from splitting I10 and I11. When every hit is a related-word
+  hit, one still leads: there is nothing better to show.
+
 ### Ingestion Model
 
 Watchers-first. A dedicated watcher container on Mikr.us uses APScheduler and a
@@ -1152,7 +1524,12 @@ The public site loads Plausible directly, not through a tag manager, for
 sanitized pageviews and the tracker's related aggregate engagement duration and
 scroll-depth measurements. The accepted configuration uses no cookies, local
 storage, persistent identifiers, advertising, user IDs, medical values, or
-custom event properties. Public URLs must not carry medical queries. Automatic
+custom event properties. No URL sent to a server may carry a medical query.
+The home search keeps its state in the URL fragment (#403, owner decision of
+2026-12-11), which browsers never send in requests or referrers and the
+analytics transform drops, so a copied link reproduces a search without the
+query reaching a server; the query is then in the address bar, the browser
+history and every copy of the link. Automatic
 form, download, and outbound-link tracking remain disabled; any custom event
 requires a documented property allowlist and privacy review.
 

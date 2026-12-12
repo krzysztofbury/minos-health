@@ -18,6 +18,7 @@ from minos.domain.encounter import EncounterInputError
 from minos.domain.grouper import GrouperError
 from minos.domain.jgp_ruleset import NoRulesetForDate
 from minos.domain.reference import QueryLimitError, QueryTimeoutError, ReferenceError
+from minos.domain.wards import WARDS
 from minos.grouper.pipeline import PreparedSources, group_request
 from minos.grouper.warmup import Warmup, WarmupCancelled, WarmupStep
 from minos.http.reference import CapacityError, ReferencePool
@@ -182,6 +183,7 @@ def dictionaries_json(pool: ReferencePool) -> bytes:
         raise GrouperError("grouping dictionaries unavailable")
     with pool.borrow() as lease:
         specialties, modes = read_grouping_dictionaries(lease.connection, manifest)
+    codes = {item.code for item in specialties}
     answer = {
         "schema": DICTIONARY_SCHEMA,
         "specialties": {
@@ -207,6 +209,12 @@ def dictionaries_json(pool: ReferencePool) -> bytes:
             **_citation(manifest.discharge_modes.source.source_url),
             "entries": [{"code": mode.code, "name": mode.name} for mode in modes],
         },
+        # Why: staff name their ward; a code this bundle lacks is not offered.
+        "wards": [
+            {"slug": ward.slug, "name": ward.name, "specialty": ward.specialty}
+            for ward in WARDS
+            if ward.specialty in codes
+        ],
     }
     return json.dumps(
         answer, ensure_ascii=False, sort_keys=True, separators=(",", ":")

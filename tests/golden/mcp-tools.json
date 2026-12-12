@@ -1237,6 +1237,24 @@
         "SystemHits": {
           "additionalProperties": true,
           "properties": {
+            "groups_withheld": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "procedures": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Json"
+              },
+              "type": "array"
+            },
             "release_id": {
               "anyOf": [
                 {
@@ -1259,6 +1277,17 @@
               "anyOf": [
                 {
                   "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "spelling": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Json"
                 },
                 {
                   "type": "null"

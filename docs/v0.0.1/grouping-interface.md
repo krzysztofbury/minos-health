@@ -45,27 +45,109 @@ non-first-of-month reporting dates, and service dates outside the episode fail.
 Declared modifier symbols are bounded, distinct, explicit assertions of all
 required provider/encounter conditions, following the 2026-10-07 decision.
 
-The builder is a sequence of steps (hospitalization, ward stays, diagnoses,
-procedures and products, result) with Back/Next navigation. Each step is
-validated before the next one opens; problems are listed above the step and
-point to the field. A case card lists each step's facts as code chips with
-names and links back to the step. Grouping is requested only on the result step,
-not on every edit.
+The builder is one screen (#403): diagnoses and procedures, then the stay
+(admission, discharge, age and ward), with the remaining facts folded under
+"Pozostałe fakty", whose summary line names their current values. The result
+sits beside the form on wide screens, where it stays in view while the form
+scrolls, and below it on a phone, where a one-row bar at the bottom of the
+screen names the group and points, or what is missing, and "Wynik ↓" moves
+the page and focus to the result without a history entry or a fragment in the
+address; the bar always takes its row, so nothing moves when it changes, and
+the page's bottom scroll padding keeps a field reached with Tab clear of it. Once the
+principal diagnosis, both dates, the age and a ward are filled, the result
+appears without a click and follows every change. Typing settles for 500 ms
+before a request; requests start at most once per 1.1 s with one in flight, so
+one person stays under the edge's 10 requests per 10 s per client. A `busy`
+answer is never retried behind the page's back: the page says the grouper is
+busy and offers "Spróbuj ponownie", paced like any edit. A busy code
+suggestion lookup is not retried either; the field says suggestions are
+unavailable and an exact code still works. An answer
+that arrives for facts no longer on screen is discarded. An edit dims the
+painted answer and says what is missing or that it is being recalculated
+instead of clearing it, and the result head and status keep a reserved
+height, so painted points do not move. Until the case is complete the result
+lists the missing facts as buttons that move focus to each field. A field shows
+its error only after the user has left or changed it, and typing clears it.
+Points read as on the home search and the JGP pages (`window.MinosPoints` in
+`request.js`): spaced thousands and a fraction only when there is one, "3 959
+pkt", "+1 583,60 pkt". When a short-stay column set the base, the points say
+so and name the full value: "krótki pobyt (2 dni), bez modyfikatorów; pełna
+wartość 4 067 pkt".
+
+Defaults are preselected and shown, each the value a stay most often has:
+
+- Hospitalization type "Hospitalizacja": the ordinary admission; planned
+  admission and one-day treatment are the exceptions a coder knows.
+- Service date and reporting month follow the discharge date, shown with its
+  value: the service date is usually the discharge date and a stay is reported
+  in its discharge month. Another date or month stays one choice away.
+- Discharge mode "Nie podano": few rules read it, and an unstated mode leaves
+  those conditions unresolved rather than guessed.
+- Product report "Raport bez produktów" (a complete report without
+  products): most stays report none, and "Raport niepełny" withholds
+  eligibility and points, so it cannot be the default.
+- With one ward the stay takes the hospitalization dates, diagnoses are
+  hospitalization-level and procedures are attributed to that ward. A second
+  ward shows each ward's own dates and the attribution selects (diagnoses
+  default to the whole hospitalization, procedures to "Nie określono").
+- The diagnosis, dates and age have no default: a guessed value would give a
+  confident wrong result.
+
+The ward is found by the everyday names of the home search's "Mój oddział"
+(`minos.domain.wards`), such as "chirurgia ogólna" or "interna (choroby
+wewnętrzne)". Each everyday ward names one annex 2 specialty code, part VIII
+of the department code (chirurgia ogólna 4500, interna 4000); a children's
+ward takes the odd code one above its adult ward by paragraph 9 section 4
+(chirurgia dziecięca 4501). The dictionaries answer lists
+them as `wards` (`slug`, `name`, `specialty`), only those whose code the
+bundle lists. The search offers matching everyday names first, then official
+specialty names, and a typed number matches code prefixes. The ward remembered
+on the home search (localStorage `minos.search.ward.v1`) is the default ward;
+the grouper only reads that key, with the home search's checks (exactly the
+three fields, version 1, a ward this bundle offers, an expiry no more than 90
+days ahead), and writes nothing. Each ward names an age mismatch under its
+field: a children's ward (a code derived by § 9 ust. 4, or a name for
+children, newborns or paediatrics) with an age of 18 or more, or an adult ward
+whose children's code exists with an age under 18, which the note names
+("Dla dzieci: 4501"). The note never blocks grouping; it stays in the page as
+a polite live region that describes the ward field, empty and taking no room
+when there is no mismatch, so a screen reader hears it when it appears.
+Diagnoses and procedures
+are found by name or code through the POST search API's name search, showing
+eight suggestions without ranges and without a category whose subcodes are
+offered, and saying which typed word was corrected. A closed suggestion list
+opens again on ArrowDown, and on focus while the field holds text that is not
+a picked suggestion (the ARIA combobox pattern). Reopening reuses the last
+answer for the same text, service day and release, an empty one included, a held ArrowDown opens it
+once, and a lookup after a failure waits for the settle delay. Suggestions start at three
+letters, or at two characters of a code ("I1", "45"). A list that would open
+below the visible screen (the visual viewport, so above an on-screen keyboard,
+and above the phone result bar) scrolls its field to the top under the header
+once per field; the room is measured again after that move, since the result
+bar sits at the form's end once the end is in view. The list then opens below
+or above the field, whichever holds more, and scrolls within the room left; it
+flips above when fewer than three rows fit below, and when neither side holds
+three rows it shrinks to the room below, down to one row; only when less than
+a row fits does it reach over the result bar.
 
 Every field has one label row (label, an optional marker and a `?` tooltip)
 above its control, so controls in a row align; explanations live in tooltips
-that open on tap, click, hover or focus and close with Escape. Dates are typed
+that open on tap, click, Enter or hover, not on focus alone, so tabbing past a
+`?` covers no field. An open tooltip sits above its `?` when there is room,
+so it leaves the field and the ward's age note uncovered. The pointer can
+move onto it, at an angle too: a hovered tooltip closes 150 ms after the
+pointer leaves both, and a band bridges the gap to the `?`. Each `?` answers
+taps across 44 px without taking the field's own taps, and Escape closes the
+tooltip with focus left on its `?`. Dates are typed
 as DD.MM.RRRR (months MM.RRRR) whatever the browser language and can be picked
 from a Polish calendar (keyboard: arrows, PageUp/PageDown, Enter, Escape). The
-service date and the reporting month are explicit choices between the
-discharge date (shown with its value) and another date; neither is
-preselected. Discharge mode is a select of the official annex 4 codes; ward
+service date and the reporting month default to the discharge date (shown with
+its value), with another date as the other choice. Discharge mode is a select of the official annex 4 codes; ward
 specialty is a search over annex 2 names, hospital wards first, with derived
 children's codes marked (#151). Both come from `GET /api/v1/grouping/dictionaries`,
 which cites each table's Dziennik Ustaw act as `eli` (`DU/2019/173`,
 `DU/2025/1588`) and its authentic pinned PDF as `source_url` (#285);
-a bundle without dictionaries keeps the interim choices. The first ward stay
-starts with the hospitalization dates, visibly and editably.
+a bundle without dictionaries keeps the interim choices.
 
 Modifiers are not typed. For each qualifying group the result lists the
 possible and applied modifiers returned by the rules; confirming one adds it to
@@ -81,8 +163,8 @@ exclusion depends on service token 4; from the builder those stays remain
 unresolved, as do unattributed facts. Whether coders report such codes on SZP
 stays is an open question for practitioner validation (#39). If they do, the
 owner-chosen design is an optional field shown only for those specialty codes.
-Dates and attribution are explicit. Missing procedure dates and attribution
-remain unknown. No products are inferred: an incomplete (`unknown`) report
+Missing procedure dates remain unknown, and so does a fact the coder leaves
+unattributed when the stay has two or more wards. No products are inferred: an incomplete (`unknown`) report
 receives `unsupported_product_report` with no eligibility or points, because a
 missing product could exclude procedures. A complete report may list products
 with their codes and optional dates; the form shows one row per product. When the
@@ -104,7 +186,11 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
   when the binding is unbound. A source/date mismatch fails without fallback.
 - `groups`: every derived candidate, with `valid`, `invalid` or `undetermined`
   status, separate conditions/routing verdicts, source rows, root identities,
-  directional evidence, base points and optional final points.
+  directional evidence, base points and optional final points. `base_points`
+  names its `reason` and catalog `measure`; when a short-stay column set it
+  (`reason="short_stay_value"`), `standard_hundredths` carries the group's full
+  value for the same settlement mode (`null` otherwise or when that column is
+  blank), so a reader can compare the two.
 - `trace`: all consulted condition nodes, deterministically ordered by identity.
   Each event includes its source rows, parameters, matched codes, observed
   scalars/count, selector/list identities, directional list labels
@@ -167,12 +253,13 @@ checks are never mixed into the trace of the actual reported encounter.
   `content_encoding_unsupported` (415), `no_ruleset_for_date`,
   `grouping_unavailable` or `evaluation_limit` (422), `busy` (429),
   `evaluation_timeout` (504), `unavailable` (503), `request_timeout` (408).
-- No body/query logging, encounter persistence, analytics, localStorage or
-  sessionStorage. JSON is returned only to the caller. Edge request buffering
+- No body/query logging, encounter persistence or analytics. The page writes no
+  localStorage or sessionStorage and reads only `minos.search.ward.v1`. JSON is returned only to the caller. Edge request buffering
   and response buffering are disabled, and request buffers cover the body cap.
   The route rejects URL query parameters. API responses are `no-store`.
-- Every edit clears the old result immediately; obsolete responses cannot replace
-  newer state. Leaving the result step and changing a fact requests a new answer. The builder clears its case on page exit and offers explicit reset.
+- Every edit marks the painted result stale at once; obsolete responses cannot
+  replace newer state. The builder clears its case on page exit and offers
+  explicit reset.
 
 These are engineering limits, not validated clinical maxima or a host-capacity
 claim. The browser uses the existing POST search API, source selection rules,

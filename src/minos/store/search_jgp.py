@@ -77,6 +77,18 @@ def _selected_manifest(
     )
 
 
+def conditions_on(
+    connection: sqlite3.Connection, day: date, cache: BundleCache | None
+) -> ConditionsManifest | None:
+    """The attachment 9 release governing `day`, when the bundle has one."""
+    if connection.execute("PRAGMA user_version").fetchone()[0] < 8:
+        return None
+    try:
+        return _selected_manifest(connection, day, cache)
+    except AmbiguousRuleset:
+        return None
+
+
 def _counts(
     connection: sqlite3.Connection, sources: str, system: str
 ) -> dict[str, int]:

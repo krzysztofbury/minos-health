@@ -66,6 +66,13 @@ try {
     assert.deepEqual(await evaluate('[...document.querySelectorAll("input[name=system]:checked")].map(box => box.value)'), available);
     assert.equal(await evaluate('document.querySelector("input[value=jgp]").disabled'), !available.includes('jgp'), 'The local dictionary fixture need not include JGP');
     assert.equal(await evaluate('document.querySelector("input[value=icd11-pl]").checked'), false, "ICD-11 PL starts unselected (#53)");
+    const searches = () => requests.filter(request => new URL(request.url).pathname === "/api/v1/search").length;
+    for (const [text, asks] of [["us", false], ["usg", true], ["i1", true]]) {
+      const before = searches();
+      await evaluate(`(() => { const query = document.querySelector("#query"); query.focus(); query.value = ${JSON.stringify(text)}; query.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      assert.equal(searches() > before, asks, `suggestions start at three letters or two code characters: ${text}`);
+    }
     await evaluate('document.querySelector("#query").focus(); document.querySelector("#query").value="badania moczu"; document.querySelector("#query").dispatchEvent(new Event("input",{bubbles:true}))');
     await wait('document.querySelectorAll("#suggestions .suggestion").length > 0');
     assert.equal(await evaluate('document.querySelector("#query").getAttribute("aria-expanded")'), "true");
@@ -74,7 +81,7 @@ try {
     await evaluate('document.getElementById("search-form").requestSubmit()');
     await wait(`document.querySelectorAll(".result-group").length === ${available.length} && [...document.querySelectorAll(".result-group")].every(node => node.dataset.searchState === 'ready' || node.dataset.searchState === 'uncovered')`);
     assert.equal(await evaluate('document.querySelectorAll("#suggestions .suggestion").length'), 0);
-    const icd9 = await evaluate('[...document.querySelectorAll(".result-group")][1].querySelector(".result")?.getAttribute("href")');
+    const icd9 = await evaluate('document.querySelector("#results-icd9-pl .result")?.getAttribute("href")');
     assert.ok(icd9 && /^\/slowniki\/icd-9\/[A-Z0-9.]+(?:\/jgp\/20\d\d-\d\d-\d\d)?$/.test(icd9), "unexpected ICD-9 result link");
     assert.equal(await overflow(), false);
     await evaluate('document.querySelector(".result-toggle").click()');
@@ -93,6 +100,7 @@ try {
     await shoot(`${name}-icd10`);
     await send("Page.navigate", { url: new URL("/slowniki/icd-9", url).href });
     await wait('document.querySelectorAll(\'#tree > [role="treeitem"]\').length === 2 && !document.querySelector("#unplaced").hidden');
+    assert.match(await evaluate('document.querySelector("#tree-status").textContent'), /^2 pozycje najwyższego poziomu\./, "two roots take the Polish few form");
     assert.equal(await evaluate('document.querySelector("#unplaced-list").textContent.includes("00.00001")'), true);
     assert.equal(await overflow(), false);
   }
