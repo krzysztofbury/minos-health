@@ -85,6 +85,28 @@ def test_blank_short_stay_column_keeps_the_labelled_standard_value() -> None:
 
 
 @pytest.mark.parametrize(
+    ("facts", "standard"),
+    [
+        (stay(days=1, same_day=True), 400000),
+        (stay(days=1), 400000),
+        (stay("planned", days=2), 370000),
+        (stay(days=3), None),
+        (stay(days=10), None),
+    ],
+)
+def test_a_short_stay_value_carries_the_full_value_it_replaces(
+    facts: StayFacts, standard: int | None
+) -> None:
+    assert base_points(rules(), facts).standard_hundredths == standard
+
+
+def test_a_short_stay_without_a_full_value_leaves_it_unknown() -> None:
+    short_only = (("two_day_stay", 320000),)
+    result = base_points(rules(short_only), stay(days=2))
+    assert (result.total_hundredths, result.standard_hundredths) == (320000, None)
+
+
+@pytest.mark.parametrize(
     ("values", "facts", "catalog", "rows", "reason"),
     [
         (FULL, stay(days=None), "1a", 1, "duration_unresolved"),

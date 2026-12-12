@@ -26,7 +26,14 @@
   function value(id) { return byId(id).value.trim(); }
   function radio(name) { var checked = form.querySelector("input[name='" + name + "']:checked"); return checked ? checked.value : ""; }
   var plural = window.MinosPlural;
-  function points(n) { return n === null || n === undefined ? "nieustalone" : (n / 100).toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " pkt"; }
+  function points(n) { return window.MinosPoints(n) || "nieustalone"; }
+  var SHORT_STAY = { same_day_discharge: "wypis w dniu przyjęcia", one_day_stay: "1 dzień", two_day_stay: "2 dni" };
+  // Why: a short stay pays less than the group's full value, so the points say which value they are and name the full one.
+  function basis(group) {
+    var base = group.base_points, text = group.final_points ? (declared.length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe";
+    if (base.reason !== "short_stay_value" || !Number.isSafeInteger(base.standard_hundredths) || base.standard_hundredths === base.total_hundredths) return text;
+    return "krótki pobyt (" + (SHORT_STAY[base.measure] || "skrócony") + "), " + text + "; pełna wartość " + points(base.standard_hundredths);
+  }
   function button(parent, text, cls, callback) { var node = el("button", text, cls); node.type = "button"; node.addEventListener("click", callback); parent.append(node); return node; }
   function chip(text, cls) { return el("span", text, "code-chip" + (cls ? " " + cls : "")); }
 
@@ -656,7 +663,7 @@
     var lead = el("div", undefined, "result-lead" + (n ? "" : " is-empty"));
     if (top) {
       var shown = top.final_points ? top.final_points.total_hundredths : top.base_points.total_hundredths;
-      var worth = el("p", undefined, "lead-points"); worth.append(el("strong", points(shown)), el("span", top.final_points ? (declared.length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe", "lead-basis"));
+      var worth = el("p", undefined, "lead-points"); worth.append(el("strong", points(shown)), el("span", basis(top), "lead-basis"));
       var name = el("p", undefined, "lead-group"); name.append(el("span", top.group, "group-code"), el("span", top.title, "lead-title"));
       lead.append(worth, name, el("p", n > 1 ? "Najwyższa wartość z " + n + " spełniających grup; wybór należy do świadczeniodawcy." : "Jedyna grupa, której obsługiwane warunki są spełnione.", "lead-note"));
     } else lead.append(el("p", "Żadna grupa nie spełnia obsługiwanych warunków", "lead-none"), el("p", "Brak grupy w tej ocenie nie dowodzi braku możliwej grupy. Sprawdź kandydatów poniżej.", "lead-note"));
@@ -692,7 +699,7 @@
       else {
         name2.append(el("span", group.group, "group-code"), el("span", group.title, "group-title"), catalog);
         var value2 = group.final_points ? group.final_points.total_hundredths : group.base_points.total_hundredths;
-        worth2.append(el("strong", points(value2)), el("span", group.final_points ? (declared.length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe", "group-help"));
+        worth2.append(el("strong", points(value2)), el("span", basis(group), "group-help"));
         if (based) worth2.append(based);
         top2.append(name2, worth2);
       }

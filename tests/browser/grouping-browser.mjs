@@ -31,7 +31,7 @@ try {
     else if (message.method === "Runtime.exceptionThrown") errors.push("runtime exception");
     else if (message.method === "Network.requestWillBeSent") {
       requests.push(message.params.request.url);
-      if (new URL(message.params.request.url).pathname === "/api/v1/group") grouped.push({ method: message.params.request.method, body: message.params.request.postData || "", at: message.params.timestamp * 1000 });
+      if (new URL(message.params.request.url).pathname === "/api/v1/group") grouped.push({ id: message.params.requestId, method: message.params.request.method, body: message.params.request.postData || "", at: message.params.timestamp * 1000 });
     }
     else if (message.method === "Fetch.requestPaused") {
       if (busy) void send("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 429, responseHeaders: [{ name: "Content-Type", value: "application/json" }, { name: "Retry-After", value: "1" }], body: Buffer.from(JSON.stringify({ error: { code: "busy" } })).toString("base64") });
@@ -173,7 +173,14 @@ try {
     assert.equal(grouped[0].method, "POST");
     assert.deepEqual(JSON.parse(grouped[0].body).encounter.stays[0].department, ward);
     assert.equal(await evaluate("document.querySelector('.lead-group .group-code').textContent"), await evaluate("document.querySelector('.verdict-group.is-top').dataset.group"));
-    assert.ok(await evaluate("/\\d pkt$/.test(document.querySelector('.lead-points strong').textContent)"));
+    assert.ok(await evaluate("/\\d\\spkt$/.test(document.querySelector('.lead-points strong').textContent)"));
+    const firstAnswer = JSON.parse((await send("Network.getResponseBody", { requestId: grouped[0].id })).body);
+    const leadGroup = firstAnswer.groups.find(group => group.catalog === firstAnswer.ranking[0].catalog && group.group === firstAnswer.ranking[0].group);
+    const pkt = hundredths => String(Math.trunc(hundredths / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0") + (hundredths % 100 ? "," + String(hundredths % 100).padStart(2, "0") : "") + "\u00a0pkt";
+    const leadBase = leadGroup.base_points, short = leadBase.reason === "short_stay_value" && Number.isInteger(leadBase.standard_hundredths) && leadBase.standard_hundredths !== leadBase.total_hundredths;
+    const leadText = await evaluate("[document.querySelector('.lead-points strong').textContent, document.querySelector('.lead-basis').textContent]");
+    assert.equal(leadText[0], pkt((leadGroup.final_points || leadBase).total_hundredths), "the lead points read like the search: spaced thousands, no empty fraction");
+    assert.equal(leadText[1].includes("krótki pobyt") && leadText[1].endsWith("pełna wartość " + pkt(leadBase.standard_hundredths ?? 0)), short, "a short stay names itself and the group's full value: " + leadText[1]);
     if (await evaluate("document.querySelectorAll('.verdict-group').length === 1")) assert.equal(await evaluate("document.querySelector('.verdict-group .group-code, .verdict-group .verdict-points')"), null, "a sole group is not repeated under the lead");
     assert.ok(await evaluate(`document.querySelector('.verdict-group[data-group="${expected}"] .explain').open`));
     assert.equal(await evaluate("location.pathname + location.search + location.hash"), "/gruper");

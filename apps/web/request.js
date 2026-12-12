@@ -1,4 +1,4 @@
-/* Shared page helpers: bounded recovery for idempotent lookups and Polish count agreement. Queries stay in POST bodies. */
+/* Shared page helpers: bounded recovery for idempotent lookups, Polish count agreement and points. Queries stay in POST bodies. */
 (function () {
   "use strict";
   function pause(milliseconds, signal) {
@@ -40,6 +40,14 @@
       return 0;
     });
     return ranked.map(function (item) { return item.hit; });
+  };
+  // Why: points arrive as exact hundredths, so every page formats them one way without dividing floats: 3 340 pkt, 3 431,50 pkt.
+  window.MinosPoints = function (hundredths) {
+    if (!Number.isSafeInteger(hundredths)) return null;
+    var size = Math.abs(hundredths);
+    var whole = String(Math.trunc(size / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+    var fraction = size % 100;
+    return (hundredths < 0 ? "-" : "") + whole + (fraction ? "," + String(fraction).padStart(2, "0") : "") + "\u00a0pkt";
   };
   window.MinosRequest = function (url, options, state) {
     options = options || {};

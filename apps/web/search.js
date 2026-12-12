@@ -262,13 +262,10 @@
     return node;
   }
 
-  // Why: points arrive as exact hundredths, so the client never divides floats.
   function points(hundredths) {
-    if (!Number.isSafeInteger(hundredths) || hundredths < 0) return "";
-    var whole = String(Math.trunc(hundredths / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
-    var fraction = hundredths % 100;
-    return whole + (fraction ? "," + String(fraction).padStart(2, "0") : "") + "\u00a0pkt";
+    return hundredths >= 0 ? window.MinosPoints(hundredths) || "" : "";
   }
+
 
   var plural = window.MinosPlural;
 

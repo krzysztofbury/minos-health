@@ -91,6 +91,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Grouper points read like the rest of the site (#403): "3 959 pkt", not
+  "3959,00 pkt", from one formatter the home search shares. A short stay says
+  so and names the full value ("krótki pobyt (2 dni), bez modyfikatorów;
+  pełna wartość 4 067 pkt"); the grouping API adds
+  `base_points.standard_hundredths` for it.
 - Grouper suggestions open on the phone screen (#403): a list that would fall
   below the screen or the keyboard moves its field to the top once, then
   opens below or above the field, wherever there is room.

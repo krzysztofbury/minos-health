@@ -12,6 +12,12 @@ test("a count takes the Polish form its last digits ask for", () => {
   assert.deepEqual(forms.map(([count]) => [count, window.MinosPlural(count, "grupa", "grupy", "grup")]), forms);
 });
 
+test("points read the same on every page: spaced thousands, a fraction only when there is one", () => {
+  const cases = [[0, "0 pkt"], [5, "0,05 pkt"], [99900, "999 pkt"], [334000, "3 340 pkt"], [343150, "3 431,50 pkt"], [1287172, "12 871,72 pkt"], [1234567890, "12 345 678,90 pkt"], [-133600, "-1 336 pkt"]];
+  assert.deepEqual(cases.map(([value]) => [value, window.MinosPoints(value)]), cases.map(([value, text]) => [value, text.replace(/ /g, "\u00a0")]));
+  assert.deepEqual([null, undefined, 1.5, "100", Number.MAX_SAFE_INTEGER + 2].map(value => window.MinosPoints(value)), [null, null, null, null, null]);
+});
+
 test("suggestions start at three letters, or two characters of a code", () => {
   const queries = [["", false], ["u", false], ["US", false], ["us ", false], ["USG", true], ["żół", true], ["I1", true], ["K40", true], ["45", true], ["4", false], ["45.2", true], ["1A", true], ["AB1", true]];
   assert.deepEqual(queries.map(([query]) => [query, window.MinosSuggestable(query)]), queries);

@@ -1057,6 +1057,13 @@ A real-browser walkthrough of the finished flows asked for these changes.
   ([name-search.md](name-search.md#from-names-to-groups)). With a ward, the
   card takes the ward's groups from the procedure rows the answer holds, so a
   children's ward sees its hernia groups in the card.
+- **One points format on the pages that read points.** The home search and
+  the grouper share `window.MinosPoints` (spaced thousands, a fraction only
+  when there is one), as the JGP page headlines already did on the server.
+  Value tables on the JGP and comparison pages keep two decimals on every row,
+  so a column of values lines up. The grouping API adds
+  `base_points.standard_hundredths` instead of the page reading the full value
+  from the catalog, so the CLI, the API and MCP answer the same.
 - **A grouper list moves its field once, then flips.** Of the two remedies
   named (bring the field near the top, or cap the list to the room below it)
   the field rises on the first list that would not fit, and later lists in

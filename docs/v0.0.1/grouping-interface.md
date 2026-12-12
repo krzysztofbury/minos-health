@@ -65,6 +65,11 @@ instead of clearing it, and the result head and status keep a reserved
 height, so painted points do not move. Until the case is complete the result
 lists the missing facts as buttons that move focus to each field. A field shows
 its error only after the user has left or changed it, and typing clears it.
+Points read as on the home search and the JGP pages (`window.MinosPoints` in
+`request.js`): spaced thousands and a fraction only when there is one, "3 959
+pkt", "+1 583,60 pkt". When a short-stay column set the base, the points say
+so and name the full value: "krótki pobyt (2 dni), bez modyfikatorów; pełna
+wartość 4 067 pkt".
 
 Defaults are preselected and shown, each the value a stay most often has:
 
@@ -161,7 +166,11 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
   when the binding is unbound. A source/date mismatch fails without fallback.
 - `groups`: every derived candidate, with `valid`, `invalid` or `undetermined`
   status, separate conditions/routing verdicts, source rows, root identities,
-  directional evidence, base points and optional final points.
+  directional evidence, base points and optional final points. `base_points`
+  names its `reason` and catalog `measure`; when a short-stay column set it
+  (`reason="short_stay_value"`), `standard_hundredths` carries the group's full
+  value for the same settlement mode (`null` otherwise or when that column is
+  blank), so a reader can compare the two.
 - `trace`: all consulted condition nodes, deterministically ordered by identity.
   Each event includes its source rows, parameters, matched codes, observed
   scalars/count, selector/list identities, directional list labels

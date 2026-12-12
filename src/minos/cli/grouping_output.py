@@ -201,6 +201,7 @@ def points_output(points: BasePoints) -> dict[str, object]:
         "extra_days": points.extra_days,
         "extra_hundredths": points.extra_hundredths,
         "total_hundredths": points.total_hundredths,
+        "standard_hundredths": points.standard_hundredths,
     }
 
 
