@@ -711,14 +711,17 @@
   }
 
   function emptySection(section) {
-    return section.dataset.searchState === "ready" && section.dataset.resultCount === "0" && !section.querySelector(".procedure-block:not([hidden])");
+    var finished = section.dataset.searchState === "ready" || section.dataset.searchState === "uncovered";
+    return finished && section.dataset.resultCount === "0" && !section.querySelector(".procedure-block:not([hidden])");
   }
 
   // Why: for a typed code empty sections follow the answers, moved once when the last section settles so arrival order never decides.
   function settleOrder(sections) {
     if (!searchedCode) return;
-    var ordered = sections.filter(function (section) { return !emptySection(section); }).concat(sections.filter(emptySection));
-    if (ordered.some(function (section, index) { return section !== sections[index]; })) ordered.forEach(function (section) { groups.append(section); });
+    var lastFilled = -1;
+    sections.forEach(function (section, index) { if (!emptySection(section)) lastFilled = index; });
+    var anchor = sections[lastFilled + 1] || null;
+    sections.slice(0, lastFilled).filter(emptySection).forEach(function (section) { groups.insertBefore(section, anchor); });
   }
 
   function summarizeResults() {

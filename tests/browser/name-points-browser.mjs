@@ -27,7 +27,7 @@ try {
   assert.ok(target, "browser target unavailable");
   socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
-  let id = 0, poison = false, answered = null;
+  let id = 0, poison = false, answered = null, shape = null;
   const pending = new Map(), errors = [], requests = [];
   const send = (method, params = {}) => new Promise((resolve, reject) => {
     const value = ++id;
@@ -63,7 +63,9 @@ try {
         answer.results[0].hospitalization_hundredths = 180550;
         answer.results[1].hospitalization_hundredths = 180505;
       }
+      const after = shape && JSON.parse(request.postData || "{}").limit === 10 ? await shape(system, answer) : null;
       await send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(answer)).toString("base64") });
+      if (after) after();
     }
   });
   const evaluate = async expression => {
@@ -253,6 +255,29 @@ try {
   }
   const groupCode = answered.results.map(group => group.code).find(code => /^[A-Z]{2}/.test(code));
   assert.ok(groupCode, "the name must reach a group whose code no dictionary uses (two leading letters)");
+  const settledOrder = async change => {
+    shape = change;
+    await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/search", requestStage: "Response" }] });
+    await search(groupCode);
+    await send("Fetch.disable");
+    shape = null;
+    return evaluate('[...document.querySelectorAll(".result-group")].map(node => [node.getAttribute("aria-labelledby").replace("group-", ""), node.dataset.searchState, node.dataset.resultCount])');
+  };
+  const arrive = order => {
+    const gates = new Map(order.map(system => { let open; const opened = new Promise(resolve => { open = resolve; }); return [system, { opened, open }]; }));
+    return async system => {
+      const index = order.indexOf(system);
+      if (index > 0) await gates.get(order[index - 1]).opened;
+      return () => wait(`["ready", "uncovered", "failed"].includes(document.querySelector("#results-${system}")?.closest(".result-group")?.dataset.searchState)`).catch(() => null).then(() => gates.get(system).open());
+    };
+  };
+  const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].map(order => order.map(index => ["icd10-pl", "icd9-pl", "jgp"][index]));
+  const finals = [];
+  for (const order of orders) finals.push(await settledOrder(arrive(order)));
+  assert.deepEqual(finals[0].filter(([, , count]) => count === "0").map(([system]) => system).sort(), ["icd10-pl", "icd9-pl"], "the typed group code leaves two dictionaries empty");
+  assert.deepEqual(finals.map(sections => sections.map(([system]) => system).join(" ")), orders.map(() => "jgp icd10-pl icd9-pl"), "every arrival order settles to the same order, answers before empty sections");
+  const uncovered = await settledOrder(async (system, answer) => { if (system === "icd10-pl") Object.assign(answer, { status: "not_covered", results: [] }); return null; });
+  assert.deepEqual(uncovered.map(([system, state]) => [system, state]), [["jgp", "ready"], ["icd10-pl", "uncovered"], ["icd9-pl", "ready"]], "a section not covered on the day, with no results, counts as empty");
   await search(groupCode);
   const settled = await evaluate('[...document.querySelectorAll(".result-group")].map(node => [node.getAttribute("aria-labelledby"), node.dataset.resultCount === "0" && !node.querySelector(".procedure-block:not([hidden])")])');
   assert.equal(settled[0][0], "group-jgp", "a typed group code answered only by JGP moves the empty dictionaries below it");
@@ -277,7 +302,7 @@ try {
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
-  console.log("Name points browser passed: desktop/phone, JGP first for a name, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold that opens in place, adult before under-18, a typed procedure code with its own row and its children's points and empty sections settled last, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
+  console.log("Name points browser passed: desktop/phone, JGP first for a name, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold that opens in place, adult before under-18, a typed procedure code with its own row and its children's points and empty sections settled last for every arrival order, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

@@ -303,7 +303,8 @@ JGP is selected, so groups and points lead the page. A digit-led code (such as
 last. Any other typed code ("E11") keeps the selected order. These orders are
 chosen when the search starts. For a typed code, once the last section has
 answered, the page moves the sections with no results (no hits and no
-procedure rows) below the others in one stable step, each part keeping its
+procedure rows, whether answered or not covered on the day) below the others
+in one stable step, moving only the sections whose place changes, each part keeping its
 order, so the result never depends on which answer arrived first; for a name
 nothing moves. With JGP first, the first points sit about half a
 screen down at 1280 px and within the first screen at 360 px, where they were
@@ -380,7 +381,8 @@ drawn whole, every procedure link is at least 44 px tall at 360 px, the
 closest spelling correction is said once above the sections and each card
 names only the related words its own answer used, a typed procedure code leads with JGP, a typed group code (two leading
 letters, so no dictionary has it) ends with JGP first and the empty
-dictionaries after it, markup injected into `spelling` renders as text, search stays in POST bodies, and
+dictionaries after it for all six arrival orders forced through response
+interception, also when a section is not covered on the day, markup injected into `spelling` renders as text, search stays in POST bodies, and
 nothing overflows. It needs a name that reaches a listed
 procedure (NAME, default "kolonoskopia") and a name that reaches a code on no
 list with more than four listed children (FOLD_NAME, default "resekcja",

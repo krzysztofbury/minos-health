@@ -905,8 +905,9 @@ The home page (2026-12-12):
   queries, within the answer's existing bounds. The card then drops its
   empty group line, which would contradict the row. For a typed code, when
   the last section has answered, sections with no hits and no procedure rows
-  move below the others in one stable partition, each part in its planned
-  order. Moving each empty section as it answered made the order depend on
+  (answered or not covered on the day) move below the others in one stable
+  partition, each part in its planned order; only the sections whose place
+  changes are moved. Moving each empty section as it answered made the order depend on
   arrival and broke the filter browser check; the single step is
   deterministic and shifts the page at most once. For a name nothing moves.
 
