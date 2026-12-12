@@ -236,6 +236,9 @@ def test_the_page_of_a_later_icd9_release_shows_the_rank_list_reviewed_against_i
         assert (absent["status"], absent["rank"]) == ("not_listed", None)
         assert page_rank_sample(connection, manifest, BOUNDARY_DAY) == ("00.00001", 0)
         assert algorithm_pairing(connection) == (earlier,)
+    review = (bundle / "review.txt").read_text()
+    assert f"Canonical ICD-9 reference: {earlier}\n" in review
+    assert f"Additional ICD-9 reference: {later}\n" in review
     with TestClient(create_app(bundle)) as client:
         governing = manifest.release_in_force("icd9-pl", today_in_poland())
         assert governing is not None and governing.release_id == later
@@ -258,6 +261,7 @@ def test_a_later_icd9_release_without_a_reviewed_rank_list_shows_no_rank(
     assert "additional_icd9_release_ids" not in canonical_json(manifest).decode()
     bundle = tmp_path / "bundle"
     _ = build_reference_artifact(manifest, tmp_path, bundle)
+    assert "Additional ICD-9 reference" not in (bundle / "review.txt").read_text()
     with open_reference_bundle(bundle) as (connection, _):
         assert page_rank_sample(connection, manifest, BOUNDARY_DAY) is None
         assert page_rank_sample(
