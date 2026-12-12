@@ -32,6 +32,15 @@ test("suggestions rank across sources by how the words matched, an expansion nev
   assert.deepEqual(order, ["45.23", "95.13", "R90.8", "53.01", "FU37", "Z94.8"]);
 });
 
+test("a typed code leads a whole-word title from an earlier source, and a related-word hit comes last", () => {
+  const hit = (code, match_type, label) => ({ code, match_type, label, match: { text: label } });
+  const icd10 = [hit("K40", "related_tokens", "Przepuklina pachwinowa"), hit("K40.9", "prefix_tokens", "Przepuklina pachwinowa jednostronna")];
+  const icd9 = [hit("53.0", "exact_code", "Jednostronna naprawa przepukliny pachwinowej")];
+  const jgp = [{ code: "F72", match_type: "procedure_list", label: "Duże zabiegi przepuklin" }];
+  const order = Array.from(window.MinosRankSuggestions([icd10, icd9, jgp]), item => item.code);
+  assert.deepEqual(order, ["53.0", "K40.9", "F72", "K40"]);
+});
+
 test("equally strong suggestions keep their source together, so codes from one dictionary stay in a row", () => {
   const code = (value, label) => ({ code: value, match_type: "prefix_tokens", label, match: { text: label } });
   const order = window.MinosRankSuggestions([[code("I10", "Nadciśnienie"), code("I11", "Nadciśnieniowa choroba serca")], [code("I11", "Albumina glikowana")]]);
