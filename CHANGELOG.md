@@ -170,8 +170,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   and reporting month from the discharge date, no discharge mode, a complete
   report without products). Once the required facts are filled the group and
   its points appear without a click and follow every edit: typing settles for
-  500 ms, requests start at most once per 1.1 s and a busy answer is never
-  retried automatically, an edit dims the old answer
+  500 ms, requests start at most once per 1.1 s and neither a busy answer nor
+  a busy code suggestion is retried automatically, an edit dims the old answer
   instead of clearing it, and painted points do not move. The result stays in
   view beside the form, and on a phone a bar at the bottom of the screen shows
   the group and points. The ward is found by

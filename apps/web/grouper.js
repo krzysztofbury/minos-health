@@ -341,7 +341,7 @@
         var release = releases[system], day = serviceDate(), controller = new AbortController();
         if (!release) return null;
         var body = day ? { system: system, service_date: day, query: query, limit: 10 } : { system: system, release_id: release.release_id, query: query, limit: 10 };
-        window.MinosRequest("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", signal: controller.signal, body: JSON.stringify(body) }).then(function (data) {
+        window.MinosRequest("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", signal: controller.signal, body: JSON.stringify(body) }, { retry: false }).then(function (data) {
           var corrections = data.spelling && Array.isArray(data.spelling.corrections) ? data.spelling.corrections.filter(function (c) { return c.source === "spelling" && !c.typed_kept; }) : [];
           done(reportable(data.results || []).slice(0, 8), corrections.length ? "Pokazuję podpowiedzi dla: " + corrections.map(function (c) { return c.used; }).join(", ") + "." : "");
         }).catch(fail);
