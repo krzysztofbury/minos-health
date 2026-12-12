@@ -456,7 +456,9 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
   .procedure-group { grid-template-columns: auto minmax(0, 1fr); }
   .procedure-group .points { grid-column: 2; }
   .suggestion { grid-template-columns: auto 1fr; }
-  .suggestion-system { grid-column: 2; }
+  #suggestions .suggestion { align-items: center; row-gap: 0.35rem; }
+  #suggestions .suggestion-system { grid-row: 1; grid-column: 2; }
+  #suggestions .suggestion-label { grid-column: 1 / -1; display: block; overflow: visible; -webkit-line-clamp: none; line-clamp: none; }
 }
 
 .dictionary-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem; margin: 0; padding: 0; list-style: none; }

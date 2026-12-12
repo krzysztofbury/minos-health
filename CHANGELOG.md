@@ -101,8 +101,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - The grouper names a ward that does not fit the age (#403): a children's ward
   for an adult, or an adult ward for a child when a children's code exists,
   as with a ward remembered from the home search.
-- Home search suggestions show up to two lines of a name (#403), so similar
-  codes such as K40.0 and K40.2 no longer end in the same ellipsis.
+- Home search suggestions show up to two lines of a name (#403), and on a
+  phone the whole name under the code and source tag, so similar codes such as
+  K40.3, K40.4 and K40.9 no longer end in the same ellipsis.
 - Grouper points read like the rest of the site (#403): "3 959 pkt", not
   "3959,00 pkt", from one formatter the home search shares. A short stay says
   so and names the full value ("krótki pobyt (2 dni), bez modyfikatorów;

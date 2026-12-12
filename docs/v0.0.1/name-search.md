@@ -359,10 +359,12 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
   link, a reload, Back from another page) starts without the heading, which
   stays available to assistive technology, and gives its space to the
   results. Back to the empty page brings the heading back.
-- A suggestion shows up to two lines of its name, so near-identical names
-  (K40.0 "Obustronna przepuklina pachwinowa, z niedrożnością", K40.2 "..., bez
-  niedrożności") differ on screen at 360 px instead of ending in the same
-  ellipsis; the grouper's lists show whole names.
+- A suggestion shows up to two lines of its name on wide screens. At 40rem
+  and below its source tag moves to the code line and the name takes the whole
+  width, uncut, so near-identical names (K40.3, K40.4 and K40.9 all start
+  "Jednostronna lub nieokreślona przepuklina pachwinowa") differ on screen at
+  360 px instead of ending in the same ellipsis; the grouper's lists show
+  whole names too.
 - Suggestions while typing take up to four hits from each selected source and
   rank them together by how the words matched (`MinosRankSuggestions` in
   `request.js`): an exact code or title first, then a title starting with the
