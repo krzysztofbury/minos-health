@@ -147,6 +147,13 @@ class DatasetManifest(BaseModel):
         default=None, exclude_if=absent_context
     )
 
+    def rank_list(self, icd9_release_id: str) -> KomunikatManifest | None:
+        """The komunikat whose rank list is reviewed against this ICD-9 release."""
+        return next(
+            (item for item in self.komunikaty if icd9_release_id in item.icd9_releases),
+            None,
+        )
+
     def release_in_force(self, system: str, day: date) -> SourceManifest | None:
         """The canonical release of ``system`` that governs the Polish ``day``.
 
@@ -280,13 +287,14 @@ class DatasetManifest(BaseModel):
                 catalog.service_from <= replaced.service_from
             ):
                 raise ValueError("superseded catalog release has another lineage")
-        for item in self.komunikaty:
-            target = sources.get(item.icd9_release_id)
+        bound = [
+            release_id for item in self.komunikaty for release_id in item.icd9_releases
+        ]
+        for release_id in bound:
+            target = sources.get(release_id)
             if target is None or (target.system, target.origin) != ("icd9-pl", "czs"):
                 raise ValueError("komunikat reference requires canonical CZS")
-        if len({item.icd9_release_id for item in self.komunikaty}) != len(
-            self.komunikaty
-        ):
+        if len(set(bound)) != len(bound):
             raise ValueError("ambiguous komunikat reference selection")
         for source in self.sources:
             if source.context_for is None:

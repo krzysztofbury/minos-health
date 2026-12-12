@@ -44,7 +44,7 @@ The SZP rank distribution is two rank-1 rows, 4881 rank-3 rows and six rank-4
 rows. It has no explicit rank-0 or rank-2 rows. Missing rows must not become
 rank zero. Rank 4 retains its distinct repeat-use semantics; it is not
 silently relabelled as rank 3. All 4889 SZP codes have exact correspondence in
-the pinned CZS 5.90 catalog. Correspondence does not establish legal ruleset
+the pinned CZS 5.90 catalog and in CZS 5.91 (#408). Correspondence does not establish legal ruleset
 pairing or billability, and rank-file titles do not override CZS titles.
 
 ## Artifact And Lookup Contract
@@ -53,7 +53,14 @@ Dataset manifests optionally carry `komunikaty`. Its omission preserves the
 historical serialized manifest and dataset identity. Each entry contains the
 three pinned files, reviewed worksheet counts, algorithm identity, terms and
 an explicit `reference-only` correspondence to one canonical CZS release.
-Ambiguous correspondence, supporting-workbook targets and mixed notices fail.
+That release, `icd9_release_id`, is the one the grouper pairs with attachment 9.
+Optional `additional_icd9_release_ids` (#408) name further canonical CZS
+releases the rank list is reviewed against, so their code pages show the same
+ranks; omitting the field preserves the serialized manifest. The build refuses
+an additional release that lacks an SZP code ranked in the paired release, and
+the review summary names each additional release. Each ICD-9
+release is named by at most one komunikat. Ambiguous correspondence,
+supporting-workbook targets and mixed notices fail.
 
 Terminology-only builds retain schema 2. Builds containing komunikat evidence
 use schema 3 and append `003_komunikat.sql`; migrations 1 and 2 are unchanged.

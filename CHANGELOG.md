@@ -91,6 +91,17 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- ICD-9 code pages show their SZP rank again (#408). The 2026 rank list was
+  reviewed only against CZS ICD-9 5.90, so since generation 94 (5.91, in force
+  from 2026-01-01) went live on 2026-11-14 every procedure page said "Nie
+  wybrano wykazu rang". The reviewed manifest now also binds the list to 5.91
+  through `additional_icd9_release_ids`; the algorithm stays paired with 5.90
+  for grouping, as attachment 9 still is. The build refuses an added release
+  that lacks an SZP code ranked in the paired release. `deploy_validation plan` samples a
+  rank from the ICD-9 release in force that day, the one the page shows, and
+  refuses a bundle whose release in force has no rank list, so `verify` no
+  longer checks a rank the page cannot show (#367). Shipping it needs a
+  rebuilt bundle and a data release.
 - Grouper suggestions reopened after a change of the service day or release
   ask again (#403) instead of showing the answer kept for the old day.
 - The grouper's phone result bar moves focus to the result (#403) instead of

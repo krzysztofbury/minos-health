@@ -288,6 +288,10 @@ def _review_summary(
             "Reference-only code correspondence; not service-date ruleset pairing."
         )
         lines.append(f"Canonical ICD-9 reference: {item.icd9_release_id}")
+        lines.extend(
+            f"Additional ICD-9 reference: {release}"
+            for release in item.additional_icd9_release_ids
+        )
         for label, file in (
             ("algorithm", item.algorithm),
             ("ranks", item.ranks),
