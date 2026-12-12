@@ -875,8 +875,11 @@ The home page (2026-12-12):
   is not a code, the JGP section comes first, decided when the search starts
   rather than when its answer arrives, so nothing moves under the reader. A
   digit-led code also leads with JGP, then ICD-9, with ICD-10 last, since no
-  ICD-10 code starts with a digit and the job is points; another typed code
-  keeps the selected order. Rows with groups come before codes
+  ICD-10 code starts with a digit and the job is points; ICD-11 codes can
+  start with a digit, so a selected ICD-11 keeps its place between ICD-9 and
+  ICD-10. Another typed code keeps the selected order. The first points sit
+  within the first screen at 360 px for a name, and just below it for a
+  digit-led code, whose own row comes first. Rows with groups come before codes
   on no list, each kind in the answer's order, and a greyed code shows three
   of its children before a fold. Points read larger than the group name.
 - **Spelling is said once, in words.** The page gathers every section's

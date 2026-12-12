@@ -363,7 +363,6 @@
     return element("p", "search-notice is-quiet", "Szukam też pod pokrewnymi hasłami: " + terms.join(", ") + "." + (unreviewed ? " Te hasła nie są jeszcze sprawdzone przez lekarza." : ""));
   }
 
-
   function groupLine(group) {
     var item = element("li");
     var link = element("a", "procedure-group");
@@ -701,7 +700,7 @@
     });
   }
 
-  // Why: groups and points lead for a name and for a digit-led code, which no ICD-10 code is; the order is set before anything renders.
+  // Why: groups and points lead for a name and a digit-led code; no ICD-10 code starts with a digit but ICD-11 codes (1A00) can, so ICD-11 keeps its selected place before ICD-10.
   function sectionOrder(query, systems) {
     var code = CODE_QUERY.test(query.toLowerCase());
     var digits = code && /^[0-9]/.test(query);

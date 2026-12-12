@@ -300,15 +300,20 @@ order; the page ranks nothing itself. For a name (a query that is not a single
 code-like word, the server's `code_like` rule) the JGP section comes first when
 JGP is selected, so groups and points lead the page. A digit-led code (such as
 "45.23"), which no ICD-10 code is, puts JGP first, then ICD-9, and ICD-10
-last. Any other typed code ("E11") keeps the selected order. These orders are
+last. ICD-11 codes can start with a digit ("1A00"), so a selected ICD-11 keeps
+its selected place between ICD-9 and ICD-10, and an empty one settles with the
+other empty sections. Any other typed code ("E11") keeps the selected order. These orders are
 chosen when the search starts. For a typed code, once the last section has
 answered, the page moves the sections with no results (no hits and no
 procedure rows, whether answered or not covered on the day) below the others
 in one stable step, moving only the sections whose place changes, each part keeping its
 order, so the result never depends on which answer arrived first; for a name
-nothing moves. With JGP first, the first points sit about half a
-screen down at 1280 px and within the first screen at 360 px, where they were
-two to five screens down below the ICD-10 and ICD-9 sections.
+nothing moves. With JGP first, the first points for a name
+("kolonoskopia") sit about half a screen down at 1280 px and within the first
+screen at 360 px (0.87 screens), where they were two to five screens down
+below the ICD-10 and ICD-9 sections. For a digit-led code ("45.23") the
+typed code's own row comes first, so its first group points sit at 0.64
+screens at 1280 px and just below the first screen at 360 px (1.07 screens).
 
 - Each group row shows its catalog base points (`hospitalization_hundredths`,
   written as "1 805 pkt", or "1 805,50 pkt" with a fraction) larger than the
@@ -350,9 +355,9 @@ two to five screens down below the ICD-10 and ICD-9 sections.
   section whose answer used them, naming only that answer's words ("Szukam
   też pod pokrewnymi hasłami: ultrasonografia.", with "Te hasła nie są jeszcze
   sprawdzone przez lekarza." when an entry is not reviewed). Terms are
-  separated by commas: a glossary entry is one term ("tomografia
-  komputerowa"), and each word a word-formation entry searches is a term
-  ("okrężnica, jelito, grube"). The line arrives with its own section's
+  separated by commas: a glossary entry is shown as written ("tomografia
+  komputerowa"), although the search uses each of its words, and each word a
+  word-formation entry searches is a term ("okrężnica, jelito, grube"). The line arrives with its own section's
   answer, so a late answer never moves another card. The page never shows
   `spelling.query` itself, whose slashes and parentheses read as notation.
   This is presentation only: the answers are unchanged. `groups_withheld`
