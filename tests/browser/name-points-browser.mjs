@@ -6,9 +6,9 @@ import os from "node:os";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
 
-const [, , executable, url, output, query = "kolonoskopia"] = process.argv;
+const [, , executable, url, output, query = "kolonoskopia", foldName = "resekcja"] = process.argv;
 assert.ok(executable && url && output);
-assert.ok(query.length > 0 && query.length <= 120);
+assert.ok([query, foldName].every(text => text.length > 0 && text.length <= 120));
 const origin = new URL(url);
 assert.equal(origin.protocol, "http:", "This check is local-only");
 assert.equal(origin.hostname, "minoshealth.pl");
@@ -97,6 +97,29 @@ try {
     return whole + (fraction ? "," + String(fraction).padStart(2, "0") : "") + "\xa0pkt";
   };
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
+  const ringWhole = async (label, within) => {
+    await key("Tab", 9);
+    const ring = await evaluate(`(() => {
+      const link = document.activeElement;
+      if (!link.matches(${JSON.stringify(within)} + " :is(.procedure-group, .procedure-child)")) return null;
+      const box = link.getBoundingClientRect();
+      return { clip: { x: box.left + scrollX - 5, y: box.top + scrollY - 5, width: box.width + 10, height: box.height + 10, scale: 1 }, color: getComputedStyle(link).outlineColor };
+    })()`);
+    assert.ok(ring, `${label}: Tab reaches the unfolded rows`);
+    const strip = await send("Page.captureScreenshot", { format: "png", clip: ring.clip });
+    const edges = await evaluate(`(async () => {
+      const image = new Image();
+      image.src = "data:image/png;base64,${strip.data}";
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height), context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      const [red, green, blue] = ${JSON.stringify(ring.color)}.match(/\\d+/g).map(Number);
+      const ringAt = (x, y) => { const pixel = context.getImageData(x, y, 1, 1).data; return Math.abs(pixel[0] - red) + Math.abs(pixel[1] - green) + Math.abs(pixel[2] - blue) < 60; };
+      const middleX = Math.floor(image.width / 2), middleY = Math.floor(image.height / 2);
+      return [ringAt(1, middleY), ringAt(image.width - 2, middleY), ringAt(middleX, 1), ringAt(middleX, image.height - 2)];
+    })()`);
+    assert.deepEqual(edges, [true, true, true, true], `${label}: the focus ring of an unfolded row is drawn whole`);
+  };
   for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 360, 780]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
     await search();
@@ -167,27 +190,7 @@ try {
     assert.ok(opened.visible, `${name}: unfolded groups are visible`);
     assert.equal(opened.href, fold.href, `${name}: unfolding never navigates`);
     assert.ok(Math.abs(opened.top - fold.top) < 1, `${name}: the summary stays where it was`);
-    await key("Tab", 9);
-    const ring = await evaluate(`(() => {
-      const link = document.activeElement;
-      if (!link.matches("#results-jgp .procedure-more :is(.procedure-group, .procedure-child)")) return null;
-      const box = link.getBoundingClientRect();
-      return { clip: { x: box.left + scrollX - 5, y: box.top + scrollY - 5, width: box.width + 10, height: box.height + 10, scale: 1 }, color: getComputedStyle(link).outlineColor };
-    })()`);
-    assert.ok(ring, `${name}: Tab reaches the unfolded groups`);
-    const strip = await send("Page.captureScreenshot", { format: "png", clip: ring.clip });
-    const edges = await evaluate(`(async () => {
-      const image = new Image();
-      image.src = "data:image/png;base64,${strip.data}";
-      await image.decode();
-      const canvas = new OffscreenCanvas(image.width, image.height), context = canvas.getContext("2d");
-      context.drawImage(image, 0, 0);
-      const [red, green, blue] = ${JSON.stringify(ring.color)}.match(/\\d+/g).map(Number);
-      const ringAt = (x, y) => { const pixel = context.getImageData(x, y, 1, 1).data; return Math.abs(pixel[0] - red) + Math.abs(pixel[1] - green) + Math.abs(pixel[2] - blue) < 60; };
-      const middleX = Math.floor(image.width / 2), middleY = Math.floor(image.height / 2);
-      return [ringAt(1, middleY), ringAt(image.width - 2, middleY), ringAt(middleX, 1), ringAt(middleX, image.height - 2)];
-    })()`);
-    assert.deepEqual(edges, [true, true, true, true], `${name}: the focus ring of an unfolded group is drawn whole`);
+    await ringWhole(name, "#results-jgp .procedure-more");
     await evaluate("document.activeElement.blur(); true");
     const motion = '(() => { const style = getComputedStyle(document.querySelector("#results-jgp .procedure-more"), "::details-content"); return [style.transitionProperty, style.transitionDuration, style.transitionTimingFunction]; })()';
     const unfold = await evaluate(motion);
@@ -199,6 +202,25 @@ try {
     await send("Emulation.setEmulatedMedia", { features: [] });
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `${name}: no overflow when unfolded`);
   }
+
+  await search(foldName);
+  const folding = await evaluate(`fetch("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ system: "jgp", query: ${JSON.stringify(foldName)}, limit: 10 }) }).then(response => response.json())`);
+  const family = folding.procedures.results.find(procedure => !procedure.billable && (procedure.billable_children.length > 4 || procedure.billable_child_count > procedure.billable_children.length));
+  assert.ok(family, "the fold name must reach a code on no list with more than four listed children");
+  const childFold = await evaluate(`(() => {
+    const row = [...document.querySelectorAll("#results-jgp .procedure.is-unlisted")].find(node => node.querySelector(".result .code-chip").textContent.trim() === ${JSON.stringify(family.code)});
+    const summary = row && row.querySelector(".procedure-more > summary");
+    if (!summary) return null;
+    row.dataset.checked = "fold";
+    summary.scrollIntoView({ block: "center" });
+    summary.focus();
+    return { visible: [...row.querySelectorAll(".procedure-child")].filter(link => link.checkVisibility()).length };
+  })()`);
+  assert.deepEqual(childFold, { visible: 3 }, "a code on no list shows three children and folds the rest");
+  await key("Enter", 13);
+  await wait('document.querySelector("[data-checked=fold] .procedure-more").open');
+  assert.equal(await evaluate('[...document.querySelectorAll("[data-checked=fold] .procedure-child")].filter(link => link.checkVisibility()).length'), family.billable_children.length, "unfolded children are all visible");
+  await ringWhole("child fold", "[data-checked=fold] .procedure-more");
 
   const typed = answered.procedures.results.find(procedure => !procedure.billable && procedure.billable_children.length) ?? answered.procedures.results[0];
   await search(typed.code);
@@ -223,7 +245,7 @@ try {
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
-  console.log("Name points browser passed: desktop/phone, JGP first for a name, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold, adult before under-18, a typed procedure code with its own row, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
+  console.log("Name points browser passed: desktop/phone, JGP first for a name, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold that opens in place, adult before under-18, a typed procedure code with its own row, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

@@ -361,11 +361,15 @@ drawn whole, every procedure link is at least 44 px tall at 360 px, spelling
 is said once above the sections (the closest correction leading, expansions
 after it), markup injected into `spelling` renders as text, search stays in POST bodies, and
 nothing overflows. It needs a name that reaches a listed
-procedure (default "kolonoskopia"):
+procedure (NAME, default "kolonoskopia") and a name that reaches a code on no
+list with more than four listed children (FOLD_NAME, default "resekcja",
+which reaches 07.6). It fails when FOLD_NAME reaches no such code, so the
+children's fold is always opened from the keyboard and its focus ring
+checked:
 
 ```sh
 node tests/browser/name-points-browser.mjs /usr/bin/chromium \
-  http://minoshealth.pl:8080/ OUTPUT_DIR [NAME]
+  http://minoshealth.pl:8080/ OUTPUT_DIR [NAME [FOLD_NAME]]
 ```
 
 ## Index, Budget And Bounds
