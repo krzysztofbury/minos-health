@@ -347,7 +347,10 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
   failure, a day not covered and "Nic nie znaleziono" after it. At 360 px the
   status line keeps two lines' height from the first "Szukam w:", so neither
   the final status nor a correction from a slower section moves painted
-  cards. When sections corrected a word
+  cards. A failure or not-covered note after a correction can add one line
+  and move the cards by that line; this happens only when a search ends
+  badly, and a reserved third line would leave blank space on every phone
+  search. When sections corrected a word
   differently, the form closest to the typed word by edit distance is shown
   (the JGP answer for "przepuklna" uses "przepukliny", "przepuklina" and
   "przepuklin"). Word-formation and glossary expansions, and a typed word kept

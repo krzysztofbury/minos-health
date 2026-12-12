@@ -888,7 +888,10 @@ The home page (2026-12-12):
   dla:", the closest form by edit distance when sections differ), in place of
   the routine status. The status line keeps two lines' height at 360 px from
   the start, so the final status or a correction from a slower section never
-  moves painted points; a separate notice block above the sections did. Expansions go on a quieter line, "Szukam
+  moves painted points; a separate notice block above the sections did. A
+  failure or not-covered note after a correction can add one line; it comes
+  only when a search ends badly, so a third line is not reserved on every
+  phone search. Expansions go on a quieter line, "Szukam
   też pod pokrewnymi hasłami:", with a plain caveat, in the card of the
   section whose answer used them and naming only its words. One line for
   all sections in the JGP card named words JGP had not searched and moved
