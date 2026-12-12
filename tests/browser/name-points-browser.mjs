@@ -277,6 +277,11 @@ try {
   const systems = byCode.map(item => item.system);
   assert.equal(byCode[0].code, "I10", "the first code under I1 leads");
   assert.ok(systems.lastIndexOf("ICD-10") < systems.findIndex(system => system !== "ICD-10") || !systems.some(system => system !== "ICD-10"), "equally strong codes keep their dictionary together");
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+  await suggested(tailName);
+  const clamped = await evaluate(`[...document.querySelectorAll("#suggestions .suggestion-label")].map(label => { const line = parseFloat(getComputedStyle(label).lineHeight); return { lines: Math.round(label.getBoundingClientRect().height / line), cut: label.scrollHeight > label.clientHeight + 1 }; })`);
+  assert.ok(clamped.some(label => label.lines === 2) && clamped.every(label => label.lines <= 2), "a long suggestion takes two lines at 360 px, never more: " + JSON.stringify(clamped));
+  assert.equal(await evaluate("document.documentElement.scrollWidth > innerWidth"), false, "two-line suggestions add no overflow at 360 px");
 
   const typed = answered.procedures.results.find(procedure => !procedure.billable && procedure.billable_children.length) ?? answered.procedures.results[0];
   await search(typed.code);

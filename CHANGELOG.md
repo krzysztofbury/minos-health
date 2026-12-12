@@ -91,6 +91,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Home search suggestions show up to two lines of a name (#403), so similar
+  codes such as K40.0 and K40.2 no longer end in the same ellipsis.
 - Grouper points read like the rest of the site (#403): "3 959 pkt", not
   "3959,00 pkt", from one formatter the home search shares. A short stay says
   so and names the full value ("krótki pobyt (2 dni), bez modyfikatorów;
