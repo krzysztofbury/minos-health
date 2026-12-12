@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from minos.domain.morphology import PolishMorphology
-from minos.domain.reference import QueryLimitError, QueryTimeoutError
+from minos.domain.reference import ArtifactError, QueryLimitError, QueryTimeoutError
 from minos.domain.search import Correction, SearchRequest, prepare_query
 from minos.http.app import create_app
 from minos.ingest.reference_artifact import build_reference_artifact
@@ -232,6 +232,31 @@ def test_http_search_names_each_groups_wards_from_its_catalog_scopes(
         "PZD02",
         ["chirurgia-dziecieca"],
     )
+
+
+def test_a_1ae_group_takes_the_wards_of_its_own_catalog_row(
+    ranked_bundle: Path,
+) -> None:
+    # Why: AU35C (1ae) and A01 (1a) sit on the same sheet row of their catalogs.
+    found = {code: groups(answer(ranked_bundle, code))[0] for code in ("AU35C", "A01")}
+    assert {code: group["wards"] for code, group in found.items()} == {
+        "AU35C": ["interna", "neonatologia"],
+        "A01": ["chirurgia-ogolna", "neurochirurgia", "neurochirurgia-dla-dzieci"],
+    }
+
+
+@pytest.mark.parametrize(("bound", "fails"), [(9, False), (8, True)])
+def test_a_catalog_with_more_scope_marks_than_the_bound_is_refused(
+    ranked_bundle: Path, monkeypatch: pytest.MonkeyPatch, bound: int, fails: bool
+) -> None:
+    # Why: the synthetic catalogs carry nine scope marks in all.
+    monkeypatch.setattr(name_search, "MAX_SCOPE_MARKS", bound)
+    with open_reference_bundle(ranked_bundle) as (connection, _manifest):
+        if fails:
+            with pytest.raises(ArtifactError, match="scope bound"):
+                prepare(connection, BundleCache(), PolishMorphology())
+        else:
+            prepare(connection, BundleCache(), PolishMorphology())
 
 
 @pytest.fixture
