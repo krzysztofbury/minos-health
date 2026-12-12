@@ -361,6 +361,7 @@ class Context:
     family: Callable[[str], str]
     analyzer: PolishMorphology
     curated: frozenset[tuple[str, ...]]
+    renames_read_words: bool = False
 
 
 def _reads(context: Context, token: str, indexes: Sequence[WordIndex]) -> bool:
@@ -465,7 +466,11 @@ def judge(context: Context, proposal: Proposal) -> tuple[str, str | None]:
         _polish(context, token) for token in tokens
     ):
         return "not_polish", None
-    if len(tokens) == 1 and _reads(context, tokens[0], context.indexes):
+    if (
+        not context.renames_read_words
+        and len(tokens) == 1
+        and _reads(context, tokens[0], context.indexes)
+    ):
         return "dictionary_reads_it", None
     if _repeats_title(context, tokens, proposal.codes):
         return "repeats_title", None
@@ -487,9 +492,11 @@ def judge(context: Context, proposal: Proposal) -> tuple[str, str | None]:
         return "no_shared_words", None
     if _family_read(context, means) not in families:
         return "other_family", None
-    if all(
-        _reads(context, token, (context.index,)) for token in tokens
-    ) and _family_read(context, proposal.term) not in {None, *families}:
+    if (
+        not context.renames_read_words
+        and all(_reads(context, token, (context.index,)) for token in tokens)
+        and _family_read(context, proposal.term) not in {None, *families}
+    ):
         return "dictionary_reads_other_family", None
     return "kept", means
 
@@ -542,6 +549,67 @@ def _group_context(connection: sqlite3.Connection, shared: Context) -> Context |
         indexes=(*shared.indexes, index),
         codes_of={position: (code,) for position, code in enumerate(codes)},
         family=_section,
+    )
+
+
+def _category(code: str) -> str:
+    return code[:3]
+
+
+def _diagnosis_context(
+    connection: sqlite3.Connection, cache: BundleCache, shared: Context
+) -> Context | None:
+    """ICD-10 titles of the release in force last, as the filter reads them."""
+    row = cast(
+        tuple[str] | None,
+        connection.execute(
+            """SELECT id FROM source_release WHERE system='icd10-pl'
+            ORDER BY coalesce(valid_from, '') DESC, id DESC LIMIT 1"""
+        ).fetchone(),
+    )
+    if row is None:
+        return None
+    release = row[0]
+    titles = dict(
+        cast(
+            list[tuple[str, str]],
+            connection.execute(
+                """SELECT concept.lookup_code, description.source_text
+                FROM concept JOIN concept_description AS description
+                  ON description.source_release_id=concept.source_release_id
+                 AND description.node_ordinal=concept.node_ordinal
+                 AND description.language='pl'
+                 AND description.description_type='preferred'
+                WHERE concept.source_release_id=? AND concept.lookup_code IS NOT NULL""",
+                (release,),
+            ).fetchall(),
+        )
+    )
+    frequency = dict(
+        cast(
+            list[tuple[str, int]],
+            connection.execute(
+                """SELECT word, count(*) FROM search_token
+                WHERE source_release_id=? AND language='pl' GROUP BY word""",
+                (release,),
+            ).fetchall(),
+        )
+    )
+    dictionary = dictionary_for(connection, cache, release, "pl")
+    return replace(
+        shared,
+        titles={code: " ".join(title.split()) for code, title in titles.items()},
+        frequency=frequency,
+        documents=dictionary.words.size,
+        index=dictionary.words,
+        codes_of={
+            position: tuple(
+                dictionary.codes[owner] for owner in dictionary.owners_of(position)
+            )
+            for position in range(dictionary.words.size)
+        },
+        family=_category,
+        renames_read_words=True,
     )
 
 
@@ -607,6 +675,12 @@ def filter_terms(args: argparse.Namespace) -> None:
             curated,
         )
         group_context = _group_context(connection, procedure_context)
+        diagnosis_answers = _answers(cast(list[Path], args.icd10_answers))
+        diagnosis_context = (
+            _diagnosis_context(connection, cache, procedure_context)
+            if diagnosis_answers
+            else None
+        )
     sources: list[tuple[Context, dict[str, list[str]]]] = [
         (
             procedure_context,
@@ -621,6 +695,10 @@ def filter_terms(args: argparse.Namespace) -> None:
         if group_context is None:
             raise SystemExit("the bundle has no JGP catalog for --group-answers")
         sources.append((group_context, group_answers))
+    if diagnosis_answers:
+        if diagnosis_context is None:
+            raise SystemExit("the bundle has no ICD-10 release for --icd10-answers")
+        sources.append((diagnosis_context, diagnosis_answers))
     reasons: dict[str, int] = {}
     entries: dict[str, dict[str, str]] = {}
     judged: list[dict[str, object]] = []
@@ -631,7 +709,8 @@ def filter_terms(args: argparse.Namespace) -> None:
         known = {code: answers[code] for code in answers if code in context.titles}
         for proposal in proposals(known):
             reason, means = judge(context, proposal)
-            if means is not None and proposal.term in entries:
+            key = " ".join(fold_polish(token) for token in proposal.term.split())
+            if means is not None and key in entries:
                 reason, means = "proposed_twice", None
             reasons[reason] = reasons.get(reason, 0) + 1
             judged.append(
@@ -642,7 +721,7 @@ def filter_terms(args: argparse.Namespace) -> None:
                 }
             )
             if means is not None:
-                entries[proposal.term] = {
+                entries[key] = {
                     "term": proposal.term,
                     "means": means,
                     "status": "proposed",
@@ -653,12 +732,13 @@ def filter_terms(args: argparse.Namespace) -> None:
         "review_status": "proposed",
         "proposed_by": PROPOSED_BY,
         "description": (
-            "Other names of billable ICD-9 PL procedures and JGP groups, proposed"
+            "Other names of billable ICD-9 PL procedures, ICD-10 diagnoses and JGP"
+            " groups, proposed"
             " offline by a language model from the dictionary titles and filtered"
             " by scripts/generate_name_vocabulary.py. An entry maps a term to"
             " title words only, never to a code or a group."
         ),
-        "entries": [entries[term] for term in sorted(entries)],
+        "entries": [entries[key] for key in sorted(entries)],
     }
     output = cast(Path, args.output)
     _ = output.write_text(json.dumps(table, ensure_ascii=False, indent=1) + "\n")
@@ -699,6 +779,13 @@ def main() -> None:
         action="append",
         default=[],
         help="a JSON object of JGP group code to proposed names",
+    )
+    _ = keep.add_argument(
+        "--icd10-answers",
+        type=Path,
+        action="append",
+        default=[],
+        help="a JSON object of ICD-10 code to proposed names",
     )
     args = parser.parse_args()
     if cast(str, args.command) == "generate":

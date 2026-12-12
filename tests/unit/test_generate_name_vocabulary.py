@@ -1,9 +1,15 @@
+from dataclasses import replace
+
 import pytest
 
+from minos.domain.morphology import PolishMorphology
+from minos.store.word_index import WordIndex
 from scripts.generate_name_vocabulary import (
+    Context,
     Procedure,
     Proposal,
     finished,
+    judge,
     local_endpoint,
     normal_term,
     parse,
@@ -79,3 +85,29 @@ def test_answers_merge_each_term_across_codes_and_mark_abbreviations() -> None:
         Proposal("app", frozenset({"47.09"}), True),
         Proposal("appendektomia", frozenset({"47.01", "47.09"}), False),
     ]
+
+
+def test_a_diagnosis_term_may_rename_words_another_category_reads() -> None:
+    titles = {
+        "C50.9": "Nowotwór złośliwy piersi, nieokreślony",
+        "D05.9": "Rak in situ piersi, nieokreślony",
+    }
+    codes = list(titles)
+    procedure = Context(
+        titles,
+        {},
+        len(codes),
+        index := WordIndex([(titles[code].casefold(), 1.0) for code in codes], {}),
+        (index,),
+        {position: (code,) for position, code in enumerate(codes)},
+        lambda code: code[:3],
+        PolishMorphology(),
+        frozenset(),
+    )
+    proposal = Proposal("rak piersi", frozenset({"C50.9"}), False)
+    assert judge(procedure, proposal)[0] == "dictionary_reads_other_family"
+    diagnosis = replace(procedure, renames_read_words=True)
+    assert judge(diagnosis, proposal) == (
+        "kept",
+        "nowotwór złośliwy piersi nieokreślony",
+    )
