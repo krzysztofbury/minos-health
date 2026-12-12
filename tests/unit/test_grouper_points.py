@@ -2,6 +2,7 @@
 
 import pytest
 
+from minos.cli.grouping_output import points_output
 from minos.domain.encounter import HospitalizationType
 from minos.domain.grouper_rules import GroupRules, StayFacts
 from minos.grouper.points import base_points
@@ -98,6 +99,17 @@ def test_a_short_stay_value_carries_the_full_value_it_replaces(
     facts: StayFacts, standard: int | None
 ) -> None:
     assert base_points(rules(), facts).standard_hundredths == standard
+
+
+@pytest.mark.parametrize(
+    ("facts", "standard"),
+    [(stay("planned", days=2), 370000), (stay(), None), (stay(days=10), None)],
+)
+def test_the_answer_carries_the_full_value_only_for_a_short_stay(
+    facts: StayFacts, standard: int | None
+) -> None:
+    answer = points_output(base_points(rules(), facts))
+    assert answer["standard_hundredths"] == standard
 
 
 def test_a_short_stay_without_a_full_value_leaves_it_unknown() -> None:
