@@ -137,7 +137,7 @@ try {
       const section = document.querySelector("#results-jgp");
       const text = node => node.textContent.replace(/\\s+/g, " ").trim();
       return {
-        groups: [...section.querySelectorAll(":scope > .result-list > li > .result")].map(row => ({ code: text(row.querySelector(".code-chip")), points: row.querySelector(".points") ? row.querySelector(".points").textContent : null })),
+        groups: [...section.querySelectorAll(":scope > .result-list > li > .result")].map(row => ({ code: text(row.querySelector(".code-chip")), points: row.querySelector(".points") ? row.querySelector(".points").textContent : null, catalog: [...row.querySelectorAll(".badge")].filter(badge => badge.title.startsWith("Katalog grup")).map(badge => text(badge)) })),
         procedures: [...section.querySelectorAll(".procedure")].map(row => ({ code: text(row.querySelector(".result .code-chip")), unlisted: row.classList.contains("is-unlisted"), chip: getComputedStyle(row.querySelector(".result .code-chip")).color, children: [...row.querySelectorAll(".procedure-child")].map(link => link.getAttribute("href")), visibleChildren: [...row.querySelectorAll(".procedure-child")].filter(link => link.checkVisibility()).length, groups: [...row.querySelectorAll(".procedure-group")].map(group => ({ code: text(group.querySelector(".code-chip")), points: group.querySelector(".points").textContent, child: Boolean(group.querySelector(".badge")) })) })),
         status: text(document.querySelector("#results-status")),
         notices: [text(document.querySelector("#results-status"))].filter(line => line.startsWith("Pokazuję")),
@@ -148,6 +148,7 @@ try {
       };
     })()`);
     assert.deepEqual(shown.groups.map(group => group.code), expected.results.map(group => group.code), `${name}: group order`);
+    assert.deepEqual(shown.groups.map(group => group.catalog), expected.results.map(group => ["katalog " + group.catalog]), `${name}: each group names its catalog in words, explained on hover and to a screen reader`);
     expected.results.forEach((group, index) => { if (Number.isSafeInteger(group.hospitalization_hundredths)) assert.equal(shown.groups[index].points, display(group.hospitalization_hundredths)); });
     const procedures = [...expected.procedures.results.filter(procedure => procedure.billable), ...expected.procedures.results.filter(procedure => !procedure.billable)];
     assert.equal(shown.lead, "group-jgp", `${name}: groups and points lead the page for a name`);

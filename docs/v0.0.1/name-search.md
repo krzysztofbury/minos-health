@@ -334,8 +334,10 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
 - Each group row shows its catalog base points (`hospitalization_hundredths`,
   written as "1 805 pkt", or "1 805,50 pkt" with a fraction) larger than the
   group's name, and a
-  "poniżej 18 r.ż." badge for a group with an under-18 age condition. The
-  section foot repeats `points_label`.
+  "poniżej 18 r.ż." badge for a group with an under-18 age condition, and a
+  "katalog 1a" or "katalog 1ae" badge whose title names the annex of the NFZ
+  order (the bare "1a" read as a code). The section foot repeats
+  `points_label`.
 - On a phone (40rem and narrower) with results, the source chips fold behind
   one "Źródła (3)" button that names how many sources are selected, and the
   note about patient data moves below the results; the ward picker keeps its

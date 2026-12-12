@@ -91,6 +91,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- JGP results name their catalog in words (#403): "katalog 1a", with the
+  annex of the NFZ order in its title, instead of a bare "1a".
 - The grouper names a ward that does not fit the age (#403): a children's ward
   for an adult, or an adult ward for a child when a children's code exists,
   as with a ward remembered from the home search.

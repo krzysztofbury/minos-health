@@ -805,7 +805,9 @@
       if (points(hit.hospitalization_hundredths)) meta.append(element("span", "points", points(hit.hospitalization_hundredths)));
       if (hit.under_18) meta.append(underAge());
       if (outside(hit)) meta.append(outsideBadge());
-      meta.append(element("span", "badge badge-muted", hit.catalog), element("span", "", hit.act_number));
+      var catalog = element("span", "badge badge-muted", "katalog " + hit.catalog);
+      catalog.title = "Katalog grup z załącznika nr " + hit.catalog + " do zarządzenia Prezesa NFZ";
+      meta.append(catalog, element("span", "", hit.act_number));
     }
     if (hit.jgp_membership && hit.jgp_membership.group_count) {
       var membership = element("span", "badge badge-muted", "występuje w " + hit.jgp_membership.group_count + " " + plural(hit.jgp_membership.group_count, "grupie", "grupach", "grupach") + " JGP");
