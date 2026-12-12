@@ -429,6 +429,14 @@ try {
     if (!reopened) await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.ok(reopened, "a reload keeps a fold opened without scrolling");
+  const crowded = await evaluate(`(() => {
+    const [first, last] = ${JSON.stringify([folds[0], folds.at(-1)])};
+    history.replaceState({ place: { query: ${JSON.stringify(second)}, y: 0, open: [first, ...Array(100).fill("fold-none"), last], outside: false, raised: [] } }, "", location.href);
+    return [first, last];
+  })()`);
+  await send("Page.reload", {});
+  await wait('document.readyState === "complete" && ' + settled + ` && document.getElementById(${JSON.stringify(crowded[0])})?.open === true`);
+  assert.equal(await evaluate(`document.getElementById(${JSON.stringify(crowded[1])}).open`), false, "a history entry opens at most 100 folds");
 
   await evaluate("localStorage.clear(); true");
   const layout = () => evaluate(String.raw`(() => {

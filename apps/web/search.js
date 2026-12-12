@@ -1,5 +1,5 @@
 /* Home search: grouped results and suggestions while typing.
-   Queries reach the server only in POST bodies; the page keeps the search in the URL fragment, never in storage or analytics. */
+   Queries reach the server only in POST bodies; the page keeps the query in the URL fragment and its history entry, never in localStorage or analytics. */
 (function () {
   "use strict";
 
@@ -16,7 +16,7 @@
   var MAX_RESULTS = 20;
   var SUGGEST_LIMIT = 4;
   var SUGGEST_DELAY_MS = 220;
-  var PLACE_DELAY_MS = 300;
+  var PLACE_DELAY_MS = 300, MAX_PLACE_FOLDS = 100;
   var HANDOFF_KEY = "minos.dictionary.query";
   var FILTER_KEY = "minos.search.filters.v1";
   var WARD_KEY = "minos.search.ward.v1";
@@ -1088,9 +1088,9 @@
     if (!place || typeof place !== "object" || place.query !== query || !Number.isFinite(place.y) || !Array.isArray(place.open) || !Array.isArray(place.raised)) return null;
     return {
       y: Math.max(0, place.y),
-      open: place.open.filter(function (id) { return typeof id === "string"; }),
+      open: place.open.slice(0, MAX_PLACE_FOLDS).filter(function (id) { return typeof id === "string" && id.length <= 64; }),
       outside: place.outside === true,
-      raised: place.raised.filter(function (system) { return ORDER.indexOf(system) >= 0; }),
+      raised: ORDER.filter(function (system) { return place.raised.indexOf(system) >= 0; }),
     };
   }
 
