@@ -268,7 +268,7 @@
     }
     function reopen() {
       var query = input.value.trim();
-      if (!list.hidden || !query) return;
+      if (!list.hidden || !window.MinosSuggestable(query)) return;
       clearTimeout(delay); if (request) request.abort(); request = null;
       if (last.query === query && last.hits.length) show(last.hits, last.note); else run(query, 0);
     }
@@ -278,7 +278,7 @@
       if (!query) return;
       var exact = settings.exact ? settings.exact(query) : null;
       if (exact) { state.label = exact.label; hint.textContent = exact.hint; }
-      run(query, settings.delay);
+      if (window.MinosSuggestable(query)) run(query, settings.delay);
     });
     // Why: a field left with unresolved text still asks for a suggestion, so coming back to it offers them again.
     input.addEventListener("focus", function () { if (!state.label) reopen(); });

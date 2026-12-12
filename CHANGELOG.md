@@ -135,6 +135,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
   Case facts still travel only in POST bodies. See
   `docs/v0.0.1/grouping-interface.md`.
 
+- Suggestions start at three letters, or at two characters of a code ("I1",
+  "45"), on the home search (two characters for everything before) and in
+  the grouper's diagnosis, procedure and ward fields (#403).
+
 - Pinned Debian Bookworm `util-linux` (`2.38.1-5+deb12u4`, `bsdutils`
   `1:2.38.1-5+deb12u4`, CVE-2026-53613) and `glibc` (`libc-bin`/`libc6`
   `2.36-9+deb12u15`, CVE-2026-136270) security updates in

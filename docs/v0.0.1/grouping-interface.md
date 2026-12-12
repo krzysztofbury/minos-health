@@ -101,7 +101,8 @@ are found by name or code through the POST search API's name search, showing
 eight suggestions without ranges and without a category whose subcodes are
 offered, and saying which typed word was corrected. A closed suggestion list
 opens again on ArrowDown, and on focus while the field holds text that is not
-a picked suggestion (the ARIA combobox pattern).
+a picked suggestion (the ARIA combobox pattern). Suggestions start at three
+letters, or at two characters of a code ("I1", "45").
 
 Every field has one label row (label, an optional marker and a `?` tooltip)
 above its control, so controls in a row align; explanations live in tooltips

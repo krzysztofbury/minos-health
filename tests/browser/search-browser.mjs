@@ -66,6 +66,13 @@ try {
     assert.deepEqual(await evaluate('[...document.querySelectorAll("input[name=system]:checked")].map(box => box.value)'), available);
     assert.equal(await evaluate('document.querySelector("input[value=jgp]").disabled'), !available.includes('jgp'), 'The local dictionary fixture need not include JGP');
     assert.equal(await evaluate('document.querySelector("input[value=icd11-pl]").checked'), false, "ICD-11 PL starts unselected (#53)");
+    const searches = () => requests.filter(request => new URL(request.url).pathname === "/api/v1/search").length;
+    for (const [text, asks] of [["us", false], ["usg", true], ["i1", true]]) {
+      const before = searches();
+      await evaluate(`(() => { const query = document.querySelector("#query"); query.focus(); query.value = ${JSON.stringify(text)}; query.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      assert.equal(searches() > before, asks, `suggestions start at three letters or two code characters: ${text}`);
+    }
     await evaluate('document.querySelector("#query").focus(); document.querySelector("#query").value="badania moczu"; document.querySelector("#query").dispatchEvent(new Event("input",{bubbles:true}))');
     await wait('document.querySelectorAll("#suggestions .suggestion").length > 0');
     assert.equal(await evaluate('document.querySelector("#query").getAttribute("aria-expanded")'), "true");

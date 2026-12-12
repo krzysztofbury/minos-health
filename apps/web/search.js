@@ -361,7 +361,7 @@
   function suggest() {
     var query = normalize(input.value);
     if (suggestController) suggestController.abort();
-    if (query.length < 2 || validate(query)) { closeSuggestions(); return; }
+    if (!window.MinosSuggestable(query) || validate(query)) { closeSuggestions(); return; }
     var systems = selectedSystems();
     if (!systems.length) { closeSuggestions(); return; }
     suggestController = new AbortController();

@@ -17,6 +17,11 @@
     if (units >= 2 && units <= 4 && (tens < 12 || tens > 14)) return few;
     return many;
   };
+  // Why: two letters match too much to help and cost a request per keystroke, while a code is already specific from its second character (I1, 45).
+  window.MinosSuggestable = function (query) {
+    var text = String(query).trim();
+    return text.length >= (/^[A-Za-z]?\d/.test(text) ? 2 : 3);
+  };
   window.MinosRequest = function (url, options, state) {
     options = options || {};
     state = state || {};

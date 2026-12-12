@@ -98,6 +98,14 @@ try {
       await evaluate("document.querySelector('#principal input').focus()");
       await wait("document.querySelector('#principal input').getAttribute('aria-expanded') === 'true' && document.querySelector('#principal [role=option]') !== null");
       await key("Escape");
+      const searches = () => requests.filter(request => new URL(request).pathname === "/api/v1/search").length;
+      for (const [selector, text, asks] of [["#procedures", "US", false], ["#procedures", "USG", true], ["#principal", "I1", true]]) {
+        const before = searches();
+        await type(selector + " input[role=combobox]", text);
+        await pause(700);
+        assert.equal(searches() > before, asks, "suggestions start at three letters or two code characters: " + text);
+        await key("Escape");
+      }
       await shot("grouping-search-" + name, false);
     }
     await set("#principal input[role=combobox]", e.principal_diagnosis.code);

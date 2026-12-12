@@ -1017,6 +1017,17 @@ default. This replaces the stepped builder.
   ranges and a category whose subcodes are offered, and name any corrected
   word.
 
+### Suggestion Threshold (#403, owner, 2026-12-12)
+
+Typed suggestions start at three characters for words and at two for
+code-shaped input: a letter and a digit ("I1", "K40") or digits ("45",
+"45.2"). Two letters match too many names to help and cost a request per
+keystroke; a code is already specific from its second character. The rule
+is one helper, `window.MinosSuggestable` in `request.js`, used by the home
+search suggestions (two characters for everything before) and by the
+grouper's diagnosis, procedure and ward fields. The existing debounce and the
+dropping of answers for text no longer in the field are unchanged.
+
 ### Ingestion Model
 
 Watchers-first. A dedicated watcher container on Mikr.us uses APScheduler and a
