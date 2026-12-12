@@ -409,6 +409,26 @@ try {
   await wait(`document.querySelector("#query").value === ${JSON.stringify(second)} && ${settled}`);
   await near(typing.y, "back from a newer search returns to where the earlier one was left");
   assert.deepEqual((await place()).open, moved.open, "back from a newer search returns to the earlier one where it was left, folds open");
+  await evaluate("window.scrollTo(0, 0); true");
+  await new Promise(resolve => setTimeout(resolve, 600));
+  const opened = await evaluate(`(() => {
+    const id = ${JSON.stringify(folds)}.find(id => !document.getElementById(id).open && document.getElementById(id).getBoundingClientRect().top > 0);
+    window.__scrolled = 0;
+    addEventListener("scroll", () => { window.__scrolled += 1; });
+    if (id) document.getElementById(id).querySelector("summary").click();
+    return id || null;
+  })()`);
+  assert.ok(opened, "a closed fold waits below the top of the page");
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.deepEqual(await evaluate(`({ scrolled: window.__scrolled, kept: history.state.place.open.includes(${JSON.stringify(opened)}) })`), { scrolled: 0, kept: true }, "opening a fold keeps the place at once, with no scroll to save it");
+  await send("Page.reload", {});
+  await wait('document.readyState === "complete" && ' + settled);
+  let reopened = false;
+  for (let attempt = 0; attempt < 60 && !reopened; attempt++) {
+    reopened = (await place()).open.includes(opened);
+    if (!reopened) await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(reopened, "a reload keeps a fold opened without scrolling");
 
   await evaluate("localStorage.clear(); true");
   const layout = () => evaluate(String.raw`(() => {
@@ -448,7 +468,7 @@ try {
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
   assert.ok(searches.every(request => !("ward" in JSON.parse(request.postData || "{}"))), "the ward never leaves the browser");
-  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, stays silent over an answer with no groups, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies; a search typed on the page leaves the box in place, a linked one gives the heading's space to the results, on a phone the sources fold behind one button with the note below the results, and Back from a procedure page, a reload or Back from a newer search return to the same scroll and open folds.");
+  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, stays silent over an answer with no groups, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies; a search typed on the page leaves the box in place, a linked one gives the heading's space to the results, on a phone the sources fold behind one button with the note below the results, and Back from a procedure page, a reload or Back from a newer search return to the same scroll and open folds, and a fold opened without scrolling stays open after a reload.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");
