@@ -113,7 +113,7 @@ eight suggestions without ranges and without a category whose subcodes are
 offered, and saying which typed word was corrected. A closed suggestion list
 opens again on ArrowDown, and on focus while the field holds text that is not
 a picked suggestion (the ARIA combobox pattern). Reopening reuses the last
-answer for the same text, an empty one included, a held ArrowDown opens it
+answer for the same text, service day and release, an empty one included, a held ArrowDown opens it
 once, and a lookup after a failure waits for the settle delay. Suggestions start at three
 letters, or at two characters of a code ("I1", "45"). A list that would open
 below the visible screen (the visual viewport, so above an on-screen keyboard,

@@ -152,6 +152,22 @@ try {
       await send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
       await pause(700);
       assert.ok(searches() - quiet <= 1, "a held ArrowDown after a query without suggestions asks at most once: " + (searches() - quiet));
+      await type("#principal input[role=combobox]", options.principalName);
+      await wait("document.querySelector('#principal [role=option]') !== null");
+      await key("Escape");
+      const cached = searches();
+      await key("ArrowDown");
+      await wait("document.querySelector('#principal [role=option]') !== null");
+      assert.equal(searches(), cached, "the same words on the same day reuse the answer");
+      await key("Escape");
+      await set("#discharged", pl(e.discharged_on));
+      await evaluate("document.querySelector('#principal input').focus()");
+      await wait("document.querySelector('#principal [role=option]') !== null");
+      await pause(400);
+      assert.equal(searches() - cached, 1, "a new service day asks again for the same words");
+      await key("Escape");
+      await set("#discharged", "");
+      await blur();
       await shot("grouping-search-" + name, false);
     }
     await set("#principal input[role=combobox]", e.principal_diagnosis.code);

@@ -283,11 +283,14 @@
       list.style.setProperty("max-height", Math.max(below, LIST_MIN_PX) + "px");
     }
     function set(entry) { state.label = entry ? entry.label : ""; input.value = entry ? entry.value : ""; hint.textContent = entry ? entry.hint || entry.label : settings.idle; }
-    var last = { query: "", hits: [], note: "", failed: false };
+    var last = { key: "", hits: [], note: "", failed: false };
+    // Why: the same words can answer differently on another service day or release, so a kept answer is reused only for the same words in the same scope.
+    function keyFor(query) { return query + "\n" + (settings.scope ? settings.scope() : ""); }
     function run(query, wait) {
       var version = generation;
       delay = setTimeout(function () {
-        request = settings.lookup(query, function (hits, note) { if (generation === version && input.isConnected) { last = { query: query, hits: hits, note: note, failed: false }; show(hits, note); } }, function () { if (generation === version) { last = { query: query, hits: [], note: "", failed: true }; hint.textContent = settings.failed; } });
+        var key = keyFor(query);
+        request = settings.lookup(query, function (hits, note) { if (generation === version && input.isConnected) { last = { key: key, hits: hits, note: note, failed: false }; show(hits, note); } }, function () { if (generation === version) { last = { key: key, hits: [], note: "", failed: true }; hint.textContent = settings.failed; } });
       }, wait);
     }
     function reopen() {
@@ -295,7 +298,7 @@
       if (!list.hidden || !window.MinosSuggestable(query)) return;
       clearTimeout(delay); if (request) request.abort(); request = null;
       // Why: a held key or repeated focus must not become a request burst, so a known answer is reused, empty ones too, and a retry waits for the settle delay.
-      if (last.query === query && !last.failed) show(last.hits, last.note); else run(query, settings.delay);
+      if (last.key === keyFor(query) && !last.failed) show(last.hits, last.note); else run(query, settings.delay);
     }
     input.addEventListener("input", function () {
       close(); state.label = ""; hint.textContent = settings.idle;
@@ -332,6 +335,7 @@
   }
   function icdSearch(system, placeholder) {
     return {
+      scope: function () { var release = releases[system]; return (serviceDate() || "") + "|" + (release ? release.release_id : ""); },
       placeholder: placeholder, idle: "Wpisz nazwę lub kod.", empty: "Brak podpowiedzi. Możesz wpisać dokładny kod z dokumentacji.", failed: "Podpowiedzi są chwilowo niedostępne. Możesz wpisać dokładny kod.", delay: 220,
       lookup: function (query, done, fail) {
         var release = releases[system], day = serviceDate(), controller = new AbortController();

@@ -91,6 +91,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Grouper suggestions reopened after a change of the service day or release
+  ask again (#403) instead of showing the answer kept for the old day.
 - The grouper's phone result bar moves focus to the result (#403) instead of
   leaving it on the page body, adds no history entry, and points down with an
   arrow rather than a disclosure chevron.
