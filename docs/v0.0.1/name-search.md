@@ -265,8 +265,11 @@ that day, so 45.23 "Kolonoskopia" leads to 45.231 "Fiberokolonoskopia" and
 45.239 "Kolonoskopia - inne". A listed code has none. A typed code (a
 `code_like` query such as "45.23") ranks no names, so `procedures` holds that
 code's own row, `match_type` `exact_code`, when the code is in the lists' ICD-9
-release, and nothing otherwise ("K40" is no ICD-9 code). This costs one label
-lookup, only on the code path. Groups come from:
+release, and nothing otherwise ("K40" is no ICD-9 code). Under that row each
+listed child also carries `group_count` and up to twenty `groups` with their
+points, so a typed code on no list still reaches points; under a ranked name
+the children carry code and label only. This costs one label lookup and an
+in-memory group lookup per child (at most ten), only on the code path. Groups come from:
 
 1. group names matching every word (the strict tier, unchanged order);
 2. procedural groups of the ranked procedures' lists; a code on no list
@@ -308,8 +311,11 @@ two to five screens down below the ICD-10 and ICD-9 sections.
   section foot repeats `points_label`.
 - Below the groups, "Procedury (ICD-9) i ich grupy JGP" lists `procedures`:
   rows with groups first, then codes on no list, each kind in the answer's
-  order. A typed procedure code shows its own row, so "45.23" is greyed and
-  leads to 45.231 and 45.239 rather than ending at "Brak pasujących grup JGP". Each row links to the procedure's dated code page and shows its
+  order. A typed procedure code shows its own row: "45.23" says "Kod 45.23 nie
+  ma własnych grup. Grupy kodów szczegółowych:" and shows 45.231 and 45.239,
+  each with its first groups and points (the rest fold as for any row). When
+  procedure rows answer and no group matches, the JGP card drops its "0
+  wyników" count and its empty-list line rather than contradict them. Each row links to the procedure's dated code page and shows its
   groups with points, adult groups first as the API orders them. A row shows three groups,
   or all four when there are four; the rest unfold in place under a native
   `details` disclosure ("Pozostałe 4 grupy") without leaving the page. A code

@@ -895,8 +895,11 @@ The home page (2026-12-12):
 - **A typed procedure code gets its own row.** A code query ranks no names,
   so the answer's `procedures` would be empty and "45.23" would end at no
   groups. The JGP answer instead carries the typed code's row (`exact_code`)
-  when the code is in the lists' ICD-9 release: one label lookup, only for
-  code queries, within the answer's existing bounds.
+  when the code is in the lists' ICD-9 release, and its listed children carry
+  their groups and points, so the typed code reaches points on the page: one
+  label lookup and at most ten in-memory group lookups, only for code
+  queries, within the answer's existing bounds. The card then drops its
+  empty group line, which would contradict the row.
 
 ### Ingestion Model
 

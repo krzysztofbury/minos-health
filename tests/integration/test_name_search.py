@@ -280,8 +280,15 @@ def test_http_search_for_a_typed_code_answers_its_procedure_row(
     )
     assert family["billable"] is False
     assert found["00.0000."] == [family]
-    assert family["billable_children"] == [
-        {"code": "00.00001", "label": "Synthetic numeric procedure"}
+    (child,) = cast(list[dict[str, object]], family["billable_children"])
+    assert (child["code"], child["label"], child["group_count"]) == (
+        "00.00001",
+        "Synthetic numeric procedure",
+        1,
+    )
+    groups = cast(list[dict[str, object]], child["groups"])
+    assert [(group["code"], group["href"]) for group in groups] == [
+        ("A01", f"/jgp/{DAY.isoformat()}/A01")
     ]
     (listed,) = found["00.00001"]
     assert (listed["label"], listed["billable"], listed["group_count"]) == (

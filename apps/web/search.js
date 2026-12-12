@@ -387,12 +387,32 @@
     return count <= GROUP_PREVIEW + 1 ? count : GROUP_PREVIEW;
   }
 
+  function groupNodes(listed, total, code, href) {
+    var shown = preview(listed.length);
+    var first = element("ul", "procedure-groups");
+    first.setAttribute("aria-label", "Grupy JGP procedury " + code);
+    listed.slice(0, shown).forEach(function (group) { first.append(groupLine(group)); });
+    var nodes = [first];
+    if (shown < listed.length || total > listed.length) {
+      var rest = total - shown;
+      var others = element("ul", "procedure-groups");
+      others.setAttribute("aria-label", "Pozostałe grupy JGP procedury " + code);
+      listed.slice(shown).forEach(function (group) { others.append(groupLine(group)); });
+      nodes.push(restFold("Pozostałe " + rest + " " + plural(rest, "grupa", "grupy", "grup"), others, total > listed.length ? "Wszystkie " + total + " grup na stronie procedury" : "", href));
+    }
+    return nodes;
+  }
+
   function childLine(child, serviceDate) {
     var entry = element("li");
     var target = element("a", "procedure-child");
     target.href = dictionaryHref("icd9-pl", child.code) + "/jgp/" + encodeURIComponent(serviceDate);
     target.append(element("span", "code-chip", child.code), element("span", "procedure-group-name", normalize(child.label || "")));
     entry.append(target);
+    if (Array.isArray(child.groups) && child.groups.length) {
+      var total = Number.isSafeInteger(child.group_count) ? child.group_count : child.groups.length;
+      groupNodes(child.groups, total, child.code, target.href).forEach(function (node) { entry.append(node); });
+    }
     return entry;
   }
 
@@ -405,7 +425,8 @@
       item.append(element("p", "procedure-note", "Brak na listach procedur grup JGP na " + plDate(serviceDate) + "."));
       return item;
     }
-    item.append(element("p", "procedure-note", "Tego kodu nie ma na listach procedur grup JGP na " + plDate(serviceDate) + ". Na listach są kody szczegółowe:"));
+    var typed = procedure.match_type === "exact_code" && children.some(function (child) { return Array.isArray(child.groups) && child.groups.length; });
+    item.append(element("p", "procedure-note", typed ? "Kod " + procedure.code + " nie ma własnych grup. Grupy kodów szczegółowych:" : "Tego kodu nie ma na listach procedur grup JGP na " + plDate(serviceDate) + ". Na listach są kody szczegółowe:"));
     var shown = preview(children.length);
     var below = element("ul", "procedure-groups procedure-children");
     below.setAttribute("aria-label", "Kody szczegółowe procedury " + procedure.code);
@@ -430,18 +451,7 @@
     var listed = Array.isArray(procedure.groups) ? procedure.groups : [];
     var total = Number.isSafeInteger(procedure.group_count) ? procedure.group_count : listed.length;
     if (!listed.length) return unlistedRow(item, procedure, serviceDate, link.href);
-    var shown = preview(listed.length);
-    var first = element("ul", "procedure-groups");
-    first.setAttribute("aria-label", "Grupy JGP procedury " + procedure.code);
-    listed.slice(0, shown).forEach(function (group) { first.append(groupLine(group)); });
-    item.append(first);
-    if (shown < listed.length || total > listed.length) {
-      var rest = total - shown;
-      var others = element("ul", "procedure-groups");
-      others.setAttribute("aria-label", "Pozostałe grupy JGP procedury " + procedure.code);
-      listed.slice(shown).forEach(function (group) { others.append(groupLine(group)); });
-      item.append(restFold("Pozostałe " + rest + " " + plural(rest, "grupa", "grupy", "grup"), others, total > listed.length ? "Wszystkie " + total + " grup na stronie procedury" : "", link.href));
-    }
+    groupNodes(listed, total, procedure.code, link.href).forEach(function (node) { item.append(node); });
     return item;
   }
 
@@ -548,6 +558,7 @@
 
   function fillGroup(group, system, query, answer, limit) {
     var shown = answer.results.length;
+    group.body.hidden = false;
     group.foot.replaceChildren();
     fillNotes(group, system, answer);
     if (group.section.isConnected) {
@@ -564,6 +575,14 @@
       if (answer.ruleset && answer.ruleset.service_date_after_knowledge) {
         group.foot.append(element("p", "group-message", "Według źródeł sprawdzonych do " + plDate(answer.ruleset.knowledge_as_of) + "."));
       }
+    }
+    if (shown === 0 && !group.extra.hidden) {
+      // Why: when procedure rows answer the query, an empty group list would only contradict them.
+      group.count.textContent = "";
+      group.body.replaceChildren();
+      group.body.hidden = true;
+      group.foot.hidden = group.foot.childElementCount === 0;
+      return;
     }
     if (shown === 0) {
       group.count.textContent = "0 wyników";
@@ -620,6 +639,7 @@
     group.count.textContent = "";
     // An error and its retry must not stay inside a section folded meanwhile.
     group.show(true);
+    group.body.hidden = false;
     group.body.replaceChildren(element("li", "group-message is-error", failureMessage(code)));
     group.notes.replaceChildren();
     group.notes.hidden = true;
@@ -639,6 +659,7 @@
     var signal = searchController ? searchController.signal : undefined;
     group.section.setAttribute("aria-busy", "true");
     group.section.dataset.searchState = "pending";
+    group.body.hidden = false;
     group.body.replaceChildren();
     group.notes.replaceChildren();
     group.notes.hidden = true;

@@ -764,6 +764,19 @@ def billable_children(today: Day, code: str) -> list[str]:
     ]
 
 
+def _child_entry(
+    today: Day, child: str, labels: Mapping[str, str], typed: bool
+) -> dict[str, object]:
+    """A listed child; under a typed code it carries its groups, so the code
+    reaches points without a name ranking to bring them."""
+    entry: dict[str, object] = {"code": child, "label": labels.get(child, "")}
+    if typed:
+        groups = code_groups(today, child)
+        entry["group_count"] = len(groups)
+        entry["groups"] = [today.entry(group) for group in groups[:GROUPS_PER_CODE]]
+    return entry
+
+
 def procedure_answer(
     connection: sqlite3.Connection, today: Day, procedures: Sequence[Candidate]
 ) -> dict[str, object]:
@@ -793,7 +806,7 @@ def procedure_answer(
                 "groups": [today.entry(group) for group in groups[:GROUPS_PER_CODE]],
                 "billable_child_count": len(below),
                 "billable_children": [
-                    {"code": child, "label": labels.get(child, "")}
+                    _child_entry(today, child, labels, item.match_type == "exact_code")
                     for child in below[:CHILDREN_PER_CODE]
                 ],
             }
