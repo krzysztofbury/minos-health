@@ -38,6 +38,7 @@ try {
     try { pids = (await readFile(`${chrome.profile}/pids`, "utf8")).trim(); } catch { await sleep(25); }
   }
   console.log(JSON.stringify({ profile: chrome.profile, pids: pids.split(" ").map(Number) }));
+  if (mode !== "wait") await new Promise(resolve => process.stdin.once("data", () => { process.stdin.destroy(); resolve(); }));
   if (mode === "throw") throw new Error("check failed");
   if (mode === "wait") await sleep(60000);
 } finally {
@@ -87,6 +88,7 @@ def test_chrome_and_its_profile_end_with_node(
     _ = driver.write_text(DRIVER.replace("LAUNCHER", LAUNCHER.as_uri()))
     node: subprocess.Popen[str] = subprocess.Popen(
         [NODE, str(driver), str(fake), mode],
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -106,6 +108,10 @@ def test_chrome_and_its_profile_end_with_node(
         assert all(_in_group(pid, pids[0]) for pid in pids)
         if signal_number is not None:
             node.send_signal(signal_number)
+        else:
+            assert node.stdin is not None
+            _ = node.stdin.write("go\n")
+            node.stdin.flush()
         assert node.wait(timeout=15) == exit_code
         deadline = time.monotonic() + 10
         while _leftovers(pids, profile, tmpdir) and time.monotonic() < deadline:
