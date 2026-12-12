@@ -418,7 +418,9 @@ The count is the distinct group codes hidden across the group list, the
 procedures' groups and a typed code's children. A procedure whose groups in
 hand are all outside the ward drops out unless it has more groups than the
 answer's twenty per code: those are not in hand, so they stay in its fold and
-its code page link whatever their ward. A
+its code page link whatever their ward. A listed child under a typed code whose
+groups are all outside the ward stays, saying "Żadna z grup tego kodu nie jest
+w zakresie oddziału." rather than showing a bare code. A
 group without `wards`, or with a position the answer's list does not name, is
 never hidden. The ICD sections are not
 narrowed. The section order, the result counts that decide it and the API

@@ -7,8 +7,8 @@ import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
 
 const [, , executable, url, output, query = "kolonoskopia"] = process.argv;
-const [, , , , , , second = "przepuklina pachwinowa"] = process.argv;
-assert.ok(executable && url && output, "Usage: node search-state-browser.mjs CHROMIUM URL OUTPUT [NAME [SECOND_NAME]]");
+const [, , , , , , second = "przepuklina pachwinowa", childCode = "45.23", bigCode = "87.031"] = process.argv;
+assert.ok(executable && url && output, "Usage: node search-state-browser.mjs CHROMIUM URL OUTPUT [NAME [SECOND_NAME [CODE_WITH_CHILDREN [CODE_WITH_OVER_20_GROUPS]]]]");
 assert.ok([query, second].every(text => text.length > 0 && text.length <= 120) && query !== second);
 const analytics = await readFile(new URL("../../infra/ansible/files/plausible-init.js", import.meta.url), "utf8");
 const origin = new URL(url);
@@ -229,6 +229,29 @@ try {
   await ready();
   await search();
   assert.deepEqual([await evaluate('[document.querySelector("#ward-select").value, document.querySelector("#ward-clear").hidden]'), (await shown()).notice, await stored()], [["", true], null, kept], "a remembered ward no group falls in is not applied, and stays stored for a later catalog");
+  await evaluate("localStorage.clear(); true");
+
+  const inWard = slug => group => group.wards.includes(slug);
+  const preview = count => count <= 4 ? count : 3;
+  const big = (await answerFor(bigCode)).procedures.results.find(procedure => procedure.code === bigCode);
+  assert.ok(big && big.group_count > big.groups.length, "the code reaches more groups than the answer carries");
+  const bigWard = offered.find(slug => big.groups.some(inWard(slug)) && !big.groups.every(inWard(slug)));
+  assert.ok(bigWard, "some offered ward splits the groups in hand");
+  await open(); await ready(); await search(bigCode);
+  await chooseWard(bigWard);
+  const bigRow = await evaluate(`(() => { const row = [...document.querySelectorAll("#results-jgp .procedure")].find(node => node.querySelector(".result .code-chip").textContent.trim() === ${JSON.stringify(bigCode)}); const fold = row.querySelector(".procedure-more"); return { summary: fold.querySelector("summary").textContent.trim(), all: fold.querySelector(".procedure-all").textContent.trim(), first: row.querySelectorAll(":scope > .procedure-groups:not(.procedure-more *) > li").length }; })()`);
+  const inHand = big.groups.filter(inWard(bigWard)).length;
+  const rest = inHand + big.group_count - big.groups.length - preview(inHand);
+  assert.deepEqual(bigRow, { summary: "Pozostałe " + rest + " " + (rest === 1 ? "grupa" : [2, 3, 4].includes(rest % 10) && ![12, 13, 14].includes(rest % 100) ? "grupy" : "grup"), all: "Wszystkie " + big.group_count + " grup na stronie procedury", first: preview(inHand) }, "groups past the answer's twenty count as the rest whatever their ward, behind the code page link");
+
+  const family = (await answerFor(childCode)).procedures.results.find(procedure => procedure.code === childCode);
+  const children = family.billable_children.filter(child => child.groups && child.groups.length);
+  const childWard = offered.find(slug => children.some(child => !child.groups.some(inWard(slug))) && children.some(child => child.groups.some(inWard(slug))));
+  assert.ok(childWard, "some offered ward leaves one listed child without groups and keeps another's");
+  await open(); await ready(); await search(childCode);
+  await chooseWard(childWard);
+  const childRows = await evaluate(`[...document.querySelectorAll("#results-jgp .procedure-child")].map(link => { const item = link.closest("li"); const note = item.querySelector(":scope > .procedure-note"); return [link.querySelector(".code-chip").textContent.trim(), note ? note.textContent : null, item.querySelectorAll(".procedure-group").length > 0]; })`);
+  assert.deepEqual(childRows, children.map(child => child.groups.some(inWard(childWard)) ? [child.code, null, true] : [child.code, "Żadna z grup tego kodu nie jest w zakresie oddziału.", false]), "a listed child whose groups are all outside the ward says so instead of a bare code");
   await evaluate("localStorage.clear(); true");
 
 

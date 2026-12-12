@@ -685,7 +685,9 @@
     entry.append(target);
     if (Array.isArray(child.groups) && child.groups.length) {
       var total = Number.isSafeInteger(child.group_count) ? child.group_count : child.groups.length;
-      groupNodes(child.groups, total, child.code, target.href).forEach(function (node) { entry.append(node); });
+      var nodes = groupNodes(child.groups, total, child.code, target.href);
+      if (!nodes.length) entry.append(element("p", "procedure-note", "Żadna z grup tego kodu nie jest w zakresie oddziału."));
+      nodes.forEach(function (node) { entry.append(node); });
     }
     return entry;
   }
