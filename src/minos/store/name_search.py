@@ -45,6 +45,7 @@ MAX_LIST_ROWS = 600_000
 MAX_CONDITIONS = 20_000
 CANDIDATES = 30
 GROUPS_PER_CODE = 20
+CHILDREN_PER_CODE = 10
 # Why: weights measured on the development half of the price-list set (#403).
 _DIAGNOSIS_WEIGHT = 0.5
 _NAME_WEIGHT = 1.0
@@ -730,29 +731,54 @@ def answer_name(
     return answer
 
 
+def code_groups(today: Day, code: str) -> list[CatalogGroup]:
+    """Groups in force that list the code: adult first, then commonly settled."""
+    if today.lists is None:
+        return []
+    return sorted(
+        (
+            today.in_force[group]
+            for group in today.lists.procedures.get(code, ())
+            if group in today.in_force
+        ),
+        key=lambda group: (
+            today.under_18(group.code),
+            -today.settled.get(group.code, 0),
+            group.code,
+        ),
+    )
+
+
+def billable_children(today: Day, code: str) -> list[str]:
+    """Codes below a code on no list that a group in force lists that day,
+    so 45.23 leads to 45.231 and 45.239."""
+    lists = today.lists
+    if lists is None or code_groups(today, code):
+        return []
+    return [
+        other
+        for other in _descendants(lists.listed, code)
+        if not today.in_force.keys().isdisjoint(lists.procedures[other])
+    ]
+
+
 def _procedure_answer(
     connection: sqlite3.Connection, today: Day, procedures: Sequence[Candidate]
 ) -> dict[str, object]:
     if today.conditions is None or today.lists is None:
         return {"status": "not_covered", "results": []}
-    lists = today.lists
     release = today.conditions.icd9_release_id
+    children = {item.code: billable_children(today, item.code) for item in procedures}
+    wanted = [item.code for item in procedures]
+    wanted.extend(
+        child for codes in children.values() for child in codes[:CHILDREN_PER_CODE]
+    )
     with query_budget(connection):
-        labels = _labels(connection, release, [item.code for item in procedures])
+        labels = _labels(connection, release, wanted)
     results: list[dict[str, object]] = []
     for item in procedures:
-        groups = sorted(
-            (
-                today.in_force[code]
-                for code in lists.procedures.get(item.code, ())
-                if code in today.in_force
-            ),
-            key=lambda group: (
-                today.under_18(group.code),
-                -today.settled.get(group.code, 0),
-                group.code,
-            ),
-        )
+        groups = code_groups(today, item.code)
+        below = children[item.code]
         results.append(
             {
                 "code": item.code,
@@ -761,6 +787,11 @@ def _procedure_answer(
                 "billable": bool(groups),
                 "group_count": len(groups),
                 "groups": [today.entry(group) for group in groups[:GROUPS_PER_CODE]],
+                "billable_child_count": len(below),
+                "billable_children": [
+                    {"code": child, "label": labels.get(child, "")}
+                    for child in below[:CHILDREN_PER_CODE]
+                ],
             }
         )
     return {

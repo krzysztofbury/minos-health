@@ -258,7 +258,11 @@ JGP groups `procedure_list` (reached through a ranked procedure's list).
 
 For `system: "jgp"` the answer adds `procedures`: up to `limit` ICD-9 codes from
 the release the governing attachment 9 lists bind, each with `billable` (a
-code listed on any list), its groups and their points. Groups come from:
+code listed on any list), its groups and their points. A code on no list
+carries `billable_child_count` and up to ten `billable_children` (code and
+label): the codes below it in the code hierarchy that a group in force lists
+that day, so 45.23 "Kolonoskopia" leads to 45.231 "Fiberokolonoskopia" and
+45.239 "Kolonoskopia - inne". A listed code has none. Groups come from:
 
 1. group names matching every word (the strict tier, unchanged order);
 2. procedural groups of the ranked procedures' lists; a code on no list
@@ -297,7 +301,11 @@ order; the page ranks nothing itself.
   or all four when there are four; the rest unfold in place under a native
   `details` disclosure ("Pozostałe 4 grupy") without leaving the page. A code
   with more groups than the answer carries (20) links to its code page for
-  the rest. A code on no list says so.
+  the rest.
+- A code on no list is greyed (muted chip and name) and says it is on no
+  list that day; when codes below it are listed, it lists them, each a link to
+  its dated code page, so the billable code is one step away. More than ten
+  link to the code page for the rest.
 - `spelling` becomes a "Pokazuję wyniki dla:" line in every dictionary's
   section, with a note when a proposed word-formation or glossary entry was
   used. `groups_withheld` and `name_ranking: "limit_reached"` each add a
@@ -318,7 +326,8 @@ only within the bound release.
 `tests/browser/name-points-browser.mjs` checks this on a licensed bundle served
 locally (`scripts/run_local_site.py`), at 1280 and 360 px: the rendered groups,
 procedures, group order and points equal the API's answer, adult groups come
-before under-18 ones, the disclosure opens in place from the keyboard without
+before under-18 ones, only codes on no list are greyed and they link the
+listed children the API names, the disclosure opens in place from the keyboard without
 motion and from a pointer in at most 250 ms easing out, reduced motion opens
 it at once, markup injected into `spelling` renders as text, search stays in
 POST bodies, and nothing overflows. It needs a name that reaches a listed

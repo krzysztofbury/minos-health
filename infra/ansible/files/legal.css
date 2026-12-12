@@ -402,11 +402,14 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .procedure > .result { padding-bottom: 0.4rem; }
 .procedure > :last-child { margin-bottom: 0.8rem; }
 .procedure-note { color: var(--muted); font-size: var(--text-sm); }
-.procedure-group { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 0.2rem 0.6rem; padding: 0.35rem 0.5rem; margin-inline: -0.5rem; border-radius: 6px; color: var(--ink); font-size: var(--text-sm); text-decoration: none; }
-.procedure-group .code-chip { min-width: 3.6rem; }
+.procedure-group, .procedure-child { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 0.2rem 0.6rem; padding: 0.35rem 0.5rem; margin-inline: -0.5rem; border-radius: 6px; color: var(--ink); font-size: var(--text-sm); text-decoration: none; }
+.procedure-group .code-chip, .procedure-child .code-chip { min-width: 3.6rem; }
 .procedure-group .badge { grid-column: 2 / -1; justify-self: start; }
-.procedure-group:active { background: var(--canvas); }
-@media (hover: hover) and (pointer: fine) { .procedure-group:hover { color: var(--ink); background: var(--accent-tint); text-decoration: none; } }
+.procedure-group:active, .procedure-child:active { background: var(--canvas); }
+.procedure.is-unlisted > .result .code-chip { color: var(--muted); background: var(--canvas); }
+.procedure.is-unlisted > .result .result-label { color: var(--muted); }
+.procedure > .procedure-all { margin-left: 8.6rem; }
+@media (hover: hover) and (pointer: fine) { .procedure-group:hover, .procedure-child:hover { color: var(--ink); background: var(--accent-tint); text-decoration: none; } }
 .procedure-more > summary { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; color: var(--accent); font-size: var(--text-sm); font-weight: 600; cursor: pointer; list-style: none; }
 .procedure-more > summary::-webkit-details-marker { display: none; }
 .procedure-more > summary .chevron { border-color: currentColor; }
@@ -431,6 +434,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
   .result-meta, .result-why { grid-column: 1; }
   .procedure-groups, .procedure-note, .procedure-more { margin-left: 1.1rem; }
   .procedure-group { grid-template-columns: auto minmax(0, 1fr); }
+  .procedure > .procedure-all { margin-left: 1.1rem; }
   .procedure-group .points { grid-column: 2; }
   .suggestion { grid-template-columns: auto 1fr; }
   .suggestion-system { grid-column: 2; }

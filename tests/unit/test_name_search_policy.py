@@ -11,6 +11,7 @@ from minos.store.name_search import (
     Evidence,
     GroupLists,
     asks_for_children,
+    billable_children,
     group_scores,
     non_hospital,
     operative,
@@ -216,3 +217,37 @@ def test_a_subcategory_title_is_prefixed_by_the_parent_it_refines() -> None:
     assert titles(connection, "r", own, codes) == {
         2: "cukrzyca insulinozależna bez powikłań"
     }
+
+
+def test_a_code_on_no_list_leads_to_the_codes_below_it_a_group_lists_that_day() -> None:
+    today = day(("A01", "B02"), frozenset())
+    today = Day(
+        today.date_text,
+        today.act,
+        today.catalog,
+        today.in_force,
+        today.hospital,
+        today.settled,
+        None,
+        lists(
+            procedures={
+                "45.231": ("A01",),
+                "45.2311": ("B02",),
+                "45.239": ("B02", "Z99"),
+                "45.24": ("A01",),
+                "45.235": ("Z99",),
+                "45.3": ("A01",),
+            }
+        ),
+    )
+    assert billable_children(today, "45.23") == ["45.231", "45.2311", "45.239"]
+    assert billable_children(today, "45") == [
+        "45.231",
+        "45.2311",
+        "45.239",
+        "45.24",
+        "45.3",
+    ]
+    assert billable_children(today, "45.231") == []
+    assert billable_children(today, "45.235") == []
+    assert billable_children(today, "45.9") == []

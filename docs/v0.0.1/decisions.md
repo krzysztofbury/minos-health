@@ -871,6 +871,13 @@ The home page (2026-12-12):
   under reduced motion.
 - **Server text is text.** `spelling` and the other notices are set with
   `textContent`.
+- **A code on no list points to the listed codes below it.** The answer names
+  them (`billable_children`, at most ten, with `billable_child_count`): codes
+  under it in the code hierarchy that a group in force lists on the service
+  date, the same descendants that already lend it their groups for ranking.
+  The row is greyed and links each child's dated code page, one step to the
+  billable code. A child on a list whose groups are all out of force is left
+  out.
 
 ### Ingestion Model
 

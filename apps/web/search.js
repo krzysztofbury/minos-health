@@ -316,6 +316,35 @@
     return item;
   }
 
+  // Why: a code on no list is greyed and leads to the listed codes below it in one step.
+  function unlistedRow(item, procedure, serviceDate, href) {
+    item.classList.add("is-unlisted");
+    var children = Array.isArray(procedure.billable_children) ? procedure.billable_children : [];
+    var count = Number.isSafeInteger(procedure.billable_child_count) ? procedure.billable_child_count : children.length;
+    if (!children.length) {
+      item.append(element("p", "procedure-note", "Brak na listach procedur grup JGP na " + plDate(serviceDate) + "."));
+      return item;
+    }
+    item.append(element("p", "procedure-note", "Tego kodu nie ma na listach procedur grup JGP na " + plDate(serviceDate) + ". Na listach są kody szczegółowe:"));
+    var below = element("ul", "procedure-groups procedure-children");
+    below.setAttribute("aria-label", "Kody szczegółowe procedury " + procedure.code);
+    children.forEach(function (child) {
+      var entry = element("li");
+      var target = element("a", "procedure-child");
+      target.href = dictionaryHref("icd9-pl", child.code) + "/jgp/" + encodeURIComponent(serviceDate);
+      target.append(element("span", "code-chip", child.code), element("span", "procedure-group-name", normalize(child.label || "")));
+      entry.append(target);
+      below.append(entry);
+    });
+    item.append(below);
+    if (count > children.length) {
+      var all = element("a", "procedure-all", "Wszystkie kody szczegółowe (" + count + ") na stronie procedury");
+      all.href = href;
+      item.append(all);
+    }
+    return item;
+  }
+
   function procedureRow(procedure, serviceDate) {
     var item = element("li", "procedure");
     var link = element("a", "result");
@@ -324,10 +353,7 @@
     item.append(link);
     var listed = Array.isArray(procedure.groups) ? procedure.groups : [];
     var total = Number.isSafeInteger(procedure.group_count) ? procedure.group_count : listed.length;
-    if (!listed.length) {
-      item.append(element("p", "procedure-note", "Brak na listach procedur grup JGP na " + plDate(serviceDate) + "."));
-      return item;
-    }
+    if (!listed.length) return unlistedRow(item, procedure, serviceDate, link.href);
     var shown = listed.length <= GROUP_PREVIEW + 1 ? listed.length : GROUP_PREVIEW;
     var first = element("ul", "procedure-groups");
     first.setAttribute("aria-label", "Grupy JGP procedury " + procedure.code);

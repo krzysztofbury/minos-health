@@ -95,7 +95,7 @@ try {
       const text = node => node.textContent.replace(/\\s+/g, " ").trim();
       return {
         groups: [...section.querySelectorAll(":scope > .result-list > li > .result")].map(row => ({ code: text(row.querySelector(".code-chip")), points: row.querySelector(".points") ? row.querySelector(".points").textContent : null })),
-        procedures: [...section.querySelectorAll(".procedure")].map(row => ({ code: text(row.querySelector(".result .code-chip")), groups: [...row.querySelectorAll(".procedure-group")].map(group => ({ code: text(group.querySelector(".code-chip")), points: group.querySelector(".points").textContent, child: Boolean(group.querySelector(".badge")) })) })),
+        procedures: [...section.querySelectorAll(".procedure")].map(row => ({ code: text(row.querySelector(".result .code-chip")), unlisted: row.classList.contains("is-unlisted"), chip: getComputedStyle(row.querySelector(".result .code-chip")).color, children: [...row.querySelectorAll(".procedure-child")].map(link => link.getAttribute("href")), groups: [...row.querySelectorAll(".procedure-group")].map(group => ({ code: text(group.querySelector(".code-chip")), points: group.querySelector(".points").textContent, child: Boolean(group.querySelector(".badge")) })) })),
         notices: [...document.querySelectorAll(".search-notice")].map(text),
       };
     })()`);
@@ -108,9 +108,13 @@ try {
       const row = shown.procedures[index];
       assert.deepEqual(row.groups.map(group => group.code), procedure.groups.map(group => group.code), `${name}: groups of a procedure keep the API order`);
       procedure.groups.forEach((group, position) => { if (Number.isSafeInteger(group.hospitalization_hundredths)) assert.equal(row.groups[position].points, display(group.hospitalization_hundredths)); });
+      assert.equal(row.unlisted, !procedure.billable, `${name}: only a code on no list is greyed`);
+      assert.deepEqual(row.children, procedure.billable_children.map(child => `/slowniki/icd-9/${encodeURIComponent(child.code)}/jgp/${expected.service_date}`), `${name}: a code on no list links its listed children`);
       const firstChild = row.groups.findIndex(group => group.child);
       assert.ok(firstChild < 0 || row.groups.slice(firstChild).every(group => group.child), `${name}: adult groups come before under-18 ones`);
     });
+    const unlisted = shown.procedures.filter(row => row.unlisted), listedRows = shown.procedures.filter(row => !row.unlisted);
+    if (unlisted.length && listedRows.length) assert.notEqual(unlisted[0].chip, listedRows[0].chip, `${name}: an unlisted code looks greyed`);
     if (expected.spelling) assert.ok(shown.notices.some(text => text.includes(expected.spelling.query)), `${name}: spelling notice`);
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `${name}: no horizontal overflow`);
     const image = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
@@ -160,7 +164,7 @@ try {
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
-  console.log("Name points browser passed: desktop/phone, groups and procedures with points in the API's order, adult before under-18, in-place keyboard unfold without motion, pointer unfold within 250 ms, reduced motion, text-only spelling, POST-only search, no overflow.");
+  console.log("Name points browser passed: desktop/phone, groups and procedures with points in the API's order, adult before under-18, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion, pointer unfold within 250 ms, reduced motion, text-only spelling, POST-only search, no overflow.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

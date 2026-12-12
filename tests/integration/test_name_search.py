@@ -11,6 +11,7 @@ from minos.domain.morphology import PolishMorphology
 from minos.domain.reference import QueryLimitError, QueryTimeoutError
 from minos.domain.search import Correction, SearchRequest, prepare_query
 from minos.http.app import create_app
+from minos.ingest.reference_artifact import build_reference_artifact
 from minos.store import name_search
 from minos.store.bundle_cache import BundleCache
 from minos.store.jgp_search import build_group_index
@@ -22,8 +23,10 @@ from minos.store.name_dictionary import (
 )
 from minos.store.name_search import answer_name, prepare
 from minos.store.query_budget import QueryBudget, query_budget
-from minos.store.reference import open_reference_bundle
+from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from minos.store.search import search_reference
+from tests.fixtures.icd9_xml import XML
+from tests.fixtures.icd9_xml import source_manifest as icd9_manifest
 from tests.integration.test_search_jgp import ranked_bundle
 
 __all__ = ["ranked_bundle"]
@@ -202,6 +205,59 @@ def test_http_search_answers_a_name_with_points_and_never_logs_it(
     assert groups(found)[0]["hospitalization_display"] == "13586.00"
     assert procedures(found)[0]["code"] == "00.00001"
     assert "numeric" not in caplog.text
+
+
+@pytest.fixture
+def family_bundle(ranked_bundle: Path, tmp_path: Path) -> Path:
+    """The ranked bundle with 00.0000, a code on no list above the listed 00.00001."""
+    content = XML.replace(
+        b' <pozycja_slownika kod="00.00001"',
+        b' <pozycja_slownika kod="00.0000" nazwa="Synthetic numeric family"'
+        + b' status="A"/>\n <pozycja_slownika kod="00.00001"',
+    )
+    icd9 = icd9_manifest(content)
+    icd9 = icd9.model_copy(
+        update={
+            "expected": icd9.expected.model_copy(
+                update={"nodes": 5, "concepts": 5, "descriptions": 5}
+            )
+        }
+    )
+    _ = (tmp_path / "blobs/sha256" / icd9.sha256).write_bytes(content)
+    dataset = read_artifact_manifest(ranked_bundle).dataset
+    sources = tuple(
+        icd9 if source.release_id == icd9.release_id else source
+        for source in dataset.sources
+    )
+    bundle = tmp_path / "family"
+    _ = build_reference_artifact(
+        dataset.model_copy(update={"sources": sources}), tmp_path, bundle
+    )
+    return bundle
+
+
+def test_http_search_points_a_code_on_no_list_to_its_listed_child(
+    family_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("minos.http.app.today_in_poland", lambda: DAY)
+    with TestClient(create_app(family_bundle)) as client:
+        response = client.post(
+            "/api/v1/search",
+            json={"system": "jgp", "query": "synthetic numeric family"},
+        )
+    assert response.status_code == 200
+    by_code = {
+        cast(str, item["code"]): item
+        for item in procedures(cast(dict[str, object], response.json()))
+    }
+    family, listed = by_code["00.0000"], by_code["00.00001"]
+    assert (family["billable"], family["groups"]) == (False, [])
+    assert family["billable_children"] == [
+        {"code": "00.00001", "label": "Synthetic numeric procedure"}
+    ]
+    assert family["billable_child_count"] == 1
+    assert listed["billable"] is True
+    assert (listed["billable_children"], listed["billable_child_count"]) == ([], 0)
 
 
 def mcp_jgp(bundle: Path, query: str) -> dict[str, object]:
