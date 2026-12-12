@@ -43,6 +43,45 @@ def test_names_tied_past_the_limit_keep_source_order() -> None:
     assert [hit.position for hit in result.hits] == list(range(10))
 
 
+def test_the_limit_keeps_the_best_names_wherever_they_stand() -> None:
+    fillers = letters(14, 4)
+    names = tuple(
+        " ".join(("wariant", *fillers[: 14 - position])) for position in range(15)
+    )
+    result = ranked(names, "wariant")
+    assert [hit.position for hit in result.hits] == list(range(14, 4, -1))
+
+
+def plain(token: str) -> Slot:
+    return Slot(token, ((token, (token,), 1.0),), True)
+
+
+TONSIL = Slot(
+    "tonsilektomia",
+    (("tonsilektomia", (), 1.0), ("migdałek", ("migdałek",), 0.9)),
+    False,
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "slots", "kind"),
+    [
+        ("biopsja bursztynowy", (plain("biopsja"), plain("bursztyn")), "form"),
+        ("bursztynowy żółć", (plain("bursztyn"), plain("zolc")), "folded"),
+        ("żółć żył", (plain("zolc"), plain("żyła")), "stem"),
+        ("żył fiberokolonoskopia", (plain("żyła"), plain("kolonoskopia")), "inner"),
+        ("fiberokolonoskopia migdałków", (plain("kolonoskopia"), TONSIL), "expanded"),
+        ("migdałków kolonoskopia", (TONSIL, plain("kolanoskopia")), "corrected"),
+    ],
+)
+def test_a_name_two_kinds_of_word_reach_reports_the_weaker_kind(
+    name: str, slots: tuple[Slot, ...], kind: str
+) -> None:
+    index = WordIndex([(name, 1.0)], {"migdałków": ["migdałek"]})
+    result = index.rank_slots(slots, tuple(slot.token for slot in slots), limit=10)
+    assert [hit.kind for hit in result.hits] == [kind]
+
+
 def test_a_name_an_exact_and_a_corrected_word_reach_reports_the_correction() -> None:
     result = ranked(("kolonoskopia biopsja",), "biopsja", "kolanoskopia")
     assert [(hit.position, hit.matched, hit.kind) for hit in result.hits] == [

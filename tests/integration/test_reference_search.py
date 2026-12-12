@@ -1126,7 +1126,11 @@ def test_a_substring_cutting_its_end_words_is_found_through_a_middle_word(
     ("query", "match_type"),
     [
         ("złamań kości udowych", "morphology_tokens"),
+        ("udowych złamań kości", "morphology_tokens"),
+        ("złamań udowych kości", "morphology_tokens"),
         ("zlamanie kosci udowej", "folded_tokens"),
+        ("udowej zlamanie kosci", "folded_tokens"),
+        ("zlamanie udowej kosci", "folded_tokens"),
     ],
 )
 def test_an_every_word_stage_checks_the_words_beyond_the_two_rarest(
