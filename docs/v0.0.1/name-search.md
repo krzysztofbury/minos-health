@@ -144,7 +144,7 @@ attachment 9 lists or another model. Add the kept entries to
 `search-glossary-v1.json` without replacing a curated term, move
 `GLOSSARY_SHA256`, and run on the production selector bundle and on the bundle
 the CI job composes, with and without them: `scripts.evaluate_name_search
---gate` (both halves), the search gold set (auto and portable), the safety
+--bundle PATH --gate` (both halves), the search gold set (auto and portable), the safety
 probes, the JGP gold set and the search budget check. Keep them only when
 held-out top 5 rises, no more consultation, imaging or lab names return groups,
 and the probes and gold sets are unchanged or better; count how many kept terms
@@ -303,7 +303,9 @@ top 5 from 86 to 88. Two numbers fell: development top 5 from 94 to 92 of
 while the high-confidence first group rose from 60 to 63. Counting only the ten
 listed procedures, with no score floor, lowered top 5 to 180, and with a 0.8
 floor to 177 (held-out 86), because a right group often comes through a
-procedure ranked past ten.
+procedure ranked past ten. Since these floors were tried against the held-out
+half, it no longer measures this ranking independently; only names added later
+would.
 
 **Non-hospital names.** A consultation, imaging or laboratory name likely opens
 no hospital group. Groups are withheld (`groups_withheld:
