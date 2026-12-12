@@ -413,7 +413,8 @@ zakresu.") with a "Pokaż wszystkie" button that shows every group again, each
 one outside the ward badged "poza oddziałem", and "Tylko mój oddział" to
 narrow again. Choosing, clearing or showing all over shown results is said in
 a polite status for screen readers ("Oddział gastroenterologia: ukryto 6
-grup.").
+grup."). Over an answer with no groups there is neither a notice nor an
+announcement.
 The count is the distinct group codes hidden across the group list, the
 procedures' groups and a typed code's children. A procedure whose groups in
 hand are all outside the ward drops out unless it has more groups than the
@@ -505,32 +506,44 @@ analytics transform (`plausible-init.js`) sends only the page path. The query
 does show in the address bar, the browser history and a copied link.
 
 `tests/browser/search-state-browser.mjs` checks the ward on the same locally
-served bundle at 1280, 430 and 360 px: it picks a ward that NAME reaches groups
-both inside and outside of, in its group list and in its procedures' groups
+served bundle at 1280, 430 and 360 px: it checks that the picker offers
+exactly the API's `jgp_wards`, picks a ward that NAME reaches groups both
+inside and outside of, in its group list and in its procedures' groups
 (chirurgia dziecięca for "kolonoskopia", the first such ward in the list), and checks
 that the stored record has exactly its three fields and a 90-day expiry, that
 a reload has the ward chosen with its clear button when the page script has
 run, that painted points never move with the ward restored and one section
 500 ms late, that only the ward's groups show in the answer's order with the
-hidden count in the notice, that "Pokaż wszystkie" from the keyboard brings
-back every group with the outside ones badged, keeps focus and starts no
-animation, that the toggle narrows again, that clearing removes the record and
-returns focus to the picker, that bad records are dropped, 44 px targets,
-no overflow, and that the ward never appears in a request. For the link it
+hidden count on the card's count line and in the notice after the group list,
+that "Pokaż wszystkie" from the keyboard brings back every group with the
+outside ones badged, keeps focus and starts no animation, that the toggle
+narrows again, that showing all, clearing and choosing are announced politely,
+that clearing removes the record, returns focus to the picker and leaves the
+first group where it was, that at 480 px and below the label gives the picker
+its width and every children's ward shows its "dla", that bad records are
+dropped and a remembered ward no group falls in stays stored but unapplied,
+that a code with more groups than the answer's twenty
+(CODE_WITH_OVER_20_GROUPS, default "87.031") counts the rest behind its code
+page link, that a listed child of CODE_WITH_CHILDREN (default "45.23") with no
+groups in the ward says so, that a ward over an answer with no groups shows no
+notice and announces nothing, 44 px targets, no overflow, and that the ward
+never appears in a request. For the link it
 checks that typing adds no entry and no fragment, that a search writes its
 query and sources and adds one entry, that the same words, a source change and
 a ward change replace it, that a second search (SECOND_NAME, default
 "przepuklina pachwinowa") adds one, that Back and Forward restore each search
 with its sources and ward and Back past the first returns to the empty page,
 that a shared link reproduces the search and stores nothing, that a link
-without a ward shows every group and keeps the remembered ward, that inherited
+without a ward shows every group and keeps the remembered ward, that an empty
+or blank query in the fragment opens the quiet home, that inherited
 names and an oversized fragment fall back to the defaults, that the analytics
 transform drops the fragment, and that no request URL or referrer carries the
 query and only search POST bodies do:
 
 ```sh
 node tests/browser/search-state-browser.mjs /usr/bin/chromium \
-  http://minoshealth.pl:8080/ OUTPUT_DIR [NAME [SECOND_NAME]]
+  http://minoshealth.pl:8080/ OUTPUT_DIR \
+  [NAME [SECOND_NAME [CODE_WITH_CHILDREN [CODE_WITH_OVER_20_GROUPS]]]]
 ```
 
 ## Index, Budget And Bounds

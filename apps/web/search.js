@@ -599,6 +599,10 @@
   // Why: a ward change rewrites the JGP card away from the picker's focus, so a polite status says what changed.
   function announceWard() {
     if (!jgpGroup || !jgpGroup.answer || !jgpGroup.section.isConnected) return;
+    if (!answerGroups(jgpGroup.answer).length) {
+      wardStatus.textContent = "";
+      return;
+    }
     var count = awayCodes(jgpGroup.answer).size;
     var groupsWord = plural(count, "grupę", "grupy", "grup");
     if (!viewWard) wardStatus.textContent = "Pokazuję grupy wszystkich oddziałów.";

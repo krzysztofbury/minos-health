@@ -254,6 +254,16 @@ try {
   assert.deepEqual(childRows, children.map(child => child.groups.some(inWard(childWard)) ? [child.code, null, true] : [child.code, "Żadna z grup tego kodu nie jest w zakresie oddziału.", false]), "a listed child whose groups are all outside the ward says so instead of a bare code");
   await evaluate("localStorage.clear(); true");
 
+  const nothing = "zzqxvw";
+  assert.equal(allGroups(await answerFor(nothing)).length, 0, "the unmatched name reaches no group");
+  await open(); await ready(); await search(nothing);
+  const silent = '[document.querySelector("#results-jgp .ward-notice"), document.querySelector("#ward-status").textContent]';
+  await chooseWard(ward);
+  assert.deepEqual(await evaluate(silent), [null, ""], "a ward chosen over an answer with no groups shows no notice and announces nothing");
+  await evaluate('document.querySelector("#ward-clear").click(); true');
+  assert.deepEqual(await evaluate(silent), [null, ""], "clearing a ward over an answer with no groups announces nothing");
+  await evaluate("localStorage.clear(); true");
+
 
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
   await evaluate("localStorage.clear(); true");
@@ -351,7 +361,7 @@ try {
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
   assert.ok(searches.every(request => !("ward" in JSON.parse(request.postData || "{}"))), "the ward never leaves the browser");
-  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies.");
+  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, stays silent over an answer with no groups, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

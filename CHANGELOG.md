@@ -69,7 +69,7 @@ signed-release and deployment-acceptance gates remain #41/#27.
   wards some catalog group falls in, which `/api/v1/releases` lists as
   `jgp_wards`. The JGP card's count
   line counts the groups it hid ("3 wyniki · 6 ukrytych"), a notice after the
-  group list offers "Pokaż wszystkie", and a ward change is announced politely. The choice is remembered for
+  group list offers "Pokaż wszystkie", and a ward change over groups is announced politely. The choice is remembered for
   90 days in localStorage (`minos.search.ward.v1`) and cleared by its own
   button. `tests/browser/search-state-browser.mjs` checks it.
 - Shareable home search (#403): the query, selected sources and ward are kept
