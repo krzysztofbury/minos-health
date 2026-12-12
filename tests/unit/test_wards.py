@@ -92,13 +92,50 @@ def test_a_childrens_ward_takes_the_odd_code_above_its_adult_ward() -> None:
     )
 
 
-def test_the_names_staff_use_reach_the_grouper_specialty() -> None:
-    codes = {ward.slug: ward.specialty for ward in WARDS}
-    assert (
-        codes["interna"],
-        codes["chirurgia-ogolna"],
-        codes["laryngologia"],
-        codes["pulmonologia"],
-        codes["chirurgia-dziecieca"],
-        codes["ginekologia-i-poloznictwo"],
-    ) == ("4000", "4500", "4610", "4272", "4501", "4450")
+def test_every_ward_without_an_adult_pair_names_its_reviewed_code() -> None:
+    codes = {
+        ward.slug: ward.specialty
+        for ward in WARDS
+        if not ward.slug.endswith("-dla-dzieci")
+    }
+    assert codes == {
+        "alergologia": "4010",
+        "anestezjologia-i-intensywna-terapia": "4260",
+        "angiologia": "4120",
+        "audiologia-i-foniatria": "4620",
+        "chirurgia-dziecieca": "4501",
+        "chirurgia-klatki-piersiowej": "4520",
+        "chirurgia-naczyniowa": "4530",
+        "chirurgia-ogolna": "4500",
+        "chirurgia-onkologiczna": "4540",
+        "chirurgia-plastyczna": "4550",
+        "chirurgia-szczekowo-twarzowa": "4630",
+        "choroby-zakazne": "4340",
+        "dermatologia-i-wenerologia": "4200",
+        "diabetologia": "4020",
+        "endokrynologia": "4030",
+        "gastroenterologia": "4050",
+        "geriatria": "4060",
+        "ginekologia-i-poloznictwo": "4450",
+        "ginekologia-onkologiczna": "4460",
+        "hematologia": "4070",
+        "immunologia-kliniczna": "4080",
+        "interna": "4000",
+        "kardiochirurgia": "4560",
+        "kardiologia": "4100",
+        "laryngologia": "4610",
+        "nefrologia": "4130",
+        "neonatologia": "4421",
+        "neurochirurgia": "4570",
+        "neurologia": "4220",
+        "okulistyka": "4600",
+        "onkologia-i-hematologia-dziecieca": "4249",
+        "onkologia-kliniczna": "4242",
+        "ortopedia-i-traumatologia": "4580",
+        "pediatria": "4401",
+        "pulmonologia": "4272",
+        "reumatologia": "4280",
+        "toksykologia-kliniczna": "4150",
+        "transplantologia-kliniczna": "4650",
+        "urologia": "4640",
+    }
