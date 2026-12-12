@@ -376,3 +376,15 @@ def test_a_rank_list_cannot_be_bound_to_a_release_missing_a_ranked_code(
     ):
         _ = build_reference_artifact(manifest, tmp_path, tmp_path / "refused")
     assert not (tmp_path / "refused").exists()
+
+
+def test_the_rank_sample_skips_a_ranked_code_the_release_in_force_lacks(
+    tmp_path: Path,
+) -> None:
+    manifest = release_without_first_rank(tmp_path, later_paired=True)
+    bundle = tmp_path / "bundle"
+    _ = build_reference_artifact(manifest, tmp_path, bundle)
+    eve = BOUNDARY_DAY - timedelta(days=1)
+    with open_reference_bundle(bundle) as (connection, _):
+        assert page_rank_sample(connection, manifest, eve) == ("00.00001", 0)
+        assert page_rank_sample(connection, manifest, BOUNDARY_DAY) == ("A01", 4)
