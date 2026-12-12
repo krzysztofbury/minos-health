@@ -106,6 +106,14 @@ try {
         assert.equal(searches() > before, asks, "suggestions start at three letters or two code characters: " + text);
         await key("Escape");
       }
+      await type("#procedures input[role=combobox]", "zzzqx");
+      await pause(700);
+      const quiet = searches();
+      await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+      for (let i = 0; i < 40; i++) await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40, autoRepeat: true });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+      await pause(700);
+      assert.ok(searches() - quiet <= 1, "a held ArrowDown after a query without suggestions asks at most once: " + (searches() - quiet));
       await shot("grouping-search-" + name, false);
     }
     await set("#principal input[role=combobox]", e.principal_diagnosis.code);
@@ -250,8 +258,8 @@ try {
 
   if (options.wardSlug) {
     const loaded = "document.readyState === 'complete' && document.querySelector('#group-fields') && !document.querySelector('#group-fields').disabled && document.querySelector(\"#discharge-select option[value='9']\") && document.querySelector('#wards input[role=combobox]')";
-    for (const stored of [{ version: 1, ward: "constructor", expires_at_ms: "Date.now() + 60000" }, { version: 1, ward: options.wardSlug, expires_at_ms: "Date.now() + 400 * 86400000" }]) {
-      await evaluate(`localStorage.setItem('minos.search.ward.v1', JSON.stringify({ version: 1, ward: ${JSON.stringify(stored.ward)}, expires_at_ms: ${stored.expires_at_ms} }))`);
+    for (const stored of [{ version: 1, ward: "constructor", expires_at_ms: "Date.now() + 60000" }, { version: 1, ward: options.wardSlug, expires_at_ms: "Date.now() + 400 * 86400000" }, { version: 1, ward: options.wardSlug, expires_at_ms: "Date.now() + 60000", pad: 300 }]) {
+      await evaluate(`localStorage.setItem('minos.search.ward.v1', JSON.stringify({ version: 1, ward: ${JSON.stringify(stored.ward)}, expires_at_ms: ${stored.expires_at_ms} }) + " ".repeat(${stored.pad || 0}))`);
       await send("Page.navigate", { url: new URL("/gruper", url).href });
       await wait(loaded);
       await pause(200);

@@ -259,18 +259,19 @@
       if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Strzałki i Enter wybierają podpowiedź." : settings.empty);
     }
     function set(entry) { state.label = entry ? entry.label : ""; input.value = entry ? entry.value : ""; hint.textContent = entry ? entry.hint || entry.label : settings.idle; }
-    var last = { query: "", hits: [], note: "" };
+    var last = { query: "", hits: [], note: "", failed: false };
     function run(query, wait) {
       var version = generation;
       delay = setTimeout(function () {
-        request = settings.lookup(query, function (hits, note) { if (generation === version && input.isConnected) { last = { query: query, hits: hits, note: note }; show(hits, note); } }, function () { if (generation === version) hint.textContent = settings.failed; });
+        request = settings.lookup(query, function (hits, note) { if (generation === version && input.isConnected) { last = { query: query, hits: hits, note: note, failed: false }; show(hits, note); } }, function () { if (generation === version) { last = { query: query, hits: [], note: "", failed: true }; hint.textContent = settings.failed; } });
       }, wait);
     }
     function reopen() {
       var query = input.value.trim();
       if (!list.hidden || !window.MinosSuggestable(query)) return;
       clearTimeout(delay); if (request) request.abort(); request = null;
-      if (last.query === query && last.hits.length) show(last.hits, last.note); else run(query, 0);
+      // Why: a held key or repeated focus must not become a request burst, so a known answer is reused, empty ones too, and a retry waits for the settle delay.
+      if (last.query === query && !last.failed) show(last.hits, last.note); else run(query, settings.delay);
     }
     input.addEventListener("input", function () {
       close(); state.label = ""; hint.textContent = settings.idle;
@@ -284,7 +285,7 @@
     input.addEventListener("focus", function () { if (!state.label) reopen(); });
     input.addEventListener("keydown", function (event) {
       if (event.key === "Escape") { if (options.length) event.preventDefault(); close(); return; }
-      if (event.key === "ArrowDown" && !options.length && !event.isComposing) { event.preventDefault(); reopen(); return; }
+      if (event.key === "ArrowDown" && !options.length && !event.isComposing) { event.preventDefault(); if (!event.repeat) reopen(); return; }
       if (!options.length || event.isComposing) return;
       if (event.key === "Enter" && active >= 0) { event.preventDefault(); choose(options[active]); }
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -360,7 +361,9 @@
   // Why: the ward chosen on the home search is the likeliest ward of a stay, so it is the default; the grouper only reads it and writes nothing.
   function rememberedWard() {
     try {
-      var stored = JSON.parse(window.localStorage.getItem(WARD_KEY) || "null"), now = Date.now();
+      var raw = window.localStorage.getItem(WARD_KEY), now = Date.now();
+      if (!raw || raw.length > 256) return null;
+      var stored = JSON.parse(raw);
       if (!stored || typeof stored !== "object" || Array.isArray(stored) || Object.keys(stored).sort().join(",") !== "expires_at_ms,version,ward") return null;
       if (stored.version !== 1 || typeof stored.ward !== "string" || !everydayBySlug.has(stored.ward)) return null;
       if (!Number.isSafeInteger(stored.expires_at_ms) || stored.expires_at_ms <= now || stored.expires_at_ms > now + WARD_TTL_MS) return null;
