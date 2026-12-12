@@ -63,8 +63,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - "Mój oddział" on the home search (#403): a ward picked by its everyday name
   ("chirurgia ogólna", "interna (choroby wewnętrzne)") narrows the JGP groups
   to the catalog's scope of services for that ward. Each JGP group entry
-  carries `wards`, read from the attachment 1a "Zakresy świadczeń" columns
-  through a reviewed ward table (`minos.domain.wards`); the page filters the
+  carries `wards`, positions in the answer's own `wards` list, read from the
+  attachment 1a "Zakresy świadczeń" columns through a reviewed ward table (`minos.domain.wards`); the page filters the
   answer it holds, so the ward never leaves the browser. The JGP card counts
   the groups it hid and offers "Pokaż wszystkie". The choice is remembered for
   90 days in localStorage (`minos.search.ward.v1`) and cleared by its own

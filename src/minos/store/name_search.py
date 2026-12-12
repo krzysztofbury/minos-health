@@ -23,7 +23,7 @@ from minos.domain.search import (
     SearchQuery,
     text_tokens,
 )
-from minos.domain.wards import wards_of
+from minos.domain.wards import WARDS, wards_of
 from minos.ingest.jgp_conditions_manifest import ConditionsManifest
 from minos.store.bundle_cache import BundleCache
 from minos.store.jgp_ruleset import POINTS_KIND, POINTS_LABEL, points_display
@@ -768,7 +768,40 @@ def answer_name(
         typed = query.code_key.rstrip(".")
         procedures = (Candidate(0, 0, typed, 1.0, 1, "exact_code"),)
     answer["procedures"] = procedure_answer(connection, today, procedures)
+    answer["wards"] = number_wards(_entries(answer))
     return answer
+
+
+_WARD_ORDER = {ward.slug: position for position, ward in enumerate(WARDS)}
+
+
+def _entries(answer: Mapping[str, object]) -> list[dict[str, object]]:
+    """Every group entry of an answer: results, procedures' and children's groups."""
+    found = [
+        item
+        for item in cast(list[dict[str, object]], answer["results"])
+        if "wards" in item
+    ]
+    procedures = cast(dict[str, object], answer["procedures"])
+    for procedure in cast(list[dict[str, object]], procedures["results"]):
+        found.extend(cast(list[dict[str, object]], procedure["groups"]))
+        for child in cast(list[dict[str, object]], procedure["billable_children"]):
+            found.extend(cast(list[dict[str, object]], child.get("groups", [])))
+    return found
+
+
+def number_wards(entries: Sequence[dict[str, object]]) -> list[str]:
+    """The wards the entries name, in picker order; each entry's ward slugs
+    become positions in that list, so dozens of groups repeat no slug."""
+    unique = list({id(entry): entry for entry in entries}.values())
+    named = sorted(
+        {slug for entry in unique for slug in cast(list[str], entry["wards"])},
+        key=_WARD_ORDER.__getitem__,
+    )
+    position = {slug: index for index, slug in enumerate(named)}
+    for entry in unique:
+        entry["wards"] = [position[slug] for slug in cast(list[str], entry["wards"])]
+    return named
 
 
 def code_groups(today: Day, code: str) -> list[CatalogGroup]:

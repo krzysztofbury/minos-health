@@ -287,7 +287,7 @@
       credentials: "omit",
       signal: signal
     }, state).then(function (body) {
-      if (Array.isArray(body.results)) return body;
+      if (Array.isArray(body.results)) return system === "jgp" ? namedWards(body) : body;
       throw new Error("invalid lookup response");
     });
   }
@@ -472,6 +472,18 @@
       });
     });
     return found;
+  }
+
+  // Why: groups name their wards by position in the answer's own list; a group whose list does not resolve loses it, so it is never hidden.
+  function namedWards(answer) {
+    var names = Array.isArray(answer.wards) ? answer.wards : [];
+    answerGroups(answer).forEach(function (group) {
+      if (!Array.isArray(group.wards)) return;
+      var slugs = group.wards.map(function (position) { return Number.isSafeInteger(position) ? names[position] : undefined; });
+      if (slugs.every(function (slug) { return typeof slug === "string"; })) group.wards = slugs;
+      else delete group.wards;
+    });
+    return answer;
   }
 
   // Why: the ward narrows what the answer already holds, so the filter costs no request and the count names every group it hid.

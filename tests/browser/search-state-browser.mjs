@@ -86,7 +86,7 @@ try {
     await evaluate("document.fonts.ready.then(() => true)");
   };
   const chooseWard = slug => evaluate(`(() => { const select = document.querySelector("#ward-select"); select.focus(); select.value = ${JSON.stringify(slug)}; select.dispatchEvent(new Event("change", { bubbles: true })); return select.value; })()`);
-  const answerFor = text => evaluate(`fetch("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ system: "jgp", query: ${JSON.stringify(text)}, limit: 10 }) }).then(response => response.json())`);
+  const rawAnswerFor = text => evaluate(`fetch("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ system: "jgp", query: ${JSON.stringify(text)}, limit: 10 }) }).then(response => response.json())`);
   const shown = () => evaluate(String.raw`(() => {
     const section = document.querySelector("#results-jgp");
     const code = node => node.querySelector(".code-chip").textContent.trim();
@@ -101,6 +101,15 @@ try {
     };
   })()`);
   const allGroups = answer => [...answer.results, ...answer.procedures.results.flatMap(procedure => [...procedure.groups, ...procedure.billable_children.flatMap(child => child.groups ?? [])])];
+  const answerFor = async text => {
+    const answer = await rawAnswerFor(text);
+    assert.ok(Array.isArray(answer.wards) && new Set(answer.wards).size === answer.wards.length, "the answer names each ward once");
+    for (const group of allGroups(answer)) {
+      assert.ok(Array.isArray(group.wards) && group.wards.every(position => Number.isInteger(position) && typeof answer.wards[position] === "string"), "every group names its wards by position in the answer's list");
+      group.wards = group.wards.map(position => answer.wards[position]);
+    }
+    return answer;
+  };
   const stored = () => evaluate(`localStorage.getItem(${JSON.stringify(WARD_KEY)})`);
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
   await send("Network.setBlockedURLs", { urls: ["*plausible.io*"] });

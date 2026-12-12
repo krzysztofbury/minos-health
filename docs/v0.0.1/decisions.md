@@ -930,8 +930,13 @@ The home page (2026-12-12):
   at the edge) would fill the result limit with the ward's groups, but it
   sends the ward on every search, costs a request for "show all" and needs
   the counts from the server; the browser filter costs no request and no
-  server work, keeps the ward on the device, and adds about 4 to 12 KB raw
-  (about 15 to 20% gzipped) to a JGP answer. The cost is that groups past a
+  server work and keeps the ward on the device. Each group names its wards by
+  position in a list the answer carries once, which bounds the cost: a group
+  has at most 39 wards and an answer names at most 64. Measured on the
+  2026-12-12 bundle over twelve names and codes at ten and twenty results, it
+  adds 0.2 to 5.0 KB raw (at most 23%; "biodro" at twenty results grows from
+  34.8 to 39.8 KB) and 0.1 to 0.6 KB gzipped; slugs on every group had cost up
+  to 28.6 KB raw (82%). The cost is that groups past a
   procedure's twenty in the answer are not narrowed: they stay behind its
   fold and code page link. The card always says how many groups it hid and
   offers "Pokaż wszystkie"; nothing is hidden silently, and the ward never

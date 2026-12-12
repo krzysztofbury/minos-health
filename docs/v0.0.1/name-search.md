@@ -282,7 +282,8 @@ statistics in the bundle), and groups for adults rank before groups with an
 under-18 age condition, unless the query names children (`dziecko`, `dzieci`,
 `pediatryczny`, `noworodek`, `niemowlę`, `PZ`). Each group carries
 `hospitalization_hundredths`, `hospitalization_display` (catalog base points
-without modifiers), `under_18`, `href` and the act number.
+without modifiers), `under_18`, `href`, the act number and `wards`, positions
+in the answer's own `wards` list ([My Ward](#my-ward)).
 
 **Non-hospital names.** A consultation, imaging or laboratory name likely opens
 no hospital group. Groups are withheld (`groups_withheld:
@@ -390,8 +391,12 @@ when a column label has no ward or a marker of a column places a group in no
 ward, and index building fails on a label no ward names, so a source change
 cannot silently drop groups.
 
-Every group entry of the JGP answer carries `wards`, the slugs of the wards its
-catalog row places it in, read once per release into the in-memory name index.
+The JGP answer carries `wards`, the slugs of the wards its groups fall in, each
+once and in picker order, and every group entry carries `wards`, the positions
+in that list of the wards its catalog row places it in, read once per release
+into the in-memory name index. Positions keep a long answer small: a group has
+at most 39 wards and an answer names at most 64 (measured cost in
+[decisions](decisions.md)).
 The page narrows the answer it already holds: the ward never travels to the
 server, choosing or clearing it costs no request, and the JGP card says how
 many it hid: "Oddział: gastroenterologia. Ukryto 6 grup spoza jego zakresu."
@@ -402,7 +407,8 @@ procedures' groups and a typed code's children. A procedure whose groups in
 hand are all outside the ward drops out unless it has more groups than the
 answer's twenty per code: those are not in hand, so they stay in its fold and
 its code page link whatever their ward. A
-group without `wards` (an older API) is never hidden. The ICD sections are not
+group without `wards`, or with a position the answer's list does not name, is
+never hidden. The ICD sections are not
 narrowed. The section order, the result counts that decide it and the API
 answer are the same with or without a ward.
 

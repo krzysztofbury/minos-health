@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from minos.domain.morphology import PolishMorphology
 from minos.domain.reference import ArtifactError, QueryLimitError, QueryTimeoutError
 from minos.domain.search import Correction, SearchRequest, prepare_query
+from minos.domain.wards import WARDS
 from minos.http.app import create_app
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.store import name_search
@@ -207,6 +208,11 @@ def test_http_search_answers_a_name_with_points_and_never_logs_it(
     assert "numeric" not in caplog.text
 
 
+def named_wards(found: dict[str, object], entry: dict[str, object]) -> list[str]:
+    names = cast(list[str], found["wards"])
+    return [names[position] for position in cast(list[int], entry["wards"])]
+
+
 def test_http_search_names_each_groups_wards_from_its_catalog_scopes(
     ranked_bundle: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -225,12 +231,31 @@ def test_http_search_names_each_groups_wards_from_its_catalog_scopes(
             )
         )
     a01 = ["chirurgia-ogolna", "neurochirurgia", "neurochirurgia-dla-dzieci"]
-    assert (groups(named)[0]["code"], groups(named)[0]["wards"]) == ("A01", a01)
+    first = groups(named)[0]
+    assert (first["code"], named_wards(named, first)) == ("A01", a01)
     listed = cast(list[dict[str, object]], procedures(named)[0]["groups"])
-    assert [(group["code"], group["wards"]) for group in listed] == [("A01", a01)]
-    assert (groups(chest)[0]["code"], groups(chest)[0]["wards"]) == (
+    assert [(group["code"], named_wards(named, group)) for group in listed] == [
+        ("A01", a01)
+    ]
+    assert (groups(chest)[0]["code"], named_wards(chest, groups(chest)[0])) == (
         "PZD02",
         ["chirurgia-dziecieca"],
+    )
+
+
+def test_an_answer_names_each_ward_once_and_groups_point_into_that_list(
+    ranked_bundle: Path,
+) -> None:
+    found = answer(ranked_bundle, "synthetic numeric procedure")
+    listed = cast(list[dict[str, object]], procedures(found)[0]["groups"])
+    entries = [*groups(found), *listed]
+    named = {slug for entry in entries for slug in named_wards(found, entry)}
+    order = [ward.slug for ward in WARDS]
+    assert found["wards"] == sorted(named, key=order.index)
+    assert all(
+        isinstance(position, int)
+        for entry in entries
+        for position in cast(list[object], entry["wards"])
     )
 
 
@@ -238,8 +263,10 @@ def test_a_1ae_group_takes_the_wards_of_its_own_catalog_row(
     ranked_bundle: Path,
 ) -> None:
     # Why: AU35C (1ae) and A01 (1a) sit on the same sheet row of their catalogs.
-    found = {code: groups(answer(ranked_bundle, code))[0] for code in ("AU35C", "A01")}
-    assert {code: group["wards"] for code, group in found.items()} == {
+    found = {code: answer(ranked_bundle, code) for code in ("AU35C", "A01")}
+    assert {
+        code: named_wards(item, groups(item)[0]) for code, item in found.items()
+    } == {
         "AU35C": ["interna", "neonatologia"],
         "A01": ["chirurgia-ogolna", "neurochirurgia", "neurochirurgia-dla-dzieci"],
     }
@@ -317,13 +344,15 @@ def test_http_search_for_a_typed_code_answers_its_procedure_row(
 ) -> None:
     monkeypatch.setattr("minos.http.app.today_in_poland", lambda: DAY)
     found: dict[str, list[dict[str, object]]] = {}
+    answers: dict[str, dict[str, object]] = {}
     with TestClient(create_app(family_bundle)) as client:
         for query in ("00.0000", "00.0000.", "00.00001", "K40"):
             response = client.post(
                 "/api/v1/search", json={"system": "jgp", "query": query}
             )
             assert response.status_code == 200
-            found[query] = procedures(cast(dict[str, object], response.json()))
+            answers[query] = cast(dict[str, object], response.json())
+            found[query] = procedures(answers[query])
     (family,) = found["00.0000"]
     assert (family["code"], family["label"], family["match_type"]) == (
         "00.0000",
@@ -341,6 +370,11 @@ def test_http_search_for_a_typed_code_answers_its_procedure_row(
     groups = cast(list[dict[str, object]], child["groups"])
     assert [(group["code"], group["href"]) for group in groups] == [
         ("A01", f"/jgp/{DAY.isoformat()}/A01")
+    ]
+    assert named_wards(answers["00.0000"], groups[0]) == [
+        "chirurgia-ogolna",
+        "neurochirurgia",
+        "neurochirurgia-dla-dzieci",
     ]
     (listed,) = found["00.00001"]
     assert (listed["label"], listed["billable"], listed["group_count"]) == (
