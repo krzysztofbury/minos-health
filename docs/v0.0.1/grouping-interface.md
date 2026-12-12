@@ -127,8 +127,8 @@ once per field; the room is measured again after that move, since the result
 bar sits at the form's end once the end is in view. The list then opens below
 or above the field, whichever holds more, and scrolls within the room left; it
 flips above when fewer than three rows fit below, and when neither side holds
-three rows it shrinks to the room below, down to one row, rather than cover
-the result bar.
+three rows it shrinks to the room below, down to one row; only when less than
+a row fits does it reach over the result bar.
 
 Every field has one label row (label, an optional marker and a `?` tooltip)
 above its control, so controls in a row align; explanations live in tooltips
