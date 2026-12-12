@@ -120,6 +120,9 @@ try {
     if (unlisted.length && listedRows.length) assert.notEqual(unlisted[0].chip, listedRows[0].chip, `${name}: an unlisted code looks greyed`);
     if (expected.spelling) assert.ok(shown.notices.some(text => text.includes(expected.spelling.query)), `${name}: spelling notice`);
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `${name}: no horizontal overflow`);
+    const targets = await evaluate('[...document.querySelectorAll("#results-jgp :is(.procedure-group, .procedure-child, .procedure-all, .procedure-more > summary)")].filter(node => node.checkVisibility()).map(node => [node.className || node.localName, Math.round(node.getBoundingClientRect().height)])');
+    assert.ok(targets.some(([kind]) => kind === "procedure-child") || !procedures.some(procedure => procedure.billable_children.length), `${name}: listed children are shown`);
+    if (width < 500) assert.deepEqual(targets.filter(([, size]) => size < 44), [], `${name}: every procedure link is a 44 px tap target`);
     const image = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
     await writeFile(path.join(output, `name-points-${name}.png`), Buffer.from(image.data, "base64"));
 
@@ -146,6 +149,27 @@ try {
     assert.ok(opened.visible, `${name}: unfolded groups are visible`);
     assert.equal(opened.href, fold.href, `${name}: unfolding never navigates`);
     assert.ok(Math.abs(opened.top - fold.top) < 1, `${name}: the summary stays where it was`);
+    await key("Tab", 9);
+    const ring = await evaluate(`(() => {
+      const link = document.activeElement;
+      if (!link.matches("#results-jgp .procedure-more .procedure-group")) return null;
+      const box = link.getBoundingClientRect();
+      return { clip: { x: box.left + scrollX - 5, y: box.top + scrollY - 5, width: box.width + 10, height: box.height + 10, scale: 1 }, color: getComputedStyle(link).outlineColor };
+    })()`);
+    assert.ok(ring, `${name}: Tab reaches the unfolded groups`);
+    const strip = await send("Page.captureScreenshot", { format: "png", clip: ring.clip });
+    const edges = await evaluate(`(async () => {
+      const image = new Image();
+      image.src = "data:image/png;base64,${strip.data}";
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height), context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      const [red, green, blue] = ${JSON.stringify(ring.color)}.match(/\\d+/g).map(Number);
+      const ringAt = (x, y) => { const pixel = context.getImageData(x, y, 1, 1).data; return Math.abs(pixel[0] - red) + Math.abs(pixel[1] - green) + Math.abs(pixel[2] - blue) < 60; };
+      const middleX = Math.floor(image.width / 2), middleY = Math.floor(image.height / 2);
+      return [ringAt(1, middleY), ringAt(image.width - 2, middleY), ringAt(middleX, 1), ringAt(middleX, image.height - 2)];
+    })()`);
+    assert.deepEqual(edges, [true, true, true, true], `${name}: the focus ring of an unfolded group is drawn whole`);
     await evaluate("document.activeElement.blur(); true");
     const motion = '(() => { const style = getComputedStyle(document.querySelector("#results-jgp .procedure-more"), "::details-content"); return [style.transitionProperty, style.transitionDuration, style.transitionTimingFunction]; })()';
     const unfold = await evaluate(motion);
@@ -170,7 +194,7 @@ try {
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
-  console.log("Name points browser passed: desktop/phone, groups and procedures with points in the API's order, adult before under-18, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion, pointer unfold within 250 ms, reduced motion, text-only spelling, POST-only search, no overflow.");
+  console.log("Name points browser passed: desktop/phone, groups and procedures with points in the API's order, adult before under-18, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

@@ -325,12 +325,15 @@ only within the bound release.
 
 `tests/browser/name-points-browser.mjs` checks this on a licensed bundle served
 locally (`scripts/run_local_site.py`), at 1280 and 360 px: the rendered groups,
-procedures, group order and points equal the API's answer, adult groups come
-before under-18 ones, only codes on no list are greyed and they link the
-listed children the API names, the disclosure opens in place from the keyboard without
-motion and from a pointer in at most 250 ms easing out, reduced motion opens
-it at once, markup injected into `spelling` renders as text, search stays in
-POST bodies, and nothing overflows. It needs a name that reaches a listed
+procedures, group order and points equal the API's answer (fractional points
+keep two digits), adult groups come before under-18 ones, only codes on no
+list are greyed and they link the listed children the API names, a row with
+more than four groups folds the rest, the fold opens in place from the
+keyboard without motion and from a pointer in at most 250 ms easing out,
+reduced motion opens it at once, the focus ring of a group inside the fold is
+drawn whole, every procedure link is at least 44 px tall at 360 px, markup
+injected into `spelling` renders as text, search stays in POST bodies, and
+nothing overflows. It needs a name that reaches a listed
 procedure (default "kolonoskopia"):
 
 ```sh

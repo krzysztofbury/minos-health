@@ -404,6 +404,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .procedure-note { color: var(--muted); font-size: var(--text-sm); }
 .procedure-group, .procedure-child { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 0.2rem 0.6rem; padding: 0.35rem 0.5rem; margin-inline: -0.5rem; border-radius: 6px; color: var(--ink); font-size: var(--text-sm); text-decoration: none; }
 .procedure-group .code-chip, .procedure-child .code-chip { min-width: 3.6rem; }
+.procedure-child { min-height: 44px; align-content: center; }
 .procedure-group .badge { grid-column: 2 / -1; justify-self: start; }
 .procedure-group:active, .procedure-child:active { background: var(--canvas); }
 .procedure.is-unlisted > .result .code-chip { color: var(--muted); background: var(--canvas); }
@@ -414,7 +415,8 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .procedure-more > summary::-webkit-details-marker { display: none; }
 .procedure-more > summary .chevron { border-color: currentColor; }
 .procedure-all { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--text-sm); }
-.procedure-more::details-content { overflow: clip; contain: layout; interpolate-size: allow-keywords; }
+/* Why: the clip leaves room for the focus ring of a group row that bleeds past the fold. */
+.procedure-more::details-content { overflow: clip; overflow-clip-margin: 0.85rem; contain: layout; interpolate-size: allow-keywords; }
 .procedure-more:not([open])::details-content { block-size: 0; }
 /* Why: keyboard toggles repeat, so only a pointer unfold animates. */
 @media (prefers-reduced-motion: no-preference) {
