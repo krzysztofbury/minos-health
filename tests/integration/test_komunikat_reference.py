@@ -20,6 +20,7 @@ from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.artifact import canonical_json
 from minos.store.komunikat import page_rank_sample, procedure_rank_evidence
 from minos.store.reference import open_reference_bundle
+from minos.store.release_diff import compare_bundles
 from minos.store.search import search_reference
 from tests.fixtures.komunikat import stage_komunikat
 from tests.integration.test_canonical_reference import canonical_manifest
@@ -308,3 +309,23 @@ def algorithm_pairing(connection: sqlite3.Connection) -> tuple[str, ...]:
         connection.execute("SELECT icd9_release_id FROM algorithm_release").fetchall(),
     )
     return tuple(row[0] for row in rows)
+
+
+@pytest.mark.parametrize("ranked", [True, False])
+def test_comparing_the_bound_icd9_releases_keeps_or_drops_their_algorithm_pairing(
+    tmp_path: Path, ranked: bool
+) -> None:
+    manifest = later_release_manifest(tmp_path, ranked=ranked)
+    bundle = tmp_path / "bundle"
+    _ = build_reference_artifact(manifest, tmp_path, bundle)
+    pair = f"terminology:{manifest.sources[1].release_id}:icd9-czs-synthetic-v2"
+    pairing = [
+        (change.before, change.after)
+        for change in compare_bundles(bundle, bundle, (pair,)).changes
+        if change.category == "algorithm_pairing"
+    ]
+    if ranked:
+        assert pairing == []
+    else:
+        assert len(pairing) == 1 and pairing[0][1] == "[]"
+        assert '"release_id":"jgp-komunikat-synthetic"' in str(pairing[0][0])
