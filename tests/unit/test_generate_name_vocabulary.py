@@ -133,6 +133,16 @@ def test_an_answer_past_its_length_cap_stops_the_run() -> None:
         _ = complete(client, "http://127.0.0.1", {}, "local", BATCH)
 
 
+def test_a_batch_answer_within_its_codes_cap_is_read_whole() -> None:
+    event = json.dumps({"choices": [{"delta": {"content": "x" * 100}}]})
+    chunks = 9 * ANSWER_CHARS_PER_CODE * len(BATCH) // 1000
+    body = f"data: {event}\n\n".encode() * chunks
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, content=body))
+    with httpx.Client(transport=transport) as client:
+        text, read = complete(client, "http://127.0.0.1", {}, "local", BATCH)
+    assert (len(text), read) == (len("47.09:") + 100 * chunks, chunks)
+
+
 def test_answers_merge_each_term_across_codes_and_mark_abbreviations() -> None:
     answers = {"47.09": ["Appendektomia", "APP"], "47.01": ["appendektomia"]}
     assert proposals(answers) == [

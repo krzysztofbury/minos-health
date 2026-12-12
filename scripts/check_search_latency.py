@@ -17,7 +17,7 @@ import sqlite3
 import sys
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -161,7 +161,7 @@ def target(item: str) -> tuple[str, float]:
     return system, milliseconds
 
 
-def main() -> None:
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     _ = parser.add_argument("bundle", type=Path)
     _ = parser.add_argument(
@@ -174,7 +174,11 @@ def main() -> None:
     )
     _ = parser.add_argument("--memory-mib", type=float, default=MEMORY_MIB)
     _ = parser.add_argument("--rounds", type=int, default=ROUNDS)
-    args = parser.parse_args()
+    return parser.parse_args(argv)
+
+
+def main() -> None:
+    args = parse_args()
     targets = dict(TARGETS_MS)
     targets.update(cast(list[tuple[str, float]], args.target))
     pool = ReferencePool(cast(Path, args.bundle))

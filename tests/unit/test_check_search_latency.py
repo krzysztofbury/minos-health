@@ -1,8 +1,15 @@
 import argparse
+from typing import cast
 
 import pytest
 
-from scripts.check_search_latency import TARGETS_MS, Latency, failures, target
+from scripts.check_search_latency import (
+    TARGETS_MS,
+    Latency,
+    failures,
+    parse_args,
+    target,
+)
 
 
 def latency(
@@ -61,3 +68,10 @@ def test_a_target_that_could_never_fail_or_names_no_system_is_refused(
 ) -> None:
     with pytest.raises(argparse.ArgumentTypeError):
         _ = target(item)
+
+
+def test_the_command_line_reads_each_target_through_the_target_check() -> None:
+    args = parse_args(["bundle", "--target", "icd11-pl=250"])
+    assert cast(list[tuple[str, float]], args.target) == [("icd11-pl", 250.0)]
+    with pytest.raises(SystemExit):
+        _ = parse_args(["bundle", "--target", "icd11-pl=0"])
