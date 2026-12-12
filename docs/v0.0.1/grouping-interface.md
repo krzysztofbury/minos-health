@@ -99,7 +99,9 @@ three fields, version 1, a ward this bundle offers, an expiry no more than 90
 days ahead), and writes nothing. Diagnoses and procedures
 are found by name or code through the POST search API's name search, showing
 eight suggestions without ranges and without a category whose subcodes are
-offered, and saying which typed word was corrected.
+offered, and saying which typed word was corrected. A closed suggestion list
+opens again on ArrowDown, and on focus while the field holds text that is not
+a picked suggestion (the ARIA combobox pattern).
 
 Every field has one label row (label, an optional marker and a `?` tooltip)
 above its control, so controls in a row align; explanations live in tooltips

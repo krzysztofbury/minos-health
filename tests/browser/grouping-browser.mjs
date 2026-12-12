@@ -91,6 +91,13 @@ try {
       await wait("document.querySelector('#principal input').getAttribute('aria-expanded') === 'true'");
       await key("Escape");
       assert.equal(await evaluate("document.querySelector('#principal input').getAttribute('aria-expanded')"), "false");
+      await key("ArrowDown");
+      await wait("document.querySelector('#principal input').getAttribute('aria-expanded') === 'true'");
+      await key("Escape");
+      await blur();
+      await evaluate("document.querySelector('#principal input').focus()");
+      await wait("document.querySelector('#principal input').getAttribute('aria-expanded') === 'true' && document.querySelector('#principal [role=option]') !== null");
+      await key("Escape");
       await shot("grouping-search-" + name, false);
     }
     await set("#principal input[role=combobox]", e.principal_diagnosis.code);

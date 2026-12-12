@@ -259,18 +259,32 @@
       if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Strzałki i Enter wybierają podpowiedź." : settings.empty);
     }
     function set(entry) { state.label = entry ? entry.label : ""; input.value = entry ? entry.value : ""; hint.textContent = entry ? entry.hint || entry.label : settings.idle; }
+    var last = { query: "", hits: [], note: "" };
+    function run(query, wait) {
+      var version = generation;
+      delay = setTimeout(function () {
+        request = settings.lookup(query, function (hits, note) { if (generation === version && input.isConnected) { last = { query: query, hits: hits, note: note }; show(hits, note); } }, function () { if (generation === version) hint.textContent = settings.failed; });
+      }, wait);
+    }
+    function reopen() {
+      var query = input.value.trim();
+      if (!list.hidden || !query) return;
+      clearTimeout(delay); if (request) request.abort(); request = null;
+      if (last.query === query && last.hits.length) show(last.hits, last.note); else run(query, 0);
+    }
     input.addEventListener("input", function () {
       close(); state.label = ""; hint.textContent = settings.idle;
-      var query = input.value.trim(), version = generation;
+      var query = input.value.trim();
       if (!query) return;
       var exact = settings.exact ? settings.exact(query) : null;
       if (exact) { state.label = exact.label; hint.textContent = exact.hint; }
-      delay = setTimeout(function () {
-        request = settings.lookup(query, function (hits, note) { if (generation === version && input.isConnected) show(hits, note); }, function () { if (generation === version) hint.textContent = settings.failed; });
-      }, settings.delay);
+      run(query, settings.delay);
     });
+    // Why: a field left with unresolved text still asks for a suggestion, so coming back to it offers them again.
+    input.addEventListener("focus", function () { if (!state.label) reopen(); });
     input.addEventListener("keydown", function (event) {
       if (event.key === "Escape") { if (options.length) event.preventDefault(); close(); return; }
+      if (event.key === "ArrowDown" && !options.length && !event.isComposing) { event.preventDefault(); reopen(); return; }
       if (!options.length || event.isComposing) return;
       if (event.key === "Enter" && active >= 0) { event.preventDefault(); choose(options[active]); }
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
