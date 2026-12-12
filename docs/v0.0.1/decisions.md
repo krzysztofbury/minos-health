@@ -943,6 +943,20 @@ The home page (2026-12-12):
   from a fixed list, no query, code or identifier. The picker's row puts the
   first points for a name at 0.94 screens at 360 px (0.87 before) and 1.05
   with a ward chosen, under its notice.
+- **The search lives in the URL fragment.** The owner chose the fragment for
+  shareable search state: "#q=kolonoskopia&zrodla=icd10,icd9,jgp" with
+  "&oddzial=gastroenterologia" when a ward is chosen. A fragment is never
+  sent to a server, in a request or a referrer, and the analytics transform
+  sends only the page path; the browser check proves all three. Each search
+  of new words adds one history entry; searching the same words again, a
+  changed source or a changed ward replaces it, and typing changes nothing,
+  so Back steps through searches. Back and forward search again from the
+  entry's fragment. A link applies its sources and ward to that view only and
+  writes nothing to storage, since only an explicit change is remembered; a
+  link without a ward shows every group, even when a ward is remembered, so it
+  shows what its sender saw. Unknown source words or wards fall back to the
+  defaults and a fragment over 1,024 characters is ignored. "Pokaż wszystkie"
+  stays out of the fragment: it is a look at the hidden groups, not a state.
 
 ### Ingestion Model
 
@@ -1352,7 +1366,12 @@ The public site loads Plausible directly, not through a tag manager, for
 sanitized pageviews and the tracker's related aggregate engagement duration and
 scroll-depth measurements. The accepted configuration uses no cookies, local
 storage, persistent identifiers, advertising, user IDs, medical values, or
-custom event properties. Public URLs must not carry medical queries. Automatic
+custom event properties. No URL sent to a server may carry a medical query.
+The home search keeps its state in the URL fragment (#403, owner decision of
+2026-12-11), which browsers never send in requests or referrers and the
+analytics transform drops, so a copied link reproduces a search without the
+query reaching a server; the query is then in the address bar, the browser
+history and every copy of the link. Automatic
 form, download, and outbound-link tracking remain disabled; any custom event
 requires a documented property allowlist and privacy review.
 

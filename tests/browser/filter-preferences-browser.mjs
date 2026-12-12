@@ -108,7 +108,8 @@ async function wait(expression) {
 async function openHome(reload = false) {
   // Do not let an old ready DOM satisfy a new navigation's readiness condition.
   if (reload) {
-    await evaluate("document.querySelector('#query').disabled = true");
+    // Why: a reload keeps the URL fragment, which restores the last search and its sources; these checks reload a fresh home page.
+    await evaluate("document.querySelector('#query').disabled = true; history.replaceState(null, '', location.pathname)");
     await send("Page.reload", { ignoreCache: true });
   } else {
     await send("Page.navigate", { url: "about:blank" });

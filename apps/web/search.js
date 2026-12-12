@@ -20,6 +20,9 @@
   var FILTER_KEY = "minos.search.filters.v1";
   var WARD_KEY = "minos.search.ward.v1";
   var FILTER_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+  // Why: a shared link names sources by short words; a Map never answers inherited keys such as "constructor".
+  var FRAGMENT_SYSTEMS = new Map([["icd10", "icd10-pl"], ["icd9", "icd9-pl"], ["jgp", "jgp"], ["icd11", "icd11-pl"]]);
+  var MAX_FRAGMENT = 1024;
   // Why: a fold that reveals a single group is not worth its click.
   var GROUP_PREVIEW = 3;
   var CODE_QUERY = /^(?=.*[0-9])[a-z0-9]+(?:[.-][a-z0-9]+)*\.?$/;
@@ -47,6 +50,9 @@
   var wardNames = new Map(Array.prototype.slice.call(wardSelect.options).filter(function (option) { return option.value; }).map(function (option) { return [option.value, option.textContent]; }));
   // Keep user intent separate from availability; a missing release is temporary.
   var preferredSystems = DEFAULT_SYSTEMS.slice();
+  // Why: a shared link shows its own sources and ward without changing what this browser remembers.
+  var viewSystems = null;
+  var pendingFragment = null;
   var storedWard = "";
   var viewWard = "";
   var showOutside = false;
@@ -121,9 +127,10 @@
   }
 
   function applyPreference() {
+    var systems = viewSystems || preferredSystems;
     boxes.forEach(function (box) {
       box.disabled = !releases[box.value];
-      box.checked = !box.disabled && preferredSystems.indexOf(box.value) >= 0;
+      box.checked = !box.disabled && systems.indexOf(box.value) >= 0;
     });
     syncReset();
   }
@@ -200,12 +207,15 @@
     window.clearTimeout(suggestTimer);
     if (suggestController) suggestController.abort();
     closeSuggestions();
-    if (!results.hidden && normalize(input.value)) runSearch();
+    if (!results.hidden && normalize(input.value)) runSearch("replace");
   }
 
   restorePreference();
   restoreWard();
-  viewWard = storedWard;
+  pendingFragment = readFragment();
+  viewSystems = pendingFragment && pendingFragment.systems;
+  viewWard = pendingFragment ? pendingFragment.ward : storedWard;
+  if (pendingFragment) input.value = pendingFragment.query;
   syncWard();
 
   // Visible dates read DD.MM.RRRR; requests and links keep ISO.
@@ -490,6 +500,70 @@
     return line;
   }
 
+  // Why: the fragment never leaves the browser, so a shared link carries the search without a URL query the server would see.
+  function readFragment() {
+    var raw = window.location.hash.slice(1);
+    if (!raw || raw.length > MAX_FRAGMENT) return null;
+    var params = new URLSearchParams(raw);
+    var query = params.get("q");
+    if (query === null) return null;
+    var systems = null;
+    var listed = params.get("zrodla");
+    if (listed !== null) {
+      var picked = listed.split(",").map(function (name) { return FRAGMENT_SYSTEMS.get(name); });
+      if (picked.every(Boolean)) systems = ORDER.filter(function (system) { return picked.indexOf(system) >= 0; });
+    }
+    var ward = params.get("oddzial");
+    return { query: query, systems: systems, ward: ward && wardNames.has(ward) ? ward : "" };
+  }
+
+  function fragmentFor(query, systems, ward) {
+    var names = [];
+    FRAGMENT_SYSTEMS.forEach(function (system, name) { if (systems.indexOf(system) >= 0) names.push(name); });
+    var params = new URLSearchParams();
+    params.set("q", query);
+    params.set("zrodla", names.join(","));
+    if (ward) params.set("oddzial", ward);
+    return "#" + params.toString();
+  }
+
+  // Why: one history entry per searched query; a changed filter or ward replaces it, so Back steps through searches, not settings.
+  function recordSearch(query, systems, mode) {
+    if (mode === "none") return;
+    var next = fragmentFor(query, systems, viewWard);
+    if (next === window.location.hash) return;
+    var current = readFragment();
+    var url = window.location.pathname + next;
+    if (mode === "push" && !(current && normalize(current.query) === query)) window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
+  }
+
+  function showFragment(state) {
+    viewSystems = state && state.systems;
+    viewWard = state ? state.ward : storedWard;
+    syncWard();
+    if (input.disabled && !state) { pendingFragment = null; return; }
+    if (input.disabled) { input.value = state.query; pendingFragment = state; return; }
+    applyPreference();
+    if (state) {
+      input.value = state.query;
+      runSearch("none");
+      return;
+    }
+    if (searchController) searchController.abort();
+    closeSuggestions();
+    input.value = "";
+    groups.replaceChildren();
+    results.hidden = true;
+    start.hidden = false;
+    jgpGroup = null;
+  }
+
+  // Why: a ward change keeps the shown search in the address, so a copied link still reproduces what is on screen.
+  function wardChanged() {
+    if (groups.childElementCount && searchedQuery) recordSearch(searchedQuery, selectedSystems(), "replace");
+  }
+
   function rerenderJgp() {
     if (!jgpGroup || !jgpGroup.answer || !jgpGroup.section.isConnected) return;
     var focused = document.activeElement && document.activeElement.classList.contains("ward-toggle");
@@ -760,7 +834,7 @@
           if (!text) return;
           var button = element("button", "button button-quiet", text);
           button.type = "button";
-          button.addEventListener("click", function () { input.value = text; runSearch(); });
+          button.addEventListener("click", function () { input.value = text; runSearch("push"); });
           group.foot.append(button);
         });
         group.foot.hidden = group.foot.childElementCount <= 1;
@@ -899,7 +973,7 @@
     renderStatus();
   }
 
-  function runSearch() {
+  function runSearch(mode) {
     window.clearTimeout(suggestTimer);
     if (suggestController) suggestController.abort();
     closeSuggestions();
@@ -923,6 +997,7 @@
       input.focus();
       return;
     }
+    recordSearch(query, systems, mode);
     searchController = new AbortController();
     start.hidden = true;
     groups.replaceChildren();
@@ -970,11 +1045,12 @@
     event.preventDefault();
     window.clearTimeout(suggestTimer);
     if (suggestController) suggestController.abort();
-    runSearch();
+    runSearch("push");
   });
   boxes.forEach(function (box) {
     box.addEventListener("change", function () {
       if (box.disabled) return;
+      viewSystems = null;
       preferredSystems = ORDER.filter(function (system) {
         var candidate = boxes.find(function (item) { return item.value === system; });
         return candidate && (candidate.disabled ? preferredSystems.indexOf(system) >= 0 : candidate.checked);
@@ -990,6 +1066,7 @@
     saveWard(viewWard);
     syncWard();
     rerenderJgp();
+    wardChanged();
   });
   wardClear.addEventListener("click", function () {
     viewWard = "";
@@ -998,9 +1075,12 @@
     syncWard();
     wardSelect.focus();
     rerenderJgp();
+    wardChanged();
   });
+  window.addEventListener("popstate", function () { showFragment(readFragment()); });
   resetFilters.addEventListener("click", function () {
     var focused = document.activeElement === resetFilters;
+    viewSystems = null;
     preferredSystems = DEFAULT_SYSTEMS.slice();
     applyPreference();
     // The button hides itself; keep keyboard focus on the restored filters.
@@ -1038,6 +1118,9 @@
       }
       input.disabled = false;
       submit.disabled = false;
+      var state = pendingFragment;
+      pendingFragment = null;
+      if (state) runSearch("none");
     })
     .catch(function () {
       setUnavailable("Nie udało się połączyć z wyszukiwarką. Odśwież stronę za chwilę.");

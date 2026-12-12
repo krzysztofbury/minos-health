@@ -40,8 +40,11 @@ the groups in the browser by the catalog's scope columns
 - Reviewed whole-query device-to-procedure expansions follow existing matches,
   retain the selected date and source labels, and are labelled as related
   procedures. See [dictionary recovery](../validation/dictionary-search-recovery.md).
-- Query text travels only in POST bodies. No new URL, logging or browser-storage
-  path is introduced. Suggestions keep the response's dated URL across midnight.
+- Query text travels only in POST bodies. Since #403 the home search also
+  keeps it in the URL fragment for a shareable link, which browsers never send
+  ([name search](name-search.md#search-in-the-link)); no logging or
+  browser-storage path holds it. Suggestions keep the response's dated URL
+  across midnight.
 
 ## Acceptance And Known Vocabulary Gap
 

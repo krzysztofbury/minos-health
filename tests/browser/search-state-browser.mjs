@@ -1,14 +1,16 @@
 /* Why: queries never leave this check; it reports check names, counts and widths only. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
 
 const [, , executable, url, output, query = "kolonoskopia"] = process.argv;
-assert.ok(executable && url && output, "Usage: node search-state-browser.mjs CHROMIUM URL OUTPUT [NAME]");
-assert.ok(query.length > 0 && query.length <= 120);
+const [, , , , , , second = "przepuklina pachwinowa"] = process.argv;
+assert.ok(executable && url && output, "Usage: node search-state-browser.mjs CHROMIUM URL OUTPUT [NAME [SECOND_NAME]]");
+assert.ok([query, second].every(text => text.length > 0 && text.length <= 120) && query !== second);
+const analytics = await readFile(new URL("../../infra/ansible/files/plausible-init.js", import.meta.url), "utf8");
 const origin = new URL(url);
 assert.equal(origin.protocol, "http:", "This check is local-only");
 assert.equal(origin.hostname, "minoshealth.pl");
@@ -101,6 +103,7 @@ try {
   const allGroups = answer => [...answer.results, ...answer.procedures.results.flatMap(procedure => [...procedure.groups, ...procedure.billable_children.flatMap(child => child.groups ?? [])])];
   const stored = () => evaluate(`localStorage.getItem(${JSON.stringify(WARD_KEY)})`);
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
+  await send("Network.setBlockedURLs", { urls: ["*plausible.io*"] });
   // Why: DOMContentLoaded follows the deferred page script, so this is the ward the page decided before any answer could paint.
   await send("Page.addScriptToEvaluateOnNewDocument", { source: 'document.addEventListener("DOMContentLoaded", () => { const select = document.querySelector("#ward-select"); window.__wardAtLoad = select ? [select.value, document.querySelector("#ward-clear").hidden] : null; });' });
 
@@ -184,12 +187,92 @@ try {
     assert.deepEqual([(await evaluate("window.__wardAtLoad"))[0], await stored()], ["", null], label + " is dropped, not applied");
   }
 
+
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  await evaluate("localStorage.clear(); true");
+  const fragment = () => evaluate("Object.fromEntries(new URLSearchParams(location.hash.slice(1)))");
+  const depth = () => evaluate("history.length");
+  const jgpCodes = () => evaluate('[...document.querySelectorAll("#results-jgp > .result-list > li > .result .code-chip")].map(node => node.textContent.trim())');
+  const checked = () => evaluate('[...document.querySelectorAll("input[name=system]:checked")].map(box => box.value)');
+  const secondAnswer = await answerFor(second);
+  await open();
+  await ready();
+  const start = await depth();
+  await evaluate('document.querySelector("#query").focus()');
+  for (const letter of query) await send("Input.insertText", { text: letter });
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.deepEqual([await depth(), await evaluate("location.hash")], [start, ""], "typing adds no history entry and no fragment");
+  await key("Enter", 13);
+  await wait(settled);
+  assert.deepEqual(await fragment(), { q: query, zrodla: "icd10,icd9,jgp" }, "a search writes its query and sources to the fragment");
+  assert.equal(await depth(), start + 1, "a search adds one history entry");
+  await key("Enter", 13);
+  await wait(settled);
+  assert.equal(await depth(), start + 1, "searching the same words again adds no entry");
+  await evaluate('document.querySelector("input[value=icd10-pl]").click(); true');
+  await wait(settled + ' && !document.querySelector("#results-icd10-pl")');
+  assert.deepEqual([(await fragment()).zrodla, await depth()], ["icd9,jgp", start + 1], "a source change replaces the entry");
+  await chooseWard(ward);
+  assert.deepEqual([(await fragment()).oddzial, await depth()], [ward, start + 1], "a ward change replaces the entry");
+  const firstCodes = await jgpCodes();
+  assert.deepEqual(firstCodes, answer.results.filter(group => group.wards.includes(ward)).map(group => group.code), "the narrowed first search");
+  await evaluate('document.querySelector("#query").focus(); document.querySelector("#query").select(); true');
+  await send("Input.insertText", { text: second });
+  await key("Enter", 13);
+  await wait(settled + ` && document.querySelector("#query").value === ${JSON.stringify(second)}`);
+  assert.deepEqual(await fragment(), { q: second, zrodla: "icd9,jgp", oddzial: ward }, "a new search keeps sources and ward in its fragment");
+  assert.equal(await depth(), start + 2, "a new search adds one entry");
+  await evaluate("history.back(); true");
+  await wait(`document.querySelector("#query").value === ${JSON.stringify(query)} && ${settled}`);
+  assert.deepEqual([await jgpCodes(), await checked(), await evaluate('document.querySelector("#ward-select").value')], [firstCodes, ["icd9-pl", "jgp"], ward], "back restores the first search with its sources and ward");
+  await evaluate("history.forward(); true");
+  await wait(`document.querySelector("#query").value === ${JSON.stringify(second)} && ${settled}`);
+  assert.deepEqual(await jgpCodes(), secondAnswer.results.filter(group => group.wards.includes(ward)).map(group => group.code), "forward restores the second search");
+  await evaluate("history.go(-2); true");
+  await wait('location.hash === "" && document.querySelector("#results").hidden');
+  assert.deepEqual([await evaluate('document.querySelector("#query").value'), await evaluate('document.querySelector("#start").hidden')], ["", false], "back past the first search returns to the empty page");
+  const link = home + "#" + new URLSearchParams({ q: query, zrodla: "jgp", oddzial: ward }).toString();
+  await evaluate("localStorage.clear(); true");
+  await open(link);
+  await wait(settled);
+  assert.deepEqual([await evaluate('document.querySelector("#query").value'), await checked(), await evaluate('document.querySelector("#ward-select").value'), await jgpCodes()], [query, ["jgp"], ward, firstCodes], "a shared link reproduces the search, its sources and its ward");
+  assert.deepEqual(await evaluate("Object.keys(localStorage)"), [], "opening a link changes nothing the browser remembers");
+  assert.ok(await evaluate("document.querySelector('#results-jgp .ward-notice') !== null"), "a linked ward says what it hid");
+  await evaluate(`localStorage.setItem(${JSON.stringify(WARD_KEY)}, JSON.stringify({ version: 1, ward: ${JSON.stringify(ward)}, expires_at_ms: Date.now() + 60000 })); true`);
+  await open(home + "#" + new URLSearchParams({ q: query }).toString());
+  await wait(settled);
+  assert.deepEqual([await evaluate('document.querySelector("#ward-select").value'), await evaluate("document.querySelector('#results-jgp .ward-notice') === null"), JSON.parse(await stored()).ward], ["", true, ward], "a link without a ward shows every group and keeps the remembered ward");
+  await open(home);
+  await wait("Boolean(window.__wardAtLoad)");
+  assert.equal((await evaluate("window.__wardAtLoad"))[0], ward, "without a link the remembered ward returns");
+  for (const [label, hash] of [["inherited names", "#" + new URLSearchParams({ q: query, zrodla: "constructor,jgp", oddzial: "__proto__" }).toString()], ["an oversized fragment", "#q=" + "a".repeat(1100)]]) {
+    await evaluate("localStorage.clear(); true");
+    await open(home + hash);
+    await ready();
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const state = await evaluate('({ ward: document.querySelector("#ward-select").value, checked: [...document.querySelectorAll("input[name=system]:checked")].map(box => box.value), searched: !document.querySelector("#results").hidden })');
+    assert.deepEqual([state.ward, state.checked], ["", ["icd10-pl", "icd9-pl", "jgp"]], label + " fall back to the defaults");
+    if (label === "an oversized fragment") assert.equal(state.searched, false, label + " is not searched");
+    else { await wait(settled); assert.equal(await evaluate('document.querySelector("#query").value'), query); }
+  }
+  await open(home + "#" + new URLSearchParams({ q: query }).toString());
+  await wait(settled);
+  const sent = await evaluate(analytics + String.raw`;
+ window.plausible.o.transformRequest({ n: "pageview", u: location.href, d: "minoshealth.pl", r: document.referrer, p: {} })`);
+  assert.deepEqual(sent, { n: "pageview", u: "https://minoshealth.pl/", d: "minoshealth.pl", r: null }, "analytics receives the page path without the fragment");
+  const encoded = [query, second].flatMap(text => [text, encodeURIComponent(text), new URLSearchParams({ q: text }).toString().slice(2)]);
+  const served = requests.filter(request => !request.url.startsWith("data:"));
+  assert.ok(served.every(request => request.urlFragment === undefined || (request.method === "GET" && new URL(request.url).pathname === "/")), "only the page navigation itself carries a fragment, which browsers never send");
+  assert.ok(served.every(request => !encoded.some(text => request.url.includes(text))), "no request URL carries the query");
+  assert.ok(served.every(request => !Object.entries(request.headers || {}).some(([name, value]) => name.toLowerCase() === "referer" && (value.includes("#") || encoded.some(text => value.includes(text))))), "no referrer carries the fragment or the query");
+  assert.ok(served.filter(request => request.postData && encoded.some(text => request.postData.includes(text))).every(request => request.url.endsWith("/api/v1/search")), "the query travels only in search POST bodies");
+
   assert.deepEqual(errors, []);
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
   assert.ok(searches.every(request => !("ward" in JSON.parse(request.postData || "{}"))), "the ward never leaves the browser");
-  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, 44 px targets and no overflow at 360 px, POST-only search.");
+  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, 44 px targets and no overflow at 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

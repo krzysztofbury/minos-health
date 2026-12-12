@@ -456,6 +456,27 @@ node tests/browser/name-points-browser.mjs /usr/bin/chromium \
   http://minoshealth.pl:8080/ OUTPUT_DIR [NAME [FOLD_NAME]]
 ```
 
+### Search In The Link
+
+The home search writes its state to the URL fragment, which browsers never
+send to a server: `#q=kolonoskopia&zrodla=icd10,icd9,jgp`, plus
+`&oddzial=gastroenterologia` when a ward is chosen. `zrodla` names the
+selected sources by short words (`icd10`, `icd9`, `jgp`, `icd11`). Opening
+such a link fills the query, applies its sources and ward to this view and
+searches once the releases are known; it changes nothing the browser
+remembers, and a link without `oddzial` shows every group. An unknown source
+word or ward falls back to the remembered or default choice, and a fragment
+over 1,024 characters is ignored.
+
+A search of new words adds one history entry. Searching the same words again,
+changing a source or changing the ward replaces the entry, and typing or
+suggestions change nothing, so Back and Forward step through searches and
+search again from the entry's fragment. Back past the first search returns to
+the empty page with the remembered ward. The query still reaches the server
+only in POST bodies: no request URL or referrer carries the fragment, and the
+analytics transform (`plausible-init.js`) sends only the page path. The query
+does show in the address bar, the browser history and a copied link.
+
 `tests/browser/search-state-browser.mjs` checks the ward on the same locally
 served bundle at 1280 and 360 px: it picks a ward that NAME reaches groups
 both inside and outside of, in its group list and in its procedures' groups
@@ -468,11 +489,21 @@ hidden count in the notice, that "Pokaż wszystkie" from the keyboard brings
 back every group with the outside ones badged, keeps focus and starts no
 animation, that the toggle narrows again, that clearing removes the record and
 returns focus to the picker, that bad records are dropped, 44 px targets,
-no overflow, and that the ward never appears in a request:
+no overflow, and that the ward never appears in a request. For the link it
+checks that typing adds no entry and no fragment, that a search writes its
+query and sources and adds one entry, that the same words, a source change and
+a ward change replace it, that a second search (SECOND_NAME, default
+"przepuklina pachwinowa") adds one, that Back and Forward restore each search
+with its sources and ward and Back past the first returns to the empty page,
+that a shared link reproduces the search and stores nothing, that a link
+without a ward shows every group and keeps the remembered ward, that inherited
+names and an oversized fragment fall back to the defaults, that the analytics
+transform drops the fragment, and that no request URL or referrer carries the
+query and only search POST bodies do:
 
 ```sh
 node tests/browser/search-state-browser.mjs /usr/bin/chromium \
-  http://minoshealth.pl:8080/ OUTPUT_DIR [NAME]
+  http://minoshealth.pl:8080/ OUTPUT_DIR [NAME [SECOND_NAME]]
 ```
 
 ## Index, Budget And Bounds
