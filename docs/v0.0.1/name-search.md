@@ -327,8 +327,11 @@ two to five screens down below the ICD-10 and ICD-9 sections.
   differently, the form closest to the typed word by edit distance is shown
   (the JGP answer for "przepuklna" uses "przepukliny", "przepuklina" and
   "przepuklin"). Word-formation and glossary expansions, and a typed word kept
-  beside its expansion, follow on a quieter line, "Szukam też: ultrasonografia.",
-  with a plain caveat when an entry is not reviewed. The page never shows
+  beside its expansion, follow on a quieter line just under the JGP section's
+  title ("Szukam też pod pokrewnymi hasłami: ultrasonografia.", with "Te hasła
+  nie są jeszcze sprawdzone przez lekarza." when an entry is not reviewed), or
+  above the sections when JGP is not selected, so they never push the first
+  points down. The page never shows
   `spelling.query` itself, whose slashes and parentheses read as notation.
   This is presentation only: the answers are unchanged. `groups_withheld`
   and `name_ranking: "limit_reached"` each add a line to the JGP section.
@@ -357,9 +360,9 @@ list are greyed and they link the listed children the API names, a row with
 more than four groups folds the rest, the fold opens in place from the
 keyboard without motion and from a pointer in at most 250 ms easing out,
 reduced motion opens it at once, the focus ring of a group inside the fold is
-drawn whole, every procedure link is at least 44 px tall at 360 px, spelling
-is said once above the sections (the closest correction leading, expansions
-after it), markup injected into `spelling` renders as text, search stays in POST bodies, and
+drawn whole, every procedure link is at least 44 px tall at 360 px, the
+closest spelling correction is said once above the sections and related
+words open the JGP section, markup injected into `spelling` renders as text, search stays in POST bodies, and
 nothing overflows. It needs a name that reaches a listed
 procedure (NAME, default "kolonoskopia") and a name that reaches a code on no
 list with more than four listed children (FOLD_NAME, default "resekcja",

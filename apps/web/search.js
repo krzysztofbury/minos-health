@@ -34,6 +34,8 @@
   var noticeBox = document.getElementById("search-notices");
   var spellings = new Map();
   var searchedQuery = "";
+  var jgpGroup = null;
+  var relatedLine = element("p", "search-notice is-quiet");
   var start = document.getElementById("start");
   var boxes = Array.prototype.slice.call(form.querySelectorAll('input[name="system"]'));
   var preferenceInfo = document.getElementById("filter-preferences");
@@ -344,9 +346,11 @@
       fix.append("Pokazuję wyniki dla: ", element("strong", "", corrected));
       noticeBox.append(fix);
     }
-    if (added.length) {
-      noticeBox.append(element("p", "search-notice is-quiet", "Szukam też: " + added.join(", ") + "." + (unreviewed ? " Rozwinięcia nie są jeszcze sprawdzone przez lekarza." : "")));
-    }
+    relatedLine.textContent = "Szukam też pod pokrewnymi hasłami: " + added.join(", ") + "." + (unreviewed ? " Te hasła nie są jeszcze sprawdzone przez lekarza." : "");
+    // Why: related words sit under the JGP title, so they never push the first points down.
+    if (added.length) (jgpGroup ? jgpGroup.notes : noticeBox).prepend(relatedLine);
+    else relatedLine.remove();
+    if (jgpGroup) jgpGroup.notes.hidden = jgpGroup.notes.childElementCount === 0;
     noticeBox.hidden = noticeBox.childElementCount === 0;
   }
 
@@ -545,11 +549,11 @@
   function fillGroup(group, system, query, answer, limit) {
     var shown = answer.results.length;
     group.foot.replaceChildren();
+    fillNotes(group, system, answer);
     if (group.section.isConnected) {
       spellings.set(system, answer.spelling);
       showSpelling();
     }
-    fillNotes(group, system, answer);
     if (system === "jgp") renderProcedures(answer, group.extra);
     if (system === "jgp") {
       group.title.textContent = SYSTEMS[system].group + " - stan na " + plDate(answer.service_date);
@@ -619,6 +623,7 @@
     group.body.replaceChildren(element("li", "group-message is-error", failureMessage(code)));
     group.notes.replaceChildren();
     group.notes.hidden = true;
+    if (group === jgpGroup) showSpelling();
     group.extra.replaceChildren();
     group.extra.hidden = true;
     group.foot.replaceChildren();
@@ -637,6 +642,7 @@
     group.body.replaceChildren();
     group.notes.replaceChildren();
     group.notes.hidden = true;
+    if (group === jgpGroup) showSpelling();
     group.extra.replaceChildren();
     group.extra.hidden = true;
     group.foot.hidden = true;
@@ -692,6 +698,7 @@
     statusLine.classList.remove("is-error");
     spellings = new Map();
     searchedQuery = query;
+    jgpGroup = null;
     showSpelling();
     if (problem || !systems.length) {
       groups.replaceChildren();
@@ -710,6 +717,7 @@
     statusLine.textContent = "Szukam w: " + systems.map(function (system) { return SYSTEMS[system].name; }).join(", ") + ".";
     Promise.all(systems.map(function (system) {
       var group = groupSection(system);
+      if (system === "jgp") jgpGroup = group;
       groups.append(group.section);
       return loadGroup(group, system, query);
     })).catch(function () { /* A newer search replaced this one. */ });

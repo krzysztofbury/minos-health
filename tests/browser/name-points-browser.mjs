@@ -131,6 +131,7 @@ try {
         groups: [...section.querySelectorAll(":scope > .result-list > li > .result")].map(row => ({ code: text(row.querySelector(".code-chip")), points: row.querySelector(".points") ? row.querySelector(".points").textContent : null })),
         procedures: [...section.querySelectorAll(".procedure")].map(row => ({ code: text(row.querySelector(".result .code-chip")), unlisted: row.classList.contains("is-unlisted"), chip: getComputedStyle(row.querySelector(".result .code-chip")).color, children: [...row.querySelectorAll(".procedure-child")].map(link => link.getAttribute("href")), visibleChildren: [...row.querySelectorAll(".procedure-child")].filter(link => link.checkVisibility()).length, groups: [...row.querySelectorAll(".procedure-group")].map(group => ({ code: text(group.querySelector(".code-chip")), points: group.querySelector(".points").textContent, child: Boolean(group.querySelector(".badge")) })) })),
         notices: [...document.querySelectorAll("#search-notices .search-notice")].map(text),
+        cardNotices: [...section.querySelectorAll(":scope > .result-notes .search-notice")].map(text),
         lead: document.querySelector(".result-group").getAttribute("aria-labelledby"),
         sizes: [[".procedure-group", ".points", ".procedure-group-name"], [":scope > .result-list > li > .result", ".points", ".result-label"]].map(([row, figure, name]) => { const node = section.querySelector(row); return node && node.querySelector(figure) ? [figure, name].map(part => parseFloat(getComputedStyle(node.querySelector(part)).fontSize)) : null; }),
         sectionSpelling: [...document.querySelectorAll(".result-group .search-notice")].some(node => node.textContent.includes("Pokazuję")),
@@ -159,7 +160,8 @@ try {
     assert.equal(shown.sectionSpelling, false, `${name}: spelling is said once, above the sections`);
     if (fixes.length) assert.match(shown.notices[0] ?? "", /^Pokazuję wyniki dla: /, `${name}: a changed word leads the notices`);
     fixes.forEach(item => assert.ok(!shown.notices[0].toLowerCase().split(/\s+/).includes(item.typed), `${name}: the corrected line drops the typed word`));
-    assert.ok(shown.notices.every(text => !text.includes(" / ") && !/słownik|przegląd/i.test(text)), `${name}: notices read as plain Polish`);
+    assert.ok([...shown.notices, ...shown.cardNotices].every(text => !text.includes(" / ") && !/słownik|przegląd|rozwinięci/i.test(text)), `${name}: notices read as plain Polish`);
+    assert.ok(shown.notices.every(text => !text.startsWith("Szukam też")), `${name}: related words sit in the JGP card, not above the results`);
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `${name}: no horizontal overflow`);
     const targets = await evaluate('[...document.querySelectorAll("#results-jgp :is(.procedure-group, .procedure-child, .procedure-all, .procedure-more > summary)")].filter(node => node.checkVisibility()).map(node => [node.className || node.localName, Math.round(node.getBoundingClientRect().height)])');
     assert.ok(targets.some(([kind]) => kind === "procedure-child") || !procedures.some(procedure => procedure.billable_children.length), `${name}: listed children are shown`);
@@ -235,10 +237,8 @@ try {
   await search("kolonoskopia");
   await send("Fetch.disable");
   assert.equal(await evaluate('Boolean(document.querySelector("#injected, .search-notice img, .search-notice b"))'), false, "spelling markup must not render");
-  assert.deepEqual(await evaluate('[...document.querySelectorAll("#search-notices .search-notice")].map(node => node.textContent)'), [
-    "Pokazuję wyniki dla: kolonoskopią",
-    'Szukam też: endoskopia jelita, <img src="/x" id="injected">. Rozwinięcia nie są jeszcze sprawdzone przez lekarza.',
-  ], "the closest correction leads once and the added words follow as text");
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#search-notices .search-notice")].map(node => node.textContent)'), ["Pokazuję wyniki dla: kolonoskopią"], "the closest correction leads once");
+  assert.equal(await evaluate('document.querySelector("#results-jgp > .result-notes > .search-notice").textContent'), 'Szukam też pod pokrewnymi hasłami: endoskopia jelita, <img src="/x" id="injected">. Te hasła nie są jeszcze sprawdzone przez lekarza.', "related words open the JGP card, as text");
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#results-jgp > .result-list > li > .result .points")].slice(0, 2).map(node => node.textContent)'), ["1\xa0805,50\xa0pkt", "1\xa0805,05\xa0pkt"], "fractional points keep two digits");
 
   assert.deepEqual(errors, []);
