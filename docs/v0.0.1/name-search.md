@@ -334,10 +334,15 @@ two to five screens down below the ICD-10 and ICD-9 sections.
   its dated code page, so the billable code is one step away. Like groups,
   three show (four when that is all) and the rest unfold in place; past the
   ten the answer carries, the fold links to the code page for the rest.
-- The sections' `spelling` answers become one notice above the sections.
-  A spelling correction that replaced a typed word (`source` `spelling`,
-  `typed_kept` false) leads: "Pokazuję wyniki dla: przepuklina pachwinowa",
-  the typed query with that word replaced. When sections corrected a word
+- The sections' `spelling` answers become one correction in the status line
+  above the sections. A spelling correction that replaced a typed word
+  (`source` `spelling`, `typed_kept` false) is said there: "Pokazuję wyniki
+  dla: przepuklina pachwinowa.", the typed query with that word replaced. The
+  correction replaces the routine status ("Kliknij pozycję...") and keeps a
+  failure, a day not covered and "Nic nie znaleziono" after it. At 360 px the
+  status line keeps two lines' height from the first "Szukam w:", so neither
+  the final status nor a correction from a slower section moves painted
+  cards. When sections corrected a word
   differently, the form closest to the typed word by edit distance is shown
   (the JGP answer for "przepuklna" uses "przepukliny", "przepuklina" and
   "przepuklin"). Word-formation and glossary expansions, and a typed word kept
@@ -378,11 +383,13 @@ more than four groups folds the rest, the fold opens in place from the
 keyboard without motion and from a pointer in at most 250 ms easing out,
 reduced motion opens it at once, the focus ring of a group inside the fold is
 drawn whole, every procedure link is at least 44 px tall at 360 px, the
-closest spelling correction is said once above the sections and each card
+closest spelling correction is said once in the status line and each card
 names only the related words its own answer used, a typed procedure code leads with JGP, a typed group code (two leading
 letters, so no dictionary has it) ends with JGP first and the empty
 dictionaries after it for all six arrival orders forced through response
-interception, also when a section is not covered on the day, markup injected into `spelling` renders as text, search stays in POST bodies, and
+interception, also when a section is not covered on the day, the first
+points never move after they paint at 360 px with one section answering 500
+ms late (with and without a correction in that late answer), markup injected into `spelling` renders as text, search stays in POST bodies, and
 nothing overflows. It needs a name that reaches a listed
 procedure (NAME, default "kolonoskopia") and a name that reaches a code on no
 list with more than four listed children (FOLD_NAME, default "resekcja",

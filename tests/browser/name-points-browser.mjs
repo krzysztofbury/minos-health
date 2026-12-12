@@ -139,7 +139,8 @@ try {
       return {
         groups: [...section.querySelectorAll(":scope > .result-list > li > .result")].map(row => ({ code: text(row.querySelector(".code-chip")), points: row.querySelector(".points") ? row.querySelector(".points").textContent : null })),
         procedures: [...section.querySelectorAll(".procedure")].map(row => ({ code: text(row.querySelector(".result .code-chip")), unlisted: row.classList.contains("is-unlisted"), chip: getComputedStyle(row.querySelector(".result .code-chip")).color, children: [...row.querySelectorAll(".procedure-child")].map(link => link.getAttribute("href")), visibleChildren: [...row.querySelectorAll(".procedure-child")].filter(link => link.checkVisibility()).length, groups: [...row.querySelectorAll(".procedure-group")].map(group => ({ code: text(group.querySelector(".code-chip")), points: group.querySelector(".points").textContent, child: Boolean(group.querySelector(".badge")) })) })),
-        notices: [...document.querySelectorAll("#search-notices .search-notice")].map(text),
+        status: text(document.querySelector("#results-status")),
+        notices: [text(document.querySelector("#results-status"))].filter(line => line.startsWith("Pokazuję")),
         cardNotices: [...section.querySelectorAll(":scope > .result-notes .search-notice")].map(text),
         lead: document.querySelector(".result-group").getAttribute("aria-labelledby"),
         sizes: [[".procedure-group", ".points", ".procedure-group-name"], [":scope > .result-list > li > .result", ".points", ".result-label"]].map(([row, figure, name]) => { const node = section.querySelector(row); return node && node.querySelector(figure) ? [figure, name].map(part => parseFloat(getComputedStyle(node.querySelector(part)).fontSize)) : null; }),
@@ -170,7 +171,7 @@ try {
     if (fixes.length) assert.match(shown.notices[0] ?? "", /^Pokazuję wyniki dla: /, `${name}: a changed word leads the notices`);
     fixes.forEach(item => assert.ok(!shown.notices[0].toLowerCase().split(/\s+/).includes(item.typed), `${name}: the corrected line drops the typed word`));
     assert.ok([...shown.notices, ...shown.cardNotices].every(text => !text.includes(" / ") && !/słownik|przegląd|rozwinięci/i.test(text)), `${name}: notices read as plain Polish`);
-    assert.ok(shown.notices.every(text => !text.startsWith("Szukam też")), `${name}: related words sit in their own card, not above the results`);
+    assert.ok(!shown.status.includes("Szukam też"), `${name}: related words sit in their own card, not above the results`);
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `${name}: no horizontal overflow`);
     const targets = await evaluate('[...document.querySelectorAll("#results-jgp :is(.procedure-group, .procedure-child, .procedure-all, .procedure-more > summary)")].filter(node => node.checkVisibility()).map(node => [node.className || node.localName, Math.round(node.getBoundingClientRect().height)])');
     assert.ok(targets.some(([kind]) => kind === "procedure-child") || !procedures.some(procedure => procedure.billable_children.length), `${name}: listed children are shown`);
@@ -286,12 +287,39 @@ try {
   const codeImage = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
   await writeFile(path.join(output, "name-points-code.png"), Buffer.from(codeImage.data, "base64"));
 
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
+  const painted = async (text, change) => {
+    shape = change;
+    await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/search", requestStage: "Response" }] });
+    await send("Page.navigate", { url: "about:blank" });
+    await wait('location.href === "about:blank"');
+    await send("Page.navigate", { url: new URL("/", url).href });
+    await wait('document.querySelector("#query") && !document.querySelector("#query").disabled');
+    await evaluate('window.__tops = []; (function sample() { const figure = document.querySelector("#results-jgp .points"); window.__tops.push(figure ? Math.round(figure.getBoundingClientRect().top + scrollY) : null); requestAnimationFrame(sample); })(); true');
+    await evaluate('document.querySelector("#query").focus()');
+    await send("Input.insertText", { text });
+    await key("Enter", 13);
+    await wait('document.querySelectorAll(".result-group").length && [...document.querySelectorAll(".result-group")].every(node => node.dataset.searchState !== "pending")');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await send("Fetch.disable");
+    shape = null;
+    return evaluate("window.__tops.filter(top => top !== null)");
+  };
+  const late = async system => { if (system === "icd10-pl") await new Promise(resolve => setTimeout(resolve, 500)); return null; };
+  const calm = await painted(query, late);
+  assert.ok(calm.length >= 10, "the first points paint before the slow section answers");
+  assert.deepEqual([...new Set(calm)], [calm[0]], "the first points never move after they paint, with one section 500 ms late");
+  const corrected = await painted("przepuklna pachwinowa", async (system, answer) => { if (system !== "icd10-pl") answer.spelling = null; return late(system); });
+  assert.match(await evaluate('document.querySelector("#results-status").textContent'), /^Pokazuję wyniki dla: przepuklina pachwinowa/, "the slow section's correction is shown");
+  assert.ok(corrected.length >= 10, "the first points paint before the correction arrives");
+  assert.deepEqual([...new Set(corrected)], [corrected[0]], "a correction from a slow section does not move the painted points");
+
   poison = true;
   await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/search", requestStage: "Response" }] });
   await search("kolonoskopia");
   await send("Fetch.disable");
-  assert.equal(await evaluate('Boolean(document.querySelector("#injected, .search-notice img, .search-notice b"))'), false, "spelling markup must not render");
-  assert.deepEqual(await evaluate('[...document.querySelectorAll("#search-notices .search-notice")].map(node => node.textContent)'), ["Pokazuję wyniki dla: kolonoskopią"], "the closest correction leads once");
+  assert.equal(await evaluate('Boolean(document.querySelector("#injected, #results-status img, #results-status b, .search-notice img, .search-notice b"))'), false, "spelling markup must not render");
+  assert.deepEqual(await evaluate('[document.querySelector("#results-status").textContent, document.querySelector("#results-status strong")?.textContent]'), ["Pokazuję wyniki dla: kolonoskopią.", "kolonoskopią"], "the closest correction leads once");
   assert.deepEqual(await evaluate('["icd10-pl", "jgp"].map(system => document.querySelector("#results-" + system + " > .result-notes > .search-notice")?.textContent ?? null)'), [
     "Szukam też pod pokrewnymi hasłami: jelito grube. Te hasła nie są jeszcze sprawdzone przez lekarza.",
     'Szukam też pod pokrewnymi hasłami: endoskopia jelita, <img src="/x" id="injected">, okrężnica, wziernikowanie. Te hasła nie są jeszcze sprawdzone przez lekarza.',

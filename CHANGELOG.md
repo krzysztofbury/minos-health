@@ -53,8 +53,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   the page; its group rows carry their catalog base points, and the procedures
   a name reaches follow with their groups and points, adult groups first and
   codes on no list last; the rest of a procedure's groups unfold in place.
-  One notice above the sections says which typed word was corrected
-  ("Pokazuję wyniki dla:"), a quieter line in each section names the related
+  The status line above the sections says which typed word was corrected
+  ("Pokazuję wyniki dla:") and keeps its height on a phone, so painted points
+  stay put while answers arrive; a quieter line in each section names the related
   words its answer searched too ("Szukam też pod pokrewnymi hasłami:"), and the
   JGP section says when groups were withheld for a non-hospital name or
   name ranking ran out of time. `tests/browser/name-points-browser.mjs` checks

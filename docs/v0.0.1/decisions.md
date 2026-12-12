@@ -880,9 +880,12 @@ The home page (2026-12-12):
   on no list, each kind in the answer's order, and a greyed code shows three
   of its children before a fold. Points read larger than the group name.
 - **Spelling is said once, in words.** The page gathers every section's
-  `spelling` into one notice above the sections: a typed word a spelling
-  correction replaced leads ("Pokazuję wyniki dla:", the closest form by edit
-  distance when sections differ). Expansions go on a quieter line, "Szukam
+  `spelling` into one correction in the status line above the sections: a
+  typed word a spelling correction replaced is said there ("Pokazuję wyniki
+  dla:", the closest form by edit distance when sections differ), in place of
+  the routine status. The status line keeps two lines' height at 360 px from
+  the start, so the final status or a correction from a slower section never
+  moves painted points; a separate notice block above the sections did. Expansions go on a quieter line, "Szukam
   też pod pokrewnymi hasłami:", with a plain caveat, in the card of the
   section whose answer used them and naming only its words. One line for
   all sections in the JGP card named words JGP had not searched and moved

@@ -31,10 +31,11 @@
   var results = document.getElementById("results");
   var statusLine = document.getElementById("results-status");
   var groups = document.getElementById("result-groups");
-  var noticeBox = document.getElementById("search-notices");
   var spellings = new Map();
   var searchedQuery = "";
   var searchedCode = false;
+  var correctedQuery = "";
+  var statusNote = { text: "", important: false };
   var start = document.getElementById("start");
   var boxes = Array.prototype.slice.call(form.querySelectorAll('input[name="system"]'));
   var preferenceInfo = document.getElementById("filter-preferences");
@@ -330,13 +331,15 @@
     fixes.forEach(function (used, typed) {
       corrected = corrected.replace(wordPattern(typed), function (match, before) { return before + used; });
     });
-    noticeBox.replaceChildren();
-    if (corrected !== searchedQuery) {
-      var fix = element("p", "search-notice");
-      fix.append("Pokazuję wyniki dla: ", element("strong", "", corrected));
-      noticeBox.append(fix);
-    }
-    noticeBox.hidden = noticeBox.childElementCount === 0;
+    correctedQuery = corrected !== searchedQuery ? corrected : "";
+    renderStatus();
+  }
+
+  // Why: the correction shares the status line, whose height is reserved, so a late answer never pushes painted cards down.
+  function renderStatus() {
+    statusLine.replaceChildren();
+    if (correctedQuery) statusLine.append("Pokazuję wyniki dla: ", element("strong", "", correctedQuery), ".");
+    if (statusNote.text && (!correctedQuery || statusNote.important)) statusLine.append((correctedQuery ? " " : "") + statusNote.text);
   }
 
   function usable(item) {
@@ -729,16 +732,15 @@
     if (sections.some(function (section) { return section.dataset.searchState === "pending"; })) return;
     settleOrder(sections);
     var failures = sections.filter(function (section) { return section.dataset.searchState === "failed"; }).length;
-    if (failures) {
-      statusLine.textContent = failures === sections.length ? "Nie udało się zakończyć wyszukiwania. Powody i przyciski ponowienia znajdziesz poniżej." : "Część słowników nie odpowiedziała. Dostępne wyniki i opcje ponowienia znajdziesz poniżej.";
-      return;
-    }
-    if (sections.some(function (section) { return section.dataset.searchState === "uncovered"; })) {
-      statusLine.textContent = "Nie wszystkie katalogi obejmują wybrany dzień. Szczegóły znajdziesz poniżej.";
-      return;
-    }
     var total = sections.reduce(function (sum, section) { return sum + Number(section.dataset.resultCount || 0); }, 0);
-    statusLine.textContent = total ? "Kliknij pozycję, aby zobaczyć jej opis i miejsce w słowniku." : "Nic nie znaleziono. Sprawdź pisownię albo wpisz kod.";
+    if (failures) {
+      statusNote = { text: failures === sections.length ? "Nie udało się zakończyć wyszukiwania. Powody i przyciski ponowienia znajdziesz poniżej." : "Część słowników nie odpowiedziała. Dostępne wyniki i opcje ponowienia znajdziesz poniżej.", important: true };
+    } else if (sections.some(function (section) { return section.dataset.searchState === "uncovered"; })) {
+      statusNote = { text: "Nie wszystkie katalogi obejmują wybrany dzień. Szczegóły znajdziesz poniżej.", important: true };
+    } else {
+      statusNote = total ? { text: "Kliknij pozycję, aby zobaczyć jej opis i miejsce w słowniku.", important: false } : { text: "Nic nie znaleziono. Sprawdź pisownię albo wpisz kod.", important: true };
+    }
+    renderStatus();
   }
 
   function runSearch() {
@@ -753,10 +755,12 @@
     statusLine.classList.remove("is-error");
     spellings = new Map();
     searchedQuery = query;
+    statusNote = { text: "", important: false };
     showSpelling();
     if (problem || !systems.length) {
       groups.replaceChildren();
-      statusLine.textContent = problem || "Zaznacz co najmniej jeden słownik.";
+      statusNote = { text: problem || "Zaznacz co najmniej jeden słownik.", important: true };
+      renderStatus();
       statusLine.classList.add("is-error");
       input.focus();
       return;
@@ -766,7 +770,8 @@
     groups.replaceChildren();
     searchedCode = CODE_QUERY.test(query.toLowerCase());
     systems = sectionOrder(query, systems);
-    statusLine.textContent = "Szukam w: " + systems.map(function (system) { return SYSTEMS[system].name; }).join(", ") + ".";
+    statusNote = { text: "Szukam w: " + systems.map(function (system) { return SYSTEMS[system].name; }).join(", ") + ".", important: false };
+    renderStatus();
     Promise.all(systems.map(function (system) {
       var group = groupSection(system);
       groups.append(group.section);
