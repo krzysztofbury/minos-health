@@ -1128,8 +1128,9 @@ procedure page said no rank list was selected.
   description defines ICD-9 CM PL as the Polish version "uznanej przez płatnika
   za obowiązującą w związku z rozliczaniem świadczeń", and version 1.1.2026
   governs from the January 2026 reporting period. For 2026 that version is
-  5.91. Neither the description nor the rank workbook names a dictionary
-  version. Against 5.90, 5.91 adds 23.2715 and 23.2718, removes no code and
+  5.91; the owner confirmed on 2026-12-12 that 5.91 is the version NFZ
+  recognises for settlement in 2026, so the 2026 rank list applies to it.
+  Neither the description nor the rank workbook names a dictionary version. Against 5.90, 5.91 adds 23.2715 and 23.2718, removes no code and
   changes three titles only by dropping extra spaces and the stray control
   characters U+0084 and U+0094 (50.949, 56.901 and 75.3618; the last two are
   ranked). All 4889 SZP rank codes are 5.91 codes; the two new codes
