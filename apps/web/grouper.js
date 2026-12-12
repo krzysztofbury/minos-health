@@ -424,7 +424,6 @@
     return { schema_version: 1, encounter: data, service_date: serviceDate(), reporting_month: reportingMonth() + "-01", declared_modifiers: declared.slice() };
   }
 
-  // Why: an answer that arrives for facts no longer on screen would show a result for another case.
   function needsText(found) {
     var names = found.filter(function (item) { return item.empty || !touched.has(item.input) || !item.message; }).map(function (item) { return item.name; });
     if (!names.length) return "Wynik nieaktualny: popraw pola oznaczone błędem.";
@@ -479,6 +478,7 @@
     if (painted !== "result" && painted !== "none") { painted = "pending"; setStale(false); answer.replaceChildren(); head.replaceChildren(el("p", "Sprawdzam warunki grup...", "result-pending")); }
     status.textContent = painted === "pending" ? "" : "Przeliczam wynik po zmianie...";
     window.MinosRequest("/api/v1/group", { method: "POST", headers: { "Content-Type": "application/json" }, body: key, cache: "no-store", credentials: "omit" }, { retry: false }).then(function (data) {
+      // Why: an answer that arrives for facts no longer on screen would show a result for another case.
       if (version !== sequence) return;
       if (data.schema !== "minos.grouping.v1") throw new Error("schema");
       wantedKey = null; shownKey = key; render(data);

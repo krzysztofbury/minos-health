@@ -136,15 +136,30 @@ try {
     await type("#age", String(e.age_completed_years + 1)); await blur();
     for (let i = 0; i < 200 && !held; i++) await pause(50);
     assert.ok(held);
+    const first = held; held = null;
     await type("#age", String(e.age_completed_years)); await blur();
-    await pause(700);
-    assert.equal(grouped.length, 3, "a second request waits for the one in flight");
-    await send("Fetch.continueRequest", { requestId: held }).catch(() => {}); held = null;
-    await pause(150);
-    assert.equal(await evaluate("document.getElementById('group-result').classList.contains('is-stale')"), true);
-    await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
+    await pause(1800);
+    assert.equal(grouped.length, 3, "a second request waits for the one in flight, past settle and spacing");
+    hold = true;
+    await send("Fetch.continueRequest", { requestId: first }).catch(() => {});
+    for (let i = 0; i < 200 && !held; i++) await pause(50);
+    assert.ok(held, "the waiting request starts once the first answer is in");
     assert.equal(grouped.length, 4);
     assert.equal(JSON.parse(grouped[3].body).encounter.age_completed_years, e.age_completed_years);
+    await pause(300);
+    assert.equal(await evaluate("document.getElementById('group-result').classList.contains('is-stale')"), true, "the answer for the old age is not painted");
+    await send("Fetch.continueRequest", { requestId: held }).catch(() => {}); held = null;
+    await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
+    assert.equal(grouped.length, 4);
+
+    await pause(1300);
+    await type("#age", String(e.age_completed_years + 2));
+    await pause(300);
+    assert.equal(grouped.length, 4, "typing settles before a request");
+    await pause(600);
+    assert.equal(grouped.length, 5, "a settled edit asks once");
+    await type("#age", String(e.age_completed_years));
+    await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
 
     if (await evaluate(`!!document.querySelector('.verdict-group[data-group="${expected}"] .modifier input')`)) {
       await click(`.verdict-group[data-group="${expected}"] .modifier input`);
