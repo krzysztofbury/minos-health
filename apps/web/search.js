@@ -21,6 +21,7 @@
   var FILTER_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   // Why: a fold that reveals a single group is not worth its click.
   var GROUP_PREVIEW = 3;
+  var CODE_QUERY = /^(?=.*[0-9])[a-z0-9]+(?:[.-][a-z0-9]+)*\.?$/;
 
   var form = document.getElementById("search-form");
   var input = document.getElementById("query");
@@ -361,6 +362,36 @@
     return item;
   }
 
+  // Why: a native disclosure unfolds in place and stays findable while closed.
+  function restFold(label, others, allText, href) {
+    var more = element("details", "procedure-more");
+    var summary = element("summary");
+    var chevron = element("span", "chevron");
+    chevron.setAttribute("aria-hidden", "true");
+    summary.append(chevron, element("span", "", label));
+    more.append(summary);
+    if (others.childElementCount) more.append(others);
+    if (allText) {
+      var all = element("a", "procedure-all", allText);
+      all.href = href;
+      more.append(all);
+    }
+    return more;
+  }
+
+  function preview(count) {
+    return count <= GROUP_PREVIEW + 1 ? count : GROUP_PREVIEW;
+  }
+
+  function childLine(child, serviceDate) {
+    var entry = element("li");
+    var target = element("a", "procedure-child");
+    target.href = dictionaryHref("icd9-pl", child.code) + "/jgp/" + encodeURIComponent(serviceDate);
+    target.append(element("span", "code-chip", child.code), element("span", "procedure-group-name", normalize(child.label || "")));
+    entry.append(target);
+    return entry;
+  }
+
   // Why: a code on no list is greyed and leads to the listed codes below it in one step.
   function unlistedRow(item, procedure, serviceDate, href) {
     item.classList.add("is-unlisted");
@@ -371,21 +402,17 @@
       return item;
     }
     item.append(element("p", "procedure-note", "Tego kodu nie ma na listach procedur grup JGP na " + plDate(serviceDate) + ". Na listach są kody szczegółowe:"));
+    var shown = preview(children.length);
     var below = element("ul", "procedure-groups procedure-children");
     below.setAttribute("aria-label", "Kody szczegółowe procedury " + procedure.code);
-    children.forEach(function (child) {
-      var entry = element("li");
-      var target = element("a", "procedure-child");
-      target.href = dictionaryHref("icd9-pl", child.code) + "/jgp/" + encodeURIComponent(serviceDate);
-      target.append(element("span", "code-chip", child.code), element("span", "procedure-group-name", normalize(child.label || "")));
-      entry.append(target);
-      below.append(entry);
-    });
+    children.slice(0, shown).forEach(function (child) { below.append(childLine(child, serviceDate)); });
     item.append(below);
-    if (count > children.length) {
-      var all = element("a", "procedure-all", "Wszystkie kody szczegółowe (" + count + ") na stronie procedury");
-      all.href = href;
-      item.append(all);
+    if (shown < children.length || count > children.length) {
+      var rest = count - shown;
+      var others = element("ul", "procedure-groups procedure-children");
+      others.setAttribute("aria-label", "Pozostałe kody szczegółowe procedury " + procedure.code);
+      children.slice(shown).forEach(function (child) { others.append(childLine(child, serviceDate)); });
+      item.append(restFold("Pozostałe " + rest + " " + plural(rest, "kod szczegółowy", "kody szczegółowe", "kodów szczegółowych"), others, count > children.length ? "Wszystkie kody szczegółowe (" + count + ") na stronie procedury" : "", href));
     }
     return item;
   }
@@ -399,29 +426,17 @@
     var listed = Array.isArray(procedure.groups) ? procedure.groups : [];
     var total = Number.isSafeInteger(procedure.group_count) ? procedure.group_count : listed.length;
     if (!listed.length) return unlistedRow(item, procedure, serviceDate, link.href);
-    var shown = listed.length <= GROUP_PREVIEW + 1 ? listed.length : GROUP_PREVIEW;
+    var shown = preview(listed.length);
     var first = element("ul", "procedure-groups");
     first.setAttribute("aria-label", "Grupy JGP procedury " + procedure.code);
     listed.slice(0, shown).forEach(function (group) { first.append(groupLine(group)); });
     item.append(first);
     if (shown < listed.length || total > listed.length) {
-      // Why: a native disclosure unfolds in place and stays findable while closed.
-      var more = element("details", "procedure-more");
-      var summary = element("summary");
-      var chevron = element("span", "chevron");
-      chevron.setAttribute("aria-hidden", "true");
       var rest = total - shown;
-      summary.append(chevron, element("span", "", "Pozostałe " + rest + " " + plural(rest, "grupa", "grupy", "grup")));
       var others = element("ul", "procedure-groups");
       others.setAttribute("aria-label", "Pozostałe grupy JGP procedury " + procedure.code);
       listed.slice(shown).forEach(function (group) { others.append(groupLine(group)); });
-      more.append(summary, others);
-      if (total > listed.length) {
-        var all = element("a", "procedure-all", "Wszystkie " + total + " grup na stronie procedury");
-        all.href = link.href;
-        more.append(all);
-      }
-      item.append(more);
+      item.append(restFold("Pozostałe " + rest + " " + plural(rest, "grupa", "grupy", "grup"), others, total > listed.length ? "Wszystkie " + total + " grup na stronie procedury" : "", link.href));
     }
     return item;
   }
@@ -437,7 +452,9 @@
     heading.id = "procedures-jgp";
     var listNode = element("ul", "result-list procedure-list");
     listNode.setAttribute("aria-labelledby", heading.id);
-    found.results.forEach(function (procedure) { listNode.append(procedureRow(procedure, answer.service_date)); });
+    var hasGroups = function (procedure) { return Array.isArray(procedure.groups) && procedure.groups.length > 0; };
+    found.results.filter(hasGroups).concat(found.results.filter(function (procedure) { return !hasGroups(procedure); }))
+      .forEach(function (procedure) { listNode.append(procedureRow(procedure, answer.service_date)); });
     node.append(heading, listNode);
     node.hidden = false;
   }
@@ -686,6 +703,10 @@
     searchController = new AbortController();
     start.hidden = true;
     groups.replaceChildren();
+    // Why: for a name, groups and points lead the page; a typed code keeps the dictionaries first.
+    if (!CODE_QUERY.test(query.toLowerCase()) && systems.indexOf("jgp") >= 0) {
+      systems = ["jgp"].concat(systems.filter(function (system) { return system !== "jgp"; }));
+    }
     statusLine.textContent = "Szukam w: " + systems.map(function (system) { return SYSTEMS[system].name; }).join(", ") + ".";
     Promise.all(systems.map(function (system) {
       var group = groupSection(system);

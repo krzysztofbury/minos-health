@@ -49,9 +49,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
   the manual search acceptance job. The indexes are built before readiness:
   about 52 MiB and 3.5 s more per API process. See
   `docs/v0.0.1/name-search.md`.
-- Home search shows names as points (#403): JGP group rows carry their catalog
-  base points, and the procedures a name reaches follow with their groups and
-  points, adult groups first; the rest of a procedure's groups unfold in place.
+- Home search shows names as points (#403): for a name, the JGP section leads
+  the page; its group rows carry their catalog base points, and the procedures
+  a name reaches follow with their groups and points, adult groups first and
+  codes on no list last; the rest of a procedure's groups unfold in place.
   One notice above the sections says which typed word was corrected
   ("Pokazuję wyniki dla:") and, on a quieter line, which words were added
   ("Szukam też:"), and the JGP section says when groups were withheld for a non-hospital name or

@@ -148,7 +148,9 @@ async function submitTyped(query, systems) {
   await press("Enter", 13);
   await wait(`document.querySelectorAll('.result-group').length === ${systems.length} && [...document.querySelectorAll('.result-group')].every(node => ['ready', 'uncovered'].includes(node.dataset.searchState))`);
   assert.deepEqual(searchRequests().slice(before).map(request => JSON.parse(request.postData).system).sort(), [...systems].sort(), "Typed submission must naturally fan out once per source");
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.result-group')].map(node => node.getAttribute('aria-labelledby').replace('group-', ''))"), systems);
+  const named = !/^(?=.*[0-9])[a-z0-9]+(?:[.-][a-z0-9]+)*\.?$/.test(query.trim().toLowerCase());
+  const shown = named && systems.includes("jgp") ? ["jgp", ...systems.filter(system => system !== "jgp")] : systems;
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.result-group')].map(node => node.getAttribute('aria-labelledby').replace('group-', ''))"), shown, "A name puts JGP first; a code keeps the selected order");
 }
 async function snapshot(name) {
   await evaluate("document.fonts.ready.then(() => true)");

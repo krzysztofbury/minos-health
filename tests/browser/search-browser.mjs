@@ -74,7 +74,7 @@ try {
     await evaluate('document.getElementById("search-form").requestSubmit()');
     await wait(`document.querySelectorAll(".result-group").length === ${available.length} && [...document.querySelectorAll(".result-group")].every(node => node.dataset.searchState === 'ready' || node.dataset.searchState === 'uncovered')`);
     assert.equal(await evaluate('document.querySelectorAll("#suggestions .suggestion").length'), 0);
-    const icd9 = await evaluate('[...document.querySelectorAll(".result-group")][1].querySelector(".result")?.getAttribute("href")');
+    const icd9 = await evaluate('document.querySelector("#results-icd9-pl .result")?.getAttribute("href")');
     assert.ok(icd9 && /^\/slowniki\/icd-9\/[A-Z0-9.]+(?:\/jgp\/20\d\d-\d\d-\d\d)?$/.test(icd9), "unexpected ICD-9 result link");
     assert.equal(await overflow(), false);
     await evaluate('document.querySelector(".result-toggle").click()');

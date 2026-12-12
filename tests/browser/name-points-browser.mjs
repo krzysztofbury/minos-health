@@ -106,21 +106,26 @@ try {
       const text = node => node.textContent.replace(/\\s+/g, " ").trim();
       return {
         groups: [...section.querySelectorAll(":scope > .result-list > li > .result")].map(row => ({ code: text(row.querySelector(".code-chip")), points: row.querySelector(".points") ? row.querySelector(".points").textContent : null })),
-        procedures: [...section.querySelectorAll(".procedure")].map(row => ({ code: text(row.querySelector(".result .code-chip")), unlisted: row.classList.contains("is-unlisted"), chip: getComputedStyle(row.querySelector(".result .code-chip")).color, children: [...row.querySelectorAll(".procedure-child")].map(link => link.getAttribute("href")), groups: [...row.querySelectorAll(".procedure-group")].map(group => ({ code: text(group.querySelector(".code-chip")), points: group.querySelector(".points").textContent, child: Boolean(group.querySelector(".badge")) })) })),
+        procedures: [...section.querySelectorAll(".procedure")].map(row => ({ code: text(row.querySelector(".result .code-chip")), unlisted: row.classList.contains("is-unlisted"), chip: getComputedStyle(row.querySelector(".result .code-chip")).color, children: [...row.querySelectorAll(".procedure-child")].map(link => link.getAttribute("href")), visibleChildren: [...row.querySelectorAll(".procedure-child")].filter(link => link.checkVisibility()).length, groups: [...row.querySelectorAll(".procedure-group")].map(group => ({ code: text(group.querySelector(".code-chip")), points: group.querySelector(".points").textContent, child: Boolean(group.querySelector(".badge")) })) })),
         notices: [...document.querySelectorAll("#search-notices .search-notice")].map(text),
+        lead: document.querySelector(".result-group").getAttribute("aria-labelledby"),
+        sizes: [[".procedure-group", ".points", ".procedure-group-name"], [":scope > .result-list > li > .result", ".points", ".result-label"]].map(([row, figure, name]) => { const node = section.querySelector(row); return node && node.querySelector(figure) ? [figure, name].map(part => parseFloat(getComputedStyle(node.querySelector(part)).fontSize)) : null; }),
         sectionSpelling: [...document.querySelectorAll(".result-group .search-notice")].some(node => node.textContent.includes("Pokazuję")),
       };
     })()`);
     assert.deepEqual(shown.groups.map(group => group.code), expected.results.map(group => group.code), `${name}: group order`);
     expected.results.forEach((group, index) => { if (Number.isSafeInteger(group.hospitalization_hundredths)) assert.equal(shown.groups[index].points, display(group.hospitalization_hundredths)); });
-    const procedures = expected.procedures.results;
+    const procedures = [...expected.procedures.results.filter(procedure => procedure.billable), ...expected.procedures.results.filter(procedure => !procedure.billable)];
+    assert.equal(shown.lead, "group-jgp", `${name}: groups and points lead the page for a name`);
+    shown.sizes.forEach(size => assert.ok(size && size[0] > size[1], `${name}: points read larger than the group name`));
     assert.ok(procedures.some(procedure => procedure.groups.length), `${name}: the name reaches a listed procedure`);
-    assert.deepEqual(shown.procedures.map(row => row.code), procedures.map(procedure => procedure.code), `${name}: procedure order`);
+    assert.deepEqual(shown.procedures.map(row => row.code), procedures.map(procedure => procedure.code), `${name}: listed procedures first, each kind in the API order`);
     procedures.forEach((procedure, index) => {
       const row = shown.procedures[index];
       assert.deepEqual(row.groups.map(group => group.code), procedure.groups.map(group => group.code), `${name}: groups of a procedure keep the API order`);
       procedure.groups.forEach((group, position) => { if (Number.isSafeInteger(group.hospitalization_hundredths)) assert.equal(row.groups[position].points, display(group.hospitalization_hundredths)); });
       assert.equal(row.unlisted, !procedure.billable, `${name}: only a code on no list is greyed`);
+      assert.equal(row.visibleChildren, procedure.billable_children.length > 4 ? 3 : procedure.billable_children.length, `${name}: a greyed code shows at most three children before its fold`);
       assert.deepEqual(row.children, procedure.billable_children.map(child => `/slowniki/icd-9/${encodeURIComponent(child.code)}/jgp/${expected.service_date}`), `${name}: a code on no list links its listed children`);
       const firstChild = row.groups.findIndex(group => group.child);
       assert.ok(firstChild < 0 || row.groups.slice(firstChild).every(group => group.child), `${name}: adult groups come before under-18 ones`);
@@ -145,18 +150,18 @@ try {
       const summary = details.querySelector("summary");
       summary.scrollIntoView({ block: "center" });
       summary.focus();
-      return { open: details.open, hidden: [...details.querySelectorAll(".procedure-group")].every(row => !row.checkVisibility()), top: summary.getBoundingClientRect().top, href: location.href };
+      return { open: details.open, rows: details.querySelectorAll(":is(.procedure-group, .procedure-child)").length, hidden: [...details.querySelectorAll(":is(.procedure-group, .procedure-child)")].every(row => !row.checkVisibility()), top: summary.getBoundingClientRect().top, href: location.href };
     })()`);
-    const mustFold = procedures.some(procedure => procedure.groups.length > 4 || procedure.group_count > procedure.groups.length);
+    const mustFold = procedures.some(procedure => procedure.groups.length > 4 || procedure.group_count > procedure.groups.length || procedure.billable_children.length > 4 || procedure.billable_child_count > procedure.billable_children.length);
     assert.equal(Boolean(fold), mustFold, `${name}: a procedure with more than four groups folds the rest`);
     if (!fold) continue;
     assert.equal(fold.open, false);
-    assert.ok(fold.hidden, `${name}: folded groups start hidden`);
+    assert.ok(fold.rows > 0 && fold.hidden, `${name}: folded rows start hidden`);
     await key("Enter", 13);
     await wait('document.querySelector("#results-jgp .procedure-more").open');
     const opened = await evaluate(`(() => {
       const details = document.querySelector("#results-jgp .procedure-more");
-      return { visible: [...details.querySelectorAll(".procedure-group")].every(row => row.checkVisibility()), top: details.querySelector("summary").getBoundingClientRect().top, href: location.href, motion: getComputedStyle(details, "::details-content").transitionDuration };
+      return { visible: [...details.querySelectorAll(":is(.procedure-group, .procedure-child)")].every(row => row.checkVisibility()), top: details.querySelector("summary").getBoundingClientRect().top, href: location.href, motion: getComputedStyle(details, "::details-content").transitionDuration };
     })()`);
     assert.ok(seconds(opened.motion).every(value => value === 0), `${name}: a keyboard toggle does not animate`);
     assert.ok(opened.visible, `${name}: unfolded groups are visible`);
@@ -165,7 +170,7 @@ try {
     await key("Tab", 9);
     const ring = await evaluate(`(() => {
       const link = document.activeElement;
-      if (!link.matches("#results-jgp .procedure-more .procedure-group")) return null;
+      if (!link.matches("#results-jgp .procedure-more :is(.procedure-group, .procedure-child)")) return null;
       const box = link.getBoundingClientRect();
       return { clip: { x: box.left + scrollX - 5, y: box.top + scrollY - 5, width: box.width + 10, height: box.height + 10, scale: 1 }, color: getComputedStyle(link).outlineColor };
     })()`);
@@ -210,7 +215,7 @@ try {
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
-  console.log("Name points browser passed: desktop/phone, groups and procedures with points in the API's order, adult before under-18, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
+  console.log("Name points browser passed: desktop/phone, JGP first for a name, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold, adult before under-18, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

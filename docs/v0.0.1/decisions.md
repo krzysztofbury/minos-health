@@ -871,6 +871,12 @@ The home page (2026-12-12):
   under reduced motion.
 - **Server text is text.** `spelling` and the other notices are set with
   `textContent`.
+- **For a name, groups and points lead.** When JGP is selected and the query
+  is not a code, the JGP section comes first, decided when the search starts
+  rather than when its answer arrives, so nothing moves under the reader; a
+  typed code keeps the dictionaries first. Rows with groups come before codes
+  on no list, each kind in the answer's order, and a greyed code shows three
+  of its children before a fold. Points read larger than the group name.
 - **Spelling is said once, in words.** The page gathers every section's
   `spelling` into one notice above the sections: a typed word a spelling
   correction replaced leads ("Pokazuję wyniki dla:", the closest form by edit
