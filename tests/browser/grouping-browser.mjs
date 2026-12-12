@@ -71,7 +71,7 @@ try {
   await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/group", requestStage: "Response" }] });
   const e = body.encounter;
   const ward = e.stays[0].department, procedure = e.procedures[0];
-  for (const [name, width, height] of [["desktop", 1440, 1000], ["mobile", 360, 780]]) {
+  for (const [name, width, height] of [["desktop", 1280, 800], ["mobile", 360, 780]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
     await send("Page.navigate", { url: new URL("/gruper", url).href });
     await wait("document.readyState === 'complete' && document.querySelector('#group-fields') && !document.querySelector('#group-fields').disabled && document.fonts.status === 'loaded' && document.querySelector(\"#discharge-select option[value='9']\")");
@@ -106,6 +106,9 @@ try {
     await blur();
     await wait(`document.querySelector('.verdict-group[data-group="${expected}"]') && ${settled}`);
     assert.equal(grouped.length, 1);
+    const inView = width < 500 ? "#result-peek" : ".result-lead";
+    assert.ok(await evaluate(`(() => { const r = document.querySelector(${q(inView)}).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.height > 0; })()`), inView + " is in view after the last required fact");
+    if (width < 500) assert.ok(await evaluate(`document.getElementById('peek-text').textContent.startsWith(${JSON.stringify(expected + " · ")})`));
     assert.equal(grouped[0].method, "POST");
     assert.deepEqual(JSON.parse(grouped[0].body).encounter.stays[0].department, ward);
     assert.equal(await evaluate("document.querySelector('.lead-group .group-code').textContent"), await evaluate("document.querySelector('.verdict-group.is-top').dataset.group"));
@@ -120,6 +123,7 @@ try {
     await evaluate("window.scrollTo(0,0)");
     await shot("grouping-result-" + name);
 
+    await evaluate("document.getElementById('age').focus()");
     const before = await evaluate(leadTop);
     await evaluate("window.__shift = 0; new PerformanceObserver(list => { for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.__shift += entry.value; }).observe({ type: 'layout-shift' })");
     await type("#age", String(e.age_completed_years + 100), 60);

@@ -48,7 +48,10 @@ required provider/encounter conditions, following the 2026-10-07 decision.
 The builder is one screen (#403): diagnoses and procedures, then the stay
 (admission, discharge, age and ward), with the remaining facts folded under
 "Pozostałe fakty", whose summary line names their current values. The result
-sits beside the form on wide screens and below it on a phone. Once the
+sits beside the form on wide screens, where it stays in view while the form
+scrolls, and below it on a phone, where a one-row bar at the bottom of the
+screen names the group and points, or what is missing, and links to the
+result; the bar always takes its row, so nothing moves when it changes. Once the
 principal diagnosis, both dates, the age and a ward are filled, the result
 appears without a click and follows every change. Typing settles for 500 ms
 before a request; requests start at most once per 1.1 s with one in flight, so

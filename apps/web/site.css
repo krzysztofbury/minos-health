@@ -72,7 +72,14 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .shell { width: 100%; max-width: 72rem; margin-inline: auto; padding-inline: var(--gutter); }
 .shell-narrow { max-width: 48rem; }
 .grouper { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 1.5rem; margin-top: 1.25rem; align-items: start; }
-.grouper-form { min-width: 0; padding: 1.5rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.grouper-form { --form-pad: 1.5rem; min-width: 0; padding: var(--form-pad); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.result-peek { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 3.25rem; margin: 1rem calc(-1 * var(--form-pad)) calc(-1 * var(--form-pad)); padding: 0.4rem var(--form-pad); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: var(--surface); color: var(--ink); text-decoration: none; }
+.peek-text { min-width: 0; overflow: hidden; font-weight: 600; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.result-peek.is-stale .peek-text { opacity: 0.5; }
+.peek-go { display: inline-flex; flex: none; align-items: center; gap: 0.35rem; color: var(--accent); font-weight: 600; }
+.peek-go .chevron { border-color: currentColor; transform: rotate(45deg); }
+#group-result { scroll-margin-top: 5rem; }
+@media (min-width: 60.01rem) { .result-peek { display: none; } .grouper-result { position: sticky; top: 5rem; max-height: calc(100dvh - 6rem); overflow-y: auto; overscroll-behavior: contain; } }
 .grouper-form > fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .grouper-section + .grouper-section { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
 .grouper-section h2, .grouper-result h2 { font-size: var(--text-xl); }
@@ -229,7 +236,8 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 @media (max-width: 36rem) {
   .field-grid, .field-grid-3 { grid-template-columns: minmax(0, 1fr); }
   .verdict-points { justify-items: start; text-align: left; }
-  .grouper-form, .grouper-result { padding: 1.1rem; }
+  .grouper-form { --form-pad: 1.1rem; }
+  .grouper-result { padding: 1.1rem; }
 }
 @media (min-width: 48rem) { :root { --gutter: 1.5rem; } }
 

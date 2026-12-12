@@ -6,6 +6,7 @@
   var SETTLE_MS = 500, SPACING_MS = 1100, WARD_KEY = "minos.search.ward.v1", WARD_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
   var result = document.getElementById("group-result"), head = document.getElementById("result-head");
+  var peekBox = document.getElementById("result-peek"), peekText = document.getElementById("peek-text");
   var answer = document.getElementById("group-answer"), status = document.getElementById("group-status");
   var releases = {}, nextId = 0, touched = new WeakSet();
   var wards = [], secondary = [], procedures = [], products = [], principal = null, declared = [];
@@ -429,7 +430,8 @@
     if (!names.length) return "Wynik nieaktualny: popraw pola oznaczone błędem.";
     return "Wynik nieaktualny: uzupełnij " + names[0] + (names.length > 1 ? " i " + (names.length - 1) + " " + plural(names.length - 1, "inne pole", "inne pola", "innych pól") : "") + ".";
   }
-  function setStale(on) { result.classList.toggle("is-stale", on); result.setAttribute("aria-busy", String(on)); }
+  function setStale(on) { result.classList.toggle("is-stale", on); peekBox.classList.toggle("is-stale", on); result.setAttribute("aria-busy", String(on)); }
+  function peek(text) { if (peekText.textContent !== text) peekText.textContent = text; }
   function paintNeeds(found) {
     painted = "needs"; shownKey = null; setStale(false); answer.replaceChildren();
     var box = el("div", undefined, "result-needs"), wrong = found.filter(function (item) { return item.message && touched.has(item.input); });
@@ -447,6 +449,7 @@
       box.append(errors);
     }
     head.replaceChildren(box); status.textContent = "";
+    peek(missing.length ? "Do wyniku potrzeba: " + missing.length + " " + plural(missing.length, "pole", "pola", "pól") : "Popraw pola oznaczone błędem");
   }
   function reveal(input) { var more = byId("more-facts"); if (more.contains(input)) more.open = true; input.focus(); }
   function refresh(delay) {
@@ -475,7 +478,7 @@
     if (wait > 0) { timer = setTimeout(send, wait); return; }
     var key = wantedKey, version = sequence;
     inflight = true; lastStart = performance.now();
-    if (painted !== "result" && painted !== "none") { painted = "pending"; setStale(false); answer.replaceChildren(); head.replaceChildren(el("p", "Sprawdzam warunki grup...", "result-pending")); }
+    if (painted !== "result" && painted !== "none") { painted = "pending"; setStale(false); answer.replaceChildren(); head.replaceChildren(el("p", "Sprawdzam warunki grup...", "result-pending")); peek("Sprawdzam warunki grup..."); }
     status.textContent = painted === "pending" ? "" : "Przeliczam wynik po zmianie...";
     window.MinosRequest("/api/v1/group", { method: "POST", headers: { "Content-Type": "application/json" }, body: key, cache: "no-store", credentials: "omit" }, { retry: false }).then(function (data) {
       // Why: an answer that arrives for facts no longer on screen would show a result for another case.
@@ -488,7 +491,7 @@
       var message = error.code === "invalid_request" ? "Serwer nie przyjął danych przypadku. Sprawdź daty, oddziały i kody." : error.code === "busy" ? "Gruper jest chwilowo zajęty. Spróbuj ponownie za kilka sekund." : "Nie udało się ocenić przypadku w limicie czasu. To nie oznacza braku grupy.";
       var box = el("div", undefined, "result-error"); box.append(el("p", message, "group-notice"));
       button(box, "Spróbuj ponownie", "button", function () { refresh("again"); });
-      head.replaceChildren(box); status.textContent = message;
+      head.replaceChildren(box); status.textContent = message; peek(error.code === "busy" ? "Gruper zajęty: spróbuj ponownie" : "Brak wyniku: spróbuj ponownie");
     }).finally(function () { inflight = false; if (wantedKey) send(); });
   }
   function paintReport() {
@@ -498,7 +501,7 @@
     var ways = el("div", undefined, "result-actions");
     button(ways, "Raport bez produktów", "button", function () { chooseReport("empty"); });
     button(ways, "Podaj produkty", "button button-quiet", function () { byId("more-facts").open = true; chooseReport("present"); });
-    box.append(ways); head.replaceChildren(box); status.textContent = "Brak oceny dla niepełnego raportu produktów.";
+    box.append(ways); head.replaceChildren(box); status.textContent = "Brak oceny dla niepełnego raportu produktów."; peek("Brak oceny: raport niepełny");
   }
   function chooseReport(choice) {
     var input = form.querySelector("input[name=product-report][value=" + choice + "]");
@@ -605,7 +608,7 @@
     if (data.status !== "evaluated") {
       painted = "report";
       head.replaceChildren(el("p", "Zestaw reguł nie zawiera katalogów produktów aktu obowiązującego w dniu świadczenia, więc nie można ustalić, które procedury wyłączają podane produkty. Kwalifikacja nie została oceniona.", "group-notice"));
-      finalStatus = status.textContent = "Brak oceny dla tego raportu produktów.";
+      finalStatus = status.textContent = "Brak oceny dla tego raportu produktów."; peek("Brak oceny dla tego raportu");
       return;
     }
     var order = data.ranking.map(function (r) { return r.catalog + "/" + r.group; });
@@ -620,6 +623,7 @@
       lead.append(worth, name, el("p", n > 1 ? "Najwyższa wartość z " + n + " spełniających grup; wybór należy do świadczeniodawcy." : "Jedyna grupa, której obsługiwane warunki są spełnione.", "lead-note"));
     } else lead.append(el("p", "Żadna grupa nie spełnia obsługiwanych warunków", "lead-none"), el("p", "Brak grupy w tej ocenie nie dowodzi braku możliwej grupy. Sprawdź kandydatów poniżej.", "lead-note"));
     head.replaceChildren(lead);
+    peek(top ? top.group + " · " + points(top.final_points ? top.final_points.total_hundredths : top.base_points.total_hundredths) : "Żadna grupa nie spełnia warunków");
     finalStatus = status.textContent = n ? "Gotowe: " + n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " obsługiwane warunki." : "Gotowe: żadna grupa nie spełnia obsługiwanych warunków.";
     if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? "punktów z potwierdzonymi modyfikatorami." : "punktów bazowych; brak powiązania taryfy dla tej daty."), "group-help"));
     if (data.preparation.products.length) {
