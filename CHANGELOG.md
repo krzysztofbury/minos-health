@@ -21,7 +21,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   ICD-9 activation that leaves procedure pages without ranks reaches the
   owner's Telegram within one processor run instead of at the next
   `deploy_validation plan`. It clears on the first run after a release binds
-  the rank list. Pages still show no rank for an unbound release. It ships
+  the rank list. Pages still show no rank for an unbound release. A
+  `data-update` message of more than twelve parts now ends with `more <n>`
+  instead of failing the push. It ships
   with the next API release; the monitor and its Telegram destination are
   unchanged.
 - Name search (#403): ICD-10, ICD-9, ICD-11 and JGP search now return names

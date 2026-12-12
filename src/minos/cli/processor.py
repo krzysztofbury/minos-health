@@ -34,6 +34,7 @@ from minos.ingest.watchers.uptime_kuma import (
 
 KUMA_SOURCE = "data-update"
 ACTIVATION_SOURCE = "data-activation"
+MAX_REPORT_PARTS = 12
 
 
 class _Arguments(BaseModel):
@@ -290,4 +291,7 @@ def _message(
         and statistics is None
         and all(item.report.decision == "would_activate" for item in reported)
     )
+    if len(parts) > MAX_REPORT_PARTS:
+        hidden = len(parts) - MAX_REPORT_PARTS + 1
+        parts = [*parts[: MAX_REPORT_PARTS - 1], f"more {hidden}"]
     return up, "; ".join(parts)

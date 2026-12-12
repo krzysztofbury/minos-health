@@ -5,6 +5,7 @@ import io
 import json
 import sqlite3
 from collections.abc import Mapping
+from datetime import date
 from pathlib import Path
 from typing import cast, final
 
@@ -13,6 +14,7 @@ import pytest
 from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 
 from minos.cli.processor import execute_processor
+from minos.domain.jgp_ruleset import TimeZoneUnavailable
 from minos.ingest import processor
 from minos.ingest.archive_build import ArchiveObject, R2BlobReader, source_files
 from minos.ingest.jgp_statistics_manifest import JgpStatistics
@@ -894,6 +896,73 @@ def test_a_live_icd9_release_without_a_rank_list_holds_the_monitor_down(
     assert run.pushes == [
         ("up", "idle") if ranked else ("down", "manual ranks icd9-czs-synthetic-v2")
     ]
+
+
+def _unbound_bundle(root: Path) -> Path:
+    """The rank list binds only the first release; three later ones start later."""
+    data = later_release_manifest(root, ranked=False).model_dump(mode="json")
+    sources = cast(list[dict[str, object]], data["sources"])
+    for release_id, valid_from in (
+        ("icd9-czs-synthetic-v4", "2027-01-31T23:00:00Z"),
+        ("icd9-czs-synthetic-v3", "2026-12-31T23:00:00Z"),
+    ):
+        sources.append(
+            {**sources[1], "release_id": release_id, "valid_from": valid_from}
+        )
+    bundle = root / "bundle"
+    _ = build_reference_artifact(
+        DatasetManifest.model_validate_json(json.dumps(data)), root, bundle
+    )
+    return bundle
+
+
+@pytest.mark.parametrize(
+    "today,named",
+    [
+        (date(2026, 12, 12), ["icd9-czs-synthetic-v2", "icd9-czs-synthetic-v3"]),
+        (date(2027, 1, 15), ["icd9-czs-synthetic-v3", "icd9-czs-synthetic-v4"]),
+    ],
+    ids=["three_unbound", "after_a_boundary"],
+)
+def test_unbound_releases_are_named_from_today_in_force_first_at_most_two(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    today: date,
+    named: list[str],
+) -> None:
+    run = _Run(tmp_path, _unbound_bundle(tmp_path))
+    monkeypatch.setattr(processor, "today_in_poland", lambda: today)
+
+    code, summary = run(capsys)
+
+    assert (code, summary) == (
+        0,
+        {"version": 1, "verdicts": [], "manual_ranks": named},
+    )
+    assert run.pushes == [
+        ("down", "; ".join(f"manual ranks {release}" for release in named))
+    ]
+
+
+def test_a_missing_time_zone_fails_the_run_instead_of_passing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle = tmp_path / "bundle"
+    _ = build_reference_artifact(
+        later_release_manifest(tmp_path, ranked=True), tmp_path, bundle
+    )
+    run = _Run(tmp_path, bundle)
+
+    def missing() -> date:
+        raise TimeZoneUnavailable("Europe/Warsaw time zone data is missing")
+
+    monkeypatch.setattr(processor, "today_in_poland", missing)
+
+    code, summary = run(capsys)
+
+    assert (code, summary) == (1, {"version": 1, "failed": "clock"})
+    assert run.pushes == [("down", "failed: clock")]
 
 
 def test_every_blob_a_reviewed_build_reads_is_a_live_input() -> None:

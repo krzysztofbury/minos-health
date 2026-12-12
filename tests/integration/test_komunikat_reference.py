@@ -300,6 +300,47 @@ def test_an_icd9_release_shown_from_a_day_on_without_a_rank_list_is_named(
     assert without.releases_without_rank_list(day) == ()
 
 
+def _add_icd9_release(
+    data: dict[str, object], release_id: str, valid_from: str
+) -> None:
+    sources = cast(list[dict[str, object]], data["sources"])
+    sources.append({**sources[1], "release_id": release_id, "valid_from": valid_from})
+
+
+def test_a_superseded_release_without_a_rank_list_is_not_named(
+    tmp_path: Path,
+) -> None:
+    data = later_release_manifest(tmp_path, ranked=False).model_dump(mode="json")
+    cast(list[dict[str, object]], data["komunikaty"])[0]["icd9_release_id"] = (
+        "icd9-czs-synthetic-v2"
+    )
+    manifest = DatasetManifest.model_validate_json(json.dumps(data))
+    assert manifest.rank_list(manifest.sources[1].release_id) is None
+    assert manifest.releases_without_rank_list(BOUNDARY_DAY) == ()
+
+
+@pytest.mark.parametrize(
+    "bound,unranked",
+    [
+        ("icd9-czs-synthetic-v3b", ()),
+        ("icd9-czs-synthetic-v3a", ("icd9-czs-synthetic-v3b",)),
+    ],
+    ids=["shown_one_bound", "hidden_one_bound"],
+)
+def test_of_later_releases_starting_one_day_only_the_one_shown_counts(
+    tmp_path: Path, bound: str, unranked: tuple[str, ...]
+) -> None:
+    data = later_release_manifest(tmp_path, ranked=True).model_dump(mode="json")
+    for release_id in ("icd9-czs-synthetic-v3b", "icd9-czs-synthetic-v3a"):
+        _add_icd9_release(data, release_id, "2026-01-31T23:00:00Z")
+    komunikat = cast(list[dict[str, object]], data["komunikaty"])[0]
+    komunikat["additional_icd9_release_ids"] = ["icd9-czs-synthetic-v2", bound]
+    manifest = DatasetManifest.model_validate_json(json.dumps(data))
+    shown = manifest.release_in_force("icd9-pl", date(2026, 2, 1))
+    assert shown is not None and shown.release_id == "icd9-czs-synthetic-v3b"
+    assert manifest.releases_without_rank_list(BOUNDARY_DAY) == unranked
+
+
 def test_additional_rank_releases_must_be_distinct_canonical_czs_releases(
     tmp_path: Path,
 ) -> None:

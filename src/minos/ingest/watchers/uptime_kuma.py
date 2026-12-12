@@ -36,9 +36,10 @@ _MANUAL = (
 _ACTIVATION = (
     r"(?:activated|disabled) [a-z0-9][a-z0-9-]{0,95}|activation failed: [a-z_]{1,32}"
 )
+_PART = rf"(?:{_VERDICT}|{_MANUAL})"
 _REPORT = re.compile(
     rf"idle|failed: [a-z_]{{1,32}}|{_ACTIVATION}|"
-    + rf"(?:{_VERDICT}|{_MANUAL})(?:; (?:{_VERDICT}|{_MANUAL})){{0,11}}"
+    + rf"{_PART}(?:; {_PART}){{0,11}}|{_PART}(?:; {_PART}){{10}}; more [1-9][0-9]?"
 )
 
 

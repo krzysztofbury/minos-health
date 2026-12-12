@@ -19,7 +19,7 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, ClassVar, Literal, Protocol, cast
 
@@ -225,8 +225,8 @@ def manual_jgp(paths: ProcessorPaths) -> tuple[int, ...]:
     return tuple(sorted(pending, reverse=True)[:MAX_MANUAL_JGP])
 
 
-def manual_ranks(paths: ProcessorPaths, day: date | None = None) -> tuple[str, ...]:
-    """Live ICD-9 releases shown from ``day`` on that no reviewed rank list binds (#410).
+def manual_ranks(paths: ProcessorPaths) -> tuple[str, ...]:
+    """Live ICD-9 releases shown from today on that no reviewed rank list binds (#410).
 
     A new CZS release activates without a rank binding, which only a reviewed
     manifest adds, so its pages show no rank. Recomputed from the live bundle
@@ -234,10 +234,10 @@ def manual_ranks(paths: ProcessorPaths, day: date | None = None) -> tuple[str, .
     """
     dataset = _read_live(paths.live_bundle).dataset
     try:
-        shown_from = day or today_in_poland()
+        today = today_in_poland()
     except TimeZoneUnavailable:
         raise ProcessorError("clock") from None
-    return dataset.releases_without_rank_list(shown_from)[:MAX_MANUAL_RANKS]
+    return dataset.releases_without_rank_list(today)[:MAX_MANUAL_RANKS]
 
 
 def manual_eli(paths: ProcessorPaths) -> tuple[str, ...]:

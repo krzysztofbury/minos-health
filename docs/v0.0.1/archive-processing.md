@@ -308,7 +308,8 @@ One run:
    the `data-update` monitor: up with `idle` or `would_activate <release_id>`,
    down with `rejected <system> <criterion>/<code>` or `failed: <step>`.
    `release_content_unchanged` is reported as `idle`: a red monitor would hide
-   the next real alert. The push accepts only those shapes, so no path, URL,
+   the next real alert. A message of more than twelve parts keeps the first
+   eleven and ends with `more <n>`, so the push always fits the fixed shapes. The push accepts only those shapes, so no path, URL,
    digest or source text can reach Telegram. A failed step stores nothing and
    is retried next run.
 5. Reports JGP catalogs that wait for a manual release. JGP catalogs are not
@@ -346,7 +347,8 @@ One run:
    release of the live bundle in force today or starting later that no
    komunikat binds, in `icd9_release_id` or `additional_icd9_release_ids`,
    pushes `data-update` down with `manual ranks <release id>` (at most two,
-   the one in force first). Its pages show no rank until a reviewed release
+   the one in force first; of later releases starting the same Polish day,
+   only the one pages will show counts). Its pages show no rank until a reviewed release
    binds the rank list, so the first run after an automatic ICD-9 activation,
    within about six hours, raises it. Nothing is stored: it clears on the first
    run after such a release. It is silent while the live bundle has no rank
