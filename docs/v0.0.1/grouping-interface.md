@@ -52,7 +52,9 @@ sits beside the form on wide screens and below it on a phone. Once the
 principal diagnosis, both dates, the age and a ward are filled, the result
 appears without a click and follows every change. Typing settles for 500 ms
 before a request; requests start at most once per 1.1 s with one in flight, so
-one person stays under the edge's 10 requests per 10 s per client; an answer
+one person stays under the edge's 10 requests per 10 s per client. A `busy`
+answer is never retried behind the page's back: the page says the grouper is
+busy and offers "Spróbuj ponownie", paced like any edit. An answer
 that arrives for facts no longer on screen is discarded. An edit dims the
 painted answer and says what is missing or that it is being recalculated
 instead of clearing it, and the result head and status keep a reserved

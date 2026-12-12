@@ -23,7 +23,7 @@ try {
   assert.ok(target);
   socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
-  let id = 0, held = null, hold = false;
+  let id = 0, held = null, hold = false, busy = false;
   const pending = new Map(), errors = [], requests = [], grouped = [];
   socket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
@@ -31,10 +31,11 @@ try {
     else if (message.method === "Runtime.exceptionThrown") errors.push("runtime exception");
     else if (message.method === "Network.requestWillBeSent") {
       requests.push(message.params.request.url);
-      if (new URL(message.params.request.url).pathname === "/api/v1/group") grouped.push({ method: message.params.request.method, body: message.params.request.postData || "" });
+      if (new URL(message.params.request.url).pathname === "/api/v1/group") grouped.push({ method: message.params.request.method, body: message.params.request.postData || "", at: message.params.timestamp * 1000 });
     }
     else if (message.method === "Fetch.requestPaused") {
-      if (hold) { held = message.params.requestId; hold = false; }
+      if (busy) void send("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 429, responseHeaders: [{ name: "Content-Type", value: "application/json" }, { name: "Retry-After", value: "1" }], body: Buffer.from(JSON.stringify({ error: { code: "busy" } })).toString("base64") });
+      else if (hold) { held = message.params.requestId; hold = false; }
       else void send("Fetch.continueRequest", { requestId: message.params.requestId });
     }
   });
@@ -180,6 +181,28 @@ try {
     await click("#result-head .result-actions .button:not(.button-quiet)");
     await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
     assert.equal(await evaluate("document.querySelector('input[name=product-report]:checked').value"), "empty");
+
+    if (name === "desktop") {
+      // Why: one IP can be a whole ward, and the edge refuses the 11th request in 10 s, so a busy answer must not bring a hidden retry.
+      busy = true;
+      const first = grouped.length;
+      let sawBusy = false;
+      for (let i = 0; i < 17; i++) {
+        await set("#age", String(e.age_completed_years + 2 + (i % 2)));
+        await evaluate("(() => { const again = document.querySelector('#result-head .result-error .button'); if (again) again.click(); })()");
+        await pause(700);
+        sawBusy = sawBusy || await evaluate("document.getElementById('result-head').textContent.includes('zajęty')");
+      }
+      busy = false;
+      const times = grouped.slice(first).map(request => request.at);
+      assert.ok(times.length >= 8, "busy answers keep the page asking: " + times.length);
+      const gaps = times.slice(1).map((at, i) => at - times[i]);
+      assert.ok(Math.min(...gaps) >= 1000, "requests stay spaced under 429: " + gaps.map(Math.round).join(","));
+      assert.ok(times.every(start => times.filter(at => at >= start && at < start + 10000).length <= 10), "at most 10 requests in any 10 s");
+      assert.ok(sawBusy, "the page says the grouper is busy");
+      await set("#age", String(e.age_completed_years));
+      await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
+    }
 
     await click("#clear-case");
     await wait("document.querySelector('.needs-item') !== null");

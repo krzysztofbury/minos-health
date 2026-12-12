@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
-  // Why: typing settles before a request, and requests start at most once per 1.1 s, under the edge's 10 per 10 s per-client rule.
+  // Why: typing settles before a request, requests start at most once per 1.1 s and nothing retries between them, under the edge's 10 per 10 s per-client rule.
   var SETTLE_MS = 500, SPACING_MS = 1100, WARD_KEY = "minos.search.ward.v1";
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
   var result = document.getElementById("group-result"), head = document.getElementById("result-head");
@@ -464,19 +464,19 @@
     if (key === shownKey && delay !== "again") { sequence++; wantedKey = null; setStale(false); status.textContent = finalStatus; return; }
     if (key !== wantedKey) { sequence++; wantedKey = key; }
     if (painted === "result" || painted === "none") { setStale(true); status.textContent = "Przeliczam wynik po zmianie..."; }
-    dueAt = Date.now() + (delay === "again" ? 0 : delay);
-    timer = setTimeout(send, Math.max(0, dueAt - Date.now()));
+    dueAt = performance.now() + (delay === "again" ? 0 : delay);
+    timer = setTimeout(send, Math.max(0, dueAt - performance.now()));
   }
   function send() {
     timer = 0;
     if (!wantedKey || inflight) return;
-    var wait = Math.max(dueAt, lastStart + SPACING_MS) - Date.now();
+    var wait = Math.max(dueAt, lastStart + SPACING_MS) - performance.now();
     if (wait > 0) { timer = setTimeout(send, wait); return; }
     var key = wantedKey, version = sequence;
-    inflight = true; lastStart = Date.now();
+    inflight = true; lastStart = performance.now();
     if (painted !== "result" && painted !== "none") { painted = "pending"; setStale(false); answer.replaceChildren(); head.replaceChildren(el("p", "Sprawdzam warunki grup...", "result-pending")); }
     status.textContent = painted === "pending" ? "" : "Przeliczam wynik po zmianie...";
-    window.MinosRequest("/api/v1/group", { method: "POST", headers: { "Content-Type": "application/json" }, body: key, cache: "no-store", credentials: "omit" }).then(function (data) {
+    window.MinosRequest("/api/v1/group", { method: "POST", headers: { "Content-Type": "application/json" }, body: key, cache: "no-store", credentials: "omit" }, { retry: false }).then(function (data) {
       if (version !== sequence) return;
       if (data.schema !== "minos.grouping.v1") throw new Error("schema");
       wantedKey = null; shownKey = key; render(data);

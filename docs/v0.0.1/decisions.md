@@ -1007,6 +1007,10 @@ default. This replaces the stepped builder.
   process-wide grouping bucket (8 tokens, refilled at 2 per second): one
   person at the spacing limit spends about 0.9 tokens a second, so a few
   people typing at once can meet `busy`, which the page shows with a retry.
+  The group call opts out of the shared request helper's automatic retry:
+  a retry that skipped the spacing let one busy answer cost two requests in
+  one slot, about 16 in 10 s, enough for the edge to block a whole ward
+  behind one address.
   The bucket is unchanged; raising it needs host-capacity evidence.
 - **Name search in the builder.** Diagnoses and procedures use the #403 name
   search through the existing POST search API, show eight suggestions, hide

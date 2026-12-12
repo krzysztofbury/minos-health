@@ -124,7 +124,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   and reporting month from the discharge date, no discharge mode, a complete
   report without products). Once the required facts are filled the group and
   its points appear without a click and follow every edit: typing settles for
-  500 ms, requests start at most once per 1.1 s, an edit dims the old answer
+  500 ms, requests start at most once per 1.1 s and a busy answer is never
+  retried automatically, an edit dims the old answer
   instead of clearing it, and painted points do not move. The ward is found by
   its everyday name ("chirurgia ogólna" is specialty 4500), the home search's
   remembered ward is preselected and only read, and
