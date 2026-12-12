@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
-  var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8;
+  var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8, TIP_GAP_PX = 8, TIP_GRACE_MS = 150;
   // Why: typing settles before a request, requests start at most once per 1.1 s and nothing retries between them, under the edge's 10 per 10 s per-client rule.
   var SETTLE_MS = 500, SPACING_MS = 1100, WARD_KEY = "minos.search.ward.v1", WARD_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
@@ -67,7 +67,7 @@
     f.control.append(input, calendarButton("date", title + ": wybierz z kalendarza")); return input;
   }
 
-  var tooltip = byId("tooltip"), tipOwner = null, tipPinned = false;
+  var tooltip = byId("tooltip"), tipOwner = null, tipPinned = false, tipTimer = 0;
   function showTip(owner, pinned) {
     if (tipOwner && tipOwner !== owner) hideTip(true);
     tipOwner = owner; tipPinned = tipPinned || !!pinned; tooltip.textContent = owner.dataset.tip; tooltip.hidden = false;
@@ -75,10 +75,13 @@
     var r = owner.getBoundingClientRect(), width = Math.min(320, document.documentElement.clientWidth - 32);
     tooltip.style.width = width + "px";
     tooltip.style.left = Math.max(16, Math.min(r.left + r.width / 2 - width / 2, document.documentElement.clientWidth - width - 16)) + window.scrollX + "px";
-    tooltip.style.top = r.bottom + window.scrollY + 8 + "px";
+    var ceiling = siteHeader ? Math.max(0, siteHeader.getBoundingClientRect().bottom) : 0, above = r.top - TIP_GAP_PX - tooltip.offsetHeight >= ceiling;
+    tooltip.classList.toggle("is-above", above);
+    tooltip.style.top = (above ? r.top - TIP_GAP_PX - tooltip.offsetHeight : r.bottom + TIP_GAP_PX) + window.scrollY + "px";
   }
   function hideTip(force) {
     if (!tipOwner || (tipPinned && !force)) return;
+    clearTimeout(tipTimer);
     tipOwner.removeAttribute("aria-describedby"); tipOwner.setAttribute("aria-expanded", "false"); tipOwner = null; tipPinned = false; tooltip.hidden = true;
   }
   document.addEventListener("click", function (event) {
@@ -86,10 +89,14 @@
     if (tip) { if (tipOwner === tip && tipPinned) hideTip(true); else showTip(tip, true); return; }
     if (!event.target.closest || !event.target.closest(".tooltip")) hideTip(true);
   });
-  document.addEventListener("mouseover", function (event) { var tip = event.target.closest && event.target.closest(".tip"); if (tip && !tipPinned) showTip(tip, false); });
+  document.addEventListener("mouseover", function (event) {
+    var over = event.target.closest && event.target.closest(".tip, .tooltip");
+    if (over) clearTimeout(tipTimer);
+    if (over && over.classList.contains("tip") && !tipPinned) showTip(over, false);
+  });
   document.addEventListener("mouseout", function (event) {
     var from = event.target.closest && event.target.closest(".tip, .tooltip"), to = event.relatedTarget;
-    if (from && !(to && to.closest && (to.closest(".tooltip") || to.closest(".tip") === tipOwner))) hideTip(false);
+    if (from && !(to && to.closest && (to.closest(".tooltip") || to.closest(".tip") === tipOwner))) { clearTimeout(tipTimer); tipTimer = setTimeout(function () { hideTip(false); }, TIP_GRACE_MS); }
   });
   document.addEventListener("keydown", function (event) { if (event.key === "Escape" && tipOwner) hideTip(true); });
   document.addEventListener("focusout", function (event) { if (event.target.classList && event.target.classList.contains("tip")) hideTip(true); });

@@ -136,6 +136,8 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .tip { display: inline-grid; place-items: center; flex: none; width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--muted); background: var(--surface); font: 700 0.75rem/1 var(--font); cursor: help; }
 .tip[aria-expanded="true"] { border-color: var(--accent); color: #fff; background: var(--accent); }
 @media (hover: hover) and (pointer: fine) { .tip:hover { border-color: var(--accent); color: #fff; background: var(--accent); } }
+.tooltip::before { position: absolute; right: 0; bottom: 100%; left: 0; height: 0.75rem; content: ""; }
+.tooltip.is-above::before { top: 100%; bottom: auto; }
 .tooltip { position: absolute; z-index: 40; padding: 0.65rem 0.8rem; border-radius: var(--radius); color: #fff; background: var(--ink); box-shadow: var(--shadow); font-size: var(--text-sm); font-weight: 400; line-height: 1.45; }
 .picker { position: absolute; z-index: 45; width: 18.75rem; padding: 0.75rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); }
 .picker-head { display: grid; grid-template-columns: 2.5rem 1fr 2.5rem; align-items: center; margin-bottom: 0.5rem; }
@@ -291,7 +293,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .tree-toggle::after, .picker-button::after { position: absolute; inset: -0.45rem; content: ""; }
 /* These stay compact to the eye and give a finger more room than they show. */
 .breadcrumbs a::after, a.code-chip::after { position: absolute; inset: -0.5rem -0.15rem; content: ""; }
-.tip::after { position: absolute; inset: -0.625rem; content: ""; }
+.tip::after { position: absolute; inset: -1rem -0.7rem -0.35rem; content: ""; }
 /* Controls answer the press itself, not the release. */
 .button, .dictionary-tab, .link-button, .suggestion-button, .source-tabs button, .picker-nav, .picker-cell, .tip, .search-submit, .menu-toggle { transition: transform 120ms var(--ease-out), background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
 .button:active, .dictionary-tab:active, .link-button:active, .suggestion-button:active, .source-tabs button:active, .search-submit:active, .menu-toggle:active, .picker-nav:active, .picker-cell:active, .tip:active, .filter:active { transform: scale(0.97); }

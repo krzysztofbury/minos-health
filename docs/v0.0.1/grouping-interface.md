@@ -133,8 +133,12 @@ the result bar.
 Every field has one label row (label, an optional marker and a `?` tooltip)
 above its control, so controls in a row align; explanations live in tooltips
 that open on tap, click, Enter or hover, not on focus alone, so tabbing past a
-`?` covers no field; the pointer can move onto an open tooltip, and Escape
-closes it with focus left on its `?`. Dates are typed
+`?` covers no field. An open tooltip sits above its `?` when there is room,
+so it leaves the field and the ward's age note uncovered. The pointer can
+move onto it, at an angle too: a hovered tooltip closes 150 ms after the
+pointer leaves both, and a band bridges the gap to the `?`. Each `?` answers
+taps across 44 px without taking the field's own taps, and Escape closes the
+tooltip with focus left on its `?`. Dates are typed
 as DD.MM.RRRR (months MM.RRRR) whatever the browser language and can be picked
 from a Polish calendar (keyboard: arrows, PageUp/PageDown, Enter, Escape). The
 service date and the reporting month default to the discharge date (shown with
