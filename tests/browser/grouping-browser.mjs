@@ -159,6 +159,16 @@ try {
       await shot("grouping-ward-suggestions-" + name, false);
       await key("Escape");
       await blur();
+      for (const short of [420, 300]) {
+        await send("Emulation.setDeviceMetricsOverride", { width, height: short, deviceScaleFactor: 1, mobile: true });
+        await evaluate("window.scrollTo(0, 0)");
+        await type("#principal input[role=combobox]", options.principalName);
+        await wait("document.querySelector('#principal [role=option]') !== null");
+        const cramped = await listBox();
+        assert.ok(cramped.top >= cramped.ceiling - 1 && cramped.bottom <= cramped.floor + 1, "with little room either side the list shrinks clear of the header and the result bar at 360x" + short + ": " + JSON.stringify(cramped));
+        await key("Escape");
+        await blur();
+      }
       await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
       await evaluate("window.scrollTo(0, 0)");
     }

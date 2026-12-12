@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
-  var LIST_MIN_PX = 132, LIST_GAP_PX = 8;
+  var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8;
   // Why: typing settles before a request, requests start at most once per 1.1 s and nothing retries between them, under the edge's 10 per 10 s per-client rule.
   var SETTLE_MS = 500, SPACING_MS = 1100, WARD_KEY = "minos.search.ward.v1", WARD_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
@@ -289,7 +289,7 @@
       var need = list.offsetHeight, top = list.getBoundingClientRect().top, below = Math.floor(floor - top - LIST_GAP_PX), above = Math.floor(input.getBoundingClientRect().top - ceiling - 2 * LIST_GAP_PX);
       if (need <= below) return;
       if (below < LIST_MIN_PX && above > below) { list.classList.add("is-above"); if (need > above) list.style.setProperty("max-height", above + "px"); return; }
-      list.style.setProperty("max-height", Math.max(below, LIST_MIN_PX) + "px");
+      list.style.setProperty("max-height", Math.max(below, LIST_ROW_PX) + "px");
     }
     function set(entry) { state.label = entry ? entry.label : ""; input.value = entry ? entry.value : ""; hint.textContent = entry ? entry.hint || entry.label : settings.idle; }
     var last = { key: "", hits: [], note: "", failed: false };

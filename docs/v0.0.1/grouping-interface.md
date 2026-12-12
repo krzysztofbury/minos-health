@@ -125,8 +125,10 @@ below the visible screen (the visual viewport, so above an on-screen keyboard,
 and above the phone result bar) scrolls its field to the top under the header
 once per field; the room is measured again after that move, since the result
 bar sits at the form's end once the end is in view. The list then opens below
-or above the field, whichever holds more, and scrolls within the room left (at
-least three rows).
+or above the field, whichever holds more, and scrolls within the room left; it
+flips above when fewer than three rows fit below, and when neither side holds
+three rows it shrinks to the room below, down to one row, rather than cover
+the result bar.
 
 Every field has one label row (label, an optional marker and a `?` tooltip)
 above its control, so controls in a row align; explanations live in tooltips
