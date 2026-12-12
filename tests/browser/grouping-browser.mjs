@@ -166,7 +166,7 @@ try {
       await blur();
       await send("Emulation.setDeviceMetricsOverride", { width, height: 740, deviceScaleFactor: 1, mobile: true });
       await evaluate("window.scrollTo(0, 0)");
-      await type("#wards input[role=combobox]", "chirurgia");
+      await type("#wards input[role=combobox]", "oddział");
       await wait("document.querySelector('#wards [role=option]') !== null");
       const wardList = await listBox("#wards");
       assert.ok(wardList.top >= wardList.ceiling && wardList.bottom <= wardList.floor + 1, "the ward list opens clear of the header and the result bar at 360x740: " + JSON.stringify(wardList));
