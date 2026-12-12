@@ -1054,7 +1054,11 @@ A real-browser walkthrough of the finished flows asked for these changes.
   walkthrough proposed, lowered top 5 on the price-list set from 183 to 180;
   the score floors raised it to 184, the first group from 129 to 134 and
   held-out top 5 from 89 to 92 of 109
-  ([name-search.md](name-search.md#from-names-to-groups)). With a ward, the
+  ([name-search.md](name-search.md#from-names-to-groups)). Development top 5
+  fell from 94 to 92 and high-confidence top 5 from 79 to 77, accepted for the
+  overall and held-out gains; the gate floors rose to the new CI-composed
+  result rounded down (top 5 0.83, first 0.54, held-out top 5 0.80), as the
+  floors rule says. With a ward, the
   card takes the ward's groups from the procedure rows the answer holds, so a
   children's ward sees its hernia groups in the card.
 - **A ward that does not fit the age gets a note, not a blank field.** Of the

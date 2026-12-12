@@ -295,7 +295,11 @@ follow every other group, and the adult and settlement order holds within each
 part. "przepuklina pachwinowa" leads with F72, F73, PZF10, PZN03 and PZF09; T06,
 T05, D03 and F02, which the category 53 and lymph node names reach, follow. On
 the gate's bundle this moved top 5 from 183 to 184 of 213, the first group
-from 129 to 134 and held-out top 5 from 89 to 92 of 109. Counting only the ten
+from 129 to 134 and held-out top 5 from 89 to 92 of 109; on the CI-composed
+bundle top 5 from 176 to 178, the first group from 113 to 117 and held-out
+top 5 from 86 to 88. Two numbers fell: development top 5 from 94 to 92 of
+104, and high-confidence top 5 from 79 to 77 of 89 (CI-composed 77 to 75),
+while the high-confidence first group rose from 60 to 63. Counting only the ten
 listed procedures, with no score floor, lowered top 5 to 180, and with a 0.8
 floor to 177 (held-out 86), because a right group often comes through a
 procedure ranked past ten.
@@ -756,28 +760,31 @@ The report names cases by position, never by text: group first/top 3/top 5 for
 high and medium confidence names and for high only, per half and overall,
 procedure top 5, how many consultation, imaging and lab names return groups,
 misses by category and per-query time. `--gate` exits 1 below the floors in
-the script: overall top 5 0.82, first 0.53, held-out top 5 0.78, at most 6
+the script: overall top 5 0.83, first 0.54, held-out top 5 0.80, at most 6
 non-hospital names with groups. The floors are the result on the bundle the CI
 job composes, rounded down.
 
-Results on 2026-12-11, high and medium confidence (n=213: 104 development, 109
-held out):
+Results on 2026-12-12, after the walkthrough fixes, high and medium
+confidence (n=213: 104 development, 109 held out):
 
 | Bundle | Half | First | Top 3 | Top 5 |
 | --- | --- | --- | --- | --- |
-| Production selector | Overall | 129 (60.6%) | 169 (79.3%) | 183 (85.9%) |
-| | Development | 67 (64.4%) | 86 (82.7%) | 94 (90.4%) |
-| | Held out | 62 (56.9%) | 83 (76.1%) | 89 (81.7%) |
-| | High only (n=89) | 60 (67.4%) | 73 (82.0%) | 79 (88.8%) |
-| CI composed | Overall | 113 (53.1%) | 158 (74.2%) | 176 (82.6%) |
-| | Development | 60 | 77 | 90 |
-| | Held out | 53 | 81 | 86 |
+| Production selector | Overall | 134 (62.9%) | 173 (81.2%) | 184 (86.4%) |
+| | Development | 67 (64.4%) | 89 (85.6%) | 92 (88.5%) |
+| | Held out | 67 (61.5%) | 84 (77.1%) | 92 (84.4%) |
+| | High only (n=89) | 63 (70.8%) | 74 (83.1%) | 77 (86.5%) |
+| CI composed | Overall | 117 (54.9%) | 161 (75.6%) | 178 (83.6%) |
+| | Development | 61 | 80 | 90 |
+| | Held out | 56 | 81 | 88 |
+
+On 2026-12-11, before them, production read 129, 169, 183 overall (high only
+60, 73, 79) and CI composed 113, 158, 176.
 
 Procedure top 5 (production): 132 of 254 expected codes. Consultation, imaging
 and lab names that still return groups: 6 of 24 (held-out half alone: 4 of
 12). Misses (production, top 5): the right procedure is not among the
-candidates (24), groups withheld as non-hospital (3), the right group ranked
-below five (2), the right procedure ranked below five (1). The CI bundle has
+candidates (25), groups withheld as non-hospital (3), the right group ranked
+below five (1). The CI bundle has
 no settlement statistics, no ICD-11 and older ICD-10 releases, so it ranks
 lower.
 

@@ -159,7 +159,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   is marked `secondary` in the JGP answer, follows every other group and
   folds under "Słabiej dopasowane" on the home page; with a ward the card also
   takes the ward's groups from the procedure rows. Price-list top 5 rose from
-  183 to 184 of 213, the first group from 129 to 134.
+  183 to 184 of 213, the first group from 129 to 134; development top 5 fell
+  from 94 to 92 and high-confidence top 5 from 79 to 77. The evaluation floors
+  rose to the new CI-composed result (top 5 0.83, first 0.54, held-out 0.80).
 - The grouper asks for a whole stay on one screen (#403): diagnoses and
   procedures picked by name ("przepuklina pachwinowa" finds K40.9) or code,
   the stay's dates, age and ward, and the remaining facts folded under
