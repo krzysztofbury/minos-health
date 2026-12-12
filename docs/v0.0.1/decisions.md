@@ -1028,6 +1028,13 @@ search suggestions (two characters for everything before) and by the
 grouper's diagnosis, procedure and ward fields. The existing debounce and the
 dropping of answers for text no longer in the field are unchanged.
 
+### Name Search Target (#403, owner, 2026-12-12)
+
+The owner accepts the name search at 88 to 90 % of the price-list names in
+`tests/evaluation/name-to-points-v1.json` reaching the right group in the
+first five results, with rules only: no language or embedding model runs at
+query time.
+
 ### Ingestion Model
 
 Watchers-first. A dedicated watcher container on Mikr.us uses APScheduler and a
