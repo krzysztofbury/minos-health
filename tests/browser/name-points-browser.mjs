@@ -1,7 +1,7 @@
 /* Why: queries and URLs never leave this check; it reports check names and widths only. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
@@ -12,6 +12,7 @@ assert.ok(query.length > 0 && query.length <= 120);
 const origin = new URL(url);
 assert.equal(origin.protocol, "http:", "This check is local-only");
 assert.equal(origin.hostname, "minoshealth.pl");
+await mkdir(output, { recursive: true });
 const profile = await mkdtemp(path.join(os.tmpdir(), "np-"));
 const browser = spawn(executable, ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
 browser.stdout.resume(); browser.stderr.resume();
@@ -47,6 +48,8 @@ try {
       const answer = JSON.parse(body.base64Encoded ? Buffer.from(body.body, "base64").toString("utf8") : body.body);
       if (poison && JSON.parse(request.postData || "{}").system === "jgp") {
         answer.spelling = { query: '<img src="/x" id="injected">', corrections: [{ typed: "x", used: "<b>y</b>", source: "spelling", review_status: null, typed_kept: false }] };
+        answer.results[0].hospitalization_hundredths = 180550;
+        answer.results[1].hospitalization_hundredths = 180505;
       }
       await send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(answer)).toString("base64") });
     }
@@ -128,6 +131,8 @@ try {
       summary.focus();
       return { open: details.open, hidden: [...details.querySelectorAll(".procedure-group")].every(row => !row.checkVisibility()), top: summary.getBoundingClientRect().top, href: location.href };
     })()`);
+    const mustFold = procedures.some(procedure => procedure.groups.length > 4 || procedure.group_count > procedure.groups.length);
+    assert.equal(Boolean(fold), mustFold, `${name}: a procedure with more than four groups folds the rest`);
     if (!fold) continue;
     assert.equal(fold.open, false);
     assert.ok(fold.hidden, `${name}: folded groups start hidden`);
@@ -159,6 +164,7 @@ try {
   await send("Fetch.disable");
   assert.equal(await evaluate('Boolean(document.querySelector("#injected, .search-notice img, .search-notice b"))'), false, "spelling markup must not render");
   assert.ok(await evaluate('[...document.querySelectorAll("#results-jgp .search-notice")].some(node => node.textContent.includes("<img"))'), "spelling text is shown as text");
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#results-jgp > .result-list > li > .result .points")].slice(0, 2).map(node => node.textContent)'), ["1\xa0805,50\xa0pkt", "1\xa0805,05\xa0pkt"], "fractional points keep two digits");
 
   assert.deepEqual(errors, []);
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));

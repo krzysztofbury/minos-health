@@ -1,8 +1,11 @@
 import sqlite3
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from minos.domain.reference import ArtifactError
+from minos.ingest.jgp_conditions_manifest import ConditionsManifest
 from minos.store.name_dictionary import Candidate, titles
 from minos.store.name_search import (
     Catalog,
@@ -16,6 +19,7 @@ from minos.store.name_search import (
     non_hospital,
     operative,
     ordered_groups,
+    procedure_answer,
     procedure_groups,
     procedure_options,
 )
@@ -251,3 +255,45 @@ def test_a_code_on_no_list_leads_to_the_codes_below_it_a_group_lists_that_day() 
     assert billable_children(today, "45.231") == []
     assert billable_children(today, "45.235") == []
     assert billable_children(today, "45.9") == []
+
+
+def test_a_code_on_no_list_names_ten_listed_children_with_labels_and_counts_all() -> (
+    None
+):
+    children = [f"45.23{number:02d}" for number in range(11)]
+    connection = sqlite3.connect(":memory:")
+    _ = connection.executescript(
+        """CREATE TABLE concept (source_release_id TEXT, lookup_code TEXT,
+            node_ordinal INTEGER);
+        CREATE TABLE concept_description (source_release_id TEXT,
+            node_ordinal INTEGER, language TEXT, description_type TEXT,
+            source_text TEXT);"""
+    )
+    for ordinal, code in enumerate(["45.23", *children]):
+        _ = connection.execute(
+            "INSERT INTO concept VALUES ('icd9', ?, ?)", (code, ordinal)
+        )
+        _ = connection.execute(
+            "INSERT INTO concept_description VALUES ('icd9', ?, 'pl', 'preferred', ?)",
+            (ordinal, f"Title {code}"),
+        )
+    base = day(("A01",), frozenset())
+    today = Day(
+        base.date_text,
+        base.act,
+        base.catalog,
+        base.in_force,
+        base.hospital,
+        base.settled,
+        cast(
+            ConditionsManifest,
+            cast(object, SimpleNamespace(icd9_release_id="icd9", release_id="lists")),
+        ),
+        lists(procedures={code: ("A01",) for code in children}),
+    )
+    answer = procedure_answer(connection, today, [candidate("45.23", 1.0, 1)])
+    (row,) = cast(list[dict[str, object]], answer["results"])
+    listed = cast(list[dict[str, str]], row["billable_children"])
+    assert (row["billable"], row["billable_child_count"]) == (False, 11)
+    assert [child["code"] for child in listed] == children[:10]
+    assert listed[9] == {"code": "45.2309", "label": "Title 45.2309"}

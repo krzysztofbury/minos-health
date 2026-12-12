@@ -725,7 +725,7 @@ def answer_name(
     answer["groups_withheld"] = "likely_non_hospital" if evidence.withheld else None
     answer["name_ranking"] = "limit_reached" if limited else "complete"
     answer["spelling"] = spelling_answer(query, evidence.corrections)
-    answer["procedures"] = _procedure_answer(
+    answer["procedures"] = procedure_answer(
         connection, today, evidence.procedures[:limit]
     )
     return answer
@@ -762,7 +762,7 @@ def billable_children(today: Day, code: str) -> list[str]:
     ]
 
 
-def _procedure_answer(
+def procedure_answer(
     connection: sqlite3.Connection, today: Day, procedures: Sequence[Candidate]
 ) -> dict[str, object]:
     if today.conditions is None or today.lists is None:
