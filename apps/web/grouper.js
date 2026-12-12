@@ -201,7 +201,8 @@
     var search = combobox(row, "Oddział", Object.assign(wardSearch(), { after: wardOptions }));
     var dates = el("div", undefined, "field-grid fact-details"); row.append(dates);
     var start = dateField(dates, "Przyjęcie na oddział"), end = dateField(dates, "Wypis z oddziału");
-    var note = el("p", undefined, "field-hint ward-age-note"); note.hidden = true; note.setAttribute("aria-live", "polite"); search.hint.after(note);
+    var note = el("p", undefined, "field-hint ward-age-note"); note.id = search.input.id + "-note"; note.setAttribute("aria-live", "polite"); search.hint.after(note);
+    search.input.setAttribute("aria-describedby", search.input.getAttribute("aria-describedby") + " " + note.id);
     var ward = { id: "ward" + (++nextId), row: row, title: title, search: search, start: start, end: end, dates: dates, note: note };
     ward.remove = button(top, "Usuń", "link-button", function () {
       if (wards.length === 1) return;
@@ -418,7 +419,7 @@
         if (kids && age >= 18) text = "Pacjent ma 18 lat lub więcej, a to oddział dla dzieci." + (entry.derived && other && !other.derived ? " Dla dorosłych: " + other.code + " (" + other.name + ")." : " Sprawdź oddział.");
         else if (!kids && age < 18 && other && other.derived) text = "Pacjent ma mniej niż 18 lat, a to oddział dla dorosłych. Dla dzieci: " + other.code + " (" + specialtyName(other) + ").";
       }
-      ward.note.textContent = text; ward.note.hidden = !text;
+      if (ward.note.textContent !== text) ward.note.textContent = text;
     });
   }
   function defaultWard() {

@@ -384,6 +384,7 @@ try {
     const note = () => evaluate("(() => { const n = document.querySelector('#wards .ward-age-note'); return n && !n.hidden && n.checkVisibility() ? n.textContent : ''; })()");
     const children = await evaluate(`fetch("/api/v1/grouping/dictionaries").then(r => r.json()).then(d => { const next = String(Number(${JSON.stringify(ward)}) + 1).padStart(4, "0"); return d.specialties.entries.some(s => s.code === next && s.derived) ? next : null; })`);
     assert.equal(await note(), "", "no age, no ward note");
+    assert.deepEqual(await evaluate("(() => { const n = document.querySelector('#wards .ward-age-note'), input = document.querySelector('#wards input[role=combobox]'); return { kept: !n.hidden && n.getAttribute('aria-live') === 'polite', described: (input.getAttribute('aria-describedby') || '').split(' ').includes(n.id) && n.id !== '', gap: Math.round(n.getBoundingClientRect().top - document.querySelector('#wards .field-hint').getBoundingClientRect().bottom) }; })()"), { kept: true, described: true, gap: 0 }, "the empty age note stays in the tree as a live region that describes the ward field and takes no room");
     await set("#age", "10");
     if (children) assert.ok((await note()).includes(children), "a remembered adult ward on a child names the children's code: " + await note());
     await evaluate("document.querySelector('#wards .ward-row').scrollIntoView({ block: 'center' })");

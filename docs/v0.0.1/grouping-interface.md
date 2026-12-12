@@ -109,7 +109,10 @@ days ahead), and writes nothing. Each ward names an age mismatch under its
 field: a children's ward (a code derived by § 9 ust. 4, or a name for
 children, newborns or paediatrics) with an age of 18 or more, or an adult ward
 whose children's code exists with an age under 18, which the note names
-("Dla dzieci: 4501"). The note never blocks grouping. Diagnoses and procedures
+("Dla dzieci: 4501"). The note never blocks grouping; it stays in the page as
+a polite live region that describes the ward field, empty and taking no room
+when there is no mismatch, so a screen reader hears it when it appears.
+Diagnoses and procedures
 are found by name or code through the POST search API's name search, showing
 eight suggestions without ranges and without a category whose subcodes are
 offered, and saying which typed word was corrected. A closed suggestion list
