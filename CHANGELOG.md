@@ -49,6 +49,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
   the manual search acceptance job. The indexes are built before readiness:
   about 52 MiB and 3.5 s more per API process. See
   `docs/v0.0.1/name-search.md`.
+- Home search shows names as points (#403): JGP group rows carry their catalog
+  base points, and the procedures a name reaches follow with their groups and
+  points, adult groups first; the rest of a procedure's groups unfold in place.
+  Every dictionary section shows the "Pokazuję wyniki dla:" spelling line, and
+  the JGP section says when groups were withheld for a non-hospital name or
+  name ranking ran out of time. `tests/browser/name-points-browser.mjs` checks
+  it on a licensed local bundle.
 - Adopted Architecture Profile: Tier 1 in `AGENTS.md` and added a deterministic
   AST import-boundary test (`tests/test_architecture_boundaries.py`) enforcing
   dependency direction for `minos.domain`, `minos.store`, and `minos.grouper`

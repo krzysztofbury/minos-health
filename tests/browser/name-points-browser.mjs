@@ -1,0 +1,173 @@
+/* Why: queries and URLs never leave this check; it reports check names and widths only. */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { waitForDevToolsPort } from "./devtools-port.mjs";
+
+const [, , executable, url, output, query = "kolonoskopia"] = process.argv;
+assert.ok(executable && url && output);
+assert.ok(query.length > 0 && query.length <= 120);
+const origin = new URL(url);
+assert.equal(origin.protocol, "http:", "This check is local-only");
+assert.equal(origin.hostname, "minoshealth.pl");
+const profile = await mkdtemp(path.join(os.tmpdir(), "np-"));
+const browser = spawn(executable, ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
+browser.stdout.resume(); browser.stderr.resume();
+let socket;
+try {
+  const port = await waitForDevToolsPort(browser, profile);
+  let target;
+  for (let attempt = 0; attempt < 100 && !target; attempt++) {
+    try { target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(item => item.type === "page"); } catch { if (browser.exitCode !== null) throw new Error("browser startup failed"); }
+    if (!target) await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(target, "browser target unavailable");
+  socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
+  let id = 0, poison = false;
+  const pending = new Map(), errors = [], requests = [];
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const value = ++id;
+    const timer = setTimeout(() => { pending.delete(value); reject(new Error("browser protocol deadline")); }, 15000);
+    pending.set(value, { resolve: result => { clearTimeout(timer); resolve(result); }, reject: error => { clearTimeout(timer); reject(error); } });
+    socket.send(JSON.stringify({ id: value, method, params }));
+  });
+  socket.addEventListener("message", async ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id) {
+      const callback = pending.get(message.id); pending.delete(message.id);
+      if (callback) { if (message.error) callback.reject(new Error("browser protocol failed")); else callback.resolve(message.result); }
+    } else if (message.method === "Runtime.exceptionThrown") errors.push("runtime exception");
+    else if (message.method === "Network.requestWillBeSent") requests.push(message.params.request);
+    else if (message.method === "Fetch.requestPaused") {
+      const { requestId, request } = message.params;
+      const body = await send("Fetch.getResponseBody", { requestId });
+      const answer = JSON.parse(body.base64Encoded ? Buffer.from(body.body, "base64").toString("utf8") : body.body);
+      if (poison && JSON.parse(request.postData || "{}").system === "jgp") {
+        answer.spelling = { query: '<img src="/x" id="injected">', corrections: [{ typed: "x", used: "<b>y</b>", source: "spelling", review_status: null, typed_kept: false }] };
+      }
+      await send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(answer)).toString("base64") });
+    }
+  });
+  const evaluate = async expression => {
+    const answer = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    assert.ok(!answer.exceptionDetails, "name points browser evaluation failed");
+    return answer.result.value;
+  };
+  const wait = async expression => {
+    for (let attempt = 0; attempt < 400; attempt++) {
+      if (await evaluate(expression)) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error("name points browser deadline");
+  };
+  const key = async (name, code) => {
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name, windowsVirtualKeyCode: code, text: name === "Enter" ? "\r" : "" });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code });
+  };
+  const search = async () => {
+    await send("Page.navigate", { url: "about:blank" });
+    await wait('location.href === "about:blank"');
+    await send("Page.navigate", { url: new URL("/", url).href });
+    await wait('document.querySelector("#query") && !document.querySelector("#query").disabled');
+    await evaluate('document.querySelector("#query").focus()');
+    await send("Input.insertText", { text: query });
+    await key("Enter", 13);
+    await wait('document.querySelector("#results-jgp") && ["ready", "failed", "uncovered"].includes(document.querySelector("#results-jgp").closest(".result-group").dataset.searchState)');
+    assert.equal(await evaluate('document.querySelector("#results-jgp").closest(".result-group").dataset.searchState'), "ready");
+    await evaluate("document.fonts.ready.then(() => true)");
+  };
+  const seconds = text => text.split(",").map(value => parseFloat(value));
+  const display = hundredths => {
+    const whole = String(Math.trunc(hundredths / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, "\xa0");
+    const fraction = hundredths % 100;
+    return whole + (fraction ? "," + String(fraction).padStart(2, "0") : "") + "\xa0pkt";
+  };
+  await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
+  for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 360, 780]]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
+    await search();
+    const expected = await evaluate(`fetch("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ system: "jgp", query: ${JSON.stringify(query)}, limit: 10 }) }).then(response => response.json())`);
+    const shown = await evaluate(`(() => {
+      const section = document.querySelector("#results-jgp");
+      const text = node => node.textContent.replace(/\\s+/g, " ").trim();
+      return {
+        groups: [...section.querySelectorAll(":scope > .result-list > li > .result")].map(row => ({ code: text(row.querySelector(".code-chip")), points: row.querySelector(".points") ? row.querySelector(".points").textContent : null })),
+        procedures: [...section.querySelectorAll(".procedure")].map(row => ({ code: text(row.querySelector(".result .code-chip")), groups: [...row.querySelectorAll(".procedure-group")].map(group => ({ code: text(group.querySelector(".code-chip")), points: group.querySelector(".points").textContent, child: Boolean(group.querySelector(".badge")) })) })),
+        notices: [...document.querySelectorAll(".search-notice")].map(text),
+      };
+    })()`);
+    assert.deepEqual(shown.groups.map(group => group.code), expected.results.map(group => group.code), `${name}: group order`);
+    expected.results.forEach((group, index) => { if (Number.isSafeInteger(group.hospitalization_hundredths)) assert.equal(shown.groups[index].points, display(group.hospitalization_hundredths)); });
+    const procedures = expected.procedures.results;
+    assert.ok(procedures.some(procedure => procedure.groups.length), `${name}: the name reaches a listed procedure`);
+    assert.deepEqual(shown.procedures.map(row => row.code), procedures.map(procedure => procedure.code), `${name}: procedure order`);
+    procedures.forEach((procedure, index) => {
+      const row = shown.procedures[index];
+      assert.deepEqual(row.groups.map(group => group.code), procedure.groups.map(group => group.code), `${name}: groups of a procedure keep the API order`);
+      procedure.groups.forEach((group, position) => { if (Number.isSafeInteger(group.hospitalization_hundredths)) assert.equal(row.groups[position].points, display(group.hospitalization_hundredths)); });
+      const firstChild = row.groups.findIndex(group => group.child);
+      assert.ok(firstChild < 0 || row.groups.slice(firstChild).every(group => group.child), `${name}: adult groups come before under-18 ones`);
+    });
+    if (expected.spelling) assert.ok(shown.notices.some(text => text.includes(expected.spelling.query)), `${name}: spelling notice`);
+    assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `${name}: no horizontal overflow`);
+    const image = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
+    await writeFile(path.join(output, `name-points-${name}.png`), Buffer.from(image.data, "base64"));
+
+    const fold = await evaluate(`(() => {
+      const details = document.querySelector("#results-jgp .procedure-more");
+      if (!details) return null;
+      const summary = details.querySelector("summary");
+      summary.scrollIntoView({ block: "center" });
+      summary.focus();
+      return { open: details.open, hidden: [...details.querySelectorAll(".procedure-group")].every(row => !row.checkVisibility()), top: summary.getBoundingClientRect().top, href: location.href };
+    })()`);
+    if (!fold) continue;
+    assert.equal(fold.open, false);
+    assert.ok(fold.hidden, `${name}: folded groups start hidden`);
+    await key("Enter", 13);
+    await wait('document.querySelector("#results-jgp .procedure-more").open');
+    const opened = await evaluate(`(() => {
+      const details = document.querySelector("#results-jgp .procedure-more");
+      return { visible: [...details.querySelectorAll(".procedure-group")].every(row => row.checkVisibility()), top: details.querySelector("summary").getBoundingClientRect().top, href: location.href, motion: getComputedStyle(details, "::details-content").transitionDuration };
+    })()`);
+    assert.ok(seconds(opened.motion).every(value => value === 0), `${name}: a keyboard toggle does not animate`);
+    assert.ok(opened.visible, `${name}: unfolded groups are visible`);
+    assert.equal(opened.href, fold.href, `${name}: unfolding never navigates`);
+    assert.ok(Math.abs(opened.top - fold.top) < 1, `${name}: the summary stays where it was`);
+    await evaluate("document.activeElement.blur(); true");
+    const motion = '(() => { const style = getComputedStyle(document.querySelector("#results-jgp .procedure-more"), "::details-content"); return [style.transitionProperty, style.transitionDuration, style.transitionTimingFunction]; })()';
+    const unfold = await evaluate(motion);
+    const blockSize = unfold[0].split(",").map(value => value.trim()).indexOf("block-size");
+    assert.ok(blockSize >= 0 && seconds(unfold[1])[blockSize] > 0 && seconds(unfold[1])[blockSize] <= 0.25, `${name}: a pointer unfold takes at most 250 ms`);
+    assert.match(unfold[2].split(/,(?![^(]*\))/)[blockSize], /cubic-bezier\(0\.23, 1, 0\.32, 1\)|ease-out/, `${name}: the unfold eases out`);
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    assert.ok(seconds((await evaluate(motion))[1]).every(value => value === 0), `${name}: reduced motion unfolds instantly`);
+    await send("Emulation.setEmulatedMedia", { features: [] });
+    assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `${name}: no overflow when unfolded`);
+  }
+
+  poison = true;
+  await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/search", requestStage: "Response" }] });
+  await search();
+  await send("Fetch.disable");
+  assert.equal(await evaluate('Boolean(document.querySelector("#injected, .search-notice img, .search-notice b"))'), false, "spelling markup must not render");
+  assert.ok(await evaluate('[...document.querySelectorAll("#results-jgp .search-notice")].some(node => node.textContent.includes("<img"))'), "spelling text is shown as text");
+
+  assert.deepEqual(errors, []);
+  const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
+  assert.ok(searches.length && searches.every(request => request.method === "POST"));
+  assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
+  console.log("Name points browser passed: desktop/phone, groups and procedures with points in the API's order, adult before under-18, in-place keyboard unfold without motion, pointer unfold within 250 ms, reduced motion, text-only spelling, POST-only search, no overflow.");
+} finally {
+  if (socket) socket.close();
+  browser.kill("SIGTERM");
+  await Promise.race([new Promise(resolve => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); }), new Promise(resolve => setTimeout(resolve, 3000))]);
+  if (browser.exitCode === null && browser.signalCode === null) {
+    browser.kill("SIGKILL");
+    await new Promise(resolve => browser.once("exit", resolve));
+  }
+  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}

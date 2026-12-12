@@ -853,6 +853,25 @@ The owner's decisions for the third round (2026-12-11):
   ranking holds the interpreter lock. The owner accepted this with a 300 ms
   target for ICD-11 (150 ms for the rest) and no compiled ranking extension.
 
+The home page (2026-12-12):
+
+- **Procedure rows come from the JGP answer.** The JGP section lists the
+  answer's `procedures` with their groups and base points, in the API's
+  order, so adult groups stay before under-18 ones and the page ranks
+  nothing. The ICD-9 section is left as dictionary search: it searches the
+  ICD-9 release in force, which can be newer than the release the attachment 9
+  lists bind (5.91 against 5.90 on 2026-12-12), and search counts membership
+  only within the bound release; attaching groups to its rows by code would
+  cross releases. The cost is that groups appear only when the JGP source is
+  selected, as it is by default.
+- **The rest of a procedure's groups unfold in place** under a native
+  `details` disclosure: three groups show, or four when that is all, and the
+  disclosure stays findable and keyboard-operable without script. It grows in
+  200 ms easing out from a pointer and opens at once from the keyboard or
+  under reduced motion.
+- **Server text is text.** `spelling` and the other notices are set with
+  `textContent`.
+
 ### Ingestion Model
 
 Watchers-first. A dedicated watcher container on Mikr.us uses APScheduler and a

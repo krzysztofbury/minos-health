@@ -385,6 +385,39 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .result-meta { display: flex; flex-wrap: wrap; gap: 0.35rem; grid-column: 2; }
 .result-group-foot { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; padding: 0.75rem 1.1rem; border-top: 1px solid var(--line); background: var(--canvas); }
 .group-message { padding: 0.9rem 1.1rem; color: var(--muted); }
+.result-notes { padding: 0.75rem 1.1rem 0; }
+.search-notice { color: var(--ink-soft); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.search-notice + .search-notice { margin-top: 0.4rem; }
+.search-notice strong { color: var(--ink); }
+.points { color: var(--ink); font-size: var(--text-sm); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.points.is-missing { color: var(--muted); font-weight: 400; }
+.procedure-block { border-top: 1px solid var(--line); }
+.procedure-title { padding: 0.9rem 1.1rem 0.4rem; color: var(--ink-soft); font-size: var(--text-md); }
+.procedure-list { border-top: 1px solid var(--line); }
+/* Why: groups line up under the procedure's name, in the row's label column. */
+.procedure-groups, .procedure-note, .procedure-more { margin: 0 1.1rem 0 8.6rem; }
+.procedure-groups { padding: 0; list-style: none; }
+.procedure-more > .procedure-groups { margin: 0; }
+.procedure-groups li + li { border-top: 0; }
+.procedure > .result { padding-bottom: 0.4rem; }
+.procedure > :last-child { margin-bottom: 0.8rem; }
+.procedure-note { color: var(--muted); font-size: var(--text-sm); }
+.procedure-group { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 0.2rem 0.6rem; padding: 0.35rem 0.5rem; margin-inline: -0.5rem; border-radius: 6px; color: var(--ink); font-size: var(--text-sm); text-decoration: none; }
+.procedure-group .code-chip { min-width: 3.6rem; }
+.procedure-group .badge { grid-column: 2 / -1; justify-self: start; }
+.procedure-group:active { background: var(--canvas); }
+@media (hover: hover) and (pointer: fine) { .procedure-group:hover { color: var(--ink); background: var(--accent-tint); text-decoration: none; } }
+.procedure-more > summary { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; color: var(--accent); font-size: var(--text-sm); font-weight: 600; cursor: pointer; list-style: none; }
+.procedure-more > summary::-webkit-details-marker { display: none; }
+.procedure-more > summary .chevron { border-color: currentColor; }
+.procedure-all { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--text-sm); }
+.procedure-more::details-content { overflow: clip; contain: layout; interpolate-size: allow-keywords; }
+.procedure-more:not([open])::details-content { block-size: 0; }
+/* Why: keyboard toggles repeat, so only a pointer unfold animates. */
+@media (prefers-reduced-motion: no-preference) {
+  .procedure-more::details-content { transition: block-size 200ms var(--ease-out), content-visibility 200ms allow-discrete; }
+  .procedure-more:has(> summary:focus-visible)::details-content { transition: none; }
+}
 .group-message.is-error { color: var(--bad); }
 .start { padding-top: 1.5rem; }
 .start-title { margin-bottom: 0.75rem; color: var(--ink-soft); font-size: var(--text-md); }
@@ -396,6 +429,9 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 @media (max-width: 40rem) {
   .result { grid-template-columns: 1fr; gap: 0.3rem; }
   .result-meta, .result-why { grid-column: 1; }
+  .procedure-groups, .procedure-note, .procedure-more { margin-left: 1.1rem; }
+  .procedure-group { grid-template-columns: auto minmax(0, 1fr); }
+  .procedure-group .points { grid-column: 2; }
   .suggestion { grid-template-columns: auto 1fr; }
   .suggestion-system { grid-column: 2; }
 }

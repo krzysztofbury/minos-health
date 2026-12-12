@@ -15,9 +15,10 @@ notice remains visible when today exceeds reviewed source coverage.
 
 Results carry code, unchanged source name, catalog (1a/1ae), governing act and
 the dated group-page URL. Since #403 the API also returns each group's catalog
-base points and the procedures a name reaches ([name search](name-search.md));
-the home page does not show them yet. Group pages retain the
-base-points-without-modifiers label. **Więcej opcji** opens the dated catalog;
+base points and the procedures a name reaches, and the home page shows both
+([name search](name-search.md#on-the-home-page)): each group row carries its
+base points, and the procedures follow with their groups and points. Group
+pages retain the base-points-without-modifiers label. **Więcej opcji** opens the dated catalog;
 the home page has no date, catalog or scope controls.
 
 ## Matching And Bounds

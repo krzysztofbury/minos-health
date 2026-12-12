@@ -19,6 +19,8 @@
   var HANDOFF_KEY = "minos.dictionary.query";
   var FILTER_KEY = "minos.search.filters.v1";
   var FILTER_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+  // Why: a fold that reveals a single group is not worth its click.
+  var GROUP_PREVIEW = 3;
 
   var form = document.getElementById("search-form");
   var input = document.getElementById("query");
@@ -138,6 +140,14 @@
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
+  }
+
+  // Why: points arrive as exact hundredths, so the client never divides floats.
+  function points(hundredths) {
+    if (!Number.isSafeInteger(hundredths) || hundredths < 0) return "";
+    var whole = String(Math.trunc(hundredths / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+    var fraction = hundredths % 100;
+    return whole + (fraction ? "," + String(fraction).padStart(2, "0") : "") + "\u00a0pkt";
   }
 
   function plural(count, one, few, many) {
@@ -276,6 +286,91 @@
     return null;
   }
 
+  function underAge() {
+    var badge = element("span", "badge badge-muted", "poniżej 18 r.ż.");
+    badge.title = "Grupa z warunkiem wieku pacjenta poniżej 18 lat";
+    return badge;
+  }
+
+  // Why: query-derived server text is set as text, never parsed as markup.
+  function spellingNotice(spelling) {
+    if (!spelling || typeof spelling.query !== "string" || !spelling.query) return null;
+    var notice = element("p", "search-notice");
+    notice.append("Pokazuję wyniki dla: ", element("strong", "", spelling.query));
+    var corrections = Array.isArray(spelling.corrections) ? spelling.corrections : [];
+    if (corrections.some(function (item) { return item && item.source !== "spelling"; })) {
+      notice.append(" (z rozwinięciem skrótu lub terminu ze słownika roboczego, bez przeglądu klinicznego)");
+    }
+    return notice;
+  }
+
+  function groupLine(group) {
+    var item = element("li");
+    var link = element("a", "procedure-group");
+    link.href = group.href;
+    link.append(element("span", "code-chip", group.code), element("span", "procedure-group-name", normalize(group.label || "")));
+    var value = points(group.hospitalization_hundredths);
+    link.append(value ? element("span", "points", value) : element("span", "points is-missing", "bez punktów"));
+    if (group.under_18) link.append(underAge());
+    item.append(link);
+    return item;
+  }
+
+  function procedureRow(procedure, serviceDate) {
+    var item = element("li", "procedure");
+    var link = element("a", "result");
+    link.href = dictionaryHref("icd9-pl", procedure.code) + "/jgp/" + encodeURIComponent(serviceDate);
+    link.append(element("span", "code-chip", procedure.code), element("span", "result-label", normalize(procedure.label || "")));
+    item.append(link);
+    var listed = Array.isArray(procedure.groups) ? procedure.groups : [];
+    var total = Number.isSafeInteger(procedure.group_count) ? procedure.group_count : listed.length;
+    if (!listed.length) {
+      item.append(element("p", "procedure-note", "Brak na listach procedur grup JGP na " + plDate(serviceDate) + "."));
+      return item;
+    }
+    var shown = listed.length <= GROUP_PREVIEW + 1 ? listed.length : GROUP_PREVIEW;
+    var first = element("ul", "procedure-groups");
+    first.setAttribute("aria-label", "Grupy JGP procedury " + procedure.code);
+    listed.slice(0, shown).forEach(function (group) { first.append(groupLine(group)); });
+    item.append(first);
+    if (shown < listed.length || total > listed.length) {
+      // Why: a native disclosure unfolds in place and stays findable while closed.
+      var more = element("details", "procedure-more");
+      var summary = element("summary");
+      var chevron = element("span", "chevron");
+      chevron.setAttribute("aria-hidden", "true");
+      var rest = total - shown;
+      summary.append(chevron, element("span", "", "Pozostałe " + rest + " " + plural(rest, "grupa", "grupy", "grup")));
+      var others = element("ul", "procedure-groups");
+      others.setAttribute("aria-label", "Pozostałe grupy JGP procedury " + procedure.code);
+      listed.slice(shown).forEach(function (group) { others.append(groupLine(group)); });
+      more.append(summary, others);
+      if (total > listed.length) {
+        var all = element("a", "procedure-all", "Wszystkie " + total + " grup na stronie procedury");
+        all.href = link.href;
+        more.append(all);
+      }
+      item.append(more);
+    }
+    return item;
+  }
+
+  function renderProcedures(answer, node) {
+    var found = answer.procedures;
+    node.replaceChildren();
+    if (!found || found.status !== "ok" || !Array.isArray(found.results) || !found.results.length) {
+      node.hidden = true;
+      return;
+    }
+    var heading = element("h3", "procedure-title", "Procedury (ICD-9) i ich grupy JGP");
+    heading.id = "procedures-jgp";
+    var listNode = element("ul", "result-list procedure-list");
+    listNode.setAttribute("aria-labelledby", heading.id);
+    found.results.forEach(function (procedure) { listNode.append(procedureRow(procedure, answer.service_date)); });
+    node.append(heading, listNode);
+    node.hidden = false;
+  }
+
   function renderHits(system, answer, listNode) {
     listNode.replaceChildren();
     answer.results.forEach(function (hit) {
@@ -289,7 +384,11 @@
       }
       var badge = badgeFor(hit, system);
       var meta = element("span", "result-meta");
-      if (system === "jgp") meta.append(element("span", "badge badge-muted", hit.catalog), element("span", "", hit.act_number));
+      if (system === "jgp") {
+        if (points(hit.hospitalization_hundredths)) meta.append(element("span", "points", points(hit.hospitalization_hundredths)));
+        if (hit.under_18) meta.append(underAge());
+        meta.append(element("span", "badge badge-muted", hit.catalog), element("span", "", hit.act_number));
+      }
       if (hit.jgp_membership && hit.jgp_membership.group_count) {
         var membership = element("span", "badge badge-muted", "występuje w " + hit.jgp_membership.group_count + " " + plural(hit.jgp_membership.group_count, "grupie", "grupach", "grupach") + " JGP");
         membership.title = "Obecność na jawnych listach załącznika 9 na " + plDate(hit.jgp_membership.service_date) + "; nie oznacza kwalifikacji ani typowego leczenia";
@@ -319,12 +418,16 @@
     chevron.setAttribute("aria-hidden", "true");
     toggle.append(title, count, chevron);
     heading.append(toggle);
+    var notes = element("div", "result-notes");
+    notes.hidden = true;
     var body = element("ul", "result-list");
+    var extra = element("div", "procedure-block");
+    extra.hidden = true;
     var foot = element("div", "result-group-foot");
     foot.hidden = true;
     var content = element("div");
     content.id = "results-" + system;
-    content.append(body, foot);
+    content.append(notes, body, extra, foot);
     // Sections fold from their headers, so a long list never hides the next one.
     function show(open) {
       toggle.setAttribute("aria-expanded", open ? "true" : "false");
@@ -332,7 +435,7 @@
     }
     toggle.addEventListener("click", function () { show(toggle.getAttribute("aria-expanded") !== "true"); });
     section.append(heading, content);
-    return { section: section, title: title, count: count, body: body, foot: foot, show: show };
+    return { section: section, title: title, count: count, notes: notes, body: body, extra: extra, foot: foot, show: show };
   }
 
   function handOff(system, query) {
@@ -340,14 +443,30 @@
     window.location.assign(SYSTEMS[system].path);
   }
 
+  function fillNotes(group, system, answer) {
+    group.notes.replaceChildren();
+    var spelling = spellingNotice(answer.spelling);
+    if (spelling) group.notes.append(spelling);
+    if (system === "jgp" && answer.groups_withheld === "likely_non_hospital") {
+      group.notes.append(element("p", "search-notice", "Ta nazwa wygląda na konsultację, badanie obrazowe lub laboratoryjne, które zwykle nie otwierają grupy szpitalnej, więc nie podpowiadamy grup z procedur."));
+    }
+    if (system === "jgp" && answer.name_ranking === "limit_reached") {
+      group.notes.append(element("p", "search-notice", "Dopasowanie nazwy przekroczyło limit czasu. Pokazujemy tylko grupy, których nazwa zawiera wszystkie wpisane słowa."));
+    }
+    group.notes.hidden = group.notes.childElementCount === 0;
+  }
+
   function fillGroup(group, system, query, answer, limit) {
     var shown = answer.results.length;
     group.foot.replaceChildren();
+    fillNotes(group, system, answer);
+    if (system === "jgp") renderProcedures(answer, group.extra);
     if (system === "jgp") {
       group.title.textContent = SYSTEMS[system].group + " - stan na " + plDate(answer.service_date);
       var advanced = element("a", "button button-quiet", "Więcej opcji");
       advanced.href = "/jgp/" + encodeURIComponent(answer.service_date);
       group.foot.append(advanced);
+      if (answer.points_label) group.foot.append(element("p", "group-message", "Punkty: " + answer.points_label + "."));
       if (answer.ruleset && answer.ruleset.service_date_after_knowledge) {
         group.foot.append(element("p", "group-message", "Według źródeł sprawdzonych do " + plDate(answer.ruleset.knowledge_as_of) + "."));
       }
@@ -408,6 +527,10 @@
     // An error and its retry must not stay inside a section folded meanwhile.
     group.show(true);
     group.body.replaceChildren(element("li", "group-message is-error", failureMessage(code)));
+    group.notes.replaceChildren();
+    group.notes.hidden = true;
+    group.extra.replaceChildren();
+    group.extra.hidden = true;
     group.foot.replaceChildren();
     var retry = element("button", "button button-quiet", "Spróbuj ponownie");
     retry.type = "button";
@@ -422,6 +545,10 @@
     group.section.setAttribute("aria-busy", "true");
     group.section.dataset.searchState = "pending";
     group.body.replaceChildren();
+    group.notes.replaceChildren();
+    group.notes.hidden = true;
+    group.extra.replaceChildren();
+    group.extra.hidden = true;
     group.foot.hidden = true;
     var waiting = window.setTimeout(function () {
       if (!signal || !signal.aborted) group.count.textContent = "Wciąż szukam. Przygotowanie wyników trwa dłużej niż zwykle…";

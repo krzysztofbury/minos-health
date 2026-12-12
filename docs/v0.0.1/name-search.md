@@ -282,6 +282,53 @@ in-force procedural group, and no other well-scoring full match is operative or
 such a list's code. The signal is the classification's own operative chapter
 boundary and the lists' own structure, so it holds for any name.
 
+## On The Home Page
+
+The JGP section of the home search renders the JGP answer as it comes, in its
+order; the page ranks nothing itself.
+
+- Each group row shows its catalog base points (`hospitalization_hundredths`,
+  written as "1 805 pkt", or "1 805,50 pkt" with a fraction) and a
+  "poniżej 18 r.ż." badge for a group with an under-18 age condition. The
+  section foot repeats `points_label`.
+- Below the groups, "Procedury (ICD-9) i ich grupy JGP" lists `procedures`:
+  each row links to the procedure's dated code page and shows its groups with
+  points, adult groups first as the API orders them. A row shows three groups,
+  or all four when there are four; the rest unfold in place under a native
+  `details` disclosure ("Pozostałe 4 grupy") without leaving the page. A code
+  with more groups than the answer carries (20) links to its code page for
+  the rest. A code on no list says so.
+- `spelling` becomes a "Pokazuję wyniki dla:" line in every dictionary's
+  section, with a note when a proposed word-formation or glossary entry was
+  used. `groups_withheld` and `name_ranking: "limit_reached"` each add a
+  line to the JGP section. Server text is set with `textContent` and never
+  parsed as markup.
+- The disclosure's content grows to its height in 200 ms with the site's
+  ease-out curve when opened with a pointer; a keyboard toggle (the summary
+  has `:focus-visible`) and `prefers-reduced-motion: reduce` open it at once.
+  Browsers without `interpolate-size` open it at once too. Nothing above the
+  summary moves.
+
+The procedure rows come from the JGP answer, not from the ICD-9 section: the
+answer names the ICD-9 release the attachment 9 lists bind, while the ICD-9
+section searches the release in force, which can be a newer one (on
+2026-12-12, 5.91 against the lists' 5.90), and search counts list membership
+only within the bound release.
+
+`tests/browser/name-points-browser.mjs` checks this on a licensed bundle served
+locally (`scripts/run_local_site.py`), at 1280 and 360 px: the rendered groups,
+procedures, group order and points equal the API's answer, adult groups come
+before under-18 ones, the disclosure opens in place from the keyboard without
+motion and from a pointer in at most 250 ms easing out, reduced motion opens
+it at once, markup injected into `spelling` renders as text, search stays in
+POST bodies, and nothing overflows. It needs a name that reaches a listed
+procedure (default "kolonoskopia"):
+
+```sh
+node tests/browser/name-points-browser.mjs /usr/bin/chromium \
+  http://minoshealth.pl:8080/ OUTPUT_DIR [NAME]
+```
+
 ## Index, Budget And Bounds
 
 The word indexes, catalog name indexes, list memberships and settlement counts
