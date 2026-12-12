@@ -130,7 +130,9 @@ least three rows).
 
 Every field has one label row (label, an optional marker and a `?` tooltip)
 above its control, so controls in a row align; explanations live in tooltips
-that open on tap, click, hover or focus and close with Escape. Dates are typed
+that open on tap, click, Enter or hover, not on focus alone, so tabbing past a
+`?` covers no field; the pointer can move onto an open tooltip, and Escape
+closes it with focus left on its `?`. Dates are typed
 as DD.MM.RRRR (months MM.RRRR) whatever the browser language and can be picked
 from a Polish calendar (keyboard: arrows, PageUp/PageDown, Enter, Escape). The
 service date and the reporting month default to the discharge date (shown with

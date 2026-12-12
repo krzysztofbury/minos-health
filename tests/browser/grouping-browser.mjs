@@ -89,6 +89,30 @@ try {
     assert.ok(await evaluate("Array.from(document.querySelectorAll('.needs-item')).map(b => b.textContent).join(',') === 'rozpoznanie zasadnicze,data przyjęcia,data wypisu,wiek,oddział'"));
     assert.equal(await evaluate("document.documentElement.scrollWidth > innerWidth"), false);
     await shot("grouping-empty-" + name, false);
+    if (width >= 500) {
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      const tipState = () => evaluate("(() => { const t = document.getElementById('tooltip'), a = document.activeElement; return { open: !t.hidden, expanded: document.querySelector('#age').closest('.field').querySelector('.tip').getAttribute('aria-expanded'), focused: Boolean(a && a.classList.contains('tip')) }; })()");
+      await evaluate("document.querySelector('#age').closest('.field').querySelector('.tip').focus()");
+      assert.deepEqual(await tipState(), { open: false, expanded: "false", focused: true }, "tabbing onto a ? opens nothing over the next field");
+      await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+      assert.deepEqual(await tipState(), { open: true, expanded: "true", focused: true }, "Enter on a ? opens its explanation");
+      await key("Escape");
+      assert.deepEqual(await tipState(), { open: false, expanded: "false", focused: true }, "Escape closes the explanation and leaves focus on its ?");
+      await blur();
+      const centre = selector => evaluate(`(() => { const r = document.querySelector(${q(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      const [tx, ty] = await evaluate("(() => { const r = document.querySelector('#age').closest('.field').querySelector('.tip').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: tx, y: ty });
+      assert.equal((await tipState()).open, true, "hovering a ? opens its explanation");
+      const [px, py] = await centre("#tooltip");
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: tx, y: (ty + py) / 2 });
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: px, y: py });
+      assert.equal((await tipState()).open, true, "the pointer can move onto the explanation without closing it");
+      await key("Escape");
+      assert.equal((await tipState()).open, false, "Escape closes a hovered explanation without moving the pointer");
+      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 });
+      await send("Emulation.setFocusEmulationEnabled", { enabled: false });
+    }
     if (width < 500) {
       for (const tall of [780, 440]) {
         await send("Emulation.setDeviceMetricsOverride", { width, height: tall, deviceScaleFactor: 1, mobile: true });

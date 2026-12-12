@@ -87,8 +87,11 @@
     if (!event.target.closest || !event.target.closest(".tooltip")) hideTip(true);
   });
   document.addEventListener("mouseover", function (event) { var tip = event.target.closest && event.target.closest(".tip"); if (tip && !tipPinned) showTip(tip, false); });
-  document.addEventListener("mouseout", function (event) { var tip = event.target.closest && event.target.closest(".tip"); if (tip) hideTip(false); });
-  document.addEventListener("focusin", function (event) { if (event.target.classList && event.target.classList.contains("tip") && !tipPinned) showTip(event.target, false); });
+  document.addEventListener("mouseout", function (event) {
+    var from = event.target.closest && event.target.closest(".tip, .tooltip"), to = event.relatedTarget;
+    if (from && !(to && to.closest && (to.closest(".tooltip") || to.closest(".tip") === tipOwner))) hideTip(false);
+  });
+  document.addEventListener("keydown", function (event) { if (event.key === "Escape" && tipOwner) hideTip(true); });
   document.addEventListener("focusout", function (event) { if (event.target.classList && event.target.classList.contains("tip")) hideTip(true); });
 
   var calendar = DATES.attach({ beforeOpen: function () { hideTip(true); }, fallback: function () { return iso(value("discharged")) || iso(value("admitted")); } });

@@ -178,6 +178,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   its everyday name ("chirurgia ogólna" is specialty 4500), the home search's
   remembered ward is preselected and only read, and
   `GET /api/v1/grouping/dictionaries` lists the everyday wards as `wards`.
+  A `?` explanation opens on click, tap, Enter or hover, not on focus, and
+  closes with Escape.
   Case facts still travel only in POST bodies. See
   `docs/v0.0.1/grouping-interface.md`.
 
