@@ -492,6 +492,12 @@
   function setStale(on) { result.classList.toggle("is-stale", on); peekBox.classList.toggle("is-stale", on); head.setAttribute("aria-busy", String(on)); answer.setAttribute("aria-busy", String(on)); }
   function say(text) { if (status.textContent !== text) status.textContent = text; }
   function peek(text) { if (peekText.textContent !== text) peekText.textContent = text; }
+  // Why: the bar is a jump within the page, so it moves focus to the result without a history entry or a fragment in the address.
+  peekBox.addEventListener("click", function (event) {
+    event.preventDefault();
+    result.scrollIntoView({ block: "start" });
+    result.focus({ preventScroll: true });
+  });
   function paintNeeds(found) {
     painted = "needs"; shownKey = null; setStale(false); answer.replaceChildren();
     var box = el("div", undefined, "result-needs"), wrong = found.filter(function (item) { return item.message && touched.has(item.input); });

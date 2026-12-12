@@ -170,6 +170,16 @@ try {
     const inView = width < 500 ? "#result-peek" : ".result-lead";
     assert.ok(await evaluate(`(() => { const r = document.querySelector(${q(inView)}).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.height > 0; })()`), inView + " is in view after the last required fact");
     if (width < 500) assert.ok(await evaluate(`document.getElementById('peek-text').textContent.startsWith(${JSON.stringify(expected + " · ")})`));
+    if (width < 500) {
+      const entries = await evaluate("history.length");
+      await evaluate("window.scrollTo(0, 0); document.getElementById('result-peek').focus()");
+      await key("Enter");
+      await wait("document.activeElement === document.getElementById('group-result')");
+      const jumped = await evaluate("({ entries: history.length, hash: location.hash, top: Math.round(document.getElementById('group-result').getBoundingClientRect().top), header: Math.round(document.querySelector('.site-header').getBoundingClientRect().bottom), label: document.querySelector('#result-peek .peek-go').textContent.trim(), chevron: Boolean(document.querySelector('#result-peek .chevron')) })");
+      assert.deepEqual([jumped.entries, jumped.hash], [entries, ""], "the result bar moves to the result without a history entry or a fragment");
+      assert.ok(jumped.top >= jumped.header && jumped.top < 200, "the result lands just under the header: " + JSON.stringify(jumped));
+      assert.deepEqual([jumped.label, jumped.chevron], ["Wynik ↓", false], "the bar points down to the result, not at a disclosure");
+    }
     assert.equal(grouped[0].method, "POST");
     assert.deepEqual(JSON.parse(grouped[0].body).encounter.stays[0].department, ward);
     assert.equal(await evaluate("document.querySelector('.lead-group .group-code').textContent"), await evaluate("document.querySelector('.verdict-group.is-top').dataset.group"));

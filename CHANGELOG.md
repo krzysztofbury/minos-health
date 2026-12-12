@@ -91,6 +91,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The grouper's phone result bar moves focus to the result (#403) instead of
+  leaving it on the page body, adds no history entry, and points down with an
+  arrow rather than a disclosure chevron.
 - JGP results name their catalog in words (#403): "katalog 1a", with the
   annex of the NFZ order in its title, instead of a bare "1a".
 - The grouper names a ward that does not fit the age (#403): a children's ward

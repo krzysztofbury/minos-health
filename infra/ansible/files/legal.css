@@ -77,7 +77,6 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .peek-text { min-width: 0; overflow: hidden; font-weight: 600; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .result-peek.is-stale .peek-text { opacity: 0.5; }
 .peek-go { display: inline-flex; flex: none; align-items: center; gap: 0.35rem; color: var(--accent); font-weight: 600; }
-.peek-go .chevron { border-color: currentColor; transform: rotate(45deg); }
 #group-result { scroll-margin-top: 5rem; }
 @media (min-width: 60.01rem) { .result-peek { display: none; } .grouper-result { position: sticky; top: 5rem; max-height: calc(100dvh - 6rem); overflow-y: auto; overscroll-behavior: contain; } }
 .grouper-form > fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
