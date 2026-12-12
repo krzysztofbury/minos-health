@@ -100,7 +100,8 @@ of the department code (chirurgia ogólna 4500, interna 4000); a children's
 ward takes the odd code one above its adult ward by paragraph 9 section 4
 (chirurgia dziecięca 4501). The dictionaries answer lists
 them as `wards` (`slug`, `name`, `specialty`), only those whose code the
-bundle lists. The search offers matching everyday names first, then official
+bundle lists; MCP `get_case_dictionaries` lists them as `everyday_wards`
+(`name`, `specialty`). The search offers matching everyday names first, then official
 specialty names, and a typed number matches code prefixes. The ward remembered
 on the home search (localStorage `minos.search.ward.v1`) is the default ward;
 the grouper only reads that key, with the home search's checks (exactly the

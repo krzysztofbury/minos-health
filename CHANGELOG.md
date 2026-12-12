@@ -84,6 +84,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
   home search greys such a row and links each child's code page. A typed
   procedure code such as "45.23" answers with its own row, its children
   carrying their groups and points.
+- MCP tools carry the same facts as the web page (#406): each `search_codes`
+  JGP procedure has `billable`, `billable_child_count` and
+  `billable_children` (with their group codes under a typed code), and
+  `get_case_dictionaries` lists `everyday_wards`, the ward names staff use,
+  each with its specialty code. The tool descriptions and output schemas name
+  the new fields.
 - Adopted Architecture Profile: Tier 1 in `AGENTS.md` and added a deterministic
   AST import-boundary test (`tests/test_architecture_boundaries.py`) enforcing
   dependency direction for `minos.domain`, `minos.store`, and `minos.grouper`

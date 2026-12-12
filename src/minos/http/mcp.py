@@ -153,6 +153,31 @@ class ServiceInfo(_Open):
     documentation: str
 
 
+class BillableChild(_Open):
+    code: str
+    title: str
+    group_count: int | None = Field(
+        default=None,
+        description="Groups listing it; set when the parent code was typed.",
+    )
+    groups: list[str] | None = Field(
+        default=None, description="Their codes; set when the parent code was typed."
+    )
+
+
+class Procedure(_Open):
+    code: str
+    title: str
+    match_type: str
+    billable: bool = Field(description="A group in force lists this code itself.")
+    group_count: int
+    groups: list[str] = Field(description="Codes of the groups that list it.")
+    billable_child_count: int
+    billable_children: list[BillableChild] = Field(
+        description="Codes below a non-billable code that a group lists, up to 10."
+    )
+
+
 class SystemHits(_Open):
     system: str
     status: str
@@ -162,7 +187,7 @@ class SystemHits(_Open):
     truncated: bool = False
     spelling: Json | None = None
     groups_withheld: str | None = None
-    procedures: list[Json] = []
+    procedures: list[Procedure] = []
 
 
 class SearchResult(_Open):
@@ -210,9 +235,15 @@ class Document(_Open):
     notice: str
 
 
+class EverydayWard(_Open):
+    name: str = Field(description="The ward name hospital staff use.")
+    specialty: str = Field(description="Its specialty code for stays[].department.")
+
+
 class CaseDictionaries(_Open):
     notice: str
     specialties: object
+    everyday_wards: list[EverydayWard]
     discharge_modes: object
     hospitalization_types: list[str]
     product_reporting: list[str]
@@ -541,15 +572,31 @@ def _hit(system: str, hit: Json) -> Json:
     return result
 
 
-def _procedure(item: Json) -> Json:
-    """An ICD-9 PL procedure a group name reached, with its group codes only."""
-    return {
-        "code": item.get("code"),
-        "title": item.get("label"),
-        "match_type": item.get("match_type"),
-        "group_count": item.get("group_count"),
-        "groups": [group.get("code") for group in _objects(item.get("groups"))],
-    }
+def _group_codes(item: Json) -> list[str]:
+    return [str(group.get("code")) for group in _objects(item.get("groups"))]
+
+
+def _procedure(item: Json) -> Procedure:
+    """An ICD-9 PL procedure a name reached, with group codes only, and the
+    billable codes below it when no group lists the code itself."""
+    return Procedure(
+        code=str(item.get("code")),
+        title=str(item.get("label", "")),
+        match_type=str(item.get("match_type")),
+        billable=bool(item.get("billable")),
+        group_count=int(cast(int, item.get("group_count", 0))),
+        groups=_group_codes(item),
+        billable_child_count=int(cast(int, item.get("billable_child_count", 0))),
+        billable_children=[
+            BillableChild(
+                code=str(child.get("code")),
+                title=str(child.get("label", "")),
+                group_count=cast(int | None, child.get("group_count")),
+                groups=_group_codes(child) if "groups" in child else None,
+            )
+            for child in _objects(item.get("billable_children"))
+        ],
+    )
 
 
 def _notes(node: Json) -> Json:
@@ -740,7 +787,7 @@ class _Tools:
             int, Field(ge=1, le=20, description="Hits per dictionary.")
         ] = 10,
     ) -> SearchResult:
-        """Search ICD-10 PL diagnoses, ICD-9 PL procedures, JGP groups and, when asked, pre-released ICD-11 PL by code or Polish words (diacritics optional). Each hit has its code, title, path and JGP group count; JGP groups are always searched in today's catalog. Open a hit with get_code or get_jgp_group; walk a hierarchy with browse_codes."""
+        """Search ICD-10 PL diagnoses, ICD-9 PL procedures, JGP groups and, when asked, pre-released ICD-11 PL by code or Polish words (diacritics optional). Each hit has its code, title, path and JGP group count; JGP groups are always searched in today's catalog, with the ICD-9 procedures the words reach, and a procedure no group lists (billable=false) names its billable_children. Open a hit with get_code or get_jgp_group; walk a hierarchy with browse_codes."""
         day = service_date or today()
         outcomes: list[SystemHits] = []
         for system in dict.fromkeys(systems):
@@ -1057,7 +1104,7 @@ class _Tools:
             Field(description="hospital: ward codes 4000-4951; all: every section."),
         ] = "hospital",
     ) -> CaseDictionaries:
-        """List the values a group_case stay needs: ward specialty codes (part VIII of a department code; hospital wards 4000-4951, or every section with wards="all") and discharge modes, each with its legal act, plus hospitalization types and product reporting values. Call it before building the case for group_case."""
+        """List the values a group_case stay needs: ward specialty codes (part VIII of a department code; hospital wards 4000-4951, or every section with wards="all"), everyday_wards (the ward names staff use, each with its specialty code) and discharge modes, each with its legal act, plus hospitalization types and product reporting values. Call it before building the case for group_case."""
         answer = await self._api.get("/api/v1/grouping/dictionaries")
         specialties = _obj(answer.get("specialties"))
         entries = _objects(specialties.get("entries"))
@@ -1080,6 +1127,12 @@ class _Tools:
                     for item in entries
                 ],
             },
+            everyday_wards=[
+                EverydayWard(
+                    name=str(ward.get("name")), specialty=str(ward.get("specialty"))
+                )
+                for ward in _objects(answer.get("wards"))
+            ],
             discharge_modes=answer.get("discharge_modes"),
             hospitalization_types=_strings(
                 _obj(fields.get("hospitalization_type")).get("enum")

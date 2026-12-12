@@ -98,7 +98,8 @@ also carries its catalog base points and the answer lists the procedures the
 name reaches, `groups_withheld` (null or `likely_non_hospital`) and
 `name_ranking` (`complete`, or `limit_reached` when only group names were
 ranked in time). MCP `search_codes` carries `spelling`, `groups_withheld` and
-the procedures (code, title, match type, group codes) too; see
+the procedures (code, title, match type, `billable`, group codes and
+`billable_children`) too (#406); see
 [name search](v0.0.1/name-search.md).
 
 Inputs are strict JSON, at most 4 KiB, with a 256-character/sixteen-token query,

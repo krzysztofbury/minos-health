@@ -442,8 +442,11 @@ def test_mcp_search_returns_the_group_base_points(
         "code": "00.00001",
         "title": "Synthetic numeric procedure",
         "match_type": "prefix_tokens",
+        "billable": True,
         "group_count": 1,
         "groups": ["A01"],
+        "billable_child_count": 0,
+        "billable_children": [],
     }
     assert cast(list[dict[str, object]], system["results"])[0] == {
         "code": "A01",
@@ -453,6 +456,44 @@ def test_mcp_search_returns_the_group_base_points(
         "match_type": "procedure_list",
         "hospitalization_display": "13586.00",
     }
+
+
+def test_mcp_search_leads_a_code_on_no_list_to_its_billable_children(
+    family_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("minos.http.app.today_in_poland", lambda: DAY)
+    named = mcp_jgp(family_bundle, "synthetic numeric family")
+    typed = mcp_jgp(family_bundle, "00.0000")
+    by_code = {
+        item["code"]: item
+        for item in cast(list[dict[str, object]], named["procedures"])
+    }
+    assert {
+        key: by_code["00.0000"][key]
+        for key in ("billable", "groups", "billable_child_count", "billable_children")
+    } == {
+        "billable": False,
+        "groups": [],
+        "billable_child_count": 1,
+        "billable_children": [
+            {
+                "code": "00.00001",
+                "title": "Synthetic numeric procedure",
+                "group_count": None,
+                "groups": None,
+            }
+        ],
+    }
+    assert by_code["00.00001"]["billable"] is True
+    (family,) = cast(list[dict[str, object]], typed["procedures"])
+    assert family["billable_children"] == [
+        {
+            "code": "00.00001",
+            "title": "Synthetic numeric procedure",
+            "group_count": 1,
+            "groups": ["A01"],
+        }
+    ]
 
 
 def test_mcp_search_reports_the_spelling_it_used(
