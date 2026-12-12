@@ -2,8 +2,8 @@
 (function () {
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
-  // Why: typing settles before a request, requests start at most once per 1.1 s and nothing retries between them, under the edge's 10 per 10 s per-client rule.
   var LIST_MIN_PX = 132, LIST_GAP_PX = 8;
+  // Why: typing settles before a request, requests start at most once per 1.1 s and nothing retries between them, under the edge's 10 per 10 s per-client rule.
   var SETTLE_MS = 500, SPACING_MS = 1100, WARD_KEY = "minos.search.ward.v1", WARD_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
   var result = document.getElementById("group-result"), head = document.getElementById("result-head");
