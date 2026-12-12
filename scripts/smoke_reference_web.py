@@ -177,6 +177,8 @@ def docker(*arguments: str) -> str:
 
 
 def browser_checks(arguments: Arguments, bundle: Path, port: int, output: Path) -> None:
+    from minos.domain.jgp_ruleset import today_in_poland
+    from minos.store.komunikat import page_rank_sample
     from minos.store.reference import open_reference_bundle, read_artifact_manifest
 
     # Chromium adds its own socket-directory suffix; deep artifact paths exceed
@@ -265,16 +267,7 @@ def browser_checks(arguments: Arguments, bundle: Path, port: int, output: Path) 
         if not dataset.komunikaty:
             return
         with open_reference_bundle(bundle) as (connection, _):
-            sample = cast(
-                tuple[str, int] | None,
-                connection.execute(
-                    """SELECT rank.code, rank.rank FROM procedure_rank AS rank
-                JOIN algorithm_release AS release ON release.id=rank.release_id
-                JOIN concept ON concept.source_release_id=release.icd9_release_id
-                AND concept.lookup_code=rank.code WHERE rank.grouper_type='SZP'
-                ORDER BY rank.code LIMIT 1"""
-                ).fetchone(),
-            )
+            sample = page_rank_sample(connection, dataset, today_in_poland())
         if sample is None:
             raise RuntimeError("rank browser fixture has no canonical SZP rank")
         _ = subprocess.run(

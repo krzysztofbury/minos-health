@@ -457,6 +457,9 @@
       "release_id": "jgp-algorithm-1-1-2026-a233b231e2d2",
       "algorithm_version": "1.1.2026",
       "icd9_release_id": "icd9-czs-5-90-gen-93-e3c744634e68",
+      "additional_icd9_release_ids": [
+        "icd9-czs-5-91-gen-94-053dbb837f3d"
+      ],
       "pairing": "reference-only",
       "publisher": "Narodowy Fundusz Zdrowia",
       "license": "No stated publisher license; owner-authorized noncommercial public-data validation, not a legal clearance determination",

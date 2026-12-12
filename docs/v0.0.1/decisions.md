@@ -1116,6 +1116,39 @@ A real-browser walkthrough of the finished flows asked for these changes.
   laboratory code from splitting I10 and I11. When every hit is a related-word
   hit, one still leads: there is nothing better to show.
 
+### The 2026 Rank List Also Covers ICD-9 5.91 (#408, 2026-12-12)
+
+Algorithm notice 1.1.2026 and its rank list (NFZ komunikat 54) were reviewed
+against CZS 5.90 (generation 93), the only ICD-9 PL release then (#106). CZS
+generation 94 (5.91, published 2026-11-13) applies from 2026-01-01, and code
+pages show the release in force today, so from the 2026-11-14 activation every
+procedure page said no rank list was selected.
+
+- **The rank list is reviewed against 5.91 as well.** The algorithm
+  description defines ICD-9 CM PL as the Polish version "uznanej przez płatnika
+  za obowiązującą w związku z rozliczaniem świadczeń", and version 1.1.2026
+  governs from the January 2026 reporting period. For 2026 that version is
+  5.91. Neither the description nor the rank workbook names a dictionary
+  version. Against 5.90, 5.91 adds 23.2715 and 23.2718, removes no code and
+  changes three titles only by dropping extra spaces and the stray control
+  characters U+0084 and U+0094 (50.949, 56.901 and 75.3618; the last two are
+  ranked). All 4889 SZP rank codes are 5.91 codes; the two new codes
+  are not in the list and show "Brak w wykazie rang SZP", never rank 0. This
+  extends the pairing kept by the Release-Pinned Concept JSON decision above;
+  ranks still make no service-date claim.
+- **The notice stays paired with 5.90 for grouping.** A komunikat keeps one
+  `icd9_release_id`, which the grouper requires attachment 9 to share, and
+  46/2026 still binds 5.90. Further reviewed CZS releases go in
+  `additional_icd9_release_ids`; code pages and the rank API select a rank list
+  by either, and an ICD-9 release can be named by one komunikat only. Moving
+  the notice to 5.91 would stop grouping; a second komunikat entry would break
+  the grouper's single-notice rule and copy the rank tables.
+- **A later generation needs its own review.** Automatic activation adds no
+  binding, so its pages show no rank until a reviewed manifest names it. A test
+  fails when the reviewed manifest's ICD-9 release in force today has no rank
+  list, and `deploy_validation plan` samples the rank from the release in force
+  that day and refuses a bundle without one (#367).
+
 ### Ingestion Model
 
 Watchers-first. A dedicated watcher container on Mikr.us uses APScheduler and a

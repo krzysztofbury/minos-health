@@ -11,6 +11,7 @@ import sys
 import tomllib
 from collections.abc import Callable
 from copy import deepcopy
+from datetime import timedelta
 from pathlib import Path
 from typing import cast
 
@@ -1322,3 +1323,59 @@ def test_long_events_print_a_summary_and_keep_every_event_in_the_log(
     ]
     assert [event["event"] for event in logged] == ["pruned", "inspected", "failed"]
     assert logged[0]["removed"] == removed
+
+
+def test_plan_samples_the_rank_on_todays_icd9_page_and_verify_needs_it_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from minos.http.app import create_app
+    from minos.ingest.reference_artifact import build_reference_artifact
+    from tests.integration.test_komunikat_reference import (
+        BOUNDARY_DAY,
+        later_release_manifest,
+    )
+
+    bundles: dict[bool, Path] = {}
+    for ranked in (False, True):
+        root = tmp_path / ("ranked" if ranked else "unranked")
+        bundles[ranked] = root / "bundle"
+        _ = build_reference_artifact(
+            later_release_manifest(root, ranked=ranked), root, bundles[ranked]
+        )
+    eve = BOUNDARY_DAY - timedelta(days=1)
+    for bundle in bundles.values():
+        assert deploy_validation.verify_bundle(bundle, eve)[2] == ("00.00001", 0)
+    assert deploy_validation.verify_bundle(bundles[True], BOUNDARY_DAY)[2] == (
+        "00.00001",
+        0,
+    )
+    with pytest.raises(DeployError, match="in force on 2026-01-01 has no SZP rank"):
+        _ = deploy_validation.verify_bundle(bundles[False], BOUNDARY_DAY)
+
+    def stubbed(_base: str) -> str:
+        return "stubbed"
+
+    for name in ("verify_home", "verify_mcp", "verify_code_read"):
+        monkeypatch.setattr(deploy_validation, name, stubbed)
+    for ranked, bundle in bundles.items():
+        plan = Plan.model_construct(
+            dataset_id=deploy_validation.verify_bundle(bundle, eve)[1],
+            rank_sample=("00.00001", 0),
+            jgp_sample=None,
+            conditions_sample=None,
+        )
+        with TestClient(create_app(bundle)) as client:
+
+            def get(url: str) -> tuple[int, bytes]:
+                response = client.get(url.removeprefix("https://example.test"))
+                return response.status_code, response.content
+
+            monkeypatch.setattr(deploy_validation, "get", get)
+            if ranked:
+                checks = deploy_validation.verify(plan, None, "https://example.test")
+                assert checks["rank_page"] == "00.00001 shows Ranga 0"
+            else:
+                with pytest.raises(DeployError, match="rank page for 00.00001"):
+                    _ = deploy_validation.verify(plan, None, "https://example.test")
