@@ -141,6 +141,26 @@ def test_only_procedures_near_the_best_score_lead() -> None:
     assert lead_groups(today, close) == frozenset({"A01", "C01"})
 
 
+def test_a_day_without_procedure_lists_marks_no_group_secondary() -> None:
+    base = day(("A01", "B01"), frozenset())
+    today = Day(
+        base.date_text,
+        base.act,
+        base.catalog,
+        base.in_force,
+        base.hospital,
+        base.settled,
+        base.conditions,
+        None,
+    )
+    listed = lead_groups(today, (candidate("10.1", 1.0, 2),))
+    found = ordered_groups(
+        today, [], evidence({"A01": 2.0, "B01": 1.0}), False, listed=listed
+    )
+    assert codes(found) == ["A01", "B01"]
+    assert [item["secondary"] for item in found] == [False, False]
+
+
 def test_a_whole_name_match_precedes_a_leading_procedure_group() -> None:
     today = day(("A01", "B01"), frozenset())
     strict: list[dict[str, object]] = [{"code": "B01", "match_type": "prefix_tokens"}]

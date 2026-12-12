@@ -290,7 +290,8 @@ procedure scoring near the best candidate reaches it: a procedure on a list
 counts from 0.6 of the best candidate's score, and a code on no list lends its
 descendants' groups only from 0.9, since a broad code such as "53" inherits a
 dozen groups. Groups that only partly matching group names reach are
-secondary; a group whose name matches every word never is. Secondary groups
+secondary; a group whose name matches every word never is, and on a day
+without procedure lists no group is. Secondary groups
 follow every other group, and the adult and settlement order holds within each
 part. "przepuklina pachwinowa" leads with F72, F73, PZF10, PZN03 and PZF09; T06,
 T05, D03 and F02, which the category 53 and lymph node names reach, follow. On

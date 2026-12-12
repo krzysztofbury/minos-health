@@ -699,15 +699,18 @@ def asks_for_children(tokens: Sequence[str]) -> bool:
     return any(token.startswith(_CHILD_WORDS) for token in tokens)
 
 
-def lead_groups(today: Day, procedures: Sequence[Candidate]) -> frozenset[str]:
-    """Hospital groups of the procedures that score near the best one.
+def lead_groups(today: Day, procedures: Sequence[Candidate]) -> frozenset[str] | None:
+    """Hospital groups of the procedures that score near the best one, or
+    None on a day without procedure lists, which marks no group secondary.
 
     A code on no list lends its descendants' groups only when it scores
     nearly as well as the best, since a broad code inherits many groups.
     """
-    if today.lists is None or not procedures:
-        return frozenset()
     lists = today.lists
+    if lists is None:
+        return None
+    if not procedures:
+        return frozenset()
     best = max(item.score for item in procedures)
     found: set[str] = set()
     for item in procedures:

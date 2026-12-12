@@ -156,7 +156,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   keep their dictionary together ("kolonoskopia" leads with 45.23, not Z94.8).
 - The JGP card leads with the groups the best procedures reach (#403): a
   group only weakly matching procedures or partly matching group names reach
-  is marked `secondary` in the JGP answer, follows every other group and
+  is marked `secondary` in the JGP answer (none on a day without procedure
+  lists), follows every other group and
   folds under "Słabiej dopasowane" on the home page; with a ward the card also
   takes the ward's groups from the procedure rows. Price-list top 5 rose from
   183 to 184 of 213, the first group from 129 to 134; development top 5 fell
