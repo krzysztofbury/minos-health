@@ -91,6 +91,7 @@ try {
     await send("Input.insertText", { text });
     await key("Enter", 13);
     await wait('document.querySelector("#results-jgp") && ["ready", "failed", "uncovered"].includes(document.querySelector("#results-jgp").closest(".result-group").dataset.searchState)');
+    await wait('[...document.querySelectorAll(".result-group")].every(node => node.dataset.searchState !== "pending")');
     assert.equal(await evaluate('document.querySelector("#results-jgp").closest(".result-group").dataset.searchState'), "ready");
     await evaluate("document.fonts.ready.then(() => true)");
   };
@@ -253,7 +254,6 @@ try {
   const groupCode = answered.results.map(group => group.code).find(code => /^[A-Z]{2}/.test(code));
   assert.ok(groupCode, "the name must reach a group whose code no dictionary uses (two leading letters)");
   await search(groupCode);
-  await wait('[...document.querySelectorAll(".result-group")].every(node => node.dataset.searchState !== "pending")');
   const settled = await evaluate('[...document.querySelectorAll(".result-group")].map(node => [node.getAttribute("aria-labelledby"), node.dataset.resultCount === "0" && !node.querySelector(".procedure-block:not([hidden])")])');
   assert.equal(settled[0][0], "group-jgp", "a typed group code answered only by JGP moves the empty dictionaries below it");
   assert.ok(settled.every(([, empty], index) => !empty || settled.slice(index).every(([, rest]) => rest)), "empty sections settle after the answers");
