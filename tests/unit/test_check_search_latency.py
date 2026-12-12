@@ -1,4 +1,8 @@
-from scripts.check_search_latency import TARGETS_MS, Latency, failures
+import argparse
+
+import pytest
+
+from scripts.check_search_latency import TARGETS_MS, Latency, failures, target
 
 
 def latency(
@@ -35,3 +39,25 @@ def test_memory_past_the_ceiling_is_a_failure() -> None:
     assert failures([latency("icd9-pl", 1.0, 2.0)], 400.1, TARGETS_MS, 400.0) == [
         "memory"
     ]
+
+
+def test_a_target_replaces_one_known_system() -> None:
+    assert target("icd11-pl=250") == ("icd11-pl", 250.0)
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        "icd11-pl=nan",
+        "icd11-pl=inf",
+        "icd11-pl=0",
+        "icd11-pl=-5",
+        "icd11-pl=",
+        "icd12=100",
+    ],
+)
+def test_a_target_that_could_never_fail_or_names_no_system_is_refused(
+    item: str,
+) -> None:
+    with pytest.raises(argparse.ArgumentTypeError):
+        _ = target(item)

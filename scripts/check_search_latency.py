@@ -12,6 +12,7 @@ never queries. Run it on a quiet machine: other load shows up as latency.
 import argparse
 import gc
 import json
+import math
 import sqlite3
 import sys
 import threading
@@ -146,6 +147,20 @@ def failures(
     return missed + (["memory"] if memory_mib > ceiling_mib else [])
 
 
+def target(item: str) -> tuple[str, float]:
+    """One SYSTEM=MS replacement: a known system and a positive, finite time."""
+    system, _, value = item.partition("=")
+    if system not in TARGETS_MS:
+        raise argparse.ArgumentTypeError(f"unknown system: {system}")
+    try:
+        milliseconds = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a time in ms: {value}") from None
+    if not math.isfinite(milliseconds) or milliseconds <= 0:
+        raise argparse.ArgumentTypeError(f"not a positive time in ms: {value}")
+    return system, milliseconds
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     _ = parser.add_argument("bundle", type=Path)
@@ -153,6 +168,7 @@ def main() -> None:
         "--target",
         action="append",
         default=[],
+        type=target,
         metavar="SYSTEM=MS",
         help="replace one system's 95th percentile target",
     )
@@ -160,11 +176,7 @@ def main() -> None:
     _ = parser.add_argument("--rounds", type=int, default=ROUNDS)
     args = parser.parse_args()
     targets = dict(TARGETS_MS)
-    for item in cast(list[str], args.target):
-        system, _, value = item.partition("=")
-        if system not in targets:
-            parser.error(f"unknown system in --target: {system}")
-        targets[system] = float(value)
+    targets.update(cast(list[tuple[str, float]], args.target))
     pool = ReferencePool(cast(Path, args.bundle))
     try:
         latencies = [

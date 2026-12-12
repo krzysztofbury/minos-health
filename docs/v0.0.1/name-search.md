@@ -401,7 +401,8 @@ The check runs the broad queries above through the API's lookup with a
 four-lease pool and prints query-free JSON: per dictionary the expected and
 completed requests, failures, p50, p95 and max, the targets, and anonymous
 memory after the run. Each dictionary has its own p95 target: 150 ms, and
-300 ms for ICD-11; `--target icd11-pl=250` replaces one. It exits 1 when a
+300 ms for ICD-11; `--target icd11-pl=250` replaces one, and a target that is
+not a positive, finite time is refused. It exits 1 when a
 dictionary's p95 is over its target, its max over twice the target, a request
 fails or never completes, or memory is over the ceiling. It needs a licensed
 bundle, so it runs by hand before a release that touches search, not in PR CI.
