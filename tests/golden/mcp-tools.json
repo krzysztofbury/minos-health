@@ -272,7 +272,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "List the values a group_case stay needs: ward specialty codes (part VIII of a department code; hospital wards 4000-4951, or every section with wards=\"all\") and discharge modes, each with its legal act, plus hospitalization types and product reporting values. Call it before building the case for group_case.",
+    "description": "List the values a group_case stay needs: ward specialty codes (part VIII of a department code; hospital wards 4000-4951, or every section with wards=\"all\"), everyday_wards (the ward names staff use, each with its specialty code) and discharge modes, each with its legal act, plus hospitalization types and product reporting values. Call it before building the case for group_case.",
     "inputSchema": {
       "properties": {
         "wards": {
@@ -289,9 +289,35 @@
     },
     "name": "get_case_dictionaries",
     "outputSchema": {
+      "$defs": {
+        "EverydayWard": {
+          "additionalProperties": true,
+          "properties": {
+            "name": {
+              "description": "The ward name hospital staff use.",
+              "type": "string"
+            },
+            "specialty": {
+              "description": "Its specialty code for stays[].department.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "specialty"
+          ],
+          "type": "object"
+        }
+      },
       "additionalProperties": true,
       "properties": {
         "discharge_modes": {},
+        "everyday_wards": {
+          "items": {
+            "$ref": "#/$defs/EverydayWard"
+          },
+          "type": "array"
+        },
         "hospitalization_types": {
           "items": {
             "type": "string"
@@ -312,6 +338,7 @@
       "required": [
         "notice",
         "specialties",
+        "everyday_wards",
         "discharge_modes",
         "hospitalization_types",
         "product_reporting"
@@ -1167,7 +1194,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Search ICD-10 PL diagnoses, ICD-9 PL procedures, JGP groups and, when asked, pre-released ICD-11 PL by code or Polish words (diacritics optional). Each hit has its code, title, path and JGP group count; JGP groups are always searched in today's catalog. Open a hit with get_code or get_jgp_group; walk a hierarchy with browse_codes.",
+    "description": "Search ICD-10 PL diagnoses, ICD-9 PL procedures, JGP groups and, when asked, pre-released ICD-11 PL by code or Polish words (diacritics optional). Each hit has its code, title, path and JGP group count; JGP groups are always searched in today's catalog, with the ICD-9 procedures the words reach, and a procedure no group lists (billable=false) names its billable_children. Open a hit with get_code or get_jgp_group; walk a hierarchy with browse_codes.",
     "inputSchema": {
       "$defs": {
         "SearchSystem": {
@@ -1230,8 +1257,100 @@
     "name": "search_codes",
     "outputSchema": {
       "$defs": {
+        "BillableChild": {
+          "additionalProperties": true,
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "group_count": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Groups listing it; set when the parent code was typed."
+            },
+            "groups": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Their codes; set when the parent code was typed."
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "title"
+          ],
+          "type": "object"
+        },
         "Json": {
           "additionalProperties": true,
+          "type": "object"
+        },
+        "Procedure": {
+          "additionalProperties": true,
+          "properties": {
+            "billable": {
+              "description": "A group in force lists this code itself.",
+              "type": "boolean"
+            },
+            "billable_child_count": {
+              "type": "integer"
+            },
+            "billable_children": {
+              "description": "Codes below a non-billable code that a group lists, up to 10.",
+              "items": {
+                "$ref": "#/$defs/BillableChild"
+              },
+              "type": "array"
+            },
+            "code": {
+              "type": "string"
+            },
+            "group_count": {
+              "type": "integer"
+            },
+            "groups": {
+              "description": "Codes of the groups that list it.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "match_type": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "title",
+            "match_type",
+            "billable",
+            "group_count",
+            "groups",
+            "billable_child_count",
+            "billable_children"
+          ],
           "type": "object"
         },
         "SystemHits": {
@@ -1251,7 +1370,7 @@
             "procedures": {
               "default": [],
               "items": {
-                "$ref": "#/$defs/Json"
+                "$ref": "#/$defs/Procedure"
               },
               "type": "array"
             },
