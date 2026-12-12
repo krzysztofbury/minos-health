@@ -306,11 +306,19 @@ order; the page ranks nothing itself.
   list that day; when codes below it are listed, it lists them, each a link to
   its dated code page, so the billable code is one step away. More than ten
   link to the code page for the rest.
-- `spelling` becomes a "Pokazuję wyniki dla:" line in every dictionary's
-  section, with a note when a proposed word-formation or glossary entry was
-  used. `groups_withheld` and `name_ranking: "limit_reached"` each add a
-  line to the JGP section. Server text is set with `textContent` and never
-  parsed as markup.
+- The sections' `spelling` answers become one notice above the sections.
+  A spelling correction that replaced a typed word (`source` `spelling`,
+  `typed_kept` false) leads: "Pokazuję wyniki dla: przepuklina pachwinowa",
+  the typed query with that word replaced. When sections corrected a word
+  differently, the form closest to the typed word by edit distance is shown
+  (the JGP answer for "przepuklna" uses "przepukliny", "przepuklina" and
+  "przepuklin"). Word-formation and glossary expansions, and a typed word kept
+  beside its expansion, follow on a quieter line, "Szukam też: ultrasonografia.",
+  with a plain caveat when an entry is not reviewed. The page never shows
+  `spelling.query` itself, whose slashes and parentheses read as notation.
+  This is presentation only: the answers are unchanged. `groups_withheld`
+  and `name_ranking: "limit_reached"` each add a line to the JGP section.
+  Server text is set with `textContent` and never parsed as markup.
 - The disclosure's content grows to its height in 200 ms with the site's
   ease-out curve when opened with a pointer; a keyboard toggle (the summary
   has `:focus-visible`) and `prefers-reduced-motion: reduce` open it at once.
@@ -331,8 +339,9 @@ list are greyed and they link the listed children the API names, a row with
 more than four groups folds the rest, the fold opens in place from the
 keyboard without motion and from a pointer in at most 250 ms easing out,
 reduced motion opens it at once, the focus ring of a group inside the fold is
-drawn whole, every procedure link is at least 44 px tall at 360 px, markup
-injected into `spelling` renders as text, search stays in POST bodies, and
+drawn whole, every procedure link is at least 44 px tall at 360 px, spelling
+is said once above the sections (the closest correction leading, expansions
+after it), markup injected into `spelling` renders as text, search stays in POST bodies, and
 nothing overflows. It needs a name that reaches a listed
 procedure (default "kolonoskopia"):
 

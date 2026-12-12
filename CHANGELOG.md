@@ -52,8 +52,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - Home search shows names as points (#403): JGP group rows carry their catalog
   base points, and the procedures a name reaches follow with their groups and
   points, adult groups first; the rest of a procedure's groups unfold in place.
-  Every dictionary section shows the "Pokazuję wyniki dla:" spelling line, and
-  the JGP section says when groups were withheld for a non-hospital name or
+  One notice above the sections says which typed word was corrected
+  ("Pokazuję wyniki dla:") and, on a quieter line, which words were added
+  ("Szukam też:"), and the JGP section says when groups were withheld for a non-hospital name or
   name ranking ran out of time. `tests/browser/name-points-browser.mjs` checks
   it on a licensed local bundle.
 - Codes on no JGP list point to their billable codes (#403): the JGP answer's

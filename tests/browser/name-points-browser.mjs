@@ -46,8 +46,16 @@ try {
       const { requestId, request } = message.params;
       const body = await send("Fetch.getResponseBody", { requestId });
       const answer = JSON.parse(body.base64Encoded ? Buffer.from(body.body, "base64").toString("utf8") : body.body);
-      if (poison && JSON.parse(request.postData || "{}").system === "jgp") {
-        answer.spelling = { query: '<img src="/x" id="injected">', corrections: [{ typed: "x", used: "<b>y</b>", source: "spelling", review_status: null, typed_kept: false }] };
+      const system = JSON.parse(request.postData || "{}").system;
+      if (poison && system === "icd10-pl") {
+        answer.spelling = { query: "ignored", corrections: [{ typed: "kolonoskopia", used: "kolonoskopiami", source: "spelling", review_status: null, typed_kept: false }] };
+      }
+      if (poison && system === "jgp") {
+        answer.spelling = { query: '<img src="/x" id="injected">', corrections: [
+          { typed: "kolonoskopia", used: "kolonoskopią", source: "spelling", review_status: null, typed_kept: false },
+          { typed: "kolonoskopia", used: "endoskopia jelita", source: "glossary", review_status: "proposed", typed_kept: true },
+          { typed: "kolonoskopia", used: '<img src="/x" id="injected">', source: "word_formation", review_status: "proposed", typed_kept: true },
+        ] };
         answer.results[0].hospitalization_hundredths = 180550;
         answer.results[1].hospitalization_hundredths = 180505;
       }
@@ -70,13 +78,13 @@ try {
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name, windowsVirtualKeyCode: code, text: name === "Enter" ? "\r" : "" });
     await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code });
   };
-  const search = async () => {
+  const search = async (text = query) => {
     await send("Page.navigate", { url: "about:blank" });
     await wait('location.href === "about:blank"');
     await send("Page.navigate", { url: new URL("/", url).href });
     await wait('document.querySelector("#query") && !document.querySelector("#query").disabled');
     await evaluate('document.querySelector("#query").focus()');
-    await send("Input.insertText", { text: query });
+    await send("Input.insertText", { text });
     await key("Enter", 13);
     await wait('document.querySelector("#results-jgp") && ["ready", "failed", "uncovered"].includes(document.querySelector("#results-jgp").closest(".result-group").dataset.searchState)');
     assert.equal(await evaluate('document.querySelector("#results-jgp").closest(".result-group").dataset.searchState'), "ready");
@@ -99,7 +107,8 @@ try {
       return {
         groups: [...section.querySelectorAll(":scope > .result-list > li > .result")].map(row => ({ code: text(row.querySelector(".code-chip")), points: row.querySelector(".points") ? row.querySelector(".points").textContent : null })),
         procedures: [...section.querySelectorAll(".procedure")].map(row => ({ code: text(row.querySelector(".result .code-chip")), unlisted: row.classList.contains("is-unlisted"), chip: getComputedStyle(row.querySelector(".result .code-chip")).color, children: [...row.querySelectorAll(".procedure-child")].map(link => link.getAttribute("href")), groups: [...row.querySelectorAll(".procedure-group")].map(group => ({ code: text(group.querySelector(".code-chip")), points: group.querySelector(".points").textContent, child: Boolean(group.querySelector(".badge")) })) })),
-        notices: [...document.querySelectorAll(".search-notice")].map(text),
+        notices: [...document.querySelectorAll("#search-notices .search-notice")].map(text),
+        sectionSpelling: [...document.querySelectorAll(".result-group .search-notice")].some(node => node.textContent.includes("Pokazuję")),
       };
     })()`);
     assert.deepEqual(shown.groups.map(group => group.code), expected.results.map(group => group.code), `${name}: group order`);
@@ -118,7 +127,11 @@ try {
     });
     const unlisted = shown.procedures.filter(row => row.unlisted), listedRows = shown.procedures.filter(row => !row.unlisted);
     if (unlisted.length && listedRows.length) assert.notEqual(unlisted[0].chip, listedRows[0].chip, `${name}: an unlisted code looks greyed`);
-    if (expected.spelling) assert.ok(shown.notices.some(text => text.includes(expected.spelling.query)), `${name}: spelling notice`);
+    const fixes = (expected.spelling?.corrections ?? []).filter(item => item.source === "spelling" && !item.typed_kept && item.typed !== item.used && query.toLowerCase().split(/\s+/).includes(item.typed));
+    assert.equal(shown.sectionSpelling, false, `${name}: spelling is said once, above the sections`);
+    if (fixes.length) assert.match(shown.notices[0] ?? "", /^Pokazuję wyniki dla: /, `${name}: a changed word leads the notices`);
+    fixes.forEach(item => assert.ok(!shown.notices[0].toLowerCase().split(/\s+/).includes(item.typed), `${name}: the corrected line drops the typed word`));
+    assert.ok(shown.notices.every(text => !text.includes(" / ") && !/słownik|przegląd/i.test(text)), `${name}: notices read as plain Polish`);
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `${name}: no horizontal overflow`);
     const targets = await evaluate('[...document.querySelectorAll("#results-jgp :is(.procedure-group, .procedure-child, .procedure-all, .procedure-more > summary)")].filter(node => node.checkVisibility()).map(node => [node.className || node.localName, Math.round(node.getBoundingClientRect().height)])');
     assert.ok(targets.some(([kind]) => kind === "procedure-child") || !procedures.some(procedure => procedure.billable_children.length), `${name}: listed children are shown`);
@@ -184,10 +197,13 @@ try {
 
   poison = true;
   await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/search", requestStage: "Response" }] });
-  await search();
+  await search("kolonoskopia");
   await send("Fetch.disable");
   assert.equal(await evaluate('Boolean(document.querySelector("#injected, .search-notice img, .search-notice b"))'), false, "spelling markup must not render");
-  assert.ok(await evaluate('[...document.querySelectorAll("#results-jgp .search-notice")].some(node => node.textContent.includes("<img"))'), "spelling text is shown as text");
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#search-notices .search-notice")].map(node => node.textContent)'), [
+    "Pokazuję wyniki dla: kolonoskopią",
+    'Szukam też: endoskopia jelita, <img src="/x" id="injected">. Rozwinięcia nie są jeszcze sprawdzone przez lekarza.',
+  ], "the closest correction leads once and the added words follow as text");
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#results-jgp > .result-list > li > .result .points")].slice(0, 2).map(node => node.textContent)'), ["1\xa0805,50\xa0pkt", "1\xa0805,05\xa0pkt"], "fractional points keep two digits");
 
   assert.deepEqual(errors, []);

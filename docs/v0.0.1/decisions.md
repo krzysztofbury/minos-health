@@ -871,6 +871,13 @@ The home page (2026-12-12):
   under reduced motion.
 - **Server text is text.** `spelling` and the other notices are set with
   `textContent`.
+- **Spelling is said once, in words.** The page gathers every section's
+  `spelling` into one notice above the sections: a typed word a spelling
+  correction replaced leads ("Pokazuję wyniki dla:", the closest form by edit
+  distance when sections differ), and expansions follow on a quieter
+  "Szukam też:" line with a plain caveat. `spelling.query` stays in the API
+  for agents and is not shown, since its slashes and parentheses are
+  notation, not Polish.
 - **A code on no list points to the listed codes below it.** The answer names
   them (`billable_children`, at most ten, with `billable_child_count`): codes
   under it in the code hierarchy that a group in force lists on the service

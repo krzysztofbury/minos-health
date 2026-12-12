@@ -389,6 +389,8 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .search-notice { color: var(--ink-soft); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
 .search-notice + .search-notice { margin-top: 0.4rem; }
 .search-notice strong { color: var(--ink); }
+.search-notices { margin-bottom: 0.75rem; }
+.search-notice.is-quiet { color: var(--muted); }
 .points { color: var(--ink); font-size: var(--text-sm); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .points.is-missing { color: var(--muted); font-weight: 400; }
 .procedure-block { border-top: 1px solid var(--line); }

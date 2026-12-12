@@ -30,6 +30,9 @@
   var results = document.getElementById("results");
   var statusLine = document.getElementById("results-status");
   var groups = document.getElementById("result-groups");
+  var noticeBox = document.getElementById("search-notices");
+  var spellings = new Map();
+  var searchedQuery = "";
   var start = document.getElementById("start");
   var boxes = Array.prototype.slice.call(form.querySelectorAll('input[name="system"]'));
   var preferenceInfo = document.getElementById("filter-preferences");
@@ -292,16 +295,58 @@
     return badge;
   }
 
-  // Why: query-derived server text is set as text, never parsed as markup.
-  function spellingNotice(spelling) {
-    if (!spelling || typeof spelling.query !== "string" || !spelling.query) return null;
-    var notice = element("p", "search-notice");
-    notice.append("Pokazuję wyniki dla: ", element("strong", "", spelling.query));
-    var corrections = Array.isArray(spelling.corrections) ? spelling.corrections : [];
-    if (corrections.some(function (item) { return item && item.source !== "spelling"; })) {
-      notice.append(" (z rozwinięciem skrótu lub terminu ze słownika roboczego, bez przeglądu klinicznego)");
+  function wordDistance(left, right) {
+    var previous = [];
+    for (var column = 0; column <= right.length; column += 1) previous.push(column);
+    for (var row = 1; row <= left.length; row += 1) {
+      var current = [row];
+      for (var at = 1; at <= right.length; at += 1) {
+        current.push(Math.min(previous[at] + 1, current[at - 1] + 1, previous[at - 1] + (left[row - 1] === right[at - 1] ? 0 : 1)));
+      }
+      previous = current;
     }
-    return notice;
+    return previous[right.length];
+  }
+
+  function wordPattern(word) {
+    return new RegExp("(^|[^\\p{L}\\p{N}])" + word.replace(/[.*+?^(){}|[\]\\$]/g, "\\$&") + "(?=$|[^\\p{L}\\p{N}])", "giu");
+  }
+
+  // Why: only a changed typed word leads the page; added words read quieter, and server text is never markup.
+  function showSpelling() {
+    var fixes = new Map();
+    var added = [];
+    var unreviewed = false;
+    ORDER.forEach(function (system) {
+      var spelling = spellings.get(system);
+      var corrections = spelling && Array.isArray(spelling.corrections) ? spelling.corrections : [];
+      corrections.forEach(function (item) {
+        if (!item || typeof item.typed !== "string" || typeof item.used !== "string" || !item.typed || !item.used || item.typed === item.used) return;
+        if (item.source === "spelling" && !item.typed_kept) {
+          var best = fixes.get(item.typed);
+          if (best === undefined || wordDistance(item.typed, item.used) < wordDistance(item.typed, best)) fixes.set(item.typed, item.used);
+          return;
+        }
+        if (added.indexOf(item.used) < 0) added.push(item.used);
+        if (item.review_status !== "reviewed") unreviewed = true;
+      });
+    });
+    var corrected = searchedQuery;
+    fixes.forEach(function (used, typed) {
+      var next = corrected.replace(wordPattern(typed), function (match, before) { return before + used; });
+      if (next === corrected && added.indexOf(used) < 0) added.push(used);
+      corrected = next;
+    });
+    noticeBox.replaceChildren();
+    if (corrected !== searchedQuery) {
+      var fix = element("p", "search-notice");
+      fix.append("Pokazuję wyniki dla: ", element("strong", "", corrected));
+      noticeBox.append(fix);
+    }
+    if (added.length) {
+      noticeBox.append(element("p", "search-notice is-quiet", "Szukam też: " + added.join(", ") + "." + (unreviewed ? " Rozwinięcia nie są jeszcze sprawdzone przez lekarza." : "")));
+    }
+    noticeBox.hidden = noticeBox.childElementCount === 0;
   }
 
   function groupLine(group) {
@@ -471,8 +516,6 @@
 
   function fillNotes(group, system, answer) {
     group.notes.replaceChildren();
-    var spelling = spellingNotice(answer.spelling);
-    if (spelling) group.notes.append(spelling);
     if (system === "jgp" && answer.groups_withheld === "likely_non_hospital") {
       group.notes.append(element("p", "search-notice", "Ta nazwa wygląda na konsultację, badanie obrazowe lub laboratoryjne, które zwykle nie otwierają grupy szpitalnej, więc nie podpowiadamy grup z procedur."));
     }
@@ -485,6 +528,10 @@
   function fillGroup(group, system, query, answer, limit) {
     var shown = answer.results.length;
     group.foot.replaceChildren();
+    if (group.section.isConnected) {
+      spellings.set(system, answer.spelling);
+      showSpelling();
+    }
     fillNotes(group, system, answer);
     if (system === "jgp") renderProcedures(answer, group.extra);
     if (system === "jgp") {
@@ -626,6 +673,9 @@
     if (searchController) searchController.abort();
     results.hidden = false;
     statusLine.classList.remove("is-error");
+    spellings = new Map();
+    searchedQuery = query;
+    showSpelling();
     if (problem || !systems.length) {
       groups.replaceChildren();
       statusLine.textContent = problem || "Zaznacz co najmniej jeden słownik.";
