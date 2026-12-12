@@ -722,6 +722,7 @@
     if (!searchedCode) return;
     var lastFilled = -1;
     sections.forEach(function (section, index) { if (!emptySection(section)) lastFilled = index; });
+    if (lastFilled < 0) return;
     var anchor = sections[lastFilled + 1] || null;
     sections.slice(0, lastFilled).filter(emptySection).forEach(function (section) { groups.insertBefore(section, anchor); });
   }

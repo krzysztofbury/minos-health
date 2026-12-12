@@ -307,8 +307,8 @@ chosen when the search starts. For a typed code, once the last section has
 answered, the page moves the sections with no results (no hits and no
 procedure rows, whether answered or not covered on the day) below the others
 in one stable step, moving only the sections whose place changes, each part keeping its
-order, so the result never depends on which answer arrived first; for a name
-nothing moves. With JGP first, the first points for a name
+order, so the result never depends on which answer arrived first; when every
+section is empty, and for a name, nothing moves. With JGP first, the first points for a name
 ("kolonoskopia") sit about half a screen down at 1280 px and within the first
 screen at 360 px (0.87 screens), where they were two to five screens down
 below the ICD-10 and ICD-9 sections. For a digit-led code ("45.23") the
@@ -392,7 +392,8 @@ closest spelling correction is said once in the status line and each card
 names only the related words its own answer used, a typed procedure code leads with JGP, a typed group code (two leading
 letters, so no dictionary has it) ends with JGP first and the empty
 dictionaries after it for all six arrival orders forced through response
-interception, also when a section is not covered on the day, the first
+interception, also when a section is not covered on the day, every section
+left empty keeps the planned order ("zz99" stays ICD-10, ICD-9, JGP), the first
 points never move after they paint at 360 px with one section answering 500
 ms late (with and without a correction in that late answer), markup injected into `spelling` renders as text, search stays in POST bodies, and
 nothing overflows. It needs a name that reaches a listed

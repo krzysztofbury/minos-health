@@ -279,6 +279,8 @@ try {
   assert.deepEqual(finals.map(sections => sections.map(([system]) => system).join(" ")), orders.map(() => "jgp icd10-pl icd9-pl"), "every arrival order settles to the same order, answers before empty sections");
   const uncovered = await settledOrder(async (system, answer) => { if (system === "icd10-pl") Object.assign(answer, { status: "not_covered", results: [] }); return null; });
   assert.deepEqual(uncovered.map(([system, state]) => [system, state]), [["jgp", "ready"], ["icd10-pl", "uncovered"], ["icd9-pl", "ready"]], "a section not covered on the day, with no results, counts as empty");
+  const nothing = await settledOrder(async (system, answer) => { answer.results = []; if (answer.procedures) answer.procedures.results = []; return null; });
+  assert.deepEqual(nothing.map(([system, , count]) => [system, count]), [["icd10-pl", "0"], ["icd9-pl", "0"], ["jgp", "0"]], "with every section empty the planned order stays");
   await search(groupCode);
   const settled = await evaluate('[...document.querySelectorAll(".result-group")].map(node => [node.getAttribute("aria-labelledby"), node.dataset.resultCount === "0" && !node.querySelector(".procedure-block:not([hidden])")])');
   assert.equal(settled[0][0], "group-jgp", "a typed group code answered only by JGP moves the empty dictionaries below it");

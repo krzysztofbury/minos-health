@@ -913,7 +913,7 @@ The home page (2026-12-12):
   the last section has answered, sections with no hits and no procedure rows
   (answered or not covered on the day) move below the others in one stable
   partition, each part in its planned order; only the sections whose place
-  changes are moved. Moving each empty section as it answered made the order depend on
+  changes are moved, and when every section is empty nothing moves. Moving each empty section as it answered made the order depend on
   arrival and broke the filter browser check; the single step is
   deterministic and shifts the page at most once. For a name nothing moves.
 
