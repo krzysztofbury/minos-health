@@ -399,6 +399,8 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .procedure-groups, .procedure-note, .procedure-more { margin: 0 1.1rem 0 8.6rem; }
 .procedure-groups { padding: 0; list-style: none; }
 .procedure-more > .procedure-groups { margin: 0; }
+.result-fold > .procedure-more { margin: 0 1.1rem; }
+.result-fold .result-list { margin-inline: -1.1rem; border-top: 1px solid var(--line); }
 .procedure-children .procedure-groups, .procedure-children .procedure-more { margin: 0 0 0.3rem 1.2rem; }
 .procedure-children .procedure-more > .procedure-groups { margin: 0; }
 .procedure-groups li + li { border-top: 0; }

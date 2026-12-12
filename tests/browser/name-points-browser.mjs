@@ -6,9 +6,9 @@ import os from "node:os";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
 
-const [, , executable, url, output, query = "kolonoskopia", foldName = "resekcja"] = process.argv;
+const [, , executable, url, output, query = "kolonoskopia", foldName = "resekcja", tailName = "przepuklina pachwinowa"] = process.argv;
 assert.ok(executable && url && output);
-assert.ok([query, foldName].every(text => text.length > 0 && text.length <= 120));
+assert.ok([query, foldName, tailName].every(text => text.length > 0 && text.length <= 120));
 const origin = new URL(url);
 assert.equal(origin.protocol, "http:", "This check is local-only");
 assert.equal(origin.hostname, "minoshealth.pl");
@@ -234,6 +234,30 @@ try {
   assert.equal(await evaluate('[...document.querySelectorAll("[data-checked=fold] .procedure-child")].filter(link => link.checkVisibility()).length'), family.billable_children.length, "unfolded children are all visible");
   await ringWhole("child fold", "[data-checked=fold] .procedure-more");
 
+  await search(tailName);
+  const tailAnswer = await evaluate(`fetch("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ system: "jgp", query: ${JSON.stringify(tailName)}, limit: 10 }) }).then(response => response.json())`);
+  const leading = tailAnswer.results.filter(group => group.secondary === false).map(group => group.code);
+  const trailing = tailAnswer.results.filter(group => group.secondary === true).map(group => group.code);
+  assert.ok(leading.length && trailing.length, "the tail name must reach groups through its best procedures and others only through stray words");
+  assert.deepEqual(tailAnswer.results.map(group => group.code), [...leading, ...trailing], "secondary groups follow every other group in the answer");
+  const tail = await evaluate(`(() => {
+    const fold = document.querySelector("#results-jgp > .result-list > li.result-fold > .procedure-more");
+    const summary = fold && fold.querySelector("summary");
+    return {
+      lead: [...document.querySelectorAll("#results-jgp > .result-list > li > .result .code-chip")].map(node => node.textContent.trim()),
+      folded: fold ? [...fold.querySelectorAll(".result .code-chip")].map(node => node.textContent.trim()) : null,
+      open: fold ? fold.open : null,
+      hidden: fold ? [...fold.querySelectorAll(".result")].every(row => !row.checkVisibility()) : null,
+      summary: summary ? summary.textContent : null,
+      height: summary ? Math.round(summary.getBoundingClientRect().height) : 0,
+    };
+  })()`);
+  assert.deepEqual(tail.lead, leading, "the card leads with the groups the best procedures reach, in the API's order");
+  assert.deepEqual(tail.folded, trailing, "groups only stray words reach fold behind them, in the API's order");
+  assert.deepEqual([tail.open, tail.hidden], [false, true], "the secondary groups start folded");
+  assert.match(tail.summary, new RegExp("^Słabiej dopasowane: " + trailing.length + " grup[ay]?$"), "the fold counts the groups it holds");
+  assert.ok(tail.height >= 44, "the fold's summary is a 44 px target");
+
   const typed = answered.procedures.results.find(procedure => !procedure.billable && procedure.billable_children.length) ?? answered.procedures.results[0];
   await search(typed.code);
   const typedAnswer = await evaluate(`fetch("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ system: "jgp", query: ${JSON.stringify(typed.code)}, limit: 10 }) }).then(response => response.json())`);
@@ -332,7 +356,7 @@ try {
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
-  console.log("Name points browser passed: desktop/phone, JGP first for a name, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold that opens in place, adult before under-18, a typed procedure code with its own row and its children's points and empty sections settled last for every arrival order, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
+  console.log("Name points browser passed: desktop/phone, JGP first for a name, secondary groups folded behind the groups the best procedures reach, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold that opens in place, adult before under-18, a typed procedure code with its own row and its children's points and empty sections settled last for every arrival order, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

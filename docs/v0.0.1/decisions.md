@@ -1035,6 +1035,29 @@ The owner accepts the name search at 88 to 90 % of the price-list names in
 first five results, with rules only: no language or embedding model runs at
 query time.
 
+### Walkthrough Fixes (#403, 2026-12-12)
+
+A real-browser walkthrough of the finished flows asked for these changes.
+
+- **Groups the best procedures reach lead; the rest fold.** A group reached
+  only through procedures scoring well below the best candidate (under 0.6 of
+  its score for a code on a list, under 0.9 for a code on no list, which
+  inherits its descendants' groups) or only through partly matching group
+  names is `secondary`: it follows every other group, and the home page folds
+  it under "Słabiej dopasowane". The walkthrough read the noise in
+  "przepuklina pachwinowa" (T06, T05, F02, K01, Q19) as group-name matches;
+  they came from the category "53" and lymph node procedures. Settlement order
+  still holds within each part, as the owner decided. The adult before
+  under-18 rule now applies within each part, so a children's group the best
+  procedures reach (PZF10) comes before an adult group only a stray word
+  reaches (T06). Ranking by the ten listed procedures alone, as the
+  walkthrough proposed, lowered top 5 on the price-list set from 183 to 180;
+  the score floors raised it to 184, the first group from 129 to 134 and
+  held-out top 5 from 89 to 92 of 109
+  ([name-search.md](name-search.md#from-names-to-groups)). With a ward, the
+  card takes the ward's groups from the procedure rows the answer holds, so a
+  children's ward sees its hernia groups in the card.
+
 ### Ingestion Model
 
 Watchers-first. A dedicated watcher container on Mikr.us uses APScheduler and a

@@ -54,6 +54,9 @@ _DIAGNOSIS_WEIGHT = 0.5
 _NAME_WEIGHT = 1.0
 _RANK_DECAY = 0.97
 _INHERITED_WEIGHT = 0.9
+# Why: a procedure far below the best one matched a stray word, so its groups follow the rest (#403).
+_LEAD_SHARE = 0.6
+_INHERITED_LEAD_SHARE = 0.9
 _MAX_INHERITED = 30
 _NON_HOSPITAL_MARGIN = 0.8
 _FULL_COVERAGE_WINDOW = 5
@@ -696,6 +699,24 @@ def asks_for_children(tokens: Sequence[str]) -> bool:
     return any(token.startswith(_CHILD_WORDS) for token in tokens)
 
 
+def lead_groups(today: Day, procedures: Sequence[Candidate]) -> frozenset[str]:
+    """Hospital groups of the procedures that score near the best one.
+
+    A code on no list lends its descendants' groups only when it scores
+    nearly as well as the best, since a broad code inherits many groups.
+    """
+    if today.lists is None or not procedures:
+        return frozenset()
+    lists = today.lists
+    best = max(item.score for item in procedures)
+    found: set[str] = set()
+    for item in procedures:
+        groups, inherited = procedure_groups(lists, item.code)
+        if item.score >= (_INHERITED_LEAD_SHARE if inherited else _LEAD_SHARE) * best:
+            found |= groups
+    return frozenset(found) & today.hospital
+
+
 def ordered_groups(
     today: Day,
     strict: Sequence[dict[str, object]],
@@ -703,9 +724,15 @@ def ordered_groups(
     code_like: bool,
     *,
     children: bool = False,
+    listed: frozenset[str] | None = None,
 ) -> list[dict[str, object]]:
-    """Typed codes first; then adult before under-18 (the reverse when the
-    name asks for children), whole names before evidence."""
+    """Typed codes first; then groups the listed procedures reach before the
+    secondary ones; within each, adult before under-18 (the reverse when the
+    name asks for children), whole names before evidence.
+
+    A group is secondary when only partly matching group names or procedures
+    past the listed ones reach it; `listed` None marks none secondary.
+    """
     first = [
         item
         for item in strict
@@ -713,21 +740,36 @@ def ordered_groups(
         or (code_like and item["match_type"] == "prefix_tokens")
     ]
     taken = {cast(str, item["code"]) for item in strict}
-    ranked: list[tuple[tuple[bool, int, float, str], dict[str, object]]] = []
+    ranked: list[tuple[tuple[bool, bool, int, float, str], dict[str, object]]] = []
     for position, item in enumerate(item for item in strict if item not in first):
         code = cast(str, item["code"])
+        item["secondary"] = False
         ranked.append(
-            ((today.under_18(code) != children, 0, float(position), code), item)
+            ((False, today.under_18(code) != children, 0, float(position), code), item)
         )
     for code, value in evidence.scores.items():
         if code in taken:
             continue
         entry = today.entry(today.in_force[code])
         entry["match_type"] = evidence.reached[code]
-        ranked.append(((today.under_18(code) != children, 1, -value, code), entry))
+        secondary = listed is not None and code not in listed
+        entry["secondary"] = secondary
+        ranked.append(
+            (
+                (
+                    secondary,
+                    today.under_18(code) != children,
+                    1,
+                    -value,
+                    code,
+                ),
+                entry,
+            )
+        )
     ranked.sort(key=lambda pair: pair[0])
     results = [*first, *(item for _key, item in ranked)]
     for result in results:
+        _ = result.setdefault("secondary", False)
         known = today.in_force.get(cast(str, result["code"]))
         if known is not None:
             for key, field in today.entry(known).items():
@@ -772,6 +814,7 @@ def answer_name(
         evidence,
         query.code_like,
         children=asks_for_children(query.tokens),
+        listed=lead_groups(today, evidence.procedures),
     )
     answer["results"] = results[:limit]
     answer["truncated"] = len(results) > limit

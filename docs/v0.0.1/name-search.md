@@ -283,7 +283,22 @@ under-18 age condition, unless the query names children (`dziecko`, `dzieci`,
 `pediatryczny`, `noworodek`, `niemowlę`, `PZ`). Each group carries
 `hospitalization_hundredths`, `hospitalization_display` (catalog base points
 without modifiers), `under_18`, `href`, the act number and `wards`, positions
-in the answer's own `wards` list ([My Ward](#my-ward)).
+in the answer's own `wards` list ([My Ward](#my-ward)), and `secondary`.
+
+**Groups the best procedures reach lead.** A group is `secondary` when no
+procedure scoring near the best candidate reaches it: a procedure on a list
+counts from 0.6 of the best candidate's score, and a code on no list lends its
+descendants' groups only from 0.9, since a broad code such as "53" inherits a
+dozen groups. Groups that only partly matching group names reach are
+secondary; a group whose name matches every word never is. Secondary groups
+follow every other group, and the adult and settlement order holds within each
+part. "przepuklina pachwinowa" leads with F72, F73, PZF10, PZN03 and PZF09; T06,
+T05, D03 and F02, which the category 53 and lymph node names reach, follow. On
+the gate's bundle this moved top 5 from 183 to 184 of 213, the first group
+from 129 to 134 and held-out top 5 from 89 to 92 of 109. Counting only the ten
+listed procedures, with no score floor, lowered top 5 to 180, and with a 0.8
+floor to 177 (held-out 86), because a right group often comes through a
+procedure ranked past ten.
 
 **Non-hospital names.** A consultation, imaging or laboratory name likely opens
 no hospital group. Groups are withheld (`groups_withheld:
@@ -321,6 +336,13 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
   group's name, and a
   "poniżej 18 r.ż." badge for a group with an under-18 age condition. The
   section foot repeats `points_label`.
+- The card shows the leading groups and folds the `secondary` ones under
+  "Słabiej dopasowane: 5 grup", closed, in the same native disclosure as the
+  procedure rows; a card whose groups are all secondary shows them unfolded.
+  With a ward, the card also takes the ward's groups from the procedure rows
+  the answer holds, after its own leading ones, so "przepuklina pachwinowa"
+  with "chirurgia dziecięca" leads with PZF10, PZN03 and PZF09 rather than the
+  trauma and thoracic groups T06, T05 and F02 that also fall in that ward.
 - Below the groups, "Procedury (ICD-9) i ich grupy JGP" lists `procedures`:
   rows with groups first, then codes on no list, each kind in the answer's
   order. A typed procedure code shows its own row: "45.23" says "Kod 45.23 nie
@@ -473,13 +495,16 @@ ms late (with and without a correction in that late answer), markup injected int
 nothing overflows. It needs a name that reaches a listed
 procedure (NAME, default "kolonoskopia") and a name that reaches a code on no
 list with more than four listed children (FOLD_NAME, default "resekcja",
-which reaches 07.6). It fails when FOLD_NAME reaches no such code, so the
+which reaches 07.6), and a name whose answer has both leading and secondary
+groups (TAIL_NAME, default "przepuklina pachwinowa"), whose card must lead with
+the leading groups and fold the secondary ones, closed, in the API's order. It
+fails when FOLD_NAME reaches no such code, so the
 children's fold is always opened from the keyboard and its focus ring
 checked:
 
 ```sh
 node tests/browser/name-points-browser.mjs /usr/bin/chromium \
-  http://minoshealth.pl:8080/ OUTPUT_DIR [NAME [FOLD_NAME]]
+  http://minoshealth.pl:8080/ OUTPUT_DIR [NAME [FOLD_NAME [TAIL_NAME]]]
 ```
 
 ### Search In The Link
@@ -513,7 +538,8 @@ inside and outside of, in its group list and in its procedures' groups
 that the stored record has exactly its three fields and a 90-day expiry, that
 a reload has the ward chosen with its clear button when the page script has
 run, that painted points never move with the ward restored and one section
-500 ms late, that only the ward's groups show in the answer's order with the
+500 ms late, that only the ward's groups show in the answer's order, followed
+by the ward's groups that only a procedure row holds (at least one), with the
 hidden count on the card's count line and in the notice after the group list,
 that "Pokaż wszystkie" from the keyboard brings back every group with the
 outside ones badged, keeps focus and starts no animation, that the toggle

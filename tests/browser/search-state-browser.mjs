@@ -93,7 +93,7 @@ try {
     const notice = section.querySelector(".ward-notice");
     const toggle = section.querySelector(".ward-toggle");
     return {
-      groups: [...section.querySelectorAll(":scope > .result-list > li > .result")].map(code),
+      groups: [...section.querySelectorAll(":scope > .result-list .result")].map(code),
       procedureGroups: [...section.querySelectorAll(".procedure-group")].map(code),
       outsideBadges: [...section.querySelectorAll(".badge")].filter(node => node.textContent === "poza oddziałem").map(node => code(node.closest("a"))),
       notice: notice ? notice.textContent.replace(/\s+/g, " ").trim() : null,
@@ -104,6 +104,16 @@ try {
     };
   })()`);
   const allGroups = answer => [...answer.results, ...answer.procedures.results.flatMap(procedure => [...procedure.groups, ...procedure.billable_children.flatMap(child => child.groups ?? [])])];
+  // Why: the card leads with the groups the best procedures reach and folds the secondary ones; a ward adds its groups from the procedure rows.
+  const card = (answer, ward, all) => {
+    const inside = group => !ward || group.wards.includes(ward);
+    const shownHere = answer.results.filter(group => all || inside(group));
+    const lead = shownHere.filter(group => !group.secondary).map(group => group.code);
+    const trailing = shownHere.filter(group => group.secondary).map(group => group.code);
+    const seen = new Set(answer.results.map(group => group.code));
+    if (ward) for (const group of allGroups(answer).slice(answer.results.length)) if (!seen.has(group.code) && inside(group)) { seen.add(group.code); lead.push(group.code); }
+    return lead.length ? [...lead, ...trailing] : trailing;
+  };
   const answerFor = async text => {
     const answer = await rawAnswerFor(text);
     assert.ok(Array.isArray(answer.wards) && new Set(answer.wards).size === answer.wards.length, "the answer names each ward once");
@@ -168,7 +178,8 @@ try {
     const inside = code => groups.find(group => group.code === code).wards.includes(ward);
     assert.ok(narrowed.groups.length + narrowed.procedureGroups.length > 0, name + ": groups of the ward stay");
     assert.ok([...narrowed.groups, ...narrowed.procedureGroups].every(inside), name + ": only groups of the ward show");
-    assert.deepEqual(narrowed.groups, answer.results.filter(group => group.wards.includes(ward)).map(group => group.code), name + ": the ward keeps the answer's order");
+    assert.deepEqual(narrowed.groups, card(answer, ward, false), name + ": the ward keeps the answer's order and adds its groups from the procedure rows");
+    assert.ok(narrowed.groups.some(code => !answer.results.some(group => group.code === code)), name + ": a ward group only a procedure row holds reaches the card");
     assert.match(narrowed.notice, new RegExp("^Oddział: .+\\. Ukryto " + away + " grup[ay]? spoza jego zakresu\\. Pokaż wszystkie$"), name + ": the notice counts every group it hid");
     assert.ok(narrowed.toggle && narrowed.toggle.height >= 44, name + ": show all is a 44 px tap target");
     assert.ok(narrowed.noticeAfterList, name + ": the ward notice follows the group list, so it adds no row above the first group");
@@ -192,7 +203,7 @@ try {
     await key("Enter", 13);
     await wait('document.querySelector("#results-jgp .ward-toggle").textContent === "Tylko mój oddział"');
     const all = await shown();
-    assert.deepEqual(all.groups, answer.results.map(group => group.code), name + ": show all brings back every group in the answer's order");
+    assert.deepEqual(all.groups, card(answer, ward, true), name + ": show all brings back every group in the answer's order");
     assert.deepEqual([...new Set(all.outsideBadges)].sort(), [...new Set(groups.filter(group => !group.wards.includes(ward)).map(group => group.code))].sort(), name + ": every group outside the ward says so");
     assert.ok(all.toggle.focused, name + ": focus stays on the toggle");
     assert.match(all.notice, new RegExp("Pokazuję też " + away + " grup[ay]? spoza jego zakresu"), name + ": the notice says what is shown");
@@ -208,7 +219,7 @@ try {
   await evaluate('document.querySelector("#ward-clear").click(); true');
   const cleared = await shown();
   assert.equal(await stored(), null, "clearing forgets the ward");
-  assert.deepEqual([cleared.notice, cleared.groups], [null, answer.results.map(group => group.code)], "clearing shows every group without a notice");
+  assert.deepEqual([cleared.notice, cleared.groups], [null, card(answer, "", true)], "clearing shows every group without a notice");
   assert.equal(cleared.status, "Pokazuję grupy wszystkich oddziałów.", "clearing is announced politely");
   assert.equal(await evaluate('Math.round(document.querySelector("#results-jgp .result").getBoundingClientRect().top + scrollY)'), wardTop, "at 360 px the ward adds no row above the first group");
   assert.equal(await chooseWard(ward), ward);
@@ -269,7 +280,7 @@ try {
   await evaluate("localStorage.clear(); true");
   const fragment = () => evaluate("Object.fromEntries(new URLSearchParams(location.hash.slice(1)))");
   const depth = () => evaluate("history.length");
-  const jgpCodes = () => evaluate('[...document.querySelectorAll("#results-jgp > .result-list > li > .result .code-chip")].map(node => node.textContent.trim())');
+  const jgpCodes = () => evaluate('[...document.querySelectorAll("#results-jgp > .result-list .result .code-chip")].map(node => node.textContent.trim())');
   const checked = () => evaluate('[...document.querySelectorAll("input[name=system]:checked")].map(box => box.value)');
   const secondAnswer = await answerFor(second);
   await open();
@@ -292,7 +303,7 @@ try {
   await chooseWard(ward);
   assert.deepEqual([(await fragment()).oddzial, await depth()], [ward, start + 1], "a ward change replaces the entry");
   const firstCodes = await jgpCodes();
-  assert.deepEqual(firstCodes, answer.results.filter(group => group.wards.includes(ward)).map(group => group.code), "the narrowed first search");
+  assert.deepEqual(firstCodes, card(answer, ward, false), "the narrowed first search");
   await evaluate('document.querySelector("#query").focus(); document.querySelector("#query").select(); true');
   await send("Input.insertText", { text: second });
   await key("Enter", 13);
@@ -304,7 +315,7 @@ try {
   assert.deepEqual([await jgpCodes(), await checked(), await evaluate('document.querySelector("#ward-select").value')], [firstCodes, ["icd9-pl", "jgp"], ward], "back restores the first search with its sources and ward");
   await evaluate("history.forward(); true");
   await wait(`document.querySelector("#query").value === ${JSON.stringify(second)} && ${settled}`);
-  assert.deepEqual(await jgpCodes(), secondAnswer.results.filter(group => group.wards.includes(ward)).map(group => group.code), "forward restores the second search");
+  assert.deepEqual(await jgpCodes(), card(secondAnswer, ward, false), "forward restores the second search");
   await evaluate("history.go(-2); true");
   await wait('location.hash === "" && document.querySelector("#results").hidden');
   assert.deepEqual([await evaluate('document.querySelector("#query").value'), await evaluate('document.querySelector("#start").hidden')], ["", false], "back past the first search returns to the empty page");
@@ -326,7 +337,7 @@ try {
   assert.equal((await fragment()).oddzial, ward, "a search under the remembered ward records it");
   await evaluate(`location.hash = ${JSON.stringify("#" + new URLSearchParams({ q: second }).toString())}; true`);
   await wait(`document.querySelector("#query").value === ${JSON.stringify(second)} && ${settled}`);
-  const everyGroup = secondAnswer.results.map(group => group.code);
+  const everyGroup = card(secondAnswer, "", true);
   assert.deepEqual([await evaluate('document.querySelector("#ward-select").value'), await jgpCodes()], ["", everyGroup], "an entry without a ward shows every group while a ward is remembered");
   await evaluate("history.back(); true");
   await wait(`document.querySelector("#query").value === ${JSON.stringify(query)} && ${settled}`);

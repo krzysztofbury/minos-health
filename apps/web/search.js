@@ -752,39 +752,65 @@
     node.hidden = false;
   }
 
+  // Why: the card leads with the groups the best procedures reach; groups only stray words reach fold behind them, and a ward also takes its groups from the procedure rows the answer holds.
+  function cardGroups(answer) {
+    var lead = [];
+    var tail = [];
+    answer.results.forEach(function (hit) { if (!hidden(hit)) (hit.secondary === true ? tail : lead).push(hit); });
+    if (viewWard) {
+      var seen = new Set(answer.results.map(function (hit) { return hit.code; }));
+      answerGroups(answer).slice(answer.results.length).forEach(function (group) {
+        if (seen.has(group.code) || outside(group)) return;
+        seen.add(group.code);
+        lead.push(group);
+      });
+    }
+    return lead.length ? { lead: lead, tail: tail } : { lead: tail, tail: [] };
+  }
+
   function renderHits(system, answer, listNode) {
     listNode.replaceChildren();
-    var hits = system === "jgp" ? answer.results.filter(function (hit) { return !hidden(hit); }) : answer.results;
-    if (!hits.length) listNode.append(element("li", "group-message", "Żadna z tych grup nie jest w zakresie oddziału."));
-    hits.forEach(function (hit) {
-      var item = element("li");
-      var link = element("a", "result");
-      link.href = system === "jgp" ? hit.href : dictionaryHref(system, hit.code) + (hit.jgp_membership && hit.jgp_membership.service_date ? "/jgp/" + encodeURIComponent(hit.jgp_membership.service_date) : "");
-      link.append(element("span", "code-chip", hit.code || "-"), element("span", "result-label", normalize(hit.label || "")));
-      var matched = normalize((hit.match && hit.match.text) || "");
-      if (matched && matched.toLowerCase() !== normalize(hit.label || "").toLowerCase()) {
-        link.append(element("span", "result-why", "Pasuje do: „" + matched + "”"));
-      }
-      var badge = badgeFor(hit, system);
-      var meta = element("span", "result-meta");
-      if (system === "jgp") {
-        if (points(hit.hospitalization_hundredths)) meta.append(element("span", "points", points(hit.hospitalization_hundredths)));
-        if (hit.under_18) meta.append(underAge());
-        if (outside(hit)) meta.append(outsideBadge());
-        meta.append(element("span", "badge badge-muted", hit.catalog), element("span", "", hit.act_number));
-      }
-      if (hit.jgp_membership && hit.jgp_membership.group_count) {
-        var membership = element("span", "badge badge-muted", "występuje w " + hit.jgp_membership.group_count + " " + plural(hit.jgp_membership.group_count, "grupie", "grupach", "grupach") + " JGP");
-        membership.title = "Obecność na jawnych listach załącznika 9 na " + plDate(hit.jgp_membership.service_date) + "; nie oznacza kwalifikacji ani typowego leczenia";
-        meta.append(membership);
-      }
-      if (badge) {
-        meta.append(badge);
-      }
-      if (meta.childNodes.length) link.append(meta);
-      item.append(link);
-      listNode.append(item);
-    });
+    var card = system === "jgp" ? cardGroups(answer) : { lead: answer.results, tail: [] };
+    if (!card.lead.length) listNode.append(element("li", "group-message", "Żadna z tych grup nie jest w zakresie oddziału."));
+    card.lead.forEach(function (hit) { listNode.append(hitItem(system, hit)); });
+    if (card.tail.length) {
+      var others = element("ul", "result-list");
+      others.setAttribute("aria-label", "Grupy dopasowane słabiej");
+      card.tail.forEach(function (hit) { others.append(hitItem(system, hit)); });
+      var fold = element("li", "result-fold");
+      fold.append(restFold("Słabiej dopasowane: " + card.tail.length + " " + plural(card.tail.length, "grupa", "grupy", "grup"), others, "", ""));
+      listNode.append(fold);
+    }
+  }
+
+  function hitItem(system, hit) {
+    var item = element("li");
+    var link = element("a", "result");
+    link.href = system === "jgp" ? hit.href : dictionaryHref(system, hit.code) + (hit.jgp_membership && hit.jgp_membership.service_date ? "/jgp/" + encodeURIComponent(hit.jgp_membership.service_date) : "");
+    link.append(element("span", "code-chip", hit.code || "-"), element("span", "result-label", normalize(hit.label || "")));
+    var matched = normalize((hit.match && hit.match.text) || "");
+    if (matched && matched.toLowerCase() !== normalize(hit.label || "").toLowerCase()) {
+      link.append(element("span", "result-why", "Pasuje do: „" + matched + "”"));
+    }
+    var badge = badgeFor(hit, system);
+    var meta = element("span", "result-meta");
+    if (system === "jgp") {
+      if (points(hit.hospitalization_hundredths)) meta.append(element("span", "points", points(hit.hospitalization_hundredths)));
+      if (hit.under_18) meta.append(underAge());
+      if (outside(hit)) meta.append(outsideBadge());
+      meta.append(element("span", "badge badge-muted", hit.catalog), element("span", "", hit.act_number));
+    }
+    if (hit.jgp_membership && hit.jgp_membership.group_count) {
+      var membership = element("span", "badge badge-muted", "występuje w " + hit.jgp_membership.group_count + " " + plural(hit.jgp_membership.group_count, "grupie", "grupach", "grupach") + " JGP");
+      membership.title = "Obecność na jawnych listach załącznika 9 na " + plDate(hit.jgp_membership.service_date) + "; nie oznacza kwalifikacji ani typowego leczenia";
+      meta.append(membership);
+    }
+    if (badge) {
+      meta.append(badge);
+    }
+    if (meta.childNodes.length) link.append(meta);
+    item.append(link);
+    return item;
   }
 
   function groupSection(system) {
@@ -846,7 +872,8 @@
     var shown = answer.results.length;
     group.answer = answer;
     group.limit = limit;
-    var visible = system === "jgp" ? answer.results.filter(function (hit) { return !hidden(hit); }).length : shown;
+    var card = system === "jgp" ? cardGroups(answer) : null;
+    var visible = card ? card.lead.length + card.tail.length : shown;
     var away = system === "jgp" && !showOutside ? awayCodes(answer).size : 0;
     var hiddenText = away ? away + " " + plural(away, "ukryta", "ukryte", "ukrytych") : "";
     group.body.hidden = false;

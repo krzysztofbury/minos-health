@@ -16,6 +16,7 @@ from minos.store.name_search import (
     asks_for_children,
     billable_children,
     group_scores,
+    lead_groups,
     non_hospital,
     operative,
     ordered_groups,
@@ -86,6 +87,56 @@ def test_a_name_that_asks_for_children_puts_under_18_groups_first() -> None:
     assert not asks_for_children(("operacja", "dorośli"))
     found = ordered_groups(today, [], scores, False, children=True)
     assert codes(found) == ["PZA01", "A01"]
+
+
+def test_groups_of_the_leading_procedures_come_before_secondary_ones() -> None:
+    today = day(("A01", "B01", "PZA01"), frozenset({"PZA01"}))
+    scores = evidence({"B01": 3.0, "A01": 1.0, "PZA01": 2.0})
+    found = ordered_groups(today, [], scores, False, listed=frozenset({"A01", "PZA01"}))
+    assert codes(found) == ["A01", "PZA01", "B01"]
+    assert [item["secondary"] for item in found] == [False, False, True]
+
+
+def test_a_whole_name_match_is_never_secondary() -> None:
+    today = day(("A01", "B01"), frozenset())
+    strict: list[dict[str, object]] = [{"code": "B01", "match_type": "prefix_tokens"}]
+    found = ordered_groups(
+        today, strict, evidence({"A01": 1.0}), False, listed=frozenset()
+    )
+    assert codes(found) == ["B01", "A01"]
+    assert [item["secondary"] for item in found] == [False, True]
+
+
+def test_only_procedures_near_the_best_score_lead() -> None:
+    today = day(("A01", "B01", "C01", "D01"), frozenset())
+    today = Day(
+        today.date_text,
+        today.act,
+        today.catalog,
+        today.in_force,
+        today.hospital,
+        today.settled,
+        today.conditions,
+        lists(
+            procedures={
+                "10.1": ("A01",),
+                "20.1": ("B01",),
+                "30.11": ("C01",),
+                "40.1": ("D01",),
+            }
+        ),
+    )
+    found = lead_groups(
+        today,
+        (
+            candidate("10.1", 1.0, 2),
+            candidate("20.1", 0.6, 1),
+            candidate("30.1", 0.85, 1),
+            candidate("40.1", 0.59, 1),
+        ),
+    )
+    assert found == frozenset({"A01", "B01"})
+    assert lead_groups(today, (candidate("30.1", 0.9, 1),)) == frozenset({"C01"})
 
 
 def test_a_commonly_settled_group_leads_an_equally_reached_rare_one() -> None:

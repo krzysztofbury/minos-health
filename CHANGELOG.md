@@ -117,6 +117,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The JGP card leads with the groups the best procedures reach (#403): a
+  group only weakly matching procedures or partly matching group names reach
+  is marked `secondary` in the JGP answer, follows every other group and
+  folds under "Słabiej dopasowane" on the home page; with a ward the card also
+  takes the ward's groups from the procedure rows. Price-list top 5 rose from
+  183 to 184 of 213, the first group from 129 to 134.
 - The grouper asks for a whole stay on one screen (#403): diagnoses and
   procedures picked by name ("przepuklina pachwinowa" finds K40.9) or code,
   the stay's dates, age and ward, and the remaining facts folded under
