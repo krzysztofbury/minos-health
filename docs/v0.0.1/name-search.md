@@ -573,7 +573,7 @@ whose "Pokaż więcej" was used go into `history.state` when scrolling rests
 search starts or the page hides, since a
 reload ignores a write made while the page hides. Back from a procedure page,
 a reload or Back from a newer search renders the search again with those
-settings, opens the folds (at most 100 ids are read back) without their animation and scrolls back once the
+settings, opens the folds (at most 100 ids and four raised sources are read back) without their animation and scrolls back once the
 search has settled and fonts have loaded. A wheel, touch or key press before
 then cancels the jump. The entry also keeps the result link that had focus, so
 Back from a procedure page returns focus to the link that opened it, and

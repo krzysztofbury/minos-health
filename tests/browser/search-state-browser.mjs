@@ -432,7 +432,7 @@ try {
   assert.ok(reopened, "a reload keeps a fold opened without scrolling");
   const crowded = await evaluate(`(() => {
     const [first, last] = ${JSON.stringify([folds[0], folds.at(-1)])};
-    history.replaceState({ place: { query: ${JSON.stringify(second)}, y: 0, open: [first, ...Array(100).fill("fold-none"), last], outside: false, raised: ["jgp", "jgp", "nope"] } }, "", location.href);
+    history.replaceState({ place: { query: ${JSON.stringify(second)}, y: 0, open: [first, ...Array(100).fill("fold-none"), last], outside: false, raised: ["nope", "jgp", "jgp", "nope", "icd9-pl"] } }, "", location.href);
     return [first, last];
   })()`);
   await send("Page.reload", {});
@@ -440,7 +440,7 @@ try {
   assert.equal(await evaluate(`document.getElementById(${JSON.stringify(crowded[1])}).open`), false, "a history entry opens at most 100 folds");
   await evaluate("window.scrollBy(0, 40); true");
   await new Promise(resolve => setTimeout(resolve, 600));
-  assert.deepEqual(await evaluate("history.state.place.raised"), ["jgp"], "a history entry raises only known sources, each once");
+  assert.deepEqual(await evaluate("history.state.place.raised"), ["jgp"], "a history entry raises only known sources, each once, from its first four entries");
   await evaluate('(() => { const fold = document.querySelector("#results-jgp .result-fold details"); fold.open = true; window.scrollBy(0, fold.querySelector(".result-list").getBoundingClientRect().top - innerHeight / 2); return true; })()');
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.deepEqual(await evaluate(`(() => {

@@ -1092,7 +1092,7 @@
       y: Math.max(0, place.y),
       open: place.open.slice(0, MAX_PLACE_FOLDS).filter(function (id) { return typeof id === "string"; }),
       outside: place.outside === true,
-      raised: place.raised.filter(function (system) { return ORDER.indexOf(system) >= 0; }),
+      raised: place.raised.slice(0, ORDER.length).filter(function (system) { return ORDER.indexOf(system) >= 0; }),
       focus: typeof place.focus === "string" ? place.focus : null,
       compact: place.compact !== false,
     };
