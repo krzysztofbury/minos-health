@@ -35,8 +35,6 @@
   var spellings = new Map();
   var searchedQuery = "";
   var searchedCode = false;
-  var jgpGroup = null;
-  var relatedLine = element("p", "search-notice is-quiet");
   var start = document.getElementById("start");
   var boxes = Array.prototype.slice.call(form.querySelectorAll('input[name="system"]'));
   var preferenceInfo = document.getElementById("filter-preferences");
@@ -316,30 +314,21 @@
     return new RegExp("(^|[^\\p{L}\\p{N}])" + word.replace(/[.*+?^(){}|[\]\\$]/g, "\\$&") + "(?=$|[^\\p{L}\\p{N}])", "giu");
   }
 
-  // Why: only a changed typed word leads the page; added words read quieter, and server text is never markup.
+  // Why: only a changed typed word leads the page, and server text is never markup.
   function showSpelling() {
     var fixes = new Map();
-    var added = [];
-    var unreviewed = false;
     ORDER.forEach(function (system) {
       var spelling = spellings.get(system);
       var corrections = spelling && Array.isArray(spelling.corrections) ? spelling.corrections : [];
       corrections.forEach(function (item) {
-        if (!item || typeof item.typed !== "string" || typeof item.used !== "string" || !item.typed || !item.used || item.typed === item.used) return;
-        if (item.source === "spelling" && !item.typed_kept) {
-          var best = fixes.get(item.typed);
-          if (best === undefined || wordDistance(item.typed, item.used) < wordDistance(item.typed, best)) fixes.set(item.typed, item.used);
-          return;
-        }
-        if (added.indexOf(item.used) < 0) added.push(item.used);
-        if (item.review_status !== "reviewed") unreviewed = true;
+        if (!usable(item) || item.source !== "spelling" || item.typed_kept) return;
+        var best = fixes.get(item.typed);
+        if (best === undefined || wordDistance(item.typed, item.used) < wordDistance(item.typed, best)) fixes.set(item.typed, item.used);
       });
     });
     var corrected = searchedQuery;
     fixes.forEach(function (used, typed) {
-      var next = corrected.replace(wordPattern(typed), function (match, before) { return before + used; });
-      if (next === corrected && added.indexOf(used) < 0) added.push(used);
-      corrected = next;
+      corrected = corrected.replace(wordPattern(typed), function (match, before) { return before + used; });
     });
     noticeBox.replaceChildren();
     if (corrected !== searchedQuery) {
@@ -347,13 +336,30 @@
       fix.append("Pokazuję wyniki dla: ", element("strong", "", corrected));
       noticeBox.append(fix);
     }
-    relatedLine.textContent = "Szukam też pod pokrewnymi hasłami: " + added.join(", ") + "." + (unreviewed ? " Te hasła nie są jeszcze sprawdzone przez lekarza." : "");
-    // Why: related words sit under the JGP title, so they never push the first points down.
-    if (added.length) (jgpGroup ? jgpGroup.notes : noticeBox).prepend(relatedLine);
-    else relatedLine.remove();
-    if (jgpGroup) jgpGroup.notes.hidden = jgpGroup.notes.childElementCount === 0;
     noticeBox.hidden = noticeBox.childElementCount === 0;
   }
+
+  function usable(item) {
+    return item && typeof item.typed === "string" && typeof item.used === "string" && item.typed && item.used && item.typed !== item.used;
+  }
+
+  // Why: each card names only the related words its own answer used, so no late answer moves another card.
+  function relatedNotice(spelling) {
+    var terms = [];
+    var unreviewed = false;
+    var corrections = spelling && Array.isArray(spelling.corrections) ? spelling.corrections : [];
+    corrections.forEach(function (item) {
+      if (!usable(item)) return;
+      var placed = item.source === "spelling" && !item.typed_kept && wordPattern(item.typed).test(searchedQuery);
+      if (placed) return;
+      var words = item.source === "word_formation" ? item.used.split(/\s+/) : [item.used];
+      words.forEach(function (word) { if (word && terms.indexOf(word) < 0) terms.push(word); });
+      if (item.source !== "spelling" && item.review_status !== "reviewed") unreviewed = true;
+    });
+    if (!terms.length) return null;
+    return element("p", "search-notice is-quiet", "Szukam też pod pokrewnymi hasłami: " + terms.join(", ") + "." + (unreviewed ? " Te hasła nie są jeszcze sprawdzone przez lekarza." : ""));
+  }
+
 
   function groupLine(group) {
     var item = element("li");
@@ -548,6 +554,8 @@
 
   function fillNotes(group, system, answer) {
     group.notes.replaceChildren();
+    var related = relatedNotice(answer.spelling);
+    if (related) group.notes.append(related);
     if (system === "jgp" && answer.groups_withheld === "likely_non_hospital") {
       group.notes.append(element("p", "search-notice", "Ta nazwa wygląda na konsultację, badanie obrazowe lub laboratoryjne, które zwykle nie otwierają grupy szpitalnej, więc nie podpowiadamy grup z procedur."));
     }
@@ -644,7 +652,6 @@
     group.body.replaceChildren(element("li", "group-message is-error", failureMessage(code)));
     group.notes.replaceChildren();
     group.notes.hidden = true;
-    if (group === jgpGroup) showSpelling();
     group.extra.replaceChildren();
     group.extra.hidden = true;
     group.foot.replaceChildren();
@@ -664,7 +671,6 @@
     group.body.replaceChildren();
     group.notes.replaceChildren();
     group.notes.hidden = true;
-    if (group === jgpGroup) showSpelling();
     group.extra.replaceChildren();
     group.extra.hidden = true;
     group.foot.hidden = true;
@@ -744,7 +750,6 @@
     statusLine.classList.remove("is-error");
     spellings = new Map();
     searchedQuery = query;
-    jgpGroup = null;
     showSpelling();
     if (problem || !systems.length) {
       groups.replaceChildren();
@@ -761,7 +766,6 @@
     statusLine.textContent = "Szukam w: " + systems.map(function (system) { return SYSTEMS[system].name; }).join(", ") + ".";
     Promise.all(systems.map(function (system) {
       var group = groupSection(system);
-      if (system === "jgp") jgpGroup = group;
       groups.append(group.section);
       return loadGroup(group, system, query);
     })).catch(function () { /* A newer search replaced this one. */ });

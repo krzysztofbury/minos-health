@@ -48,13 +48,17 @@ try {
       const answer = JSON.parse(body.base64Encoded ? Buffer.from(body.body, "base64").toString("utf8") : body.body);
       const system = JSON.parse(request.postData || "{}").system;
       if (poison && system === "icd10-pl") {
-        answer.spelling = { query: "ignored", corrections: [{ typed: "kolonoskopia", used: "kolonoskopiami", source: "spelling", review_status: null, typed_kept: false }] };
+        answer.spelling = { query: "ignored", corrections: [
+          { typed: "kolonoskopia", used: "kolonoskopiami", source: "spelling", review_status: null, typed_kept: false },
+          { typed: "kolonoskopia", used: "jelito grube", source: "glossary", review_status: "proposed", typed_kept: true },
+        ] };
       }
       if (poison && system === "jgp") {
         answer.spelling = { query: '<img src="/x" id="injected">', corrections: [
           { typed: "kolonoskopia", used: "kolonoskopią", source: "spelling", review_status: null, typed_kept: false },
           { typed: "kolonoskopia", used: "endoskopia jelita", source: "glossary", review_status: "proposed", typed_kept: true },
-          { typed: "kolonoskopia", used: '<img src="/x" id="injected">', source: "word_formation", review_status: "proposed", typed_kept: true },
+          { typed: "kolonoskopia", used: '<img src="/x" id="injected">', source: "glossary", review_status: "proposed", typed_kept: true },
+          { typed: "kolonoskopia", used: "okrężnica wziernikowanie", source: "word_formation", review_status: "proposed", typed_kept: false },
         ] };
         answer.results[0].hospitalization_hundredths = 180550;
         answer.results[1].hospitalization_hundredths = 180505;
@@ -163,7 +167,7 @@ try {
     if (fixes.length) assert.match(shown.notices[0] ?? "", /^Pokazuję wyniki dla: /, `${name}: a changed word leads the notices`);
     fixes.forEach(item => assert.ok(!shown.notices[0].toLowerCase().split(/\s+/).includes(item.typed), `${name}: the corrected line drops the typed word`));
     assert.ok([...shown.notices, ...shown.cardNotices].every(text => !text.includes(" / ") && !/słownik|przegląd|rozwinięci/i.test(text)), `${name}: notices read as plain Polish`);
-    assert.ok(shown.notices.every(text => !text.startsWith("Szukam też")), `${name}: related words sit in the JGP card, not above the results`);
+    assert.ok(shown.notices.every(text => !text.startsWith("Szukam też")), `${name}: related words sit in their own card, not above the results`);
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `${name}: no horizontal overflow`);
     const targets = await evaluate('[...document.querySelectorAll("#results-jgp :is(.procedure-group, .procedure-child, .procedure-all, .procedure-more > summary)")].filter(node => node.checkVisibility()).map(node => [node.className || node.localName, Math.round(node.getBoundingClientRect().height)])');
     assert.ok(targets.some(([kind]) => kind === "procedure-child") || !procedures.some(procedure => procedure.billable_children.length), `${name}: listed children are shown`);
@@ -263,7 +267,10 @@ try {
   await send("Fetch.disable");
   assert.equal(await evaluate('Boolean(document.querySelector("#injected, .search-notice img, .search-notice b"))'), false, "spelling markup must not render");
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#search-notices .search-notice")].map(node => node.textContent)'), ["Pokazuję wyniki dla: kolonoskopią"], "the closest correction leads once");
-  assert.equal(await evaluate('document.querySelector("#results-jgp > .result-notes > .search-notice").textContent'), 'Szukam też pod pokrewnymi hasłami: endoskopia jelita, <img src="/x" id="injected">. Te hasła nie są jeszcze sprawdzone przez lekarza.', "related words open the JGP card, as text");
+  assert.deepEqual(await evaluate('["icd10-pl", "jgp"].map(system => document.querySelector("#results-" + system + " > .result-notes > .search-notice")?.textContent ?? null)'), [
+    "Szukam też pod pokrewnymi hasłami: jelito grube. Te hasła nie są jeszcze sprawdzone przez lekarza.",
+    'Szukam też pod pokrewnymi hasłami: endoskopia jelita, <img src="/x" id="injected">, okrężnica, wziernikowanie. Te hasła nie są jeszcze sprawdzone przez lekarza.',
+  ], "each card names only the related words its own answer used, as text");
   assert.deepEqual(await evaluate('[...document.querySelectorAll("#results-jgp > .result-list > li > .result .points")].slice(0, 2).map(node => node.textContent)'), ["1\xa0805,50\xa0pkt", "1\xa0805,05\xa0pkt"], "fractional points keep two digits");
 
   assert.deepEqual(errors, []);
