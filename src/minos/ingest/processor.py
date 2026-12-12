@@ -19,13 +19,17 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, ClassVar, Literal, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from minos.domain.jgp_ruleset import polish_date
+from minos.domain.jgp_ruleset import (
+    TimeZoneUnavailable,
+    polish_date,
+    today_in_poland,
+)
 from minos.domain.reference import ReferenceError
 from minos.http.source_models import BawProjection
 from minos.ingest.acceptance import AcceptanceUnavailable, accept_candidate
@@ -78,13 +82,16 @@ _GENERATION = re.compile(r"generations/[1-9][0-9]*-([0-9a-f]{64})")
 _CATALOG_ACT_TYPES = frozenset((1, 3))
 _IN_FORCE = "Obowiązujący"
 MAX_MANUAL_JGP = 4
+MAX_MANUAL_RANKS = 2
 # ICD-11 PL files the bundle reads; the resource's PDFs are not used (#53).
 _ICD11_FILES = re.compile(
     r"icd11_20[0-9]{2}-[0-9]{2}_pl_in|(10To11MapdoJednejKategorii|10To11MapdowieluKategorii|11To10MapdoJednejKategorii)_20[0-9]{2}-[0-9]{2}"
 )
 _RESOURCE_VERSION = re.compile(r"[0-9A-Za-z.-]{1,16}")
 
-type Failure = Literal["projection", "live_bundle", "policy", "fetch", "build", "state"]
+type Failure = Literal[
+    "projection", "live_bundle", "policy", "fetch", "build", "state", "clock"
+]
 
 
 class ProcessorError(Exception):
@@ -216,6 +223,21 @@ def manual_jgp(paths: ProcessorPaths) -> tuple[int, ...]:
         ):
             pending.append(document.document_id)
     return tuple(sorted(pending, reverse=True)[:MAX_MANUAL_JGP])
+
+
+def manual_ranks(paths: ProcessorPaths, day: date | None = None) -> tuple[str, ...]:
+    """Live ICD-9 releases shown from ``day`` on that no reviewed rank list binds (#410).
+
+    A new CZS release activates without a rank binding, which only a reviewed
+    manifest adds, so its pages show no rank. Recomputed from the live bundle
+    each run, the answer clears once a reviewed release binds the rank list.
+    """
+    dataset = _read_live(paths.live_bundle).dataset
+    try:
+        shown_from = day or today_in_poland()
+    except TimeZoneUnavailable:
+        raise ProcessorError("clock") from None
+    return dataset.releases_without_rank_list(shown_from)[:MAX_MANUAL_RANKS]
 
 
 def manual_eli(paths: ProcessorPaths) -> tuple[str, ...]:

@@ -342,6 +342,15 @@ One run:
    alerted report sits in `statistics-alert.json` beside the verdicts, and is
    written only after the push succeeds. The watcher reads only the listing. It is
    silent while the live bundle has no statistics.
+9. Reports ICD-9 releases that wait for a rank review (#410). A canonical CZS
+   release of the live bundle in force today or starting later that no
+   komunikat binds, in `icd9_release_id` or `additional_icd9_release_ids`,
+   pushes `data-update` down with `manual ranks <release id>` (at most two,
+   the one in force first). Its pages show no rank until a reviewed release
+   binds the rank list, so the first run after an automatic ICD-9 activation,
+   within about six hours, raises it. Nothing is stored: it clears on the first
+   run after such a release. It is silent while the live bundle has no rank
+   list.
 
 Judging activates nothing; [phase C](#data-only-activation-141-phase-c) does,
 for allowlisted classes. Every live input must be in R2: release bundles are built
