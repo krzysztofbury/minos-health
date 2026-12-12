@@ -3,9 +3,11 @@
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
   // Why: typing settles before a request, requests start at most once per 1.1 s and nothing retries between them, under the edge's 10 per 10 s per-client rule.
+  var LIST_MIN_PX = 132, LIST_GAP_PX = 8;
   var SETTLE_MS = 500, SPACING_MS = 1100, WARD_KEY = "minos.search.ward.v1", WARD_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
   var result = document.getElementById("group-result"), head = document.getElementById("result-head");
+  var siteHeader = document.querySelector(".site-header");
   var peekBox = document.getElementById("result-peek"), peekText = document.getElementById("peek-text");
   var answer = document.getElementById("group-answer"), status = document.getElementById("group-status");
   var releases = {}, nextId = 0, touched = new WeakSet();
@@ -245,7 +247,7 @@
   function combobox(parent, title, settings) {
     var f = field(parent, title, { tip: settings.tip, control: "search-box" }), input = el("input"), list = el("ul", undefined, "suggestions");
     var hint = el("p", settings.idle, "field-hint"); hint.id = f.id + "-hint"; hint.setAttribute("aria-live", "polite");
-    var id = "list-" + (++nextId), active = -1, options = [], request = null, delay = 0, generation = 0, state = { label: "" };
+    var id = "list-" + (++nextId), active = -1, options = [], request = null, delay = 0, generation = 0, state = { label: "" }, moved = false;
     input.type = "text"; input.maxLength = 120; input.spellcheck = false; input.autocomplete = "off"; input.setAttribute("autocorrect", "off"); input.setAttribute("autocapitalize", "none"); input.id = f.id; input.placeholder = settings.placeholder || "";
     input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", id); input.setAttribute("aria-describedby", hint.id);
     list.id = id; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", title); list.hidden = true;
@@ -256,7 +258,21 @@
       options = hits; list.replaceChildren();
       hits.forEach(function (hit, index) { var item = el("li", undefined, "suggestion"); item.id = id + "-" + index; item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false"); settings.render(hit).forEach(function (node) { item.append(node); }); item.addEventListener("pointerdown", function (event) { event.preventDefault(); }); item.addEventListener("click", function () { choose(hit); }); list.append(item); });
       list.hidden = !hits.length; input.setAttribute("aria-expanded", String(!!hits.length));
+      fit();
       if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Strzałki i Enter wybierają podpowiedź." : settings.empty);
+    }
+    // Why: on a phone a list opened low on the screen falls below the fold and the keyboard, so the field rises to the top once; after that the list takes the larger room, below or above.
+    function fit() {
+      list.classList.remove("is-above"); list.style.removeProperty("max-height");
+      if (list.hidden) return;
+      var view = window.visualViewport, floor = view ? view.offsetTop + view.height : window.innerHeight, ceiling = view ? view.offsetTop : 0;
+      if (peekBox && peekBox.checkVisibility()) floor = Math.min(floor, peekBox.getBoundingClientRect().top);
+      if (siteHeader) ceiling = Math.max(ceiling, siteHeader.getBoundingClientRect().bottom);
+      if (list.getBoundingClientRect().bottom > floor && !moved) { moved = true; f.wrap.scrollIntoView({ block: "start", behavior: "instant" }); }
+      var need = list.offsetHeight, top = list.getBoundingClientRect().top, below = Math.floor(floor - top - LIST_GAP_PX), above = Math.floor(input.getBoundingClientRect().top - ceiling - 2 * LIST_GAP_PX);
+      if (need <= below) return;
+      if (below < LIST_MIN_PX && above > below) { list.classList.add("is-above"); if (need > above) list.style.setProperty("max-height", above + "px"); return; }
+      list.style.setProperty("max-height", Math.max(below, LIST_MIN_PX) + "px");
     }
     function set(entry) { state.label = entry ? entry.label : ""; input.value = entry ? entry.value : ""; hint.textContent = entry ? entry.hint || entry.label : settings.idle; }
     var last = { query: "", hits: [], note: "", failed: false };
@@ -295,6 +311,10 @@
       }
     });
     input.addEventListener("blur", close);
+    if (window.visualViewport) {
+      input.addEventListener("focus", function () { window.visualViewport.addEventListener("resize", fit); });
+      input.addEventListener("blur", function () { window.visualViewport.removeEventListener("resize", fit); });
+    }
     return { input: input, close: close, state: state, hint: hint, label: f.label, set: set };
   }
   // Why: a category whose subcodes are also offered is not the code a report carries, so the list shows the subcodes in its place.

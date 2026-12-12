@@ -91,6 +91,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Grouper suggestions open on the phone screen (#403): a list that would fall
+  below the screen or the keyboard moves its field to the top once, then
+  opens below or above the field, wherever there is room.
 - Back from a procedure page, a reload and Back from a newer search return the
   home search to where it was left (#403): the scroll, the open folds, a
   ward's "Pokaż wszystkie" and "Pokaż więcej" ride in the history entry and

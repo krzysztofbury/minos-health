@@ -102,6 +102,26 @@ try {
       await evaluate("document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0)");
     }
 
+    if (options.principalName && width < 500) {
+      await evaluate("window.scrollTo(0, 0)");
+      const listBox = () => evaluate("(() => { const list = document.querySelector('#principal [role=listbox]'), r = list.getBoundingClientRect(), peek = document.getElementById('result-peek').getBoundingClientRect(), head = document.querySelector('.site-header').getBoundingClientRect(); return { below: r.top >= document.querySelector('#principal input[role=combobox]').getBoundingClientRect().bottom, top: Math.round(r.top), bottom: Math.round(r.bottom), floor: Math.round(Math.min(innerHeight, peek.top)), ceiling: Math.round(head.bottom), y: Math.round(scrollY), scrolls: list.scrollHeight > list.clientHeight + 1 }; })()");
+      await type("#principal input[role=combobox]", options.principalName);
+      await wait("document.querySelector('#principal [role=option]') !== null");
+      const first = await listBox();
+      assert.ok(first.below && first.y > 0 && first.top >= first.ceiling && first.bottom <= first.floor + 1, "the diagnosis field rises so its suggestions open below it on the phone screen, clear of the header and the result bar: " + JSON.stringify(first));
+      await shot("grouping-suggestions-" + name, false);
+      await key("Escape");
+      await evaluate("window.scrollTo(0, 0)");
+      await type("#principal input[role=combobox]", options.principalName.slice(0, -1));
+      await wait("document.querySelector('#principal [role=option]') !== null");
+      const again = await listBox();
+      assert.equal(again.y, 0, "the field moves the page once, not on every new list");
+      assert.ok(again.top >= again.ceiling && again.bottom <= again.floor + 1, "a list that cannot move opens where there is room: " + JSON.stringify(again));
+      await shot("grouping-suggestions-above-" + name, false);
+      await key("Escape");
+      await blur();
+      await evaluate("window.scrollTo(0, 0)");
+    }
     if (options.principalName) {
       await pick("#principal", options.principalName, options.principalPick);
       assert.ok(await evaluate("document.querySelector('#principal .field-hint').textContent.length > 4"));

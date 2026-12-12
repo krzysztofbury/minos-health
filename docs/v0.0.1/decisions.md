@@ -1057,6 +1057,12 @@ A real-browser walkthrough of the finished flows asked for these changes.
   ([name-search.md](name-search.md#from-names-to-groups)). With a ward, the
   card takes the ward's groups from the procedure rows the answer holds, so a
   children's ward sees its hernia groups in the card.
+- **A grouper list moves its field once, then flips.** Of the two remedies
+  named (bring the field near the top, or cap the list to the room below it)
+  the field rises on the first list that would not fit, and later lists in
+  that field never move the page again: they open above the field when the
+  room below is under three rows and the room above is larger, and scroll
+  within the room otherwise.
 - **The search entry keeps its place.** The scroll, open folds and the ward's
   "Pokaż wszystkie" live in `history.state`, not in the fragment: a shared
   link reproduces the search, not where one reader stood in it. Each fold has

@@ -105,7 +105,11 @@ opens again on ArrowDown, and on focus while the field holds text that is not
 a picked suggestion (the ARIA combobox pattern). Reopening reuses the last
 answer for the same text, an empty one included, a held ArrowDown opens it
 once, and a lookup after a failure waits for the settle delay. Suggestions start at three
-letters, or at two characters of a code ("I1", "45").
+letters, or at two characters of a code ("I1", "45"). A list that would open
+below the visible screen (the visual viewport, so above an on-screen keyboard,
+and above the phone result bar) scrolls its field to the top under the header
+once per field; after that the list opens below or above the field, whichever
+holds more, and scrolls within the room left (at least three rows).
 
 Every field has one label row (label, an optional marker and a `?` tooltip)
 above its control, so controls in a row align; explanations live in tooltips
