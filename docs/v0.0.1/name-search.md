@@ -262,7 +262,11 @@ code listed on any list), its groups and their points. A code on no list
 carries `billable_child_count` and up to ten `billable_children` (code and
 label): the codes below it in the code hierarchy that a group in force lists
 that day, so 45.23 "Kolonoskopia" leads to 45.231 "Fiberokolonoskopia" and
-45.239 "Kolonoskopia - inne". A listed code has none. Groups come from:
+45.239 "Kolonoskopia - inne". A listed code has none. A typed code (a
+`code_like` query such as "45.23") ranks no names, so `procedures` holds that
+code's own row, `match_type` `exact_code`, when the code is in the lists' ICD-9
+release, and nothing otherwise ("K40" is no ICD-9 code). This costs one label
+lookup, only on the code path. Groups come from:
 
 1. group names matching every word (the strict tier, unchanged order);
 2. procedural groups of the ranked procedures' lists; a code on no list
@@ -304,7 +308,8 @@ two to five screens down below the ICD-10 and ICD-9 sections.
   section foot repeats `points_label`.
 - Below the groups, "Procedury (ICD-9) i ich grupy JGP" lists `procedures`:
   rows with groups first, then codes on no list, each kind in the answer's
-  order. Each row links to the procedure's dated code page and shows its
+  order. A typed procedure code shows its own row, so "45.23" is greyed and
+  leads to 45.231 and 45.239 rather than ending at "Brak pasujących grup JGP". Each row links to the procedure's dated code page and shows its
   groups with points, adult groups first as the API orders them. A row shows three groups,
   or all four when there are four; the rest unfold in place under a native
   `details` disclosure ("Pozostałe 4 grupy") without leaving the page. A code
@@ -345,7 +350,9 @@ locally (`scripts/run_local_site.py`), at 1280 and 360 px: the rendered groups,
 procedures, group order and points equal the API's answer (fractional points
 keep two digits), the JGP section comes first and listed procedures before
 codes on no list, points are larger than group names, a greyed code shows at
-most three children before its fold, adult groups come before under-18 ones, only codes on no
+most three children before its fold, a typed procedure code (the answer's
+first code on no list with listed children) shows its own row with the
+dictionaries first, adult groups come before under-18 ones, only codes on no
 list are greyed and they link the listed children the API names, a row with
 more than four groups folds the rest, the fold opens in place from the
 keyboard without motion and from a pointer in at most 250 ms easing out,

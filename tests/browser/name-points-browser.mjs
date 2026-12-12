@@ -27,7 +27,7 @@ try {
   assert.ok(target, "browser target unavailable");
   socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
-  let id = 0, poison = false;
+  let id = 0, poison = false, answered = null;
   const pending = new Map(), errors = [], requests = [];
   const send = (method, params = {}) => new Promise((resolve, reject) => {
     const value = ++id;
@@ -100,7 +100,7 @@ try {
   for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 360, 780]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
     await search();
-    const expected = await evaluate(`fetch("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ system: "jgp", query: ${JSON.stringify(query)}, limit: 10 }) }).then(response => response.json())`);
+    const expected = answered = await evaluate(`fetch("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ system: "jgp", query: ${JSON.stringify(query)}, limit: 10 }) }).then(response => response.json())`);
     const shown = await evaluate(`(() => {
       const section = document.querySelector("#results-jgp");
       const text = node => node.textContent.replace(/\\s+/g, " ").trim();
@@ -200,6 +200,14 @@ try {
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), `${name}: no overflow when unfolded`);
   }
 
+  const typed = answered.procedures.results.find(procedure => !procedure.billable && procedure.billable_children.length) ?? answered.procedures.results[0];
+  await search(typed.code);
+  const coded = await evaluate(`(() => ({ lead: document.querySelector(".result-group").getAttribute("aria-labelledby"), rows: [...document.querySelectorAll("#results-jgp .procedure")].map(row => ({ code: row.querySelector(".result .code-chip").textContent.trim(), unlisted: row.classList.contains("is-unlisted"), children: row.querySelectorAll(".procedure-child").length })) }))()`);
+  assert.notEqual(coded.lead, "group-jgp", "a typed code keeps the dictionaries first");
+  assert.deepEqual(coded.rows, [{ code: typed.code, unlisted: !typed.billable, children: typed.billable_children.length }], "a typed procedure code shows its own row");
+  const codeImage = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
+  await writeFile(path.join(output, "name-points-code.png"), Buffer.from(codeImage.data, "base64"));
+
   poison = true;
   await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/search", requestStage: "Response" }] });
   await search("kolonoskopia");
@@ -215,7 +223,7 @@ try {
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
-  console.log("Name points browser passed: desktop/phone, JGP first for a name, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold, adult before under-18, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
+  console.log("Name points browser passed: desktop/phone, JGP first for a name, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold, adult before under-18, a typed procedure code with its own row, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

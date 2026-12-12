@@ -891,6 +891,11 @@ The home page (2026-12-12):
   The row is greyed and links each child's dated code page, one step to the
   billable code. A child on a list whose groups are all out of force is left
   out.
+- **A typed procedure code gets its own row.** A code query ranks no names,
+  so the answer's `procedures` would be empty and "45.23" would end at no
+  groups. The JGP answer instead carries the typed code's row (`exact_code`)
+  when the code is in the lists' ICD-9 release: one label lookup, only for
+  code queries, within the answer's existing bounds.
 
 ### Ingestion Model
 

@@ -61,7 +61,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - Codes on no JGP list point to their billable codes (#403): the JGP answer's
   procedures carry `billable_children` and `billable_child_count`, the
   listed codes below a code on no list (45.23 to 45.231 and 45.239), and the
-  home search greys such a row and links each child's code page.
+  home search greys such a row and links each child's code page. A typed
+  procedure code such as "45.23" answers with its own row.
 - Adopted Architecture Profile: Tier 1 in `AGENTS.md` and added a deterministic
   AST import-boundary test (`tests/test_architecture_boundaries.py`) enforcing
   dependency direction for `minos.domain`, `minos.store`, and `minos.grouper`

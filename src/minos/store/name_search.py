@@ -725,9 +725,11 @@ def answer_name(
     answer["groups_withheld"] = "likely_non_hospital" if evidence.withheld else None
     answer["name_ranking"] = "limit_reached" if limited else "complete"
     answer["spelling"] = spelling_answer(query, evidence.corrections)
-    answer["procedures"] = procedure_answer(
-        connection, today, evidence.procedures[:limit]
-    )
+    procedures = evidence.procedures[:limit]
+    if query.code_like:
+        typed = query.code_key.rstrip(".")
+        procedures = (Candidate(0, 0, typed, 1.0, 1, "exact_code"),)
+    answer["procedures"] = procedure_answer(connection, today, procedures)
     return answer
 
 
@@ -777,6 +779,8 @@ def procedure_answer(
         labels = _labels(connection, release, wanted)
     results: list[dict[str, object]] = []
     for item in procedures:
+        if item.match_type == "exact_code" and item.code not in labels:
+            continue
         groups = code_groups(today, item.code)
         below = children[item.code]
         results.append(

@@ -260,6 +260,32 @@ def test_http_search_points_a_code_on_no_list_to_its_listed_child(
     assert (listed["billable_children"], listed["billable_child_count"]) == ([], 0)
 
 
+def test_http_search_for_a_typed_code_answers_its_procedure_row(
+    family_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("minos.http.app.today_in_poland", lambda: DAY)
+    found: dict[str, list[dict[str, object]]] = {}
+    with TestClient(create_app(family_bundle)) as client:
+        for query in ("00.0000", "00.00001", "K40"):
+            response = client.post(
+                "/api/v1/search", json={"system": "jgp", "query": query}
+            )
+            assert response.status_code == 200
+            found[query] = procedures(cast(dict[str, object], response.json()))
+    (family,) = found["00.0000"]
+    assert (family["code"], family["match_type"], family["billable"]) == (
+        "00.0000",
+        "exact_code",
+        False,
+    )
+    assert family["billable_children"] == [
+        {"code": "00.00001", "label": "Synthetic numeric procedure"}
+    ]
+    (listed,) = found["00.00001"]
+    assert (listed["billable"], listed["group_count"]) == (True, 1)
+    assert found["K40"] == []
+
+
 def mcp_jgp(bundle: Path, query: str) -> dict[str, object]:
     with TestClient(create_app(bundle)) as client:
         response = client.post(
