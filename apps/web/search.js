@@ -246,7 +246,8 @@
   viewSystems = pendingFragment && pendingFragment.systems;
   viewWard = pendingFragment ? pendingFragment.ward : storedWard;
   if (pendingFragment) input.value = pendingFragment.query;
-  hero.classList.toggle("is-compact", Boolean(pendingFragment));
+  var leftPlace = pendingFragment ? placeFor(normalize(pendingFragment.query)) : null;
+  hero.classList.toggle("is-compact", leftPlace ? leftPlace.compact : Boolean(pendingFragment));
   syncWard();
 
   // Visible dates read DD.MM.RRRR; requests and links keep ISO.
@@ -1080,7 +1081,7 @@
     if (restoring || results.hidden || !searchedQuery || !groups.childElementCount) return;
     var open = Array.from(groups.querySelectorAll("details[open][id]")).map(function (node) { return node.id; });
     var focused = document.activeElement, focus = focused && focused.tagName === "A" && groups.contains(focused) ? focused.getAttribute("href") : null;
-    window.history.replaceState({ place: { query: searchedQuery, y: Math.round(window.scrollY), open: open, outside: showOutside, raised: Array.from(raised), focus: focus } }, "", window.location.href);
+    window.history.replaceState({ place: { query: searchedQuery, y: Math.round(window.scrollY), open: open, outside: showOutside, raised: Array.from(raised), focus: focus, compact: hero.classList.contains("is-compact") } }, "", window.location.href);
   }
 
   function placeFor(query) {
@@ -1093,6 +1094,7 @@
       outside: place.outside === true,
       raised: place.raised.filter(function (system) { return ORDER.indexOf(system) >= 0; }),
       focus: typeof place.focus === "string" ? place.focus : null,
+      compact: place.compact !== false,
     };
   }
 

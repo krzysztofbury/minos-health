@@ -448,6 +448,20 @@ try {
     return [card.left + 2, card.right - 2].map(x => list.contains(document.elementFromPoint(x, top)));
   })()`), [true, true], "the folded groups and their divider reach both edges of the card");
   await writeFile(path.join(output, "fold-edge.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+  await open();
+  await ready();
+  await search(second);
+  await wait(settled);
+  const onScreen = '(() => { const link = document.querySelectorAll("#results-jgp .procedure-list a.result")[3]; return { compact: document.querySelector(".search-hero").classList.contains("is-compact"), top: Math.round(link.getBoundingClientRect().top), y: Math.round(scrollY) }; })()';
+  await evaluate('document.querySelectorAll("#results-jgp .procedure-list a.result")[3].scrollIntoView({ block: "center" }); true');
+  await new Promise(resolve => setTimeout(resolve, 600));
+  const leftTyped = await evaluate(onScreen);
+  await evaluate('document.querySelectorAll("#results-jgp .procedure-list a.result")[3].click(); true');
+  await wait('location.pathname !== "/"');
+  await evaluate("history.back(); true");
+  await wait('location.pathname === "/" && ' + settled);
+  await near(leftTyped.y, "back to a typed search returns to the scroll");
+  assert.deepEqual(await evaluate(onScreen), leftTyped, "back to a typed search keeps its full heading, so the results sit where they were left");
 
   await evaluate("localStorage.clear(); true");
   const layout = () => evaluate(String.raw`(() => {
