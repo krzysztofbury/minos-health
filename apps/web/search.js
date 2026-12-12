@@ -1088,9 +1088,9 @@
     if (!place || typeof place !== "object" || place.query !== query || !Number.isFinite(place.y) || !Array.isArray(place.open) || !Array.isArray(place.raised)) return null;
     return {
       y: Math.max(0, place.y),
-      open: place.open.slice(0, MAX_PLACE_FOLDS).filter(function (id) { return typeof id === "string" && id.length <= 64; }),
+      open: place.open.slice(0, MAX_PLACE_FOLDS).filter(function (id) { return typeof id === "string"; }),
       outside: place.outside === true,
-      raised: ORDER.filter(function (system) { return place.raised.indexOf(system) >= 0; }),
+      raised: place.raised.filter(function (system) { return ORDER.indexOf(system) >= 0; }),
     };
   }
 

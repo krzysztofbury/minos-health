@@ -571,8 +571,7 @@ whose "Pokaż więcej" was used go into `history.state` when scrolling rests
 search starts or the page hides, since a
 reload ignores a write made while the page hides. Back from a procedure page,
 a reload or Back from a newer search renders the search again with those
-settings, opens the folds (at most 100 ids, each at most 64 characters, are
-read back) without their animation and scrolls back once the
+settings, opens the folds (at most 100 ids are read back) without their animation and scrolls back once the
 search has settled and fonts have loaded. A wheel, touch or key press before
 then cancels the jump. Browser scroll restoration is manual on this page, as
 the browser would restore the scroll before the results exist. The query still reaches the server
