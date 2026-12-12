@@ -1140,7 +1140,9 @@ procedure page said no rank list was selected.
   `icd9_release_id`, which the grouper requires attachment 9 to share, and
   46/2026 still binds 5.90. Further reviewed CZS releases go in
   `additional_icd9_release_ids`; code pages and the rank API select a rank list
-  by either, and an ICD-9 release can be named by one komunikat only. Moving
+  by either, and an ICD-9 release can be named by one komunikat only. The
+  build refuses an added release that lacks an SZP code ranked in the paired
+  release, so a binding cannot outrun the dictionary it names. Moving
   the notice to 5.91 would stop grouping; a second komunikat entry would break
   the grouper's single-notice rule and copy the rank tables.
 - **A later generation needs its own review.** Automatic activation adds no

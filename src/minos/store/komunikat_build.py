@@ -66,6 +66,32 @@ def import_komunikat(
                             event.row,
                         ),
                     )
+    _require_ranked_codes_in_additional_releases(connection, manifest)
+
+
+def _require_ranked_codes_in_additional_releases(
+    connection: sqlite3.Connection, manifest: KomunikatManifest
+) -> None:
+    """Every SZP code ranked in the paired release exists in each added release."""
+    for release_id in manifest.additional_icd9_release_ids:
+        missing, first = cast(
+            tuple[int, str | None],
+            connection.execute(
+                """SELECT count(*), min(rank.code) FROM procedure_rank AS rank
+                JOIN concept AS paired ON paired.source_release_id = ?
+                  AND paired.lookup_code = rank.code
+                WHERE rank.release_id = ? AND rank.grouper_type = 'SZP'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM concept AS added
+                    WHERE added.source_release_id = ? AND added.lookup_code = rank.code
+                  )""",
+                (manifest.icd9_release_id, manifest.release_id, release_id),
+            ).fetchone(),
+        )
+        if missing:
+            raise ArtifactError(
+                f"{missing} ranked codes are absent from {release_id}, first {first}"
+            )
 
 
 def validate_komunikat_bindings(

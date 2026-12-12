@@ -56,7 +56,9 @@ an explicit `reference-only` correspondence to one canonical CZS release.
 That release, `icd9_release_id`, is the one the grouper pairs with attachment 9.
 Optional `additional_icd9_release_ids` (#408) name further canonical CZS
 releases the rank list is reviewed against, so their code pages show the same
-ranks; omitting the field preserves the serialized manifest. Each ICD-9
+ranks; omitting the field preserves the serialized manifest. The build refuses
+an additional release that lacks an SZP code ranked in the paired release, and
+the review summary names each additional release. Each ICD-9
 release is named by at most one komunikat. Ambiguous correspondence,
 supporting-workbook targets and mixed notices fail.
 

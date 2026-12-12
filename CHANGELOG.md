@@ -96,7 +96,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   from 2026-01-01) went live on 2026-11-14 every procedure page said "Nie
   wybrano wykazu rang". The reviewed manifest now also binds the list to 5.91
   through `additional_icd9_release_ids`; the algorithm stays paired with 5.90
-  for grouping, as attachment 9 still is. `deploy_validation plan` samples a
+  for grouping, as attachment 9 still is. The build refuses an added release
+  that lacks an SZP code ranked in the paired release. `deploy_validation plan` samples a
   rank from the ICD-9 release in force that day, the one the page shows, and
   refuses a bundle whose release in force has no rank list, so `verify` no
   longer checks a rank the page cannot show (#367). Shipping it needs a

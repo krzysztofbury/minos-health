@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import sqlite3
@@ -22,6 +23,7 @@ from minos.store.komunikat import page_rank_sample, procedure_rank_evidence
 from minos.store.reference import open_reference_bundle
 from minos.store.release_diff import compare_bundles
 from minos.store.search import search_reference
+from tests.fixtures.icd9_xml import XML
 from tests.fixtures.komunikat import stage_komunikat
 from tests.integration.test_canonical_reference import canonical_manifest
 
@@ -333,3 +335,44 @@ def test_comparing_the_bound_icd9_releases_keeps_or_drops_their_algorithm_pairin
     else:
         assert len(pairing) == 1 and pairing[0][1] == "[]"
         assert '"release_id":"jgp-komunikat-synthetic"' in str(pairing[0][0])
+
+
+DROPPED_XML = re.sub(
+    rb'\n <pozycja_slownika kod="00\.00001".*?</pozycja_slownika>', b"", XML, flags=re.S
+)
+
+
+def release_without_first_rank(root: Path, *, later_paired: bool) -> DatasetManifest:
+    """A later CZS release from 2026-01-01 without the first ranked code."""
+    data = rank_manifest(root).model_dump(mode="json")
+    earlier = cast(dict[str, object], data["sources"][1])
+    digest = hashlib.sha256(DROPPED_XML).hexdigest()
+    _ = (root / "blobs/sha256" / digest).write_bytes(DROPPED_XML)
+    later = {
+        **earlier,
+        "release_id": "icd9-czs-synthetic-v2",
+        "valid_from": "2025-12-31T23:00:00Z",
+        "sha256": digest,
+        "size_bytes": len(DROPPED_XML),
+        "expected": {"nodes": 3, "relations": 0, "concepts": 3, "descriptions": 3},
+    }
+    cast(list[dict[str, object]], data["sources"]).append(later)
+    komunikat = cast(list[dict[str, object]], data["komunikaty"])[0]
+    if later_paired:
+        komunikat["icd9_release_id"] = later["release_id"]
+        komunikat["additional_icd9_release_ids"] = [earlier["release_id"]]
+    else:
+        komunikat["additional_icd9_release_ids"] = [later["release_id"]]
+    return DatasetManifest.model_validate_json(json.dumps(data))
+
+
+def test_a_rank_list_cannot_be_bound_to_a_release_missing_a_ranked_code(
+    tmp_path: Path,
+) -> None:
+    manifest = release_without_first_rank(tmp_path, later_paired=False)
+    with pytest.raises(
+        ArtifactError,
+        match="1 ranked codes are absent from icd9-czs-synthetic-v2, first 00.00001",
+    ):
+        _ = build_reference_artifact(manifest, tmp_path, tmp_path / "refused")
+    assert not (tmp_path / "refused").exists()
