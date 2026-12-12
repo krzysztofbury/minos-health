@@ -23,7 +23,7 @@ try {
   assert.ok(target);
   socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
-  let id = 0, held = null, hold = false, busy = false;
+  let id = 0, held = null, hold = false, busy = false, failSearch = false;
   const pending = new Map(), errors = [], requests = [], grouped = [];
   socket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
@@ -32,6 +32,9 @@ try {
     else if (message.method === "Network.requestWillBeSent") {
       requests.push(message.params.request.url);
       if (new URL(message.params.request.url).pathname === "/api/v1/group") grouped.push({ id: message.params.requestId, method: message.params.request.method, body: message.params.request.postData || "", at: message.params.timestamp * 1000 });
+    }
+    else if (message.method === "Fetch.requestPaused" && new URL(message.params.request.url).pathname === "/api/v1/search") {
+      void send(failSearch ? "Fetch.failRequest" : "Fetch.continueRequest", failSearch ? { requestId: message.params.requestId, errorReason: "Failed" } : { requestId: message.params.requestId });
     }
     else if (message.method === "Fetch.requestPaused") {
       if (busy) void send("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 429, responseHeaders: [{ name: "Content-Type", value: "application/json" }, { name: "Retry-After", value: "1" }], body: Buffer.from(JSON.stringify({ error: { code: "busy" } })).toString("base64") });
@@ -152,8 +155,24 @@ try {
       await send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
       await pause(700);
       assert.ok(searches() - quiet <= 1, "a held ArrowDown after a query without suggestions asks at most once: " + (searches() - quiet));
+      const holdDown = async () => {
+        await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+        for (let i = 0; i < 40; i++) await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40, autoRepeat: true });
+        await send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+      };
+      await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/group", requestStage: "Response" }, { urlPattern: "*/api/v1/search", requestStage: "Request" }] });
+      failSearch = true;
       await type("#principal input[role=combobox]", options.principalName);
+      await wait("document.querySelector('#principal .field-hint').textContent.includes('niedostępne')");
+      failSearch = false;
+      const failed = searches();
+      await holdDown();
+      await pause(100);
+      assert.equal(searches(), failed, "after a failed lookup a held ArrowDown waits for the settle delay");
       await wait("document.querySelector('#principal [role=option]') !== null");
+      await pause(400);
+      assert.equal(searches() - failed, 1, "after a failed lookup a held ArrowDown asks exactly once");
+      await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/group", requestStage: "Response" }] });
       await key("Escape");
       const cached = searches();
       await key("ArrowDown");
