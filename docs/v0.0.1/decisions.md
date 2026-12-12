@@ -949,8 +949,9 @@ The home page (2026-12-12):
   the wards some group of the bundle's catalog falls in (`jgp_wards` in the
   releases answer), rather than a static list whose empty wards would hide
   everything. The picker's row puts the
-  first points for a name at 0.94 screens at 360 px (0.87 before) and 1.05
-  with a ward chosen, under its notice.
+  first points for a name at 0.94 screens at 360 px (0.87 before), with or
+  without a ward: the hidden count rides on the card's count line and the
+  notice with "Pokaż wszystkie" follows the group list.
 - **The search lives in the URL fragment.** The owner chose the fragment for
   shareable search state: "#q=kolonoskopia&zrodla=icd10,icd9,jgp" with
   "&oddzial=gastroenterologia" when a ward is chosen. A fragment is never

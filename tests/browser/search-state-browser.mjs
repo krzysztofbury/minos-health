@@ -97,6 +97,9 @@ try {
       procedureGroups: [...section.querySelectorAll(".procedure-group")].map(code),
       outsideBadges: [...section.querySelectorAll(".badge")].filter(node => node.textContent === "poza oddziałem").map(node => code(node.closest("a"))),
       notice: notice ? notice.textContent.replace(/\s+/g, " ").trim() : null,
+      noticeAfterList: notice ? Boolean(section.querySelector(":scope > .result-list").compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING) : null,
+      count: section.closest(".result-group").querySelector(".result-count").textContent,
+      status: document.querySelector("#ward-status").textContent,
       toggle: toggle ? { text: toggle.textContent, height: Math.round(toggle.getBoundingClientRect().height), focused: document.activeElement === toggle } : null,
     };
   })()`);
@@ -144,6 +147,7 @@ try {
   assert.ok(record.expires_at_ms > Date.now() + TTL_MS - 60000 && record.expires_at_ms <= Date.now() + TTL_MS, "the ward is remembered for 90 days");
   assert.deepEqual(await evaluate("Object.keys(localStorage)"), [WARD_KEY], "choosing a ward stores nothing else");
 
+  let wardTop = null;
   for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 360, 780]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
     await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/search", requestStage: "Request" }] });
@@ -167,6 +171,9 @@ try {
     assert.deepEqual(narrowed.groups, answer.results.filter(group => group.wards.includes(ward)).map(group => group.code), name + ": the ward keeps the answer's order");
     assert.match(narrowed.notice, new RegExp("^Oddział: .+\\. Ukryto " + away + " grup[ay]? spoza jego zakresu\\. Pokaż wszystkie$"), name + ": the notice counts every group it hid");
     assert.ok(narrowed.toggle && narrowed.toggle.height >= 44, name + ": show all is a 44 px tap target");
+    assert.ok(narrowed.noticeAfterList, name + ": the ward notice follows the group list, so it adds no row above the first group");
+    assert.ok(narrowed.count.endsWith(" · " + away + " " + (away === 1 ? "ukryta" : [2, 3, 4].includes(away % 10) && ![12, 13, 14].includes(away % 100) ? "ukryte" : "ukrytych")), name + ": the card's count line carries the hidden count");
+    wardTop = await evaluate('Math.round(document.querySelector("#results-jgp .result").getBoundingClientRect().top + scrollY)');
     const controls = await evaluate('["#ward-select", "#ward-clear"].map(selector => Math.round(document.querySelector(selector).getBoundingClientRect().height))');
     assert.ok(controls.every(size => size >= 44), name + ": the ward controls are 44 px tap targets");
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), name + ": no horizontal overflow with a ward");
@@ -189,6 +196,8 @@ try {
     assert.deepEqual([...new Set(all.outsideBadges)].sort(), [...new Set(groups.filter(group => !group.wards.includes(ward)).map(group => group.code))].sort(), name + ": every group outside the ward says so");
     assert.ok(all.toggle.focused, name + ": focus stays on the toggle");
     assert.match(all.notice, new RegExp("Pokazuję też " + away + " grup[ay]? spoza jego zakresu"), name + ": the notice says what is shown");
+    assert.match(all.status, new RegExp("^Oddział .+: pokazuję też " + away + " grup[ay]? spoza jego zakresu\\.$"), name + ": showing all is announced politely");
+    assert.ok(!all.count.includes("ukryt"), name + ": nothing is counted as hidden while every group shows");
     assert.equal(await evaluate("document.getAnimations().length"), 0, name + ": a keyboard toggle does not animate");
     await key("Enter", 13);
     await wait('document.querySelector("#results-jgp .ward-toggle").textContent === "Pokaż wszystkie"');
@@ -200,6 +209,12 @@ try {
   const cleared = await shown();
   assert.equal(await stored(), null, "clearing forgets the ward");
   assert.deepEqual([cleared.notice, cleared.groups], [null, answer.results.map(group => group.code)], "clearing shows every group without a notice");
+  assert.equal(cleared.status, "Pokazuję grupy wszystkich oddziałów.", "clearing is announced politely");
+  assert.equal(await evaluate('Math.round(document.querySelector("#results-jgp .result").getBoundingClientRect().top + scrollY)'), wardTop, "at 360 px the ward adds no row above the first group");
+  assert.equal(await chooseWard(ward), ward);
+  assert.match((await shown()).status, new RegExp("^Oddział .+: ukryto " + away + " grup[ay]?\\.$"), "choosing a ward over shown results is announced politely with its hidden count");
+  assert.equal(await evaluate('document.querySelector("#ward-status").getAttribute("role")'), "status");
+  await evaluate('document.querySelector("#ward-clear").click(); true');
   assert.deepEqual(await evaluate('[document.querySelector("#ward-select").value, document.activeElement.id, document.querySelector("#ward-clear").hidden]'), ["", "ward-select", true], "clearing returns focus to the picker and hides the clear button");
 
   for (const [label, record] of [["an unknown ward", { version: 1, ward: "constructor", expires_at_ms: Date.now() + 1000 }], ["an expired ward", { version: 1, ward, expires_at_ms: Date.now() - 1 }], ["a far expiry", { version: 1, ward, expires_at_ms: Date.now() + 2 * TTL_MS }], ["an extra field", { version: 1, ward, expires_at_ms: Date.now() + 1000, query }]]) {

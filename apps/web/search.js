@@ -47,6 +47,7 @@
   var resetFilters = document.getElementById("reset-filters");
   var wardSelect = document.getElementById("ward-select");
   var wardClear = document.getElementById("ward-clear");
+  var wardStatus = document.getElementById("ward-status");
   var narrowWard = window.matchMedia("(max-width: 25rem)");
   var wardNames = new Map(Array.prototype.slice.call(wardSelect.options).filter(function (option) { return option.value; }).map(function (option) { return [option.value, option.textContent]; }));
   // Keep user intent separate from availability; a missing release is temporary.
@@ -508,12 +509,15 @@
   }
 
   // Why: the ward narrows what the answer already holds, so the filter costs no request and the count names every group it hid.
-  function wardNotice(answer) {
-    if (!viewWard) return null;
-    var found = answerGroups(answer);
-    if (!found.length) return null;
+  function awayCodes(answer) {
     var away = new Set();
-    found.forEach(function (group) { if (outside(group)) away.add(group.code); });
+    answerGroups(answer).forEach(function (group) { if (outside(group)) away.add(group.code); });
+    return away;
+  }
+
+  function wardNotice(answer) {
+    if (!viewWard || !answerGroups(answer).length) return null;
+    var away = awayCodes(answer);
     var line = element("p", "search-notice ward-notice");
     line.append("Oddział: ", element("strong", "", wardNames.get(viewWard)), ". ");
     if (!away.size) {
@@ -528,6 +532,7 @@
     toggle.addEventListener("click", function () {
       showOutside = !showOutside;
       rerenderJgp();
+      announceWard();
     });
     line.append(toggle);
     return line;
@@ -597,11 +602,22 @@
     if (groups.childElementCount && searchedQuery) recordSearch(searchedQuery, selectedSystems(), "replace");
   }
 
+  // Why: a ward change rewrites the JGP card away from the picker's focus, so a polite status says what changed.
+  function announceWard() {
+    if (!jgpGroup || !jgpGroup.answer || !jgpGroup.section.isConnected) return;
+    var count = awayCodes(jgpGroup.answer).size;
+    var groupsWord = plural(count, "grupę", "grupy", "grup");
+    if (!viewWard) wardStatus.textContent = "Pokazuję grupy wszystkich oddziałów.";
+    else if (!count) wardStatus.textContent = "Oddział " + wardNames.get(viewWard) + ": wszystkie grupy są w jego zakresie.";
+    else if (showOutside) wardStatus.textContent = "Oddział " + wardNames.get(viewWard) + ": pokazuję też " + count + " " + groupsWord + " spoza jego zakresu.";
+    else wardStatus.textContent = "Oddział " + wardNames.get(viewWard) + ": ukryto " + count + " " + groupsWord + ".";
+  }
+
   function rerenderJgp() {
     if (!jgpGroup || !jgpGroup.answer || !jgpGroup.section.isConnected) return;
     var focused = document.activeElement && document.activeElement.classList.contains("ward-toggle");
     fillGroup(jgpGroup, "jgp", searchedQuery, jgpGroup.answer, jgpGroup.limit);
-    var toggle = jgpGroup.notes.querySelector(".ward-toggle");
+    var toggle = jgpGroup.ward.querySelector(".ward-toggle");
     if (focused && toggle) toggle.focus();
   }
 
@@ -789,13 +805,15 @@
     var notes = element("div", "result-notes");
     notes.hidden = true;
     var body = element("ul", "result-list");
+    var ward = element("div", "result-ward");
+    ward.hidden = true;
     var extra = element("div", "procedure-block");
     extra.hidden = true;
     var foot = element("div", "result-group-foot");
     foot.hidden = true;
     var content = element("div");
     content.id = "results-" + system;
-    content.append(notes, body, extra, foot);
+    content.append(notes, body, ward, extra, foot);
     // Sections fold from their headers, so a long list never hides the next one.
     function show(open) {
       toggle.setAttribute("aria-expanded", open ? "true" : "false");
@@ -803,7 +821,7 @@
     }
     toggle.addEventListener("click", function () { show(toggle.getAttribute("aria-expanded") !== "true"); });
     section.append(heading, content);
-    return { section: section, title: title, count: count, notes: notes, body: body, extra: extra, foot: foot, show: show };
+    return { section: section, title: title, count: count, notes: notes, body: body, ward: ward, extra: extra, foot: foot, show: show };
   }
 
   function handOff(system, query) {
@@ -821,8 +839,6 @@
     if (system === "jgp" && answer.name_ranking === "limit_reached") {
       group.notes.append(element("p", "search-notice", "Dopasowanie nazwy przekroczyło limit czasu. Pokazujemy tylko grupy, których nazwa zawiera wszystkie wpisane słowa."));
     }
-    var ward = system === "jgp" ? wardNotice(answer) : null;
-    if (ward) group.notes.append(ward);
     group.notes.hidden = group.notes.childElementCount === 0;
   }
 
@@ -831,9 +847,15 @@
     group.answer = answer;
     group.limit = limit;
     var visible = system === "jgp" ? answer.results.filter(function (hit) { return !hidden(hit); }).length : shown;
+    var away = system === "jgp" && !showOutside ? awayCodes(answer).size : 0;
+    var hiddenText = away ? away + " " + plural(away, "ukryta", "ukryte", "ukrytych") : "";
     group.body.hidden = false;
     group.foot.replaceChildren();
     fillNotes(group, system, answer);
+    var notice = system === "jgp" ? wardNotice(answer) : null;
+    group.ward.replaceChildren();
+    if (notice) group.ward.append(notice);
+    group.ward.hidden = !notice;
     if (group.section.isConnected) {
       spellings.set(system, answer.spelling);
       showSpelling();
@@ -851,7 +873,7 @@
     }
     if (shown === 0 && !group.extra.hidden) {
       // Why: when procedure rows answer the query, an empty group list would only contradict them.
-      group.count.textContent = "";
+      group.count.textContent = hiddenText;
       group.body.replaceChildren();
       group.body.hidden = true;
       group.foot.hidden = group.foot.childElementCount === 0;
@@ -879,9 +901,10 @@
     renderHits(system, answer, group.body);
     var datedMembership = answer.results.find(function (hit) { return hit.jgp_membership && hit.jgp_membership.group_count; });
     if (datedMembership) group.foot.append(element("p", "group-message", "Obecność na listach załącznika 9 na " + plDate(datedMembership.jgp_membership.service_date) + ". Nie oznacza typowego leczenia ani kwalifikacji hospitalizacji."));
-    group.count.textContent = answer.truncated
+    // Why: the hidden count rides on the card's count line, so the ward adds no row above the first group.
+    group.count.textContent = (answer.truncated
       ? visible + " najlepszych dopasowań"
-      : visible + " " + plural(visible, "wynik", "wyniki", "wyników");
+      : visible + " " + plural(visible, "wynik", "wyniki", "wyników")) + (hiddenText ? " · " + hiddenText : "");
     if (answer.truncated && limit < MAX_RESULTS) {
       var more = element("button", "button button-quiet", "Pokaż więcej");
       more.type = "button";
@@ -916,6 +939,8 @@
     group.body.replaceChildren(element("li", "group-message is-error", failureMessage(code)));
     group.notes.replaceChildren();
     group.notes.hidden = true;
+    group.ward.replaceChildren();
+    group.ward.hidden = true;
     group.extra.replaceChildren();
     group.extra.hidden = true;
     group.foot.replaceChildren();
@@ -936,6 +961,8 @@
     group.body.replaceChildren();
     group.notes.replaceChildren();
     group.notes.hidden = true;
+    group.ward.replaceChildren();
+    group.ward.hidden = true;
     group.extra.replaceChildren();
     group.extra.hidden = true;
     group.foot.hidden = true;
@@ -1099,6 +1126,7 @@
     saveWard(viewWard);
     syncWard();
     rerenderJgp();
+    announceWard();
     wardChanged();
   });
   wardClear.addEventListener("click", function () {
@@ -1108,6 +1136,7 @@
     syncWard();
     wardSelect.focus();
     rerenderJgp();
+    announceWard();
     wardChanged();
   });
   window.addEventListener("popstate", function () { showFragment(readFragment()); });

@@ -407,9 +407,13 @@ at most 39 wards and an answer names at most 64 (measured cost in
 [decisions](decisions.md)).
 The page narrows the answer it already holds: the ward never travels to the
 server, choosing or clearing it costs no request, and the JGP card says how
-many it hid: "Oddział: gastroenterologia. Ukryto 6 grup spoza jego zakresu."
-with a "Pokaż wszystkie" button that shows every group again, each one outside
-the ward badged "poza oddziałem", and "Tylko mój oddział" to narrow again.
+many it hid on its count line ("3 wyniki · 6 ukrytych"). After the group list a
+notice names the ward ("Oddział: gastroenterologia. Ukryto 6 grup spoza jego
+zakresu.") with a "Pokaż wszystkie" button that shows every group again, each
+one outside the ward badged "poza oddziałem", and "Tylko mój oddział" to
+narrow again. Choosing, clearing or showing all over shown results is said in
+a polite status for screen readers ("Oddział gastroenterologia: ukryto 6
+grup.").
 The count is the distinct group codes hidden across the group list, the
 procedures' groups and a typed code's children. A procedure whose groups in
 hand are all outside the ward drops out unless it has more groups than the
@@ -430,9 +434,11 @@ it. The picker shares one row with its clear button, which appears beside it
 and moves nothing below. At 400 px and below the visible label gives its width
 to the picker (it stays the picker's label for assistive technology) and the
 first option reads "Mój oddział: wszystkie"; at 360 px every children's ward
-then shows at least its "dla", so it never reads as the adult ward. At 360 px the first points sit at 0.94 screens
-without a ward (0.87 before the picker) and at 1.05 screens with one, below
-the notice; the first group's code and name stay within the first screen.
+then shows at least its "dla", so it never reads as the adult ward. At 360x780 the first points for
+"kolonoskopia" sit at 0.94 screens (0.87 before the picker) with or without a
+ward: the ward adds no row above the first group, which the browser check
+proves by the first group's place with and without it. A first group whose
+name takes three lines can end a few pixels below the first screen.
 
 The procedure rows come from the JGP answer, not from the ICD-9 section: the
 answer names the ICD-9 release the attachment 9 lists bind, while the ICD-9

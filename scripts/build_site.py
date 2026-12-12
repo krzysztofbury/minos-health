@@ -139,6 +139,7 @@ WARD_PICKER = (
     + '<path d="M6 6l12 12M18 6 6 18"/></svg></button>\n'
     + '              <p class="visually-hidden" id="ward-hint">Zawęża tylko grupy JGP'
     + " do zakresu świadczeń oddziału w katalogu.</p>\n"
+    + '              <p class="visually-hidden" id="ward-status" role="status"></p>\n'
     + "            </div>\n"
 )
 

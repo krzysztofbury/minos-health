@@ -401,6 +401,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .result-group-foot { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; padding: 0.75rem 1.1rem; border-top: 1px solid var(--line); background: var(--canvas); }
 .group-message { padding: 0.9rem 1.1rem; color: var(--muted); }
 .result-notes { padding: 0.75rem 1.1rem 0; }
+.result-ward { padding: 0.75rem 1.1rem; border-top: 1px solid var(--line); }
 .search-notice { color: var(--ink-soft); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
 .search-notice + .search-notice { margin-top: 0.4rem; }
 .search-notice strong { color: var(--ink); }

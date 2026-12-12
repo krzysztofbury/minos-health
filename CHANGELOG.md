@@ -67,8 +67,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   attachment 1a "Zakresy świadczeń" columns through a reviewed ward table (`minos.domain.wards`); the page filters the
   answer it holds, so the ward never leaves the browser. The picker offers the
   wards some catalog group falls in, which `/api/v1/releases` lists as
-  `jgp_wards`. The JGP card counts
-  the groups it hid and offers "Pokaż wszystkie". The choice is remembered for
+  `jgp_wards`. The JGP card's count
+  line counts the groups it hid ("3 wyniki · 6 ukrytych"), a notice after the
+  group list offers "Pokaż wszystkie", and a ward change is announced politely. The choice is remembered for
   90 days in localStorage (`minos.search.ward.v1`) and cleared by its own
   button. `tests/browser/search-state-browser.mjs` checks it.
 - Shareable home search (#403): the query, selected sources and ward are kept
