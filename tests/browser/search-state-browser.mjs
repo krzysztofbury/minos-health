@@ -312,14 +312,26 @@ try {
   await open(home);
   await wait("Boolean(window.__wardAtLoad)");
   assert.equal((await evaluate("window.__wardAtLoad"))[0], ward, "without a link the remembered ward returns");
-  for (const [label, hash] of [["inherited names", "#" + new URLSearchParams({ q: query, zrodla: "constructor,jgp", oddzial: "__proto__" }).toString()], ["an oversized fragment", "#q=" + "a".repeat(1100)]]) {
+  await search(query);
+  assert.equal((await fragment()).oddzial, ward, "a search under the remembered ward records it");
+  await evaluate(`location.hash = ${JSON.stringify("#" + new URLSearchParams({ q: second }).toString())}; true`);
+  await wait(`document.querySelector("#query").value === ${JSON.stringify(second)} && ${settled}`);
+  const everyGroup = secondAnswer.results.map(group => group.code);
+  assert.deepEqual([await evaluate('document.querySelector("#ward-select").value'), await jgpCodes()], ["", everyGroup], "an entry without a ward shows every group while a ward is remembered");
+  await evaluate("history.back(); true");
+  await wait(`document.querySelector("#query").value === ${JSON.stringify(query)} && ${settled}`);
+  assert.deepEqual([await evaluate('document.querySelector("#ward-select").value'), await jgpCodes()], [ward, firstCodes], "back to an entry with the ward narrows again");
+  await evaluate("history.forward(); true");
+  await wait(`document.querySelector("#query").value === ${JSON.stringify(second)} && ${settled}`);
+  assert.deepEqual([await evaluate('document.querySelector("#ward-select").value'), await jgpCodes(), JSON.parse(await stored()).ward], ["", everyGroup, ward], "forward to the entry without a ward shows every group again and keeps the remembered ward");
+  for (const [label, hash] of [["inherited names", "#" + new URLSearchParams({ q: query, zrodla: "constructor,jgp", oddzial: "__proto__" }).toString()], ["an oversized fragment", "#q=" + "a".repeat(1100)], ["an empty query", "#q=&zrodla=jgp"], ["a blank query", "#q=%20%20&zrodla=jgp"]]) {
     await evaluate("localStorage.clear(); true");
     await open(home + hash);
     await ready();
     await new Promise(resolve => setTimeout(resolve, 300));
     const state = await evaluate('({ ward: document.querySelector("#ward-select").value, checked: [...document.querySelectorAll("input[name=system]:checked")].map(box => box.value), searched: !document.querySelector("#results").hidden })');
     assert.deepEqual([state.ward, state.checked], ["", ["icd10-pl", "icd9-pl", "jgp"]], label + " fall back to the defaults");
-    if (label === "an oversized fragment") assert.equal(state.searched, false, label + " is not searched");
+    if (label !== "inherited names") assert.deepEqual([state.searched, await evaluate('document.querySelector("#results-status").classList.contains("is-error")')], [false, false], label + " is not searched and shows the quiet home, not an error");
     else { await wait(settled); assert.equal(await evaluate('document.querySelector("#query").value'), query); }
   }
   await open(home + "#" + new URLSearchParams({ q: query }).toString());

@@ -964,7 +964,8 @@ The home page (2026-12-12):
   writes nothing to storage, since only an explicit change is remembered; a
   link without a ward shows every group, even when a ward is remembered, so it
   shows what its sender saw. Unknown source words or wards fall back to the
-  defaults and a fragment over 1,024 characters is ignored. "Pokaż wszystkie"
+  defaults; a fragment over 1,024 characters or with an empty query is
+  ignored and opens the quiet home page. "Pokaż wszystkie"
   stays out of the fragment: it is a look at the hidden groups, not a state.
 
 ### Ingestion Model

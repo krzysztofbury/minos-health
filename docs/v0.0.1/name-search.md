@@ -491,7 +491,9 @@ such a link fills the query, applies its sources and ward to this view and
 searches once the releases are known; it changes nothing the browser
 remembers, and a link without `oddzial` shows every group. An unknown source
 word or ward falls back to the remembered or default choice, and a fragment
-over 1,024 characters is ignored.
+over 1,024 characters, or one whose query is empty or blank (`#q=`), opens
+the quiet home page rather than a validation error. Back or Forward to an
+entry without `oddzial` shows every group even while a ward is remembered.
 
 A search of new words adds one history entry. Searching the same words again,
 changing a source or changing the ward replaces the entry, and typing or

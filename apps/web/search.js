@@ -544,7 +544,7 @@
     if (!raw || raw.length > MAX_FRAGMENT) return null;
     var params = new URLSearchParams(raw);
     var query = params.get("q");
-    if (query === null) return null;
+    if (query === null || !normalize(query)) return null;
     var systems = null;
     var listed = params.get("zrodla");
     if (listed !== null) {
