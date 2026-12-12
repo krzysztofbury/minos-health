@@ -47,6 +47,7 @@
   var resetFilters = document.getElementById("reset-filters");
   var wardSelect = document.getElementById("ward-select");
   var wardClear = document.getElementById("ward-clear");
+  var narrowWard = window.matchMedia("(max-width: 25rem)");
   var wardNames = new Map(Array.prototype.slice.call(wardSelect.options).filter(function (option) { return option.value; }).map(function (option) { return [option.value, option.textContent]; }));
   // Keep user intent separate from availability; a missing release is temporary.
   var preferredSystems = DEFAULT_SYSTEMS.slice();
@@ -189,6 +190,11 @@
     }
   }
 
+  // Why: at 400 px and below the visible label gives its width to the picker, so the first option names the picker instead.
+  function nameAllWards() {
+    wardSelect.options[0].textContent = narrowWard.matches ? "Mój oddział: wszystkie" : "Wszystkie oddziały";
+  }
+
   // Why: a ward no catalog group falls in would only hide every group; a remembered one left out stays stored for a later catalog.
   function offerWards(offered) {
     Array.prototype.slice.call(wardSelect.options).forEach(function (option) {
@@ -223,6 +229,8 @@
     if (!results.hidden && normalize(input.value)) runSearch("replace");
   }
 
+  narrowWard.addEventListener("change", nameAllWards);
+  nameAllWards();
   restorePreference();
   restoreWard();
   pendingFragment = readFragment();

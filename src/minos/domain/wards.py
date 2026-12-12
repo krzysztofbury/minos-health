@@ -277,8 +277,8 @@ WARDS: tuple[Ward, ...] = tuple(
             *_LARYNGOLOGY,
             _one("pediatria", "pediatria", "pediatria"),
             _one(
-                "poloznictwo-i-ginekologia",
-                "położnictwo i ginekologia",
+                "ginekologia-i-poloznictwo",
+                "ginekologia i położnictwo",
                 "położnictwo i ginekologia/poł. i gin.-drugi p.ref./poł. i gin.-trzeci p.ref.",
             ),
             _RHEUMATOLOGY[0],

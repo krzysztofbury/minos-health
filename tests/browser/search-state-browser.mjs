@@ -170,6 +170,14 @@ try {
     const controls = await evaluate('["#ward-select", "#ward-clear"].map(selector => Math.round(document.querySelector(selector).getBoundingClientRect().height))');
     assert.ok(controls.every(size => size >= 44), name + ": the ward controls are 44 px tap targets");
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), name + ": no horizontal overflow with a ward");
+    const picker = await evaluate(`(() => {
+      const select = document.querySelector("#ward-select"), style = getComputedStyle(select), canvas = document.createElement("canvas").getContext("2d");
+      canvas.font = style.font;
+      const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 20;
+      const widest = Math.max(...[...select.options].map(option => option.textContent).filter(text => text.endsWith(" dla dzieci")).map(text => canvas.measureText(text.slice(0, -" dzieci".length)).width));
+      return { label: select.labels[0].textContent, labelShown: select.labels[0].getBoundingClientRect().width > 1, first: select.options[0].textContent, children: widest <= room };
+    })()`);
+    assert.deepEqual(picker, width < 500 ? { label: "Mój oddział", labelShown: false, first: "Mój oddział: wszystkie", children: true } : { label: "Mój oddział", labelShown: true, first: "Wszystkie oddziały", children: true }, name + ": at 400 px and below the label gives the picker its width, the first option names the picker, and every children's ward shows its 'dla'");
     const image = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
     await writeFile(path.join(output, "ward-" + name + ".png"), Buffer.from(image.data, "base64"));
 

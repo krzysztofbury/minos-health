@@ -924,8 +924,8 @@ The home page (2026-12-12):
   remembered in the browser. Wards are everyday names over the 68 reviewed
   "Zakresy świadczeń" column labels, split by the catalog's column markers
   into adult and children's wards, in a reviewed table in `minos.domain`
-  (64 wards; "interna", "pulmonologia" and "laryngologia" lead with the
-  name staff use). Each group entry carries its wards and the page filters
+  (64 wards; "interna", "pulmonologia", "laryngologia" and "ginekologia i
+  położnictwo" lead with the name staff use). Each group entry carries its wards and the page filters
   the answer it holds. A server filter (the ward in the POST body, validated
   at the edge) would fill the result limit with the ward's groups, but it
   sends the ward on every search, costs a request for "show all" and needs

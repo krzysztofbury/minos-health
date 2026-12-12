@@ -385,7 +385,9 @@ children's ward and 3 both. A specialist column ("gastroenterologia
 specjalistyczna") and a referral-level column ("neonatologia-drugi p.ref.")
 join the everyday ward. Three wards carry the name staff use first, with the
 catalog's in brackets: "interna (choroby wewnętrzne)", "pulmonologia
-(choroby płuc)" and "laryngologia (otorynolaryngologia)". The 64 wards are a
+(choroby płuc)" and "laryngologia (otorynolaryngologia)"; "ginekologia i
+położnictwo" leads with the word staff type, so typing "gin" in the picker
+finds it. The 64 wards are a
 native `select` in name order, built into the page at site build. The page then
 offers only the wards at least one group of the bundle's catalog falls in,
 which `GET /api/v1/releases` lists as `jgp_wards` (read once when the API
@@ -425,7 +427,10 @@ or "Wszystkie oddziały" removes that key alone. A record with another shape,
 an unknown ward or an expiry past 90 days is removed, not applied. The page
 script reads it before the first search, so painted points never move for
 it. The picker shares one row with its clear button, which appears beside it
-and moves nothing below. At 360 px the first points sit at 0.94 screens
+and moves nothing below. At 400 px and below the visible label gives its width
+to the picker (it stays the picker's label for assistive technology) and the
+first option reads "Mój oddział: wszystkie"; at 360 px every children's ward
+then shows at least its "dla", so it never reads as the adult ward. At 360 px the first points sit at 0.94 screens
 without a ward (0.87 before the picker) and at 1.05 screens with one, below
 the notice; the first group's code and name stay within the first screen.
 
