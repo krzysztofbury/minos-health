@@ -112,6 +112,7 @@ try {
       assert.equal((await tipState()).open, true, "hovering a ? opens its explanation");
       const placed = await evaluate("(() => { const tip = document.querySelector('#age').closest('.field').querySelector('.tip').getBoundingClientRect(), box = document.getElementById('tooltip').getBoundingClientRect(), field = document.querySelector('#age').getBoundingClientRect(); return { above: box.bottom <= tip.top, clear: box.bottom <= field.top || box.top >= field.bottom, box: [box.left, box.top, box.right, box.bottom] }; })()");
       assert.deepEqual([placed.above, placed.clear], [true, true], "with room above, an open explanation sits above its ? and leaves the field uncovered: " + JSON.stringify(placed));
+      assert.ok(await evaluate("(() => { const tip = document.querySelector('#age').closest('.field').querySelector('.tip'), r = tip.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + 2)?.closest('.tip') === tip; })()"), "the band under an open explanation leaves the whole ? to its own taps");
       await shot("grouping-tip-" + name, false);
       const [gx, gy] = [placed.box[0] + 12, placed.box[3] - 4];
       for (let step = 1; step <= 16; step++) await move(tx + (gx - tx) * step / 16, ty + (gy - ty) * step / 16);
