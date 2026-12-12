@@ -99,14 +99,15 @@ try {
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
   const ringWhole = async (label, within) => {
     await key("Tab", 9);
-    const ring = await evaluate(`(() => {
+    const ring = await evaluate(`(async () => {
       const link = document.activeElement;
       if (!link.matches(${JSON.stringify(within)} + " :is(.procedure-group, .procedure-child)")) return null;
+      link.scrollIntoView({ block: "center" });
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const box = link.getBoundingClientRect();
       return { clip: { x: box.left + scrollX - 5, y: box.top + scrollY - 5, width: box.width + 10, height: box.height + 10, scale: 1 }, color: getComputedStyle(link).outlineColor };
     })()`);
     assert.ok(ring, `${label}: Tab reaches the unfolded rows`);
-    await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
     const strip = await send("Page.captureScreenshot", { format: "png", clip: ring.clip });
     const edges = await evaluate(`(async () => {
       const image = new Image();
