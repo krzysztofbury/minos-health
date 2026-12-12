@@ -137,6 +137,38 @@ def test_only_procedures_near_the_best_score_lead() -> None:
     )
     assert found == frozenset({"A01", "B01"})
     assert lead_groups(today, (candidate("30.1", 0.9, 1),)) == frozenset({"C01"})
+    close = (candidate("10.1", 1.0, 2), candidate("30.1", 0.92, 1))
+    assert lead_groups(today, close) == frozenset({"A01", "C01"})
+
+
+def test_a_whole_name_match_precedes_a_leading_procedure_group() -> None:
+    today = day(("A01", "B01"), frozenset())
+    strict: list[dict[str, object]] = [{"code": "B01", "match_type": "prefix_tokens"}]
+    found = ordered_groups(
+        today, strict, evidence({"A01": 2.0}), False, listed=frozenset({"A01"})
+    )
+    assert codes(found) == ["B01", "A01"]
+    assert [item["secondary"] for item in found] == [False, False]
+
+
+def test_a_listed_group_outside_hospital_care_never_leads() -> None:
+    base = day(("A01", "X01"), frozenset())
+    today = Day(
+        base.date_text,
+        base.act,
+        base.catalog,
+        base.in_force,
+        frozenset({"A01"}),
+        base.settled,
+        base.conditions,
+        lists(procedures={"10.1": ("A01", "X01")}),
+    )
+    listed = lead_groups(today, (candidate("10.1", 1.0, 2),))
+    assert listed == frozenset({"A01"})
+    found = ordered_groups(
+        today, [], evidence({"X01": 2.0, "A01": 1.0}), False, listed=listed
+    )
+    assert codes(found) == ["A01", "X01"]
 
 
 def test_a_commonly_settled_group_leads_an_equally_reached_rare_one() -> None:
