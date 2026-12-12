@@ -17,6 +17,7 @@ from minos.ingest import processor
 from minos.ingest.archive_build import ArchiveObject, R2BlobReader, source_files
 from minos.ingest.jgp_statistics_manifest import JgpStatistics
 from minos.ingest.processor import BlobReader
+from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import MAX_ICD11_SOURCE_BYTES, DatasetManifest
 from minos.ingest.watchers.nfz.public_models import (
     Czs,
@@ -38,6 +39,7 @@ from tests.integration import test_icd9_candidate as icd9
 from tests.integration import test_icd10_candidate as icd10
 from tests.integration.test_icd11_reference import icd11_bundle
 from tests.integration.test_jgp_api import lineage_bundle
+from tests.integration.test_komunikat_reference import later_release_manifest
 from tests.unit.test_sources_page import (
     _baw_projection,  # pyright: ignore[reportPrivateUsage]
 )
@@ -870,6 +872,27 @@ def test_icd11_files_no_live_release_pins_hold_the_monitor_down(
     assert (code, summary) == (0, expected)
     assert run.pushes == [
         ("down", f"manual icd11 {manual}") if manual else ("up", "idle")
+    ]
+
+
+@pytest.mark.parametrize("ranked", [True, False], ids=["bound", "unbound"])
+def test_a_live_icd9_release_without_a_rank_list_holds_the_monitor_down(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], ranked: bool
+) -> None:
+    bundle = tmp_path / "bundle"
+    _ = build_reference_artifact(
+        later_release_manifest(tmp_path, ranked=ranked), tmp_path, bundle
+    )
+    run = _Run(tmp_path, bundle)
+
+    code, summary = run(capsys)
+
+    expected: dict[str, object] = {"version": 1, "verdicts": []}
+    if not ranked:
+        expected["manual_ranks"] = ["icd9-czs-synthetic-v2"]
+    assert (code, summary) == (0, expected)
+    assert run.pushes == [
+        ("up", "idle") if ranked else ("down", "manual ranks icd9-czs-synthetic-v2")
     ]
 
 

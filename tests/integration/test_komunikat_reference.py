@@ -279,6 +279,27 @@ def test_a_later_icd9_release_without_a_reviewed_rank_list_shows_no_rank(
         assert "Nie wybrano wykazu rang" in client.get("/slowniki/icd-9/A01").text
 
 
+@pytest.mark.parametrize(
+    "ranked,day,unranked",
+    [
+        (True, BOUNDARY_DAY, ()),
+        (False, BOUNDARY_DAY, ("icd9-czs-synthetic-v2",)),
+        (False, BOUNDARY_DAY - timedelta(days=1), ("icd9-czs-synthetic-v2",)),
+        (True, BOUNDARY_DAY - timedelta(days=1), ()),
+    ],
+    ids=["bound", "unbound_in_force", "unbound_from_tomorrow", "bound_from_tomorrow"],
+)
+def test_an_icd9_release_shown_from_a_day_on_without_a_rank_list_is_named(
+    tmp_path: Path, ranked: bool, day: date, unranked: tuple[str, ...]
+) -> None:
+    manifest = later_release_manifest(tmp_path, ranked=ranked)
+    assert manifest.releases_without_rank_list(day) == unranked
+    data = manifest.model_dump(mode="json")
+    data["komunikaty"] = []
+    without = DatasetManifest.model_validate_json(json.dumps(data))
+    assert without.releases_without_rank_list(day) == ()
+
+
 def test_additional_rank_releases_must_be_distinct_canonical_czs_releases(
     tmp_path: Path,
 ) -> None:
