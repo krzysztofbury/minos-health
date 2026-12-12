@@ -1,3 +1,7 @@
+import json
+from pathlib import Path
+from typing import cast
+
 import pytest
 
 from minos.domain.reference import ArtifactError
@@ -5,6 +9,9 @@ from minos.domain.wards import WARDS, wards_of
 from minos.ingest.jgp_catalog_layout import SCOPE_LABELS
 
 GASTRO = "gastroenterologia / gastroenterologia dla dzieci"
+DICTIONARIES = (
+    Path(__file__).resolve().parents[2] / "manifests/sources/grouping-dictionaries.json"
+)
 
 
 def test_every_catalog_scope_column_places_every_marker_in_a_ward() -> None:
@@ -52,3 +59,46 @@ def test_ward_slugs_are_unique_fragment_safe_words() -> None:
         and slug.islower()
         for slug in slugs
     )
+
+
+def test_every_ward_names_a_hospital_ward_code_of_annex_2() -> None:
+    table = cast(
+        dict[str, dict[str, dict[str, list[dict[str, str]]]]],
+        json.loads(DICTIONARIES.read_text(encoding="utf-8")),
+    )
+    entries = table["grouping_dictionaries"]["specialties"]["entries"]
+    hospital = {
+        entry["code"]
+        for entry in entries
+        if entry["section"].startswith("Oddziały szpitalne")
+    }
+    derived = {f"{int(code) + 1:04d}" for code in hospital if int(code) % 2 == 0}
+    assert {
+        ward.slug: ward.specialty
+        for ward in WARDS
+        if ward.specialty not in hospital | derived
+    } == {}
+
+
+def test_a_childrens_ward_takes_the_odd_code_above_its_adult_ward() -> None:
+    codes = {ward.slug: ward.specialty for ward in WARDS}
+    pairs = {
+        slug: (codes[slug.removesuffix("-dla-dzieci")], code)
+        for slug, code in codes.items()
+        if slug.endswith("-dla-dzieci")
+    }
+    assert pairs and all(
+        int(child) == int(adult) + 1 for adult, child in pairs.values()
+    )
+
+
+def test_the_names_staff_use_reach_the_grouper_specialty() -> None:
+    codes = {ward.slug: ward.specialty for ward in WARDS}
+    assert (
+        codes["interna"],
+        codes["chirurgia-ogolna"],
+        codes["laryngologia"],
+        codes["pulmonologia"],
+        codes["chirurgia-dziecieca"],
+        codes["ginekologia-i-poloznictwo"],
+    ) == ("4000", "4500", "4610", "4272", "4501", "4450")

@@ -968,6 +968,51 @@ The home page (2026-12-12):
   ignored and opens the quiet home page. "Pokaż wszystkie"
   stays out of the fragment: it is a look at the hidden groups, not a state.
 
+### One-Screen Grouper (#403, 2026-12-12)
+
+The grouper page asks for a whole stay on one screen and ends on a result by
+default. This replaces the stepped builder.
+
+- **One screen, defaults preselected.** Diagnoses and procedures, then the
+  stay, then "Pozostałe fakty" folded with a summary of their values. The
+  defaults are the values a stay most often has, each listed with its reason
+  in the [grouping interface](grouping-interface.md): hospitalization,
+  service date and reporting month from the discharge date, no discharge mode,
+  a complete report without products, and with one ward its stay taking the
+  hospitalization dates and every diagnosis and procedure. This supersedes
+  the earlier rule that neither the service date nor the reporting month is
+  preselected: the discharge date is the usual answer, it is shown with its
+  value, and another date is one choice away. The diagnosis, dates and age
+  stay without defaults, since a guess would give a confident wrong result. A
+  report with unknown products is never the default, because it withholds
+  eligibility and points.
+- **Wards by everyday name.** Each ward of `minos.domain.wards` names one
+  annex 2 specialty code (part VIII of the department code); a children's ward
+  takes the odd code one above its adult ward (paragraph 9 section 4). Unit
+  tests check every code against the pinned annex and the derived codes. The
+  dictionaries answer carries `wards` for the codes its bundle lists. The
+  MCP `get_case_dictionaries` tool does not carry them yet.
+- **The remembered ward is read, never written.** The ward kept by the home
+  search in `minos.search.ward.v1` is the grouper's default ward. The key holds
+  a ward slug from a fixed list, the owner's earlier storage decision; the
+  grouper reads it and writes no storage, so case data still never reaches
+  storage, the URL, the fragment, analytics or logs.
+- **The result follows the facts.** A complete case is evaluated without a
+  click after typing settles for 500 ms; requests start at most once per
+  1.1 s, one in flight, so a person stays under the edge's per-client rule of
+  10 requests in 10 s. An edit marks the painted answer stale instead of
+  clearing it, and an answer for facts no longer on screen is discarded. The
+  result head keeps a reserved height, and the browser check measures no
+  layout shift while it updates. The cost is more requests against the
+  process-wide grouping bucket (8 tokens, refilled at 2 per second): one
+  person at the spacing limit spends about 0.9 tokens a second, so a few
+  people typing at once can meet `busy`, which the page shows with a retry.
+  The bucket is unchanged; raising it needs host-capacity evidence.
+- **Name search in the builder.** Diagnoses and procedures use the #403 name
+  search through the existing POST search API, show eight suggestions, hide
+  ranges and a category whose subcodes are offered, and name any corrected
+  word.
+
 ### Ingestion Model
 
 Watchers-first. A dedicated watcher container on Mikr.us uses APScheduler and a

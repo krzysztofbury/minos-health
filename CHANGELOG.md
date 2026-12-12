@@ -117,6 +117,21 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The grouper asks for a whole stay on one screen (#403): diagnoses and
+  procedures picked by name ("przepuklina pachwinowa" finds K40.9) or code,
+  the stay's dates, age and ward, and the remaining facts folded under
+  "Pozostałe fakty" with defaults preselected (hospitalization, service date
+  and reporting month from the discharge date, no discharge mode, a complete
+  report without products). Once the required facts are filled the group and
+  its points appear without a click and follow every edit: typing settles for
+  500 ms, requests start at most once per 1.1 s, an edit dims the old answer
+  instead of clearing it, and painted points do not move. The ward is found by
+  its everyday name ("chirurgia ogólna" is specialty 4500), the home search's
+  remembered ward is preselected and only read, and
+  `GET /api/v1/grouping/dictionaries` lists the everyday wards as `wards`.
+  Case facts still travel only in POST bodies. See
+  `docs/v0.0.1/grouping-interface.md`.
+
 - Pinned Debian Bookworm `util-linux` (`2.38.1-5+deb12u4`, `bsdutils`
   `1:2.38.1-5+deb12u4`, CVE-2026-53613) and `glibc` (`libc-bin`/`libc6`
   `2.36-9+deb12u15`, CVE-2026-136270) security updates in

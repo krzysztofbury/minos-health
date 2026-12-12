@@ -45,27 +45,67 @@ non-first-of-month reporting dates, and service dates outside the episode fail.
 Declared modifier symbols are bounded, distinct, explicit assertions of all
 required provider/encounter conditions, following the 2026-10-07 decision.
 
-The builder is a sequence of steps (hospitalization, ward stays, diagnoses,
-procedures and products, result) with Back/Next navigation. Each step is
-validated before the next one opens; problems are listed above the step and
-point to the field. A case card lists each step's facts as code chips with
-names and links back to the step. Grouping is requested only on the result step,
-not on every edit.
+The builder is one screen (#403): diagnoses and procedures, then the stay
+(admission, discharge, age and ward), with the remaining facts folded under
+"Pozostałe fakty", whose summary line names their current values. The result
+sits beside the form on wide screens and below it on a phone. Once the
+principal diagnosis, both dates, the age and a ward are filled, the result
+appears without a click and follows every change. Typing settles for 500 ms
+before a request; requests start at most once per 1.1 s with one in flight, so
+one person stays under the edge's 10 requests per 10 s per client; an answer
+that arrives for facts no longer on screen is discarded. An edit dims the
+painted answer and says what is missing or that it is being recalculated
+instead of clearing it, and the result head and status keep a reserved
+height, so painted points do not move. Until the case is complete the result
+lists the missing facts as buttons that move focus to each field. A field shows
+its error only after the user has left or changed it, and typing clears it.
+
+Defaults are preselected and shown, each the value a stay most often has:
+
+- Hospitalization type "Hospitalizacja": the ordinary admission; planned
+  admission and one-day treatment are the exceptions a coder knows.
+- Service date and reporting month follow the discharge date, shown with its
+  value: the service date is usually the discharge date and a stay is reported
+  in its discharge month. Another date or month stays one choice away.
+- Discharge mode "Nie podano": few rules read it, and an unstated mode leaves
+  those conditions unresolved rather than guessed.
+- Product report "Raport bez produktów" (a complete report without
+  products): most stays report none, and "Raport niepełny" withholds
+  eligibility and points, so it cannot be the default.
+- With one ward the stay takes the hospitalization dates, diagnoses are
+  hospitalization-level and procedures are attributed to that ward. A second
+  ward shows each ward's own dates and the attribution selects (diagnoses
+  default to the whole hospitalization, procedures to "Nie określono").
+- The diagnosis, dates and age have no default: a guessed value would give a
+  confident wrong result.
+
+The ward is found by the everyday names of the home search's "Mój oddział"
+(`minos.domain.wards`), such as "chirurgia ogólna" or "interna (choroby
+wewnętrzne)". Each everyday ward names one annex 2 specialty code, part VIII
+of the department code (chirurgia ogólna 4500, interna 4000); a children's
+ward takes the odd code one above its adult ward by paragraph 9 section 4
+(chirurgia dziecięca 4501). The dictionaries answer lists
+them as `wards` (`slug`, `name`, `specialty`), only those whose code the
+bundle lists. The search offers matching everyday names first, then official
+specialty names, and a typed number matches code prefixes. The ward remembered
+on the home search (localStorage `minos.search.ward.v1`) is the default ward;
+the grouper only reads that key and writes nothing. Diagnoses and procedures
+are found by name or code through the POST search API's name search, showing
+eight suggestions without ranges and without a category whose subcodes are
+offered, and saying which typed word was corrected.
 
 Every field has one label row (label, an optional marker and a `?` tooltip)
 above its control, so controls in a row align; explanations live in tooltips
 that open on tap, click, hover or focus and close with Escape. Dates are typed
 as DD.MM.RRRR (months MM.RRRR) whatever the browser language and can be picked
 from a Polish calendar (keyboard: arrows, PageUp/PageDown, Enter, Escape). The
-service date and the reporting month are explicit choices between the
-discharge date (shown with its value) and another date; neither is
-preselected. Discharge mode is a select of the official annex 4 codes; ward
+service date and the reporting month default to the discharge date (shown with
+its value), with another date as the other choice. Discharge mode is a select of the official annex 4 codes; ward
 specialty is a search over annex 2 names, hospital wards first, with derived
 children's codes marked (#151). Both come from `GET /api/v1/grouping/dictionaries`,
 which cites each table's Dziennik Ustaw act as `eli` (`DU/2019/173`,
 `DU/2025/1588`) and its authentic pinned PDF as `source_url` (#285);
-a bundle without dictionaries keeps the interim choices. The first ward stay
-starts with the hospitalization dates, visibly and editably.
+a bundle without dictionaries keeps the interim choices.
 
 Modifiers are not typed. For each qualifying group the result lists the
 possible and applied modifiers returned by the rules; confirming one adds it to
@@ -81,8 +121,8 @@ exclusion depends on service token 4; from the builder those stays remain
 unresolved, as do unattributed facts. Whether coders report such codes on SZP
 stays is an open question for practitioner validation (#39). If they do, the
 owner-chosen design is an optional field shown only for those specialty codes.
-Dates and attribution are explicit. Missing procedure dates and attribution
-remain unknown. No products are inferred: an incomplete (`unknown`) report
+Missing procedure dates remain unknown, and so does a fact the coder leaves
+unattributed when the stay has two or more wards. No products are inferred: an incomplete (`unknown`) report
 receives `unsupported_product_report` with no eligibility or points, because a
 missing product could exclude procedures. A complete report may list products
 with their codes and optional dates; the form shows one row per product. When the
@@ -171,8 +211,9 @@ checks are never mixed into the trace of the actual reported encounter.
   sessionStorage. JSON is returned only to the caller. Edge request buffering
   and response buffering are disabled, and request buffers cover the body cap.
   The route rejects URL query parameters. API responses are `no-store`.
-- Every edit clears the old result immediately; obsolete responses cannot replace
-  newer state. Leaving the result step and changing a fact requests a new answer. The builder clears its case on page exit and offers explicit reset.
+- Every edit marks the painted result stale at once; obsolete responses cannot
+  replace newer state. The builder clears its case on page exit and offers
+  explicit reset.
 
 These are engineering limits, not validated clinical maxima or a host-capacity
 claim. The browser uses the existing POST search API, source selection rules,

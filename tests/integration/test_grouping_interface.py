@@ -156,6 +156,14 @@ def test_dictionaries_offer_named_codes_with_derived_children(tmp_path: Path) ->
     # § 9 ust. 4: the children's unit of 4000 is 4001; 4401 is itself odd.
     assert named["4001"] == {**named["4000"], "code": "4001", "derived": True}
     assert "4402" not in named
+    assert cast(object, answer["wards"]) == [
+        {
+            "slug": "interna",
+            "name": "interna (choroby wewnętrzne)",
+            "specialty": "4000",
+        },
+        {"slug": "pediatria", "name": "pediatria", "specialty": "4401"},
+    ]
     modes = cast(list[dict[str, object]], answer["discharge_modes"]["entries"])
     assert modes == [
         {"code": 1, "name": "zakończenie procesu terapeutycznego lub diagnostycznego"},

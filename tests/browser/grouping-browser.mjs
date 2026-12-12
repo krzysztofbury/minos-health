@@ -5,9 +5,10 @@ import os from "node:os";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
 
-const [, , executable, url, output, bodyFile, expected, product = "5.52.01.0001363"] = process.argv;
+const [, , executable, url, output, bodyFile, expected, product = "5.52.01.0001363", optionsJson = "{}"] = process.argv;
 assert.ok(executable && url && output && bodyFile && expected);
 const body = JSON.parse(await readFile(bodyFile, "utf8"));
+const options = { principalName: "", principalPick: "", wardName: "", wardSlug: "", ...JSON.parse(optionsJson) };
 const profile = await mkdtemp(path.join(os.tmpdir(), "minos-grouping-browser-"));
 const browser = spawn(executable, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", ...(url.startsWith("http:") ? ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1"] : []), `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
 browser.stdout.resume(); browser.stderr.resume();
@@ -23,12 +24,15 @@ try {
   socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
   let id = 0, held = null, hold = false;
-  const pending = new Map(), errors = [], requests = [];
+  const pending = new Map(), errors = [], requests = [], grouped = [];
   socket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
     if (message.id) { const cb = pending.get(message.id); pending.delete(message.id); if (message.error) cb.reject(new Error(message.error.message)); else cb.resolve(message.result); }
     else if (message.method === "Runtime.exceptionThrown") errors.push("runtime exception");
-    else if (message.method === "Network.requestWillBeSent") requests.push(message.params.request.url);
+    else if (message.method === "Network.requestWillBeSent") {
+      requests.push(message.params.request.url);
+      if (new URL(message.params.request.url).pathname === "/api/v1/group") grouped.push({ method: message.params.request.method, body: message.params.request.postData || "" });
+    }
     else if (message.method === "Fetch.requestPaused") {
       if (hold) { held = message.params.requestId; hold = false; }
       else void send("Fetch.continueRequest", { requestId: message.params.requestId });
@@ -37,166 +41,163 @@ try {
   const send = (method, params = {}) => new Promise((resolve, reject) => { const n = ++id; pending.set(n, { resolve, reject }); socket.send(JSON.stringify({ id: n, method, params })); });
   const evaluate = async expression => { const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }); assert.ok(!r.exceptionDetails, JSON.stringify(r.exceptionDetails)); return r.result.value; };
   const wait = async expression => { for (let i = 0; i < 400; i++) { if (await evaluate(expression)) return; await new Promise(r => setTimeout(r, 50)); } throw new Error("Grouping browser timed out: " + expression); };
+  const pause = ms => new Promise(r => setTimeout(r, ms));
   const shot = async (name, full = true) => { const image = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: full }); await writeFile(path.join(output, name + ".png"), Buffer.from(image.data, "base64")); };
-  const set = async (selector, value) => evaluate(`(() => { const e=document.querySelector(${JSON.stringify(selector)}); e.value=${JSON.stringify(value)}; e.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+  const q = selector => JSON.stringify(selector);
+  const set = async (selector, value) => evaluate(`(() => { const e=document.querySelector(${q(selector)}); e.focus(); e.value=${JSON.stringify(value)}; e.dispatchEvent(new Event('input',{bubbles:true})); e.blur(); })()`);
+  const click = async selector => evaluate(`document.querySelector(${q(selector)}).click()`);
+  const key = async name => { const code = { ArrowDown: 40, Enter: 13, Escape: 27 }[name]; await send("Input.dispatchKeyEvent", { type: "keyDown", key: name, windowsVirtualKeyCode: code }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, windowsVirtualKeyCode: code }); };
+  // Why: a clerk types one character at a time, which exercises the masks and the settle delay.
+  const type = async (selector, text, gap = 0) => { await evaluate(`(() => { const e=document.querySelector(${q(selector)}); e.focus(); e.value=''; })()`); for (const ch of gap ? text : [text]) { await send("Input.insertText", { text: ch }); if (gap) await pause(gap); } };
+  const blur = async () => evaluate("document.activeElement && document.activeElement.blur()");
+  const pl = iso => iso.split("-").reverse().join(".");
+  const settled = "document.querySelector('.result-lead') && !document.getElementById('group-result').classList.contains('is-stale')";
+  const leadTop = "Math.round(document.querySelector('.lead-points strong').getBoundingClientRect().top + scrollY)";
+  async function pick(selector, query, chip) {
+    await type(selector + " input[role=combobox]", query);
+    await wait(`document.querySelector(${q(selector + " [role=option]")}) !== null`);
+    assert.equal(await evaluate(`document.querySelector(${q(selector + " input[role=combobox]")}).getAttribute('aria-expanded')`), "true");
+    const chips = await evaluate(`Array.from(document.querySelectorAll(${q(selector + " [role=option] .code-chip")})).map(c => c.textContent)`);
+    const at = chips.indexOf(chip);
+    assert.ok(at >= 0, query + " offers " + chip + ": " + chips.join(","));
+    for (let i = 0; i <= at; i++) await key("ArrowDown");
+    assert.equal(await evaluate(`(() => { const input=document.querySelector(${q(selector + " input[role=combobox]")}); const o=document.getElementById(input.getAttribute('aria-activedescendant')); return o.getAttribute('aria-selected') + ' ' + o.querySelector('.code-chip').textContent; })()`), "true " + chip);
+    await key("Enter");
+    assert.equal(await evaluate(`document.querySelector(${q(selector + " input[role=combobox]")}).value`), chip);
+    assert.equal(await evaluate(`document.querySelector(${q(selector + " input[role=combobox]")}).getAttribute('aria-expanded')`), "false");
+  }
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
   await send("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/group", requestStage: "Response" }] });
-  const click = async selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
-  const step = async index => wait(`!document.querySelector('[data-step="${index}"]').hidden`);
-  const next = async index => { await click("#step-next"); await step(index); };
-  const pl = iso => iso.split("-").reverse().join(".");
-  // Typing digits only exercises the DD.MM.RRRR mask the way a coder types.
-  const type = async (selector, text) => { await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`); await evaluate(`(() => { const e=document.querySelector(${JSON.stringify(selector)}); e.value=''; })()`); await send("Input.insertText", { text }); };
-  for (const [name, width, height] of [["desktop", 1440, 1000], ["mobile", 390, 844]]) {
+  const e = body.encounter;
+  const ward = e.stays[0].department, procedure = e.procedures[0];
+  for (const [name, width, height] of [["desktop", 1440, 1000], ["mobile", 360, 780]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
     await send("Page.navigate", { url: new URL("/gruper", url).href });
-    await wait("document.readyState === 'complete' && document.querySelector('#group-fields') && !document.querySelector('#group-fields').disabled && document.fonts.status === 'loaded'");
+    await wait("document.readyState === 'complete' && document.querySelector('#group-fields') && !document.querySelector('#group-fields').disabled && document.fonts.status === 'loaded' && document.querySelector(\"#discharge-select option[value='9']\")");
+    grouped.length = 0;
+    assert.equal(await evaluate("document.querySelectorAll('[data-step], [data-goto], #step-next').length"), 0);
+    for (const selector of ["#principal input[role=combobox]", "#procedures input[role=combobox]", "#admitted", "#discharged", "#age", "#wards input[role=combobox]", "#group-result"]) assert.ok(await evaluate(`document.querySelector(${q(selector)}).getClientRects().length > 0`), selector);
+    assert.deepEqual(await evaluate("['hospitalization','service-mode','month-mode','product-report'].map(n => document.querySelector('input[name=' + n + ']:checked').value)"), ["hospitalization", "discharge", "discharge", "empty"]);
+    assert.equal(await evaluate("document.getElementById('discharge-select').value"), "");
+    assert.ok(await evaluate("Array.from(document.querySelectorAll('.needs-item')).map(b => b.textContent).join(',') === 'rozpoznanie zasadnicze,data przyjęcia,data wypisu,wiek,oddział'"));
+    assert.equal(await evaluate("document.documentElement.scrollWidth > innerWidth"), false);
     await shot("grouping-empty-" + name, false);
-    const e = body.encounter;
-    await type("#admitted", e.admitted_on.split("-").reverse().join(""));
-    assert.equal(await evaluate("document.getElementById('admitted').value"), pl(e.admitted_on));
-    await set("#discharged", pl(e.discharged_on));
-    await click("#step-next");
-    assert.equal(await evaluate("document.querySelector('[data-step=\"0\"]').hidden"), false);
-    assert.equal(await evaluate("document.getElementById('age').getAttribute('aria-invalid')"), "true");
-    assert.ok(await evaluate("!document.getElementById('step-errors').hidden"));
-    await shot("grouping-errors-" + name, false);
-    await set("#age", String(e.age_completed_years));
-    // Owner review: fields in one row start at the same height.
-    const top = selector => evaluate(`Math.round(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().top)`);
-    if (width > 900) {
-      assert.equal(await top("#admitted"), await top("#discharged"));
-      assert.equal(await top("#age"), await top("#discharge-select"));
+
+    if (options.principalName) {
+      await pick("#principal", options.principalName, options.principalPick);
+      assert.ok(await evaluate("document.querySelector('#principal .field-hint').textContent.length > 4"));
+      await type("#principal input[role=combobox]", options.principalName);
+      await wait("document.querySelector('#principal input').getAttribute('aria-expanded') === 'true'");
+      await key("Escape");
+      assert.equal(await evaluate("document.querySelector('#principal input').getAttribute('aria-expanded')"), "false");
+      await shot("grouping-search-" + name, false);
     }
-    await click(".tip[aria-label='Wyjaśnienie: wiek w dniu przyjęcia']");
-    assert.ok(await evaluate("!document.getElementById('tooltip').hidden && document.getElementById('tooltip').textContent.includes('Ukończone lata')"));
-    await click("h2#step-0-title");
-    assert.ok(await evaluate("document.getElementById('tooltip').hidden"));
-    await wait("document.querySelector(\"#discharge-select option[value='9']\")");
-    assert.ok(await evaluate("document.querySelector(\"#discharge-select option[value='9']\").textContent.includes('zgon pacjenta')"));
-    await click("#admitted + .picker-button");
-    assert.ok(await evaluate("!document.getElementById('picker').hidden && /^(styczeń|luty|marzec|kwiecień|maj|czerwiec|lipiec|sierpień|wrzesień|październik|listopad|grudzień) \\d{4}$/.test(document.querySelector('.picker-title').textContent)"));
-    assert.ok(await evaluate("Array.from(document.querySelectorAll('.picker-weekday')).map(c => c.textContent).join(' ') === 'pn wt śr cz pt so nd'"));
-    await shot("grouping-calendar-" + name, false);
-    const shown = await evaluate("document.querySelector('.picker-title').textContent");
-    await click(".picker-nav:last-child");
-    assert.equal(await evaluate("document.getElementById('picker').hidden"), false);
-    assert.notEqual(await evaluate("document.querySelector('.picker-title').textContent"), shown);
-    await click(".picker-nav:first-child");
-    assert.equal(await evaluate("document.querySelector('.picker-title').textContent"), shown);
-    await click(".picker-cell[data-value$='-15']");
-    assert.ok(await evaluate("/^15\\.\\d{2}\\.\\d{4}$/.test(document.getElementById('admitted').value) && document.getElementById('picker').hidden"));
-    await set("#admitted", pl(e.admitted_on));
-    assert.ok(await evaluate(`document.getElementById('service-discharge-label').textContent.includes(${JSON.stringify(pl(e.discharged_on))})`));
-    if (body.service_date === e.discharged_on) await click("input[name=service-mode][value=discharge]");
-    else { await click("input[name=service-mode][value=other]"); await set("#service-date", pl(body.service_date)); }
-    await click("input[name=month-mode][value=discharge]");
-    await shot("grouping-hospitalization-" + name, false);
-    await next(1);
-    assert.equal(await evaluate("document.querySelector('#wards input.date-pl').value"), pl(e.admitted_on));
-    await set("#wards input[role=combobox]", "wewnętrz");
-    await evaluate("document.querySelector('#wards input[role=combobox]').focus()");
-    await wait("document.querySelector('#wards [role=option]')");
-    assert.equal(await evaluate("document.querySelector('#wards [role=option] .code-chip').textContent"), "4000");
-    await shot("grouping-specialty-" + name, false);
-    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown" });
-    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter" });
-    assert.equal(await evaluate("document.querySelector('#wards input[role=combobox]').value"), "4000");
-    assert.ok(await evaluate("document.getElementById('case-summary').textContent.includes('Oddział chorób wewnętrznych')"));
-    await set("#wards input[role=combobox]", e.stays[0].department);
-    await next(2);
-    await set("#principal input", "E11.0");
-    await evaluate("document.querySelector('#principal input').focus()");
-    await wait("document.querySelector('#principal [role=option]')");
-    assert.ok(await evaluate("document.querySelector('#principal [role=option]').textContent.length > 8"));
-    assert.ok(await evaluate("Array.from(document.querySelectorAll('#principal .suggestion-label')).every(label => label.scrollWidth <= label.clientWidth + 1)"));
-    await shot("grouping-search-" + name, false);
-    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown" });
-    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter" });
-    assert.equal(await evaluate("document.querySelector('#principal input').value"), "E11.0");
-    await set("#principal input", e.principal_diagnosis.code);
-    await evaluate("const p=document.querySelector('#principal select'); p.value='episode'; p.dispatchEvent(new Event('change',{bubbles:true}))");
-    await next(3);
-    await click("#add-procedure");
-    await set("#procedures .search-box input", e.procedures[0].code);
-    await set("#procedures input.date-pl", pl(e.procedures[0].performed_on));
-    await evaluate("const s=document.querySelector('#procedures select'); s.selectedIndex=1; s.dispatchEvent(new Event('change',{bubbles:true}))");
-    await click("input[name=product-report][value=empty]");
-    if (width > 900) assert.equal(await top("#procedures select"), await top("#procedures input.date-pl"));
-    await shot("grouping-procedures-" + name, false);
-    await next(4);
-    await wait(`document.querySelector('.verdict-group[data-group="${expected}"]')`);
-    assert.equal(await evaluate("location.pathname + location.search"), "/gruper");
+    await set("#principal input[role=combobox]", e.principal_diagnosis.code);
+    await set("#procedures input[role=combobox]", procedure.code);
+    if (procedure.performed_on) await set("#procedures input.date-pl", pl(procedure.performed_on));
+    await type("#admitted", e.admitted_on.split("-").reverse().join(""), 10);
+    assert.equal(await evaluate("document.getElementById('admitted').value"), pl(e.admitted_on));
+    await type("#discharged", pl(e.discharged_on)); await blur();
+    await type("#age", String(e.age_completed_years)); await blur();
+    assert.equal(grouped.length, 0, "no request before the case is complete");
+    if (options.wardName) await pick("#wards", options.wardName, ward);
+    else await set("#wards input[role=combobox]", ward);
+    await blur();
+    await wait(`document.querySelector('.verdict-group[data-group="${expected}"]') && ${settled}`);
+    assert.equal(grouped.length, 1);
+    assert.equal(grouped[0].method, "POST");
+    assert.deepEqual(JSON.parse(grouped[0].body).encounter.stays[0].department, ward);
+    assert.equal(await evaluate("document.querySelector('.lead-group .group-code').textContent"), await evaluate("document.querySelector('.verdict-group.is-top').dataset.group"));
+    assert.ok(await evaluate("/\\d pkt$/.test(document.querySelector('.lead-points strong').textContent)"));
+    assert.ok(await evaluate(`document.querySelector('.verdict-group[data-group="${expected}"] .explain').open`));
+    assert.equal(await evaluate("location.pathname + location.search + location.hash"), "/gruper");
     assert.equal(await evaluate("localStorage.length + sessionStorage.length"), 0);
     assert.equal(await evaluate("document.documentElement.scrollWidth > innerWidth"), false);
-    assert.ok(await evaluate(`document.querySelector('.verdict-group[data-group="${expected}"] .explain').open`));
-    assert.ok(await evaluate(`document.querySelector('.verdict-group[data-group="${expected}"] .rule-tree').textContent.includes(${JSON.stringify(e.procedures[0].code)})`));
-    assert.ok(await evaluate("document.getElementById('case-summary').textContent.includes(" + JSON.stringify(e.principal_diagnosis.code) + ")"));
+    // Why: a hit area drawn around a small control counts toward its 44 px.
+    const small = await evaluate(`Array.from(document.querySelectorAll('.grouper button, .grouper input:not([type=radio]):not([type=checkbox]), .grouper select, .grouper summary, .grouper .choice label, .grouper .modifier')).filter(n => n.getClientRects().length).filter(n => { const r = n.getBoundingClientRect(), after = getComputedStyle(n, '::after'); const grow = after.content !== 'none' && after.position === 'absolute' ? -parseFloat(after.top) - parseFloat(after.bottom) : 0; return r.height + Math.max(0, grow) < 43.5; }).map(n => n.className || n.tagName)`);
+    assert.deepEqual(small, []);
     await evaluate("window.scrollTo(0,0)");
-    await wait("document.getAnimations().every(a => a.playState !== 'running')");
     await shot("grouping-result-" + name);
-    if (await evaluate(`!!document.querySelector('.verdict-group[data-group="${expected}"] .modifier input')`)) {
-      await click(`.verdict-group[data-group="${expected}"] .modifier input`);
-      await wait(`(() => { const box = document.querySelector('.verdict-group[data-group="${expected}"] .modifier input'); return box && box.checked && document.getElementById('group-status').className === 'visually-hidden' && document.getElementById('case-summary').textContent.includes('Potwierdzone modyfikatory'); })()`);
-      await shot("grouping-modifier-" + name, false);
-      await click(`.verdict-group[data-group="${expected}"] .modifier input`);
-      await wait(`(() => { const box = document.querySelector('.verdict-group[data-group="${expected}"] .modifier input'); return box && !box.checked; })()`);
-    }
-    const skipped = "Array.from(document.querySelectorAll('.result-technical details')).find(d => d.querySelector('summary').textContent.startsWith('Grupy poza oceną'))";
-    await evaluate(`document.querySelector('.result-technical').open = true; (${skipped}).open = true`);
-    assert.ok(await evaluate(`Number((${skipped}).querySelector('summary').textContent.match(/\\((\\d+)\\)/)[1]) > 0`));
-    assert.ok(await evaluate(`Array.from((${skipped}).querySelectorAll('p.group-help')).some(p => /^1ae?: \\S/.test(p.textContent))`));
-    await evaluate("document.querySelector('.result-technical').open = false");
+
+    const before = await evaluate(leadTop);
+    await evaluate("window.__shift = 0; new PerformanceObserver(list => { for (const entry of list.getEntries()) if (!entry.hadRecentInput) window.__shift += entry.value; }).observe({ type: 'layout-shift' })");
+    await type("#age", String(e.age_completed_years + 100), 60);
+    assert.equal(await evaluate("document.getElementById('group-result').classList.contains('is-stale')"), true);
+    assert.equal(await evaluate(leadTop), before);
+    await wait(`${settled} && document.querySelector('.verdict-group, .lead-none') !== null`);
+    await pause(300);
+    assert.equal(grouped.length, 2, "one request for a settled edit");
+    assert.equal(JSON.parse(grouped[1].body).encounter.age_completed_years, e.age_completed_years + 100);
+    assert.equal(await evaluate(leadTop), before);
+    assert.equal(await evaluate("window.__shift"), 0);
 
     hold = true;
-    await click("[data-goto='3']"); await step(3); await next(4);
-    for (let i = 0; i < 200 && !held; i++) await new Promise(r => setTimeout(r, 50));
+    await type("#age", String(e.age_completed_years + 1)); await blur();
+    for (let i = 0; i < 200 && !held; i++) await pause(50);
     assert.ok(held);
-    await click("[data-goto='0']"); await step(0);
-    await set("#age", String(e.age_completed_years + 1));
+    await type("#age", String(e.age_completed_years)); await blur();
+    await pause(700);
+    assert.equal(grouped.length, 3, "a second request waits for the one in flight");
     await send("Fetch.continueRequest", { requestId: held }).catch(() => {}); held = null;
-    await new Promise(r => setTimeout(r, 600));
-    assert.equal(await evaluate("document.querySelectorAll('.verdict-group').length"), 0);
-    await set("#age", String(e.age_completed_years));
-    await click("[data-goto='3']"); await step(3);
+    await pause(150);
+    assert.equal(await evaluate("document.getElementById('group-result').classList.contains('is-stale')"), true);
+    await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
+    assert.equal(grouped.length, 4);
+    assert.equal(JSON.parse(grouped[3].body).encounter.age_completed_years, e.age_completed_years);
+
+    if (await evaluate(`!!document.querySelector('.verdict-group[data-group="${expected}"] .modifier input')`)) {
+      await click(`.verdict-group[data-group="${expected}"] .modifier input`);
+      await wait(`(() => { const box = document.querySelector('.verdict-group[data-group="${expected}"] .modifier input'); return box && box.checked && ${settled}; })()`);
+      assert.ok(await evaluate("document.activeElement && !!document.activeElement.dataset.symbol"));
+      assert.deepEqual(JSON.parse(grouped[grouped.length - 1].body).declared_modifiers.length, 1);
+      await shot("grouping-modifier-" + name, false);
+      await click(`.verdict-group[data-group="${expected}"] .modifier input`);
+      await wait(`(() => { const box = document.querySelector('.verdict-group[data-group="${expected}"] .modifier input'); return box && !box.checked && ${settled}; })()`);
+    }
+
+    const count = grouped.length;
+    await click("#add-ward");
+    assert.equal(await evaluate("document.querySelector('#wards .ward-row input.date-pl').value"), pl(e.admitted_on));
+    assert.ok(await evaluate("document.getElementById('group-status').textContent.includes('oddział 2')"));
+    await click("#wards .ward-row:nth-child(2) .fact-head .link-button");
+    await wait(settled);
+    assert.equal(grouped.length, count);
+
+    await evaluate("document.getElementById('more-facts').open = true");
     await click("input[name=product-report][value=present]");
     await wait("document.querySelectorAll('#products .fact-row').length === 1 && !document.getElementById('product-list').hidden");
-    await click("#step-next");
-    assert.equal(await evaluate("document.querySelector('[data-step=\"3\"]').hidden"), false);
-    assert.equal(await evaluate("document.querySelector('#products input').getAttribute('aria-invalid')"), "true");
     await set("#products .fact-row input", product);
     await set("#products .fact-row .date-pl", pl(e.admitted_on));
     await evaluate(`(() => { const e=document.querySelectorAll('#products .fact-row .date-pl')[1]; e.value=${JSON.stringify(pl(e.admitted_on))}; e.dispatchEvent(new Event('input',{bubbles:true})); })()`);
-    await next(4);
-    await wait(`(document.querySelector('.product-effects') || {textContent: ''}).textContent.includes(${JSON.stringify(product)})`);
+    await wait(`(document.querySelector('.product-effects') || {textContent: ''}).textContent.includes(${JSON.stringify(product)}) && ${settled}`);
     await shot("grouping-products-" + name);
-    // An incomplete report is refused before any request: a missing product could exclude procedures.
-    await click("[data-goto='3']"); await step(3);
+    // Why: a missing product could exclude procedures, so an incomplete report is refused before any request.
+    const sent = grouped.length;
     await click("input[name=product-report][value=unknown]");
-    assert.equal(await evaluate("document.getElementById('product-list').hidden"), true);
-    await next(4);
-    await wait("document.getElementById('group-answer').textContent.includes('Raport produktów jest niepełny')");
+    await wait("document.getElementById('result-head').textContent.includes('Raport produktów jest niepełny')");
     assert.equal(await evaluate("document.querySelectorAll('.verdict-group').length"), 0);
-    await click("#group-answer .button-quiet");
-    await step(3);
-    assert.equal(await evaluate("document.querySelector('input[name=product-report]:checked').value"), "present");
-    await click("input[name=product-report][value=unknown]");
-    await next(4);
-    await wait("document.querySelector('#group-answer .result-actions') !== null");
-    await click("#group-answer .result-actions .button:not(.button-quiet)");
-    await wait("document.querySelectorAll('.verdict-group').length > 0 || document.getElementById('group-answer').textContent.includes('Żadna grupa')");
+    assert.equal(grouped.length, sent);
+    await click("#result-head .result-actions .button:not(.button-quiet)");
+    await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
     assert.equal(await evaluate("document.querySelector('input[name=product-report]:checked').value"), "empty");
-    assert.equal(await evaluate("document.activeElement.id"), "step-4-title");
+
     await click("#clear-case");
-    await step(0);
-    assert.equal(await evaluate("document.querySelector('#principal input').value"), "");
-    assert.equal(await evaluate("document.getElementById('admitted').value"), "");
+    await wait("document.querySelector('.needs-item') !== null");
+    assert.equal(await evaluate("document.querySelector('#principal input').value + document.getElementById('admitted').value"), "");
+    assert.equal(await evaluate("document.querySelectorAll('.verdict-group').length"), 0);
+  }
+
+  if (options.wardSlug) {
+    await evaluate(`localStorage.setItem('minos.search.ward.v1', JSON.stringify({ version: 1, ward: ${JSON.stringify(options.wardSlug)}, expires_at_ms: Date.now() + 60000 }))`);
+    await send("Page.navigate", { url: new URL("/gruper", url).href });
+    await wait(`document.querySelector('#wards input[role=combobox]') && document.querySelector('#wards input[role=combobox]').value === ${JSON.stringify(ward)}`);
+    assert.ok(await evaluate("document.querySelector('#wards .field-hint').textContent.includes('Twój oddział')"));
+    assert.equal(await evaluate("localStorage.length"), 1);
+    await evaluate("localStorage.clear()");
   }
   assert.deepEqual(errors, []);
-  // Chromium records the date input's built-in data: calendar icon as a request.
-  // It never leaves the browser. Every actual network request stays same-origin.
   assert.deepEqual(requests.filter(r => new URL(r).protocol !== "data:" && (new URL(r).origin !== new URL(url).origin || new URL(r).search)), []);
-  console.log("Grouping browser passed: desktop/mobile steps, Polish dates, validation, keyboard code search, modifier confirmation, trace, stale response refusal, product rows and classification, incomplete report refusal, clear and storage privacy.");
+  console.log("Grouping browser passed: one screen with defaults, name and everyday ward search by keyboard, result without a click, one request per settled edit, still points, stale answers refused, second ward, modifiers, products, incomplete report, clear, remembered ward and privacy.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

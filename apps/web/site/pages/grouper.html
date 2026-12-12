@@ -1,114 +1,93 @@
       <div class="shell">
-        <header class="page-head wizard-head">
+        <header class="page-head grouper-head">
           <p class="page-meta">JGP / ocena referencyjna</p>
           <h1>Sprawdź grupowanie przypadku</h1>
-          <p class="page-lead">Przepisz fakty z dokumentacji: zobaczysz spełnione grupy, punkty i powód.</p>
+          <p class="page-lead">Wpisz rozpoznanie, procedury, oddział, daty i wiek. Grupa i punkty pojawią się same; pozostałe fakty mają ustawione wartości domyślne.</p>
           <p class="group-help">Bez imienia, PESEL i opisu pacjenta. Niczego nie zapisujemy, a ta strona nie ma analityki.</p>
         </header>
         <p id="group-availability" class="group-help" role="status">Formularz wymaga JavaScript. Dostępne są także API i polecenie <code>minos group</code>.</p>
-        <div class="wizard" hidden>
-          <nav class="wizard-steps" aria-label="Kroki przypadku">
-            <p id="wizard-progress" class="wizard-progress">Krok 1 z 5</p>
-            <ol>
-              <li><button type="button" data-goto="0">Hospitalizacja</button></li>
-              <li><button type="button" data-goto="1">Pobyty na oddziałach</button></li>
-              <li><button type="button" data-goto="2">Rozpoznania</button></li>
-              <li><button type="button" data-goto="3">Procedury i produkty</button></li>
-              <li><button type="button" data-goto="4">Wynik</button></li>
-            </ol>
-          </nav>
-          <form id="group-form" class="wizard-panel" autocomplete="off" novalidate>
+        <div class="grouper" hidden>
+          <form id="group-form" class="grouper-form" aria-label="Fakty przypadku" autocomplete="off" novalidate>
             <fieldset id="group-fields" disabled>
               <legend class="visually-hidden">Fakty przypadku</legend>
-              <div id="step-errors" class="wizard-errors" role="alert" hidden></div>
 
-              <section class="wizard-step" data-step="0" aria-labelledby="step-0-title">
-                <h2 id="step-0-title" tabindex="-1">Hospitalizacja</h2>
-                <p class="group-help">Daty i tryb z karty informacyjnej.</p>
-                <div class="field-grid">
-                  <div class="field"><div class="field-label"><label for="admitted">Przyjęcie</label></div><div class="control control-picker"><input id="admitted" class="date-pl" type="text" inputmode="numeric" maxlength="10" placeholder="DD.MM.RRRR" required><button class="picker-button" type="button" data-picker="date" aria-label="Przyjęcie: wybierz z kalendarza"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="2.5" y="4" width="15" height="13.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 8h15M6.5 2v4M13.5 2v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div></div>
-                  <div class="field"><div class="field-label"><label for="discharged">Wypis</label></div><div class="control control-picker"><input id="discharged" class="date-pl" type="text" inputmode="numeric" maxlength="10" placeholder="DD.MM.RRRR" required><button class="picker-button" type="button" data-picker="date" aria-label="Wypis: wybierz z kalendarza"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="2.5" y="4" width="15" height="13.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 8h15M6.5 2v4M13.5 2v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div></div>
-                  <div class="field"><div class="field-label"><label for="age">Wiek w dniu przyjęcia</label><button class="tip" type="button" data-tip="Ukończone lata w dniu przyjęcia. Dziecko przed pierwszymi urodzinami ma 0 lat." aria-label="Wyjaśnienie: wiek w dniu przyjęcia">?</button></div><div class="control control-suffix"><input id="age" type="text" inputmode="numeric" maxlength="3" required><span class="suffix" aria-hidden="true">lat</span></div></div>
-                  <div class="field"><div class="field-label"><label for="discharge-select">Tryb wypisu <span class="optional">(opcjonalnie)</span></label><button class="tip" type="button" data-tip="Kod trybu wypisu ze szpitala według załącznika nr 4 do rozporządzenia w sprawie zakresu niezbędnych informacji (Dz. U. z 2025 r. poz. 1588). Obsługiwane reguły sprawdzają go w nielicznych grupach; bez kodu takie warunki pozostają nierozstrzygnięte." aria-label="Wyjaśnienie: tryb wypisu">?</button></div><div class="control"><select id="discharge-select" aria-describedby="discharge-full"><option value="">Nie podano</option></select></div><p id="discharge-full" class="field-hint" hidden></p></div>
-                </div>
-                <div id="discharge-other" class="field field-narrow" hidden><div class="field-label"><label for="discharge-mode">Kod trybu wypisu</label></div><div class="control"><input id="discharge-mode" type="text" inputmode="numeric" maxlength="2" placeholder="1-99"></div></div>
-                <fieldset class="choice">
-                  <legend>Tryb hospitalizacji</legend>
-                  <label><input type="radio" name="hospitalization" value="hospitalization" checked>Hospitalizacja</label>
-                  <label><input type="radio" name="hospitalization" value="planned">Hospitalizacja planowa</label>
-                  <label><input type="radio" name="hospitalization" value="one_day">Leczenie jednego dnia</label>
-                </fieldset>
-                <div class="field-grid">
-                  <fieldset class="choice choice-stacked">
-                    <legend><span class="field-label"><span>Dzień świadczenia</span><button class="tip" type="button" data-tip="Dzień, według którego wybierane są obowiązujące katalog i charakterystyki. Zwykle dzień wypisu." aria-label="Wyjaśnienie: dzień świadczenia">?</button></span></legend>
-                    <label><input type="radio" name="service-mode" value="discharge"><span id="service-discharge-label">Dzień wypisu</span></label>
-                    <label><input type="radio" name="service-mode" value="other">Inny dzień</label>
-                    <div class="control control-picker" hidden><input id="service-date" class="date-pl" type="text" inputmode="numeric" maxlength="10" placeholder="DD.MM.RRRR" aria-label="Inny dzień świadczenia"><button class="picker-button" type="button" data-picker="date" aria-label="Dzień świadczenia: wybierz z kalendarza"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="2.5" y="4" width="15" height="13.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 8h15M6.5 2v4M13.5 2v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
-                  </fieldset>
-                  <fieldset class="choice choice-stacked">
-                    <legend><span class="field-label"><span>Miesiąc sprawozdawczy</span><button class="tip" type="button" data-tip="Miesiąc, za który wysyłasz sprawozdanie. Wybiera wersję algorytmu grupera." aria-label="Wyjaśnienie: miesiąc sprawozdawczy">?</button></span></legend>
-                    <label><input type="radio" name="month-mode" value="discharge"><span id="month-discharge-label">Miesiąc wypisu</span></label>
-                    <label><input type="radio" name="month-mode" value="other">Inny miesiąc</label>
-                    <div class="control control-picker" hidden><input id="reporting-month" class="month-pl" type="text" inputmode="numeric" maxlength="7" placeholder="MM.RRRR" aria-label="Inny miesiąc sprawozdawczy"><button class="picker-button" type="button" data-picker="month" aria-label="Miesiąc sprawozdawczy: wybierz z listy"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="2.5" y="4" width="15" height="13.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 8h15M6.5 2v4M13.5 2v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
-                  </fieldset>
-                </div>
-              </section>
-
-              <section class="wizard-step" data-step="1" aria-labelledby="step-1-title" hidden>
-                <h2 id="step-1-title" tabindex="-1">Pobyty na oddziałach</h2>
-                <p class="group-help">Każdy pobyt osobno. Pierwszy pobyt startuje z datami hospitalizacji; zmień je, jeśli pacjent przebywał na kilku oddziałach.</p>
-                <div id="wards"></div>
-                <button id="add-ward" class="button button-quiet" type="button">Dodaj pobyt</button>
-              </section>
-
-              <section class="wizard-step" data-step="2" aria-labelledby="step-2-title" hidden>
-                <h2 id="step-2-title" tabindex="-1">Rozpoznania</h2>
-                <p class="group-help">Szukaj kodem lub opisem i wybierz podpowiedź. Poziom zgłoszenia pozostaw nieokreślony, jeśli dokumentacja go nie podaje.</p>
+              <section class="grouper-section" aria-labelledby="codes-title">
+                <h2 id="codes-title">Rozpoznania i procedury</h2>
+                <p class="group-help">Szukaj nazwą lub kodem i wybierz podpowiedź, np. „przepuklina pachwinowa”.</p>
                 <div id="principal"></div>
-                <h3 class="wizard-subhead">Rozpoznania współistniejące</h3>
+                <div id="procedures"></div>
+                <button id="add-procedure" class="button button-quiet" type="button">Dodaj procedurę</button>
                 <div id="secondary"></div>
                 <button id="add-secondary" class="button button-quiet" type="button">Dodaj rozpoznanie współistniejące</button>
               </section>
 
-              <section class="wizard-step" data-step="3" aria-labelledby="step-3-title" hidden>
-                <h2 id="step-3-title" tabindex="-1">Procedury i produkty</h2>
-                <p class="group-help">Każde wykonanie osobno, także powtórzenia. Brak daty lub pobytu pozostaje nieznany. Przypadek bez procedur jest dozwolony.</p>
-                <div id="procedures"></div>
-                <button id="add-procedure" class="button button-quiet" type="button">Dodaj procedurę</button>
-                <fieldset class="choice choice-stacked report-choice">
-                  <legend>Produkty rozliczeniowe w raporcie</legend>
-                  <label><input type="radio" name="product-report" value="empty">Potwierdzony kompletny raport bez produktów</label>
-                  <label><input type="radio" name="product-report" value="unknown" checked>Raport niepełny lub nie wiem</label>
-                  <label><input type="radio" name="product-report" value="present">Raport zawiera produkty, podam wszystkie</label>
-                </fieldset>
-                <div id="product-list" hidden>
-                  <p class="group-help">Każdy produkt z raportu osobno, z datami z raportu. Produkt z katalogu wyłączonego z grupowania (1w) pomija procedury wykonane w jego okresie i skraca czas pobytu. Katalogi produktów pochodzą z aktu obowiązującego w dniu świadczenia.</p>
-                  <div id="products"></div>
-                  <button id="add-product" class="button button-quiet" type="button">Dodaj produkt</button>
+              <section class="grouper-section" aria-labelledby="stay-title">
+                <h2 id="stay-title">Pobyt</h2>
+                <div class="field-grid field-grid-3">
+                  <div class="field"><div class="field-label"><label for="admitted">Przyjęcie</label></div><div class="control control-picker"><input id="admitted" class="date-pl" type="text" inputmode="numeric" maxlength="10" placeholder="DD.MM.RRRR" autocomplete="off" required><button class="picker-button" type="button" data-picker="date" aria-label="Przyjęcie: wybierz z kalendarza"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="2.5" y="4" width="15" height="13.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 8h15M6.5 2v4M13.5 2v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div><p id="admitted-error" class="field-error" hidden></p></div>
+                  <div class="field"><div class="field-label"><label for="discharged">Wypis</label></div><div class="control control-picker"><input id="discharged" class="date-pl" type="text" inputmode="numeric" maxlength="10" placeholder="DD.MM.RRRR" autocomplete="off" required><button class="picker-button" type="button" data-picker="date" aria-label="Wypis: wybierz z kalendarza"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="2.5" y="4" width="15" height="13.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 8h15M6.5 2v4M13.5 2v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div><p id="discharged-error" class="field-error" hidden></p></div>
+                  <div class="field"><div class="field-label"><label for="age">Wiek</label><button class="tip" type="button" data-tip="Ukończone lata w dniu przyjęcia. Dziecko przed pierwszymi urodzinami ma 0 lat." aria-label="Wyjaśnienie: wiek">?</button></div><div class="control control-suffix"><input id="age" type="text" inputmode="numeric" maxlength="3" autocomplete="off" required><span class="suffix" aria-hidden="true">lat</span></div><p id="age-error" class="field-error" hidden></p></div>
                 </div>
-                <p class="group-help">Raport niepełny nie otrzyma oceny kwalifikacji. Modyfikatory potwierdzisz przy wyniku, dla konkretnej grupy.</p>
+                <p id="stay-length" class="field-hint stay-length" aria-live="polite"></p>
+                <div id="wards"></div>
+                <button id="add-ward" class="button button-quiet" type="button">Dodaj kolejny oddział</button>
               </section>
 
-              <section class="wizard-step" data-step="4" aria-labelledby="step-4-title" hidden>
-                <h2 id="step-4-title" class="visually-hidden" tabindex="-1">Wynik</h2>
-                <p id="group-status" role="status" aria-live="polite"></p>
-                <p id="result-scope" class="group-callout" hidden></p>
-                <div id="group-answer"></div>
-              </section>
-
-              <div class="wizard-nav">
-                <button id="step-back" class="button button-quiet" type="button">Wstecz</button>
-                <button id="step-next" class="button" type="submit">Dalej</button>
+              <details id="more-facts" class="grouper-more">
+                <summary><span class="more-title">Pozostałe fakty</span> <span id="more-summary" class="more-summary"></span></summary>
+                <div class="more-body">
+                  <fieldset class="choice">
+                    <legend>Tryb hospitalizacji</legend>
+                    <label><input type="radio" name="hospitalization" value="hospitalization" checked>Hospitalizacja</label>
+                    <label><input type="radio" name="hospitalization" value="planned">Hospitalizacja planowa</label>
+                    <label><input type="radio" name="hospitalization" value="one_day">Leczenie jednego dnia</label>
+                  </fieldset>
+                  <div class="field-grid">
+                    <div class="field"><div class="field-label"><label for="discharge-select">Tryb wypisu</label><button class="tip" type="button" data-tip="Kod trybu wypisu ze szpitala według załącznika nr 4 do rozporządzenia w sprawie zakresu niezbędnych informacji (Dz. U. z 2025 r. poz. 1588). Obsługiwane reguły sprawdzają go w nielicznych grupach; bez kodu takie warunki pozostają nierozstrzygnięte." aria-label="Wyjaśnienie: tryb wypisu">?</button></div><div class="control"><select id="discharge-select" aria-describedby="discharge-full"><option value="">Nie podano</option></select></div><p id="discharge-full" class="field-hint" hidden></p></div>
+                    <div id="discharge-other" class="field" hidden><div class="field-label"><label for="discharge-mode">Kod trybu wypisu</label></div><div class="control"><input id="discharge-mode" type="text" inputmode="numeric" maxlength="2" placeholder="1-99"></div><p id="discharge-mode-error" class="field-error" hidden></p></div>
+                  </div>
+                  <div class="field-grid">
+                    <fieldset class="choice choice-stacked">
+                      <legend><span class="field-label"><span>Dzień świadczenia</span><button class="tip" type="button" data-tip="Dzień, według którego wybierane są obowiązujące katalog i charakterystyki. Zwykle dzień wypisu." aria-label="Wyjaśnienie: dzień świadczenia">?</button></span></legend>
+                      <label><input type="radio" name="service-mode" value="discharge" checked><span id="service-discharge-label">Dzień wypisu</span></label>
+                      <label><input type="radio" name="service-mode" value="other">Inny dzień</label>
+                      <div class="control control-picker" hidden><input id="service-date" class="date-pl" type="text" inputmode="numeric" maxlength="10" placeholder="DD.MM.RRRR" aria-label="Inny dzień świadczenia"><button class="picker-button" type="button" data-picker="date" aria-label="Dzień świadczenia: wybierz z kalendarza"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="2.5" y="4" width="15" height="13.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 8h15M6.5 2v4M13.5 2v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
+                      <p id="service-date-error" class="field-error" hidden></p>
+                    </fieldset>
+                    <fieldset class="choice choice-stacked">
+                      <legend><span class="field-label"><span>Miesiąc sprawozdawczy</span><button class="tip" type="button" data-tip="Miesiąc, za który wysyłasz sprawozdanie. Wybiera wersję algorytmu grupera." aria-label="Wyjaśnienie: miesiąc sprawozdawczy">?</button></span></legend>
+                      <label><input type="radio" name="month-mode" value="discharge" checked><span id="month-discharge-label">Miesiąc wypisu</span></label>
+                      <label><input type="radio" name="month-mode" value="other">Inny miesiąc</label>
+                      <div class="control control-picker" hidden><input id="reporting-month" class="month-pl" type="text" inputmode="numeric" maxlength="7" placeholder="MM.RRRR" aria-label="Inny miesiąc sprawozdawczy"><button class="picker-button" type="button" data-picker="month" aria-label="Miesiąc sprawozdawczy: wybierz z listy"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="2.5" y="4" width="15" height="13.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 8h15M6.5 2v4M13.5 2v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></div>
+                      <p id="reporting-month-error" class="field-error" hidden></p>
+                    </fieldset>
+                  </div>
+                  <fieldset class="choice choice-stacked report-choice">
+                    <legend>Produkty rozliczeniowe w raporcie</legend>
+                    <label><input type="radio" name="product-report" value="empty" checked>Raport bez produktów</label>
+                    <label><input type="radio" name="product-report" value="present">Raport zawiera produkty, podam wszystkie</label>
+                    <label><input type="radio" name="product-report" value="unknown">Raport niepełny lub nie wiem</label>
+                  </fieldset>
+                  <div id="product-list" hidden>
+                    <p class="group-help">Każdy produkt z raportu osobno, z datami z raportu. Produkt z katalogu wyłączonego z grupowania (1w) pomija procedury wykonane w jego okresie i skraca czas pobytu. Katalogi produktów pochodzą z aktu obowiązującego w dniu świadczenia.</p>
+                    <div id="products"></div>
+                    <button id="add-product" class="button button-quiet" type="button">Dodaj produkt</button>
+                  </div>
+                  <p class="group-help">Raport niepełny nie otrzyma oceny kwalifikacji. Modyfikatory potwierdzisz przy wyniku, dla konkretnej grupy.</p>
+                </div>
+              </details>
+              <div class="grouper-actions">
+                <button id="clear-case" class="button button-quiet" type="button">Wyczyść przypadek</button>
               </div>
             </fieldset>
           </form>
-          <aside class="case-card" aria-labelledby="case-card-title">
-            <details id="case-card-details" open>
-              <summary><h2 id="case-card-title">Karta przypadku</h2></summary>
-              <ol id="case-summary" class="case-sections"></ol>
-              <button id="clear-case" class="button button-quiet button-small" type="button">Wyczyść przypadek</button>
-            </details>
-          </aside>
+          <section id="group-result" class="grouper-result" aria-labelledby="result-title">
+            <h2 id="result-title">Wynik</h2>
+            <p id="group-status" class="result-status" role="status"></p>
+            <div id="result-head" class="result-head"></div>
+            <p id="result-scope" class="group-callout" hidden></p>
+            <div id="group-answer"></div>
+          </section>
         </div>
         <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
         <div id="picker" class="picker" role="dialog" aria-label="Kalendarz" hidden></div>
