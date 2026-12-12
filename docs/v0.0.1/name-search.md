@@ -542,6 +542,36 @@ the source does not use: "rak" for a malignant neoplasm ("nowotwór
 złośliwy"), lay or Latin-derived single words no dictionary knows, and
 synonyms of the title's words.
 
+**Generated ICD-10 vocabulary, 2026-12-11.** A language model given only each
+code and its official title proposed 17,399 names for 5,680 of the 12,373
+ICD-10 codes. `filter --icd10-answers FILE` judges them against the ICD-10
+release in force last, with the three-character category as the family. With
+the procedure rules unchanged it kept 4,546 terms; most of the rest repeat a
+title (1,802), are words the dictionary reads as another category (3,132) or
+single words a dictionary reads (1,544). Those two rules drop exactly the lay
+names this set needs ("rak piersi" ranks the in-situ category first), so
+diagnosis terms skip them; that kept 8,413 terms, dropping 2,192 that repeat a
+title, 1,434 not Polish, 869 whose title words rank another category first,
+450 ordinary words, 291 spanning several categories, 47 disagreeing word
+formation, 44 sharing no title word, 13 curated terms and one spelt twice. 75
+kept terms occur inside names of this set (68 as whole words) and 19 inside
+price-list names. The second table was chosen on the development half; the
+held-out half was read once at the end.
+
+| Bundle | Half | Baseline | Procedure rules | Diagnosis rules |
+| --- | --- | --- | --- | --- |
+| Production selector | Development | 64, 98, 106 | 66, 101, 109 | 70, 101, 110 |
+| | Held out | 70, 102, 110 | 68, 99, 108 | 73, 102, 112 |
+| CI composed | Development | 64, 99, 105 | 66, 102, 108 | 70, 102, 109 |
+| | Held out | 70, 101, 111 | 68, 98, 109 | 73, 101, 112 |
+
+Neither table raises held-out top 5, so neither is kept. The diagnosis-rule
+table also moved a price-list name out of first place on the CI bundle (group
+first 113 to 112 of 213, below the 0.53 floor) and reordered a safety probe's
+lower results; the search gold sets, JGP gold set and budget check were
+unchanged. Strict matches still come first: "rak piersi" finds "Rak in situ
+piersi" by its words before the expansion reaches C50.
+
 ## Known Limits
 
 - Words under four letters never match alone; negation reaches only the next

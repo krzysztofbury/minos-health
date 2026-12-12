@@ -835,6 +835,12 @@ The owner's decisions for the third round (2026-12-11):
   title, raised held-out top 5 by two names but let two more consultation,
   imaging or lab names return groups and weakened a safety probe, and its JGP
   group terms lowered every half, so it is not kept either.
+- **Everyday ICD-10 names are measured; generated vocabulary for them is not
+  kept.** A gated set of 297 everyday diagnosis names measures ICD-10 search.
+  Inclusion terms were already ranked. A generated ICD-10 table raised the
+  development half and the first hit but left held-out top 5 unchanged, so it
+  fails the keep rule
+  ([name-search.md](name-search.md#everyday-diagnosis-names-icd-10)).
 - **Faster, with results changed only where a stage ran out.** The
   every-word stages start from the rarest query word, the substring stage from
   a middle word, and name ranking merges postings with set operations. Results
