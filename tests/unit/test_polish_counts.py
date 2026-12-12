@@ -18,8 +18,11 @@ ROOT = Path(__file__).parents[2]
         (2, "grupy"),
         (5, "grup"),
         (12, "grup"),
+        (13, "grup"),
+        (14, "grup"),
         (22, "grupy"),
         (25, "grup"),
+        (112, "grup"),
     ],
 )
 def test_a_count_takes_the_polish_form_its_last_digits_ask_for(
