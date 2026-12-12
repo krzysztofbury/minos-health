@@ -266,23 +266,29 @@ def test_http_search_for_a_typed_code_answers_its_procedure_row(
     monkeypatch.setattr("minos.http.app.today_in_poland", lambda: DAY)
     found: dict[str, list[dict[str, object]]] = {}
     with TestClient(create_app(family_bundle)) as client:
-        for query in ("00.0000", "00.00001", "K40"):
+        for query in ("00.0000", "00.0000.", "00.00001", "K40"):
             response = client.post(
                 "/api/v1/search", json={"system": "jgp", "query": query}
             )
             assert response.status_code == 200
             found[query] = procedures(cast(dict[str, object], response.json()))
     (family,) = found["00.0000"]
-    assert (family["code"], family["match_type"], family["billable"]) == (
+    assert (family["code"], family["label"], family["match_type"]) == (
         "00.0000",
+        "Synthetic numeric family",
         "exact_code",
-        False,
     )
+    assert family["billable"] is False
+    assert found["00.0000."] == [family]
     assert family["billable_children"] == [
         {"code": "00.00001", "label": "Synthetic numeric procedure"}
     ]
     (listed,) = found["00.00001"]
-    assert (listed["billable"], listed["group_count"]) == (True, 1)
+    assert (listed["label"], listed["billable"], listed["group_count"]) == (
+        "Synthetic numeric procedure",
+        True,
+        1,
+    )
     assert found["K40"] == []
 
 
