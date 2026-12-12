@@ -91,6 +91,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The home search box no longer jumps up when the first search starts (#403):
+  a typed search keeps the heading; a page opened with a search starts without
+  it.
 - Counts agree with their numbers in Polish (#403): "Wszystkie 33 grupy" (was
   "33 grup"), "3 najlepsze dopasowania" (was "najlepszych dopasowań"), "2
   pozycje najwyższego poziomu" (was "pozycji") and "co najmniej 2 różne listy i

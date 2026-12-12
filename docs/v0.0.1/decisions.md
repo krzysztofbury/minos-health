@@ -1057,6 +1057,12 @@ A real-browser walkthrough of the finished flows asked for these changes.
   ([name-search.md](name-search.md#from-names-to-groups)). With a ward, the
   card takes the ward's groups from the procedure rows the answer holds, so a
   children's ward sees its hernia groups in the card.
+- **The heading stays for a typed search.** Hiding it on the first search
+  moved the box the reader had just typed in about 130 px up. Of the two
+  remedies the walkthrough named, keeping the heading was chosen over
+  reserving its empty space: the heading still names the page, and only a
+  page that opens with a search, where nothing has been typed yet, starts
+  without it.
 - **Suggestions rank by match strength across sources.** The home search
   ranked its four-per-source suggestions one slot per source in turn, so the
   first ICD-10 hit led even when only a related word reached it. They now rank

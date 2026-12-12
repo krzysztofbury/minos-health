@@ -24,7 +24,7 @@
     "apps/web/request.js": 1,
     "apps/web/retry.js": 3,
     "apps/web/search.js": 16,
-    "apps/web/site.css": 22,
+    "apps/web/site.css": 21,
     "apps/web/sources.js": 4,
     "database/reference/sqlite/migrations/004_jgp_catalog.sql": 8,
     "database/reference/sqlite/migrations/005_jgp_conditions.sql": 1,

@@ -313,10 +313,10 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .search-hero { padding-top: clamp(1.25rem, 6vh, 3.5rem); padding-bottom: 1rem; }
 .search-title { font-size: var(--text-2xl); }
 .search-lead { margin-top: 0.3rem; color: var(--ink-soft); font-size: var(--text-md); }
-/* With results on screen the question has been asked; give them the space. */
-.search-hero:has(~ .results:not([hidden])) { padding-top: 1rem; padding-bottom: 0.5rem; }
-.search-hero:has(~ .results:not([hidden])) .search-title, .search-hero:has(~ .results:not([hidden])) .search-lead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.search-hero:has(~ .results:not([hidden])) .search-form { margin-top: 0; }
+/* Why: a page that opens with a search gives its results the heading's space; a search typed here keeps it, so the box being typed in never moves. */
+.search-hero.is-compact { padding-top: 1rem; padding-bottom: 0.5rem; }
+.search-hero.is-compact .search-title, .search-hero.is-compact .search-lead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.search-hero.is-compact .search-form { margin-top: 0; }
 .search-form { margin-top: 1rem; }
 .search-box { position: relative; }
 .search-input { width: 100%; min-height: 3.75rem; padding: 0.75rem 4.25rem 0.75rem 1.1rem; border: 2px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface); font-size: 1.1875rem; box-shadow: 0 1px 2px rgb(22 32 42 / 6%); }

@@ -336,6 +336,12 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
   group's name, and a
   "poniżej 18 r.ż." badge for a group with an under-18 age condition. The
   section foot repeats `points_label`.
+- A search typed on the page keeps the heading above the search box, so the
+  box being typed in stays where it was; hiding the heading on the first
+  search moved the box up about 130 px. A page that opens with a search (a
+  link, a reload, Back from another page) starts without the heading, which
+  stays available to assistive technology, and gives its space to the
+  results. Back to the empty page brings the heading back.
 - Suggestions while typing take up to four hits from each selected source and
   rank them together by how the words matched (`MinosRankSuggestions` in
   `request.js`): an exact code or title first, then a title starting with the

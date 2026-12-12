@@ -367,12 +367,32 @@ try {
   assert.ok(served.every(request => !Object.entries(request.headers || {}).some(([name, value]) => name.toLowerCase() === "referer" && (value.includes("#") || encoded.some(text => value.includes(text))))), "no referrer carries the fragment or the query");
   assert.ok(served.filter(request => request.postData && encoded.some(text => request.postData.includes(text))).every(request => request.url.endsWith("/api/v1/search")), "the query travels only in search POST bodies");
 
+  await evaluate("localStorage.clear(); true");
+  const layout = () => evaluate(String.raw`(() => {
+    const box = selector => { const node = document.querySelector(selector); if (!node || !node.checkVisibility()) return null; const rect = node.getBoundingClientRect(); return { top: Math.round(rect.top + scrollY), bottom: Math.round(rect.bottom + scrollY), height: Math.round(rect.height) }; };
+    return { query: box("#query"), title: box("#search-title").height > 1, points: box("#results-jgp .points") };
+  })()`);
+  for (const [name, width, height] of [["desktop", 1280, 900], ["phone", 360, 740]]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
+    await open();
+    await ready();
+    const before = await layout();
+    await search(query);
+    const typed = await layout();
+    assert.equal(typed.query.top, before.query.top, name + ": a search typed on the page keeps the search box where it was");
+    assert.ok(typed.title, name + ": a typed search keeps the heading");
+    await open(home + "#" + new URLSearchParams({ q: query }).toString());
+    await wait(settled);
+    const linked = await layout();
+    assert.equal(linked.title, false, name + ": a page opened with a search gives the heading's space to the results");
+  }
+
   assert.deepEqual(errors, []);
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
   assert.ok(searches.every(request => !("ward" in JSON.parse(request.postData || "{}"))), "the ward never leaves the browser");
-  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, stays silent over an answer with no groups, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies.");
+  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, stays silent over an answer with no groups, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies; a search typed on the page leaves the box in place, a linked one gives the heading's space to the results.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

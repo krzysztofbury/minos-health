@@ -41,6 +41,7 @@
   var correctedQuery = "";
   var statusNote = { text: "", important: false };
   var start = document.getElementById("start");
+  var hero = document.querySelector(".search-hero");
   var boxes = Array.prototype.slice.call(form.querySelectorAll('input[name="system"]'));
   var preferenceInfo = document.getElementById("filter-preferences");
   var preferenceStatus = document.getElementById("filter-preferences-status");
@@ -238,6 +239,7 @@
   viewSystems = pendingFragment && pendingFragment.systems;
   viewWard = pendingFragment ? pendingFragment.ward : storedWard;
   if (pendingFragment) input.value = pendingFragment.query;
+  hero.classList.toggle("is-compact", Boolean(pendingFragment));
   syncWard();
 
   // Visible dates read DD.MM.RRRR; requests and links keep ISO.
@@ -584,6 +586,7 @@
     groups.replaceChildren();
     results.hidden = true;
     start.hidden = false;
+    hero.classList.remove("is-compact");
     jgpGroup = null;
   }
 
