@@ -1,10 +1,9 @@
 /* Why: queries and URLs never leave this check; it reports check names and widths only. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
-import os from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { launchChrome } from "./launch-chrome.mjs";
 
 const [, , executable, url, output, query = "kolonoskopia", foldName = "resekcja", tailName = "przepuklina pachwinowa"] = process.argv;
 assert.ok(executable && url && output);
@@ -13,8 +12,8 @@ const origin = new URL(url);
 assert.equal(origin.protocol, "http:", "This check is local-only");
 assert.equal(origin.hostname, "minoshealth.pl");
 await mkdir(output, { recursive: true });
-const profile = await mkdtemp(path.join(os.tmpdir(), "np-"));
-const browser = spawn(executable, ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
+const chrome = launchChrome(executable, "np-", ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"]);
+const { browser, profile } = chrome;
 browser.stdout.resume(); browser.stderr.resume();
 let socket;
 try {
@@ -398,11 +397,5 @@ try {
   console.log("Name points browser passed: desktop/phone, JGP first for a name, secondary groups folded behind the groups the best procedures reach, suggestions ranked by match strength across sources, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold that opens in place, adult before under-18, a typed procedure code with its own row and its children's points and empty sections settled last for every arrival order, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
 } finally {
   if (socket) socket.close();
-  browser.kill("SIGTERM");
-  await Promise.race([new Promise(resolve => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); }), new Promise(resolve => setTimeout(resolve, 3000))]);
-  if (browser.exitCode === null && browser.signalCode === null) {
-    browser.kill("SIGKILL");
-    await new Promise(resolve => browser.once("exit", resolve));
-  }
-  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await chrome.close();
 }

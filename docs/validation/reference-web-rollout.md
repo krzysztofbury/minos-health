@@ -147,6 +147,16 @@ node tests/browser/procedure-rank-browser.mjs /usr/bin/chromium \
 
 The sources-page script stays local-only because it serves fixture provenance.
 
+Every browser script starts Chrome through `tests/browser/launch-chrome.mjs`,
+which creates the profile under `os.tmpdir()` (so `TMPDIR` applies) and runs
+Chrome in its own process group. SIGINT, SIGTERM or SIGHUP to `node`, a thrown
+error and a normal exit all kill that group, Chrome's helpers included, remove
+the profile and Chrome's `org.chromium.Chromium.*` socket directory, and exit
+with 128 plus the signal number on a signal. If `node` is killed with SIGKILL,
+a small shell watchdog in the same group sees its pipe close and does the same.
+The launcher needs Linux with util-linux `setsid`, as on the CI runners and the
+release workstation.
+
 The `reference-validation.yml` PR workflow exercises synthetic data only. A manual
 dispatch on reviewed `main` additionally publishes private, code/static-only GHCR
 images using a short-lived GitHub token. Publication does not deploy a host or

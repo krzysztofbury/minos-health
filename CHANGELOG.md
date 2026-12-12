@@ -97,6 +97,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Browser checks no longer leave headless Chrome running (#414). A timeout
+  wrapper's SIGTERM, a Ctrl-C or a SIGKILL of `node` used to orphan Chrome,
+  its helpers and the profile under `/tmp` (seven runs once held about 1 GB of
+  RAM and 1.2 GB of tmpfs for 15 hours). All browser scripts now start Chrome
+  through `tests/browser/launch-chrome.mjs`, which kills Chrome's process group
+  and removes the profile however `node` ends; `TMPDIR` still sets where
+  profiles go.
 - ICD-9 code pages show their SZP rank again (#408). The 2026 rank list was
   reviewed only against CZS ICD-9 5.90, so since generation 94 (5.91, in force
   from 2026-01-01) went live on 2026-11-14 every procedure page said "Nie

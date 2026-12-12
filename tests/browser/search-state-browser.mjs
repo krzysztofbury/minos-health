@@ -1,10 +1,9 @@
 /* Why: queries never leave this check; it reports check names, counts and widths only. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
-import os from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { launchChrome } from "./launch-chrome.mjs";
 
 const [, , executable, url, output, query = "kolonoskopia"] = process.argv;
 const [, , , , , , second = "przepuklina pachwinowa", childCode = "45.23", bigCode = "87.031"] = process.argv;
@@ -18,8 +17,8 @@ const home = new URL("/", url).href;
 const WARD_KEY = "minos.search.ward.v1";
 const TTL_MS = 90 * 24 * 60 * 60 * 1000;
 await mkdir(output, { recursive: true });
-const profile = await mkdtemp(path.join(os.tmpdir(), "ss-"));
-const browser = spawn(executable, ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
+const chrome = launchChrome(executable, "ss-", ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"]);
+const { browser, profile } = chrome;
 browser.stdout.resume(); browser.stderr.resume();
 let socket;
 try {
@@ -504,11 +503,5 @@ try {
   console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, stays silent over an answer with no groups, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies; a search typed on the page leaves the box in place, a linked one gives the heading's space to the results, on a phone the sources fold behind one button with the note below the results, and Back from a procedure page, a reload or Back from a newer search return to the same scroll and open folds, and a fold opened without scrolling stays open after a reload.");
 } finally {
   if (socket) socket.close();
-  browser.kill("SIGTERM");
-  await Promise.race([new Promise(resolve => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); }), new Promise(resolve => setTimeout(resolve, 3000))]);
-  if (browser.exitCode === null && browser.signalCode === null) {
-    browser.kill("SIGKILL");
-    await new Promise(resolve => browser.once("exit", resolve));
-  }
-  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await chrome.close();
 }
