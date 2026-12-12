@@ -87,7 +87,10 @@ uv run python -m scripts.generate_name_vocabulary filter \
 `--endpoint`, `--model` and `--key-file` replace the variables; nothing has
 a default. `generate` asks a local language model behind a chat-completions
 endpoint on the workstation, never a hosted service, and sends only
-dictionary titles:
+dictionary titles. The endpoint must be http or https to localhost or a
+loopback or private address (not link-local or unspecified), with no user,
+query or fragment in the URL; the client ignores proxy settings, and an answer
+over 1,000 characters per code stops the run:
 
 - batches of eight codes, with the Polish prompt in the script: two worked
   examples, one "code: name; name" line per code, at most four short

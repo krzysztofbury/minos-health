@@ -1,15 +1,22 @@
+import json
+import threading
 from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import httpx
 import pytest
 
 from minos.domain.morphology import PolishMorphology
 from minos.store.word_index import WordIndex
 from scripts.generate_name_vocabulary import (
+    ANSWER_CHARS_PER_CODE,
     Context,
     Procedure,
     Proposal,
+    complete,
     finished,
     judge,
+    local_client,
     local_endpoint,
     normal_term,
     parse,
@@ -72,11 +79,58 @@ def test_a_loopback_or_private_endpoint_is_accepted(url: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "url", ["https://api.example.com/v1", "http://8.8.8.8/v1", "http://intranet/v1"]
+    "url",
+    [
+        "https://api.example.com/v1",
+        "http://8.8.8.8/v1",
+        "http://intranet/v1",
+        "ftp://127.0.0.1/v1",
+        "http://user:secret@127.0.0.1/v1",
+        "http://127.0.0.1/v1?next=1",
+        "http://127.0.0.1/v1#part",
+        "http://169.254.169.254/v1",
+        "http://[fe80::1]/v1",
+        "http://0.0.0.0:8000/v1",
+    ],
 )
-def test_a_public_or_named_endpoint_is_refused(url: str) -> None:
+def test_a_public_named_or_unusual_endpoint_is_refused(url: str) -> None:
     with pytest.raises(SystemExit):
         _ = local_endpoint(url)
+
+
+class _NoContent(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(204)
+        self.end_headers()
+
+
+def test_the_client_ignores_a_proxy_in_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("HTTP_PROXY", "http_proxy"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _NoContent)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        with local_client() as client:
+            response = client.get(f"http://127.0.0.1:{server.server_port}/")
+        assert response.status_code == 204
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_an_answer_past_its_length_cap_stops_the_run() -> None:
+    event = json.dumps({"choices": [{"delta": {"content": "x" * 100}}]})
+    chunks = 2 * ANSWER_CHARS_PER_CODE * len(BATCH) // 100
+    body = f"data: {event}\n\n".encode() * chunks
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, content=body))
+    with httpx.Client(transport=transport) as client, pytest.raises(SystemExit):
+        _ = complete(client, "http://127.0.0.1", {}, "local", BATCH)
 
 
 def test_answers_merge_each_term_across_codes_and_mark_abbreviations() -> None:

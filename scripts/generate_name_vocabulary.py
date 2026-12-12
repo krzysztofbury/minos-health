@@ -56,6 +56,7 @@ Odpowiedź, jedna linia na kod, w tej samej kolejności:"""
 SEED = 403
 BATCH = 8
 TOKENS_PER_CODE = 60
+ANSWER_CHARS_PER_CODE = 1000
 _LINE = re.compile(r"^\s*([A-Z]?\d{2}(?:\.\d+)?)\s*:\s*(.*)$")
 _TERM = re.compile(r"^[a-ząćęłńóśźż]{2,24}( [a-ząćęłńóśźż]{1,24}){0,2}$")
 _ABBREVIATION = re.compile(r"^[A-ZĄĆĘŁŃÓŚŹŻ]{2,6}$")
@@ -202,6 +203,8 @@ def complete(
                 for choice in event.get("choices", [])
             )
             text += delta
+            if len(text) > ANSWER_CHARS_PER_CODE * len(batch):
+                raise SystemExit("an answer ran past its length cap")
             chunks += 1
             idle = 0 if delta else idle + 1
             if finished(batch, text) or (idle >= 3 and finished(batch, text + "\n")):
@@ -214,18 +217,33 @@ def local_endpoint(url: str) -> str:
 
     The key and the dictionary titles never leave for a public host or a proxy.
     """
-    host = httpx.URL(url).host
-    if host == "localhost":
+    refused = "--endpoint must be http or https to a loopback or private IP address"
+    parsed = httpx.URL(url)
+    if (
+        parsed.scheme not in ("http", "https")
+        or parsed.userinfo
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise SystemExit(refused)
+    if parsed.host == "localhost":
         return url.rstrip("/")
     try:
-        address = ipaddress.ip_address(host)
+        address = ipaddress.ip_address(parsed.host)
     except ValueError:
-        raise SystemExit(
-            "--endpoint must be a loopback or private IP address"
-        ) from None
-    if not (address.is_loopback or address.is_private):
-        raise SystemExit("--endpoint must be a loopback or private IP address")
+        raise SystemExit(refused) from None
+    if (
+        not (address.is_loopback or address.is_private)
+        or address.is_link_local
+        or address.is_unspecified
+    ):
+        raise SystemExit(refused)
     return url.rstrip("/")
+
+
+def local_client() -> httpx.Client:
+    """A client that ignores proxy settings, so a request never leaves through one."""
+    return httpx.Client(timeout=900, trust_env=False)
 
 
 def _sha256(text: str) -> str:
@@ -245,7 +263,7 @@ def generate(args: argparse.Namespace) -> None:
     model = cast(str, args.model)
     headers = {"Authorization": "Bearer " + key}
     started = time.time()
-    with httpx.Client(timeout=900, trust_env=False) as client:
+    with local_client() as client:
         run = {
             "dataset": identity,
             "icd9_release": release,
