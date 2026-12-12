@@ -47,7 +47,7 @@ try {
   const q = selector => JSON.stringify(selector);
   const set = async (selector, value) => evaluate(`(() => { const e=document.querySelector(${q(selector)}); e.focus(); e.value=${JSON.stringify(value)}; e.dispatchEvent(new Event('input',{bubbles:true})); e.blur(); })()`);
   const click = async selector => evaluate(`document.querySelector(${q(selector)}).click()`);
-  const key = async name => { const code = { ArrowDown: 40, Enter: 13, Escape: 27 }[name]; await send("Input.dispatchKeyEvent", { type: "keyDown", key: name, windowsVirtualKeyCode: code }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, windowsVirtualKeyCode: code }); };
+  const key = async name => { const code = { ArrowDown: 40, Enter: 13, Escape: 27, Tab: 9 }[name]; await send("Input.dispatchKeyEvent", { type: "keyDown", key: name, windowsVirtualKeyCode: code }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, windowsVirtualKeyCode: code }); };
   // Why: a clerk types one character at a time, which exercises the masks and the settle delay.
   const type = async (selector, text, gap = 0) => { await evaluate(`(() => { const e=document.querySelector(${q(selector)}); e.focus(); e.value=''; })()`); for (const ch of gap ? text : [text]) { await send("Input.insertText", { text: ch }); if (gap) await pause(gap); } };
   const blur = async () => evaluate("document.activeElement && document.activeElement.blur()");
@@ -83,6 +83,24 @@ try {
     assert.ok(await evaluate("Array.from(document.querySelectorAll('.needs-item')).map(b => b.textContent).join(',') === 'rozpoznanie zasadnicze,data przyjęcia,data wypisu,wiek,oddział'"));
     assert.equal(await evaluate("document.documentElement.scrollWidth > innerWidth"), false);
     await shot("grouping-empty-" + name, false);
+    if (width < 500) {
+      for (const tall of [780, 440]) {
+        await send("Emulation.setDeviceMetricsOverride", { width, height: tall, deviceScaleFactor: 1, mobile: true });
+        await evaluate("document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0)");
+        const covered = [];
+        let reached = 0;
+        for (let i = 0; i < 45; i++) {
+          await key("Tab");
+          const under = await evaluate("(() => { const a = document.activeElement, bar = document.getElementById('result-peek'); if (!a || a === bar || !document.getElementById('group-form').contains(a)) return null; const f = a.getBoundingClientRect(), b = bar.getBoundingClientRect(); return f.bottom > b.top + 1 && f.top < b.bottom ? (a.id || a.className || a.tagName) : ''; })()");
+          if (under !== null) reached++;
+          if (under) covered.push(under);
+        }
+        assert.ok(reached > 10, "the Tab walk reaches the form: " + reached);
+        assert.deepEqual(covered, [], "a focused control never sits under the result bar at 360x" + tall);
+      }
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+      await evaluate("document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0)");
+    }
 
     if (options.principalName) {
       await pick("#principal", options.principalName, options.principalPick);

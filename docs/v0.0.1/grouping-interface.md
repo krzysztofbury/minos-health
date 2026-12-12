@@ -51,7 +51,8 @@ The builder is one screen (#403): diagnoses and procedures, then the stay
 sits beside the form on wide screens, where it stays in view while the form
 scrolls, and below it on a phone, where a one-row bar at the bottom of the
 screen names the group and points, or what is missing, and links to the
-result; the bar always takes its row, so nothing moves when it changes. Once the
+result; the bar always takes its row, so nothing moves when it changes, and
+the page's bottom scroll padding keeps a field reached with Tab clear of it. Once the
 principal diagnosis, both dates, the age and a ward are filled, the result
 appears without a click and follows every change. Typing settles for 500 ms
 before a request; requests start at most once per 1.1 s with one in flight, so
