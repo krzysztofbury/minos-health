@@ -1035,10 +1035,10 @@ The owner accepts the name search at 88 to 90 % of the price-list names in
 first five results, with rules only: no language or embedding model runs at
 query time.
 
-On 2026-12-12 the owner accepted the result measured for this release, short
-of that target: top 5 184 of 213 (86.4 %) and held-out top 5 92 of 109
-(84.4 %) ("that's fair, better this than before"). The 88 to 90 % target
-stays as the goal for later releases.
+On 2026-12-12 the owner accepted this result for the release, short of that
+target, as an improvement on the previous search: top 5 184 of 213 (86.4 %)
+and held-out top 5 92 of 109 (84.4 %). The 88 to 90 % target stays as the
+goal for later releases.
 
 ### Walkthrough Fixes (#403, 2026-12-12)
 
