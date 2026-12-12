@@ -211,6 +211,14 @@ try {
   }
 
   if (options.wardSlug) {
+    const loaded = "document.readyState === 'complete' && document.querySelector('#group-fields') && !document.querySelector('#group-fields').disabled && document.querySelector(\"#discharge-select option[value='9']\") && document.querySelector('#wards input[role=combobox]')";
+    for (const stored of [{ version: 1, ward: "constructor", expires_at_ms: "Date.now() + 60000" }, { version: 1, ward: options.wardSlug, expires_at_ms: "Date.now() + 400 * 86400000" }]) {
+      await evaluate(`localStorage.setItem('minos.search.ward.v1', JSON.stringify({ version: 1, ward: ${JSON.stringify(stored.ward)}, expires_at_ms: ${stored.expires_at_ms} }))`);
+      await send("Page.navigate", { url: new URL("/gruper", url).href });
+      await wait(loaded);
+      await pause(200);
+      assert.equal(await evaluate("document.querySelector('#wards input[role=combobox]').value"), "", "a stored ward the home search would refuse is ignored: " + stored.ward);
+    }
     await evaluate(`localStorage.setItem('minos.search.ward.v1', JSON.stringify({ version: 1, ward: ${JSON.stringify(options.wardSlug)}, expires_at_ms: Date.now() + 60000 }))`);
     await send("Page.navigate", { url: new URL("/gruper", url).href });
     await wait(`document.querySelector('#wards input[role=combobox]') && document.querySelector('#wards input[role=combobox]').value === ${JSON.stringify(ward)}`);

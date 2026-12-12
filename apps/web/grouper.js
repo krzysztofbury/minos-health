@@ -3,7 +3,7 @@
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
   // Why: typing settles before a request, requests start at most once per 1.1 s and nothing retries between them, under the edge's 10 per 10 s per-client rule.
-  var SETTLE_MS = 500, SPACING_MS = 1100, WARD_KEY = "minos.search.ward.v1";
+  var SETTLE_MS = 500, SPACING_MS = 1100, WARD_KEY = "minos.search.ward.v1", WARD_TTL_MS = 90 * 24 * 60 * 60 * 1000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
   var result = document.getElementById("group-result"), head = document.getElementById("result-head");
   var answer = document.getElementById("group-answer"), status = document.getElementById("group-status");
@@ -303,12 +303,12 @@
       pick: function (hit) { return { value: hit.code, label: hit.label }; }
     };
   }
-  var specialties = [], specialtyByCode = {}, everyday = [], everydayBySlug = {};
+  var specialties = [], specialtyByCode = new Map(), everyday = [], everydayBySlug = new Map();
   function fold(text) { return text.toLowerCase().normalize("NFD").replace(/[\u{300}-\u{36f}]/gu, "").replace(/ł/g, "l"); }
   function specialtyName(entry) { return entry.name + (entry.derived ? ", dla dzieci" : ""); }
   function everydayOf(codeValue) { return (everyday.filter(function (w) { return w.code === codeValue; })[0] || {}).everyday; }
   function wardPick(entry) {
-    var official = specialtyByCode[entry.code], name = official ? specialtyName(official) : "";
+    var official = specialtyByCode.get(entry.code), name = official ? specialtyName(official) : "";
     if (entry.everyday) return { value: entry.code, label: entry.everyday, hint: entry.everyday + (name ? ": " + name : "") };
     return { value: entry.code, label: name, hint: name + (official && official.derived ? " (kod wyprowadzony z § 9 ust. 4)" : "") };
   }
@@ -330,7 +330,7 @@
         done(hits.slice(0, 8).map(function (hit) { return hit.entry; })); return null;
       },
       render: function (entry) {
-        var official = specialtyByCode[entry.code], text = el("span", undefined, "suggestion-label");
+        var official = specialtyByCode.get(entry.code), text = el("span", undefined, "suggestion-label");
         if (entry.everyday) text.append(el("span", entry.everyday, "suggestion-strong"), el("span", official ? specialtyName(official) : "", "suggestion-meta"));
         else text.append(el("span", official ? official.name : entry.code), el("span", official && official.derived ? "dla dzieci, § 9 ust. 4" : official ? official.section : "", "suggestion-meta"));
         return [chip(entry.code), text];
@@ -338,16 +338,18 @@
       pick: wardPick,
       exact: function (query) {
         if (!/^\d{4}$/.test(query)) return null;
-        return specialtyByCode[query] ? wardPick({ code: query, everyday: everydayOf(query) }) : { label: "", hint: specialties.length ? "Kod spoza załącznika nr 2; zostanie przekazany bez zmian." : "Kod zostanie przekazany bez zmian." };
+        return specialtyByCode.has(query) ? wardPick({ code: query, everyday: everydayOf(query) }) : { label: "", hint: specialties.length ? "Kod spoza załącznika nr 2; zostanie przekazany bez zmian." : "Kod zostanie przekazany bez zmian." };
       }
     };
   }
   // Why: the ward chosen on the home search is the likeliest ward of a stay, so it is the default; the grouper only reads it and writes nothing.
   function rememberedWard() {
     try {
-      var stored = JSON.parse(window.localStorage.getItem(WARD_KEY) || "null");
-      if (!stored || Object.keys(stored).sort().join(",") !== "expires_at_ms,version,ward" || stored.version !== 1 || typeof stored.expires_at_ms !== "number" || stored.expires_at_ms <= Date.now()) return null;
-      return everydayBySlug[stored.ward] || null;
+      var stored = JSON.parse(window.localStorage.getItem(WARD_KEY) || "null"), now = Date.now();
+      if (!stored || typeof stored !== "object" || Array.isArray(stored) || Object.keys(stored).sort().join(",") !== "expires_at_ms,version,ward") return null;
+      if (stored.version !== 1 || typeof stored.ward !== "string" || !everydayBySlug.has(stored.ward)) return null;
+      if (!Number.isSafeInteger(stored.expires_at_ms) || stored.expires_at_ms <= now || stored.expires_at_ms > now + WARD_TTL_MS) return null;
+      return everydayBySlug.get(stored.ward);
     } catch (error) { return null; }
   }
   function defaultWard() {
@@ -388,11 +390,11 @@
       specialties = data.specialties.entries.map(function (entry, index) {
         return { code: entry.code, name: entry.name, section: entry.section, derived: entry.derived, position: index, folded: fold(entry.code + " " + entry.name), rank: (entry.section.indexOf("Oddziały szpitalne") === 0 ? 0 : 2) + (entry.derived ? 1 : 0) };
       });
-      specialties.forEach(function (entry) { specialtyByCode[entry.code] = entry; });
-      everyday = (Array.isArray(data.wards) ? data.wards : []).filter(function (ward) { return specialtyByCode[ward.specialty]; }).map(function (ward) {
-        return { code: ward.specialty, everyday: ward.name, slug: ward.slug, folded: fold(ward.name), official: specialtyByCode[ward.specialty].folded };
+      specialties.forEach(function (entry) { specialtyByCode.set(entry.code, entry); });
+      everyday = (Array.isArray(data.wards) ? data.wards : []).filter(function (ward) { return specialtyByCode.has(ward.specialty); }).map(function (ward) {
+        return { code: ward.specialty, everyday: ward.name, slug: ward.slug, folded: fold(ward.name), official: specialtyByCode.get(ward.specialty).folded };
       });
-      everyday.forEach(function (ward) { everydayBySlug[ward.slug] = ward; });
+      everyday.forEach(function (ward) { everydayBySlug.set(ward.slug, ward); });
       dischargeOptions(data.discharge_modes.entries); defaultWard(); refresh(0);
     }).catch(function () { dischargeOptions(null); refresh(0); });
   }

@@ -91,7 +91,9 @@ them as `wards` (`slug`, `name`, `specialty`), only those whose code the
 bundle lists. The search offers matching everyday names first, then official
 specialty names, and a typed number matches code prefixes. The ward remembered
 on the home search (localStorage `minos.search.ward.v1`) is the default ward;
-the grouper only reads that key and writes nothing. Diagnoses and procedures
+the grouper only reads that key, with the home search's checks (exactly the
+three fields, version 1, a ward this bundle offers, an expiry no more than 90
+days ahead), and writes nothing. Diagnoses and procedures
 are found by name or code through the POST search API's name search, showing
 eight suggestions without ranges and without a category whose subcodes are
 offered, and saying which typed word was corrected.
@@ -209,8 +211,8 @@ checks are never mixed into the trace of the actual reported encounter.
   `content_encoding_unsupported` (415), `no_ruleset_for_date`,
   `grouping_unavailable` or `evaluation_limit` (422), `busy` (429),
   `evaluation_timeout` (504), `unavailable` (503), `request_timeout` (408).
-- No body/query logging, encounter persistence, analytics, localStorage or
-  sessionStorage. JSON is returned only to the caller. Edge request buffering
+- No body/query logging, encounter persistence or analytics. The page writes no
+  localStorage or sessionStorage and reads only `minos.search.ward.v1`. JSON is returned only to the caller. Edge request buffering
   and response buffering are disabled, and request buffers cover the body cap.
   The route rejects URL query parameters. API responses are `no-store`.
 - Every edit marks the painted result stale at once; obsolete responses cannot
