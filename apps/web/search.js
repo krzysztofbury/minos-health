@@ -368,15 +368,11 @@
     var signal = suggestController.signal;
     Promise.all(systems.map(function (system) {
       return lookup(system, query, SUGGEST_LIMIT, signal, { retry: false })
-        .then(function (answer) { return answer.results.map(function (hit) { return { system: system, code: hit.code, label: hit.label, href: system === "jgp" ? hit.href : undefined }; }); })
+        .then(function (answer) { return answer.results.filter(function (hit) { return hit.code; }).map(function (hit) { return { system: system, code: hit.code, label: hit.label, match_type: hit.match_type, match: hit.match, href: system === "jgp" ? hit.href : undefined }; }); })
         .catch(function () { return []; });
     })).then(function (perSystem) {
       if (signal.aborted || normalize(input.value) !== query) return;
-      var merged = [];
-      for (var row = 0; row < SUGGEST_LIMIT; row++) {
-        perSystem.forEach(function (items) { if (items[row] && items[row].code) merged.push(items[row]); });
-      }
-      showSuggestions(merged.slice(0, 8));
+      showSuggestions(window.MinosRankSuggestions(perSystem).slice(0, 8));
     });
   }
 

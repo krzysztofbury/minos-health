@@ -16,3 +16,18 @@ test("suggestions start at three letters, or two characters of a code", () => {
   const queries = [["", false], ["u", false], ["US", false], ["us ", false], ["USG", true], ["żół", true], ["I1", true], ["K40", true], ["45", true], ["4", false], ["45.2", true], ["1A", true], ["AB1", true]];
   assert.deepEqual(queries.map(([query]) => [query, window.MinosSuggestable(query)]), queries);
 });
+
+test("suggestions rank across sources by how the words matched, an expansion never first", () => {
+  const hit = (code, match_type, label, matched = label) => ({ code, match_type, label, match: { text: matched } });
+  const icd10 = [hit("Z94.8", "expanded_tokens", "Stan po przeszczepieniu", "Jelito"), hit("R90.8", "prefix_tokens", "Inne nieprawidłowe wyniki", "Nieprawidłowy wynik badania USG")];
+  const icd9 = [hit("45.23", "exact_description", "Kolonoskopia"), hit("95.13", "prefix_tokens", "USG gałki ocznej"), hit("53.01", "morphology_tokens", "Operacja prostej przepukliny")];
+  const jgp = [{ code: "FU37", match_type: "procedure_list", label: "Diagnostyczne zabiegi" }];
+  const order = Array.from(window.MinosRankSuggestions([icd10, icd9, jgp]), item => item.code);
+  assert.deepEqual(order, ["45.23", "95.13", "R90.8", "53.01", "FU37", "Z94.8"]);
+});
+
+test("equally strong suggestions keep their source together, so codes from one dictionary stay in a row", () => {
+  const code = (value, label) => ({ code: value, match_type: "prefix_tokens", label, match: { text: label } });
+  const order = window.MinosRankSuggestions([[code("I10", "Nadciśnienie"), code("I11", "Nadciśnieniowa choroba serca")], [code("I11", "Albumina glikowana")]]);
+  assert.deepEqual(Array.from(order, item => item.label), ["Nadciśnienie", "Nadciśnieniowa choroba serca", "Albumina glikowana"]);
+});

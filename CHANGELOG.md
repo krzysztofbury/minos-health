@@ -117,6 +117,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Home search suggestions rank by match strength across sources (#403): an
+  exact title or code leads, related-word hits come last, and equal matches
+  keep their dictionary together ("kolonoskopia" leads with 45.23, not Z94.8).
 - The JGP card leads with the groups the best procedures reach (#403): a
   group only weakly matching procedures or partly matching group names reach
   is marked `secondary` in the JGP answer, follows every other group and

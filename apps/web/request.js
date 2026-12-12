@@ -22,6 +22,25 @@
     var text = String(query).trim();
     return text.length >= (/^[A-Za-z]?\d/.test(text) ? 2 : 3);
   };
+  // Why: a weak match from one source must not lead a strong one from another, so suggestions rank by how the words matched: exact, title start, word form, then the rest, with expansions last.
+  var STRENGTH = { exact_code: 0, exact_description: 0, prefix_tokens: 1, morphology_tokens: 2, folded_tokens: 2, expanded_tokens: 4, related_tokens: 4 };
+  window.MinosSuggestionStrength = function (hit) {
+    var kind = Object.prototype.hasOwnProperty.call(STRENGTH, hit.match_type) ? STRENGTH[hit.match_type] : 3;
+    var matched = hit.match && typeof hit.match.text === "string" ? hit.match.text.trim().toLowerCase() : "";
+    var inclusion = kind < 3 && matched !== "" && matched !== String(hit.label || "").trim().toLowerCase();
+    return kind * 2 + (inclusion ? 1 : 0);
+  };
+  window.MinosRankSuggestions = function (lists) {
+    var ranked = [];
+    lists.forEach(function (hits, source) {
+      hits.forEach(function (hit, position) { ranked.push({ hit: hit, key: [window.MinosSuggestionStrength(hit), source, position] }); });
+    });
+    ranked.sort(function (left, right) {
+      for (var at = 0; at < 3; at += 1) if (left.key[at] !== right.key[at]) return left.key[at] - right.key[at];
+      return 0;
+    });
+    return ranked.map(function (item) { return item.hit; });
+  };
   window.MinosRequest = function (url, options, state) {
     options = options || {};
     state = state || {};

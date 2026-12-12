@@ -336,6 +336,18 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
   group's name, and a
   "poniżej 18 r.ż." badge for a group with an under-18 age condition. The
   section foot repeats `points_label`.
+- Suggestions while typing take up to four hits from each selected source and
+  rank them together by how the words matched (`MinosRankSuggestions` in
+  `request.js`): an exact code or title first, then a title starting with the
+  words, then another word form, then other matches, with hits reached only
+  through related words (`expanded_tokens`, `related_tokens`) last; a match
+  in an inclusion term ranks after the same kind of match in the title, and
+  equal matches keep their source together in the selected order. So
+  "kolonoskopia" leads with 45.23, "USG" with "95.13 USG gałki ocznej" rather
+  than R90.8, and "I1" lists I10 to I13 before any ICD-9 laboratory code. The
+  page shows the first eight; taking one slot per source in turn had let a
+  related-word hit lead. The grouper's fields each search one source in its
+  answer's order.
 - The card shows the leading groups and folds the `secondary` ones under
   "Słabiej dopasowane: 5 grup", closed, in the same native disclosure as the
   procedure rows; a card whose groups are all secondary shows them unfolded.

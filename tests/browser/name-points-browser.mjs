@@ -258,6 +258,26 @@ try {
   assert.match(tail.summary, new RegExp("^Słabiej dopasowane: " + trailing.length + " grup[ay]?$"), "the fold counts the groups it holds");
   assert.ok(tail.height >= 44, "the fold's summary is a 44 px target");
 
+  const suggested = async text => {
+    await send("Page.navigate", { url: new URL("/", url).href });
+    await wait('document.querySelector("#query") && !document.querySelector("#query").disabled');
+    await evaluate('document.querySelector("#query").focus()');
+    await send("Input.insertText", { text });
+    await wait('document.querySelectorAll("#suggestions .suggestion").length > 0');
+    return evaluate('[...document.querySelectorAll("#suggestions .suggestion")].map(node => ({ code: node.querySelector(".code-chip").textContent, label: node.querySelector(".suggestion-label").textContent, system: node.querySelector(".suggestion-system").textContent }))');
+  };
+  const expansions = await evaluate(`fetch("/api/v1/releases").then(response => response.json()).then(body => fetch("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ system: "icd10-pl", release_id: body.releases.find(release => release.system === "icd10-pl").release_id, query: ${JSON.stringify(query)}, limit: 4 }) })).then(response => response.json()).then(answer => answer.results.filter(hit => hit.match_type === "expanded_tokens").map(hit => hit.code))`);
+  const byName = await suggested(query);
+  assert.equal(byName[0].label.toLowerCase(), query.toLowerCase(), "the exact title leads the suggestions");
+  const firstExpansion = byName.findIndex(item => item.system === "ICD-10" && expansions.includes(item.code));
+  assert.ok(expansions.length && firstExpansion > 0, "the name's ICD-10 answer holds related-word hits, and none leads");
+  assert.ok(byName.slice(firstExpansion).every(item => item.system === "ICD-10" && expansions.includes(item.code)), "related-word hits follow every direct match");
+  assert.match((await suggested("USG"))[0].label, /^USG\b/, "a title starting with the typed word leads a match inside another wording");
+  const byCode = await suggested("I1");
+  const systems = byCode.map(item => item.system);
+  assert.equal(byCode[0].code, "I10", "the first code under I1 leads");
+  assert.ok(systems.lastIndexOf("ICD-10") < systems.findIndex(system => system !== "ICD-10") || !systems.some(system => system !== "ICD-10"), "equally strong codes keep their dictionary together");
+
   const typed = answered.procedures.results.find(procedure => !procedure.billable && procedure.billable_children.length) ?? answered.procedures.results[0];
   await search(typed.code);
   const typedAnswer = await evaluate(`fetch("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ system: "jgp", query: ${JSON.stringify(typed.code)}, limit: 10 }) }).then(response => response.json())`);
@@ -356,7 +376,7 @@ try {
   const searches = requests.filter(request => request.url.endsWith("/api/v1/search"));
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
-  console.log("Name points browser passed: desktop/phone, JGP first for a name, secondary groups folded behind the groups the best procedures reach, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold that opens in place, adult before under-18, a typed procedure code with its own row and its children's points and empty sections settled last for every arrival order, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
+  console.log("Name points browser passed: desktop/phone, JGP first for a name, secondary groups folded behind the groups the best procedures reach, suggestions ranked by match strength across sources, groups and procedures with points in the API's order (listed procedures first), points larger than names, at most three children before a fold that opens in place, adult before under-18, a typed procedure code with its own row and its children's points and empty sections settled last for every arrival order, codes on no list greyed with links to their listed children, in-place keyboard unfold without motion and a whole focus ring, pointer unfold within 250 ms, reduced motion, 44 px tap targets, text-only spelling, POST-only search, no overflow.");
 } finally {
   if (socket) socket.close();
   browser.kill("SIGTERM");

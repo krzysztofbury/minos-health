@@ -1057,6 +1057,14 @@ A real-browser walkthrough of the finished flows asked for these changes.
   ([name-search.md](name-search.md#from-names-to-groups)). With a ward, the
   card takes the ward's groups from the procedure rows the answer holds, so a
   children's ward sees its hernia groups in the card.
+- **Suggestions rank by match strength across sources.** The home search
+  ranked its four-per-source suggestions one slot per source in turn, so the
+  first ICD-10 hit led even when only a related word reached it. They now rank
+  by match kind (exact, title start, word form, other, related words last),
+  an inclusion-term match after a title match of the same kind, and equal
+  kinds keep each source together in the selected order, which stops an ICD-9
+  laboratory code from splitting I10 and I11. When every hit is a related-word
+  hit, one still leads: there is nothing better to show.
 
 ### Ingestion Model
 
