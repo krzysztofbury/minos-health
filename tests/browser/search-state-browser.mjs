@@ -437,6 +437,13 @@ try {
   await send("Page.reload", {});
   await wait('document.readyState === "complete" && ' + settled + ` && document.getElementById(${JSON.stringify(crowded[0])})?.open === true`);
   assert.equal(await evaluate(`document.getElementById(${JSON.stringify(crowded[1])}).open`), false, "a history entry opens at most 100 folds");
+  await evaluate('(() => { const fold = document.querySelector("#results-jgp .result-fold details"); fold.open = true; window.scrollBy(0, fold.querySelector(".result-list").getBoundingClientRect().top - innerHeight / 2); return true; })()');
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.deepEqual(await evaluate(`(() => {
+    const list = document.querySelector("#results-jgp .result-fold .result-list"), card = list.closest(".result-group").getBoundingClientRect(), top = list.getBoundingClientRect().top + 2;
+    return [card.left + 2, card.right - 2].map(x => list.contains(document.elementFromPoint(x, top)));
+  })()`), [true, true], "the folded groups and their divider reach both edges of the card");
+  await writeFile(path.join(output, "fold-edge.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
 
   await evaluate("localStorage.clear(); true");
   const layout = () => evaluate(String.raw`(() => {
