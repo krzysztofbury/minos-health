@@ -525,7 +525,8 @@ high and medium confidence names and for high only, per half and overall. A
 returned code is right when the name lists it, or lists the category it belongs
 to. `--gate` exits 1 below overall top 5 0.73, first 0.49 or held-out top 5
 0.74, the CI-composed bundle's result rounded down; the manual search
-acceptance job runs it.
+acceptance job runs it. Rounding down leaves about one case of headroom (first
+is 134 of 272 against a floor of 133.3), so one case lost fails the gate.
 
 Results on 2026-12-11, high and medium confidence (n=272: 137 development, 135
 held out), first, top 5 and top 10:
