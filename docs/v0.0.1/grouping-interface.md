@@ -120,8 +120,10 @@ once, and a lookup after a failure waits for the settle delay. Suggestions start
 letters, or at two characters of a code ("I1", "45"). A list that would open
 below the visible screen (the visual viewport, so above an on-screen keyboard,
 and above the phone result bar) scrolls its field to the top under the header
-once per field; after that the list opens below or above the field, whichever
-holds more, and scrolls within the room left (at least three rows).
+once per field; the room is measured again after that move, since the result
+bar sits at the form's end once the end is in view. The list then opens below
+or above the field, whichever holds more, and scrolls within the room left (at
+least three rows).
 
 Every field has one label row (label, an optional marker and a `?` tooltip)
 above its control, so controls in a row align; explanations live in tooltips

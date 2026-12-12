@@ -110,7 +110,7 @@ try {
 
     if (options.principalName && width < 500) {
       await evaluate("window.scrollTo(0, 0)");
-      const listBox = () => evaluate("(() => { const list = document.querySelector('#principal [role=listbox]'), r = list.getBoundingClientRect(), peek = document.getElementById('result-peek').getBoundingClientRect(), head = document.querySelector('.site-header').getBoundingClientRect(); return { below: r.top >= document.querySelector('#principal input[role=combobox]').getBoundingClientRect().bottom, top: Math.round(r.top), bottom: Math.round(r.bottom), floor: Math.round(Math.min(innerHeight, peek.top)), ceiling: Math.round(head.bottom), y: Math.round(scrollY), scrolls: list.scrollHeight > list.clientHeight + 1 }; })()");
+      const listBox = (field = "#principal") => evaluate("(() => { const list = document.querySelector('" + field + " [role=listbox]'), r = list.getBoundingClientRect(), peek = document.getElementById('result-peek').getBoundingClientRect(), head = document.querySelector('.site-header').getBoundingClientRect(); return { below: r.top >= document.querySelector('" + field + " input[role=combobox]').getBoundingClientRect().bottom, top: Math.round(r.top), bottom: Math.round(r.bottom), floor: Math.round(Math.min(innerHeight, peek.top)), ceiling: Math.round(head.bottom), y: Math.round(scrollY), scrolls: list.scrollHeight > list.clientHeight + 1 }; })()");
       await type("#principal input[role=combobox]", options.principalName);
       await wait("document.querySelector('#principal [role=option]') !== null");
       const first = await listBox();
@@ -126,6 +126,16 @@ try {
       await shot("grouping-suggestions-above-" + name, false);
       await key("Escape");
       await blur();
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 740, deviceScaleFactor: 1, mobile: true });
+      await evaluate("window.scrollTo(0, 0)");
+      await type("#wards input[role=combobox]", "chirurgia");
+      await wait("document.querySelector('#wards [role=option]') !== null");
+      const wardList = await listBox("#wards");
+      assert.ok(wardList.top >= wardList.ceiling && wardList.bottom <= wardList.floor + 1, "the ward list opens clear of the header and the result bar at 360x740: " + JSON.stringify(wardList));
+      await shot("grouping-ward-suggestions-" + name, false);
+      await key("Escape");
+      await blur();
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
       await evaluate("window.scrollTo(0, 0)");
     }
     if (options.principalName) {

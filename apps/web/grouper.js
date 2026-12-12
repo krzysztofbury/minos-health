@@ -273,10 +273,15 @@
     function fit() {
       list.classList.remove("is-above"); list.style.removeProperty("max-height");
       if (list.hidden) return;
-      var view = window.visualViewport, floor = view ? view.offsetTop + view.height : window.innerHeight, ceiling = view ? view.offsetTop : 0;
-      if (peekBox && peekBox.checkVisibility()) floor = Math.min(floor, peekBox.getBoundingClientRect().top);
-      if (siteHeader) ceiling = Math.max(ceiling, siteHeader.getBoundingClientRect().bottom);
-      if (list.getBoundingClientRect().bottom > floor && !moved) { moved = true; f.wrap.scrollIntoView({ block: "start", behavior: "instant" }); }
+      var floor = 0, ceiling = 0;
+      function measure() {
+        var view = window.visualViewport;
+        floor = view ? view.offsetTop + view.height : window.innerHeight; ceiling = view ? view.offsetTop : 0;
+        if (peekBox && peekBox.checkVisibility()) floor = Math.min(floor, peekBox.getBoundingClientRect().top);
+        if (siteHeader) ceiling = Math.max(ceiling, siteHeader.getBoundingClientRect().bottom);
+      }
+      measure();
+      if (list.getBoundingClientRect().bottom > floor && !moved) { moved = true; f.wrap.scrollIntoView({ block: "start", behavior: "instant" }); measure(); }
       var need = list.offsetHeight, top = list.getBoundingClientRect().top, below = Math.floor(floor - top - LIST_GAP_PX), above = Math.floor(input.getBoundingClientRect().top - ceiling - 2 * LIST_GAP_PX);
       if (need <= below) return;
       if (below < LIST_MIN_PX && above > below) { list.classList.add("is-above"); if (need > above) list.style.setProperty("max-height", above + "px"); return; }
