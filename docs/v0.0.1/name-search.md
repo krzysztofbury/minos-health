@@ -549,6 +549,9 @@ node tests/browser/name-points-browser.mjs /usr/bin/chromium \
   http://minoshealth.pl:8080/ OUTPUT_DIR [NAME [FOLD_NAME [TAIL_NAME]]]
 ```
 
+The manual "Evaluate pinned offline search" job runs it with the defaults
+([How CI Runs It](#how-ci-runs-it)).
+
 ### Search In The Link
 
 The home search writes its state to the URL fragment, which browsers never
@@ -627,6 +630,9 @@ node tests/browser/search-state-browser.mjs /usr/bin/chromium \
   http://minoshealth.pl:8080/ OUTPUT_DIR \
   [NAME [SECOND_NAME [CODE_WITH_CHILDREN [CODE_WITH_OVER_20_GROUPS]]]]
 ```
+
+The manual "Evaluate pinned offline search" job runs it with the defaults
+([How CI Runs It](#how-ci-runs-it)).
 
 ## Index, Budget And Bounds
 
@@ -849,8 +855,12 @@ Same bundle, `main` at `6104127` against this change:
 Ordinary PR CI has no licensed bundle. The manual "Evaluate pinned offline
 search" job (`.github/workflows/search-acceptance.yml`) composes the pinned
 manifest, fetches the pinned sources into `$RUNNER_TEMP`, builds the bundle,
-runs the evaluators including this gate, uploads only query-free reports and
-deletes the inputs. `tests/evaluation/name-to-points-v1.json` is part of its
+runs the evaluators including this gate, then serves the bundle with
+`scripts/run_local_site.py` and runs `tests/browser/search-state-browser.mjs`
+and `tests/browser/name-points-browser.mjs` against it in the runner's Google
+Chrome. It uploads only query-free reports, never the browser checks'
+screenshots, which show licensed names, and deletes the inputs and the
+screenshots. `tests/evaluation/name-to-points-v1.json` is part of its
 fixture identity record. The composed manifest has the conditions and
 attachment 9 lists but not the settlement statistics or ICD-11, so the floors
 were measured on that composition (built locally from the same pinned archive).

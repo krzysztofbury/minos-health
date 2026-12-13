@@ -15,6 +15,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- Browser checks in search acceptance (#407): the manual "Evaluate pinned
+  offline search" workflow serves the bundle it builds through the local
+  validation stack and runs the search-state and name-to-points browser checks
+  against it. A branch that breaks Back or reload restore, folds or the phone
+  suggestion layout now fails the workflow. The screenshots stay on the runner
+  and are deleted with the bundle.
 - Rank review alert (#410): the data-update processor holds its Kuma monitor
   down with `manual ranks <release id>` while a live CZS ICD-9 release, in
   force today or starting later, has no reviewed rank list, so an automatic
