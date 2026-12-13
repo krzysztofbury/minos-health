@@ -54,3 +54,14 @@ def test_analyzer_version_drift_is_rejected(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(import_module("morfeusz2"), "__version__", "unreviewed-version")
     with pytest.raises(ArtifactError, match="analyzer version"):
         _ = PolishMorphology()
+
+
+def test_a_released_analyzer_is_reused_and_live_ones_never_share() -> None:
+    first = PolishMorphology()
+    second = PolishMorphology()
+    native = (first._analyzer, second._analyzer)  # pyright: ignore[reportPrivateUsage]
+    assert native[0] is not native[1]
+    del first, second
+    third = PolishMorphology()
+    assert any(third._analyzer is item for item in native)  # pyright: ignore[reportPrivateUsage]
+    assert third.variants("cukrzycy") == PolishMorphology().variants("cukrzycy")

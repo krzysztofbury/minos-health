@@ -137,6 +137,20 @@ uv run mypy src tests scripts
 uv run pytest
 ```
 
+### Test memory
+
+Each test process, the serial run or one `-n auto` worker, must stay under
+`peak_rss_ceiling_mib` (2048 MiB, in `tests/memory_guard.py`). After each test
+the guard compares the process's peak resident memory with the ceiling and
+fails the first test that passes it, so memory that builds up across tests
+fails the run instead of exhausting the machine (#416). The serial suite
+peaked at about 770 MiB and each of 16 workers under 430 MiB when it was set.
+Raise the ceiling for one run with `-o peak_rss_ceiling_mib=<MiB>`; find the
+growth before raising it in the file. Two causes were found and fixed:
+`morfeusz2` never frees a native analyzer, so `PolishMorphology` reuses
+released ones, and FastAPI keeps endpoint callables, and through them every
+app, in module caches, so a stopped app drops its reference pool.
+
 Keep changes focused, add tests for observable behavior, and update the
 documentation and changelog when behavior changes. Accepted `v0.0.1` decisions
 are recorded in [docs/v0.0.1/](docs/v0.0.1/README.md); change them explicitly

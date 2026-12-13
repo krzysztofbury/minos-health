@@ -108,6 +108,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The test suite no longer builds up memory across tests (#416). Each
+  `PolishMorphology` allocated a native `morfeusz2` analyzer of about 9 MB
+  that the library never frees; released analyzers are now reused, so a
+  process holds only as many as are alive at once. A stopped API app now
+  drops its reference pool, trees and sitemap, which FastAPI's endpoint
+  caches otherwise kept alive (about 38 MB per app). The serial suite's
+  peak went from more than 4 GB (killed) to about 770 MB. A test guard fails
+  the run when one test process passes 2048 MiB.
 - ICD-9 code pages show their SZP rank again (#408). The 2026 rank list was
   reviewed only against CZS ICD-9 5.90, so since generation 94 (5.91, in force
   from 2026-01-01) went live on 2026-11-14 every procedure page said "Nie
