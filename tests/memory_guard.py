@@ -14,7 +14,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addini(
         CEILING_OPTION,
         "peak resident memory of one test process, in MiB, that fails the suite",
-        default="2048",
+        default="1536",
     )
 
 
