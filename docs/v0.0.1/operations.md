@@ -1003,6 +1003,17 @@ activated release is rolled back like any other, with its stage key:
 After an activation, add the release to the repository manifest before the
 next reviewed release: `plan` refuses a bundle that drops a live release.
 
+`manual ranks <release>` means a live CZS ICD-9 release, in force today or
+starting later, has no reviewed rank list (#410): an activated generation
+never gets one by itself, so its code pages show "Nie wybrano wykazu rang" and
+`plan` refuses the next bundle once it is in force. Check that the rank list
+applies to that release (the version NFZ recognises for settlement in the rank
+list's year, every ranked SZP code present), add the release to the
+komunikat's `additional_icd9_release_ids` in the reviewed manifest, with the
+live release itself if it is not there yet, and release a rebuilt bundle. A
+release the list does not apply to needs the next year's rank list instead.
+The monitor stays down until a live bundle binds it.
+
 `manual statistics <month>` means NFZ published a monthly JGP report for that
 month, or replaced one, and no release pins it. It alerts once per report: the
 next run goes back up with `pending statistics <month>`, because reports arrive

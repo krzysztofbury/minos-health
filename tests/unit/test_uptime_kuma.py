@@ -5,6 +5,9 @@ from typing import cast
 import httpx
 import pytest
 
+from minos.cli.processor import (
+    _message as processor_message,  # pyright: ignore[reportPrivateUsage]
+)
 from minos.ingest.watchers.protocols import FailureCategory
 from minos.ingest.watchers.uptime_kuma import (
     UptimeKumaClient,
@@ -13,6 +16,24 @@ from minos.ingest.watchers.uptime_kuma import (
 )
 
 _TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz012345"
+
+
+@pytest.mark.parametrize("count,hidden", [(12, 0), (13, 2), (20, 9)])
+def test_a_data_update_report_too_long_for_kuma_names_how_many_it_hides(
+    tmp_path: Path, count: int, hidden: int
+) -> None:
+    manual = tuple(range(1, count + 1))
+    up, message = processor_message(None, (), manual, None)
+    parts = message.split("; ")
+    assert not up and len(parts) == 12
+    assert parts[-1] == (f"more {hidden}" if hidden else "manual jgp 12")
+    assert parts[:11] == [f"manual jgp {document}" for document in range(1, 12)]
+    targets = _write_targets(tmp_path / "targets.json", {"data-update": _TOKEN})
+    with UptimeKumaClient(
+        targets,
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"ok": True})),
+    ) as client:
+        client.report("data-update", up=up, message=message)
 
 
 def _write_targets(path: Path, sources: dict[str, str]) -> UptimeKumaTargets:
@@ -239,6 +260,12 @@ def test_uptime_kuma_target_file_rejects_duplicate_keys(tmp_path: Path) -> None:
         ("manual icd11 https://rsk3.ezdrowie.gov.pl/x", False),
         ("manual jgp 44042; manual eli discharge_modes; manual eli specialties", True),
         ("manual eli products", False),
+        ("manual ranks icd9-czs-5-92-gen-95-0a1b2c3d4e5f; manual jgp 44042", True),
+        ("manual ranks icd10-rsk-015-14aaec5db49f", False),
+        ("manual ranks icd9-czs/../5-92", False),
+        ("; ".join(["manual jgp 1"] * 11) + "; more 9", True),
+        ("manual jgp 1; more 9", False),
+        ("; ".join(["manual jgp 1"] * 12) + "; more 9", False),
         ("manual statistics 2026-09; pending statistics 2026-10", True),
         ("pending statistics 09-2026", False),
         ("manual jgp Zalacznik1a.xlsx", False),

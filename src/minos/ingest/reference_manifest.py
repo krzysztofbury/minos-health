@@ -154,6 +154,39 @@ class DatasetManifest(BaseModel):
             None,
         )
 
+    def releases_without_rank_list(self, day: date) -> tuple[str, ...]:
+        """Canonical ICD-9 releases shown on ``day`` or later that no rank list binds.
+
+        Pages show the release in force, so each of these loses its ranks on its
+        first day. A later start day counts once, by the release
+        ``release_in_force`` picks on it. Empty when the bundle carries no rank
+        list at all.
+        """
+        if not self.komunikaty:
+            return ()
+        current = self.release_in_force("icd9-pl", day)
+        if current is None:
+            return ()
+        later = {
+            _start_day(source): source
+            for source in sorted(
+                (
+                    source
+                    for source in self.sources
+                    if source.system == "icd9-pl"
+                    and source.context_for is None
+                    and _start_day(source) > day
+                ),
+                key=_recency,
+            )
+        }
+        shown = [current, *(later[start] for start in sorted(later))]
+        return tuple(
+            source.release_id
+            for source in shown
+            if self.rank_list(source.release_id) is None
+        )
+
     def release_in_force(self, system: str, day: date) -> SourceManifest | None:
         """The canonical release of ``system`` that governs the Polish ``day``.
 
