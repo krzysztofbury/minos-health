@@ -22,6 +22,14 @@ pytestmark = pytest.mark.skipif(
 
 FAKE_CHROME = """#!/bin/sh
 for arg; do case $arg in --user-data-dir=*) profile=${arg#--user-data-dir=} ;; esac; done
+if [ "$FAKE_SOCKET_DIR" = chromium ]; then
+  socket_dir=$(mktemp -d "$TMPDIR/org.chromium.Chromium.XXXXXX")
+else
+  socket_dir=$TMPDIR/$FAKE_SOCKET_DIR
+  mkdir "$socket_dir"
+fi
+: > "$socket_dir/SingletonSocket"
+ln -s "$socket_dir/SingletonSocket" "$profile/SingletonSocket"
 sleep 300 &
 echo "$$ $!" > "$profile/pids.tmp" && mv "$profile/pids.tmp" "$profile/pids"
 exec sleep 300
@@ -54,30 +62,52 @@ def _in_group(pid: int, group: int) -> bool:
         return False
 
 
-def _leftovers(pids: list[int], profile: Path, tmpdir: Path) -> list[str]:
+def _leftovers(
+    pids: list[int], profile: Path, tmpdir: Path, keep: str | None
+) -> list[str]:
     alive = [str(pid) for pid in pids if _in_group(pid, pids[0])]
     return (
         alive
-        + [entry.name for entry in tmpdir.iterdir()]
+        + [entry.name for entry in tmpdir.iterdir() if entry.name != keep]
         + ([str(profile)] if profile.exists() else [])
     )
 
 
 @pytest.mark.parametrize(
-    ("mode", "signal_number", "exit_code"),
+    ("mode", "signal_number", "exit_code", "socket_dir"),
     [
-        ("wait", signal.SIGTERM, 128 + signal.SIGTERM),
-        ("wait", signal.SIGINT, 128 + signal.SIGINT),
-        ("wait", signal.SIGHUP, 128 + signal.SIGHUP),
-        ("wait", signal.SIGKILL, -signal.SIGKILL),
-        ("throw", None, 1),
-        ("finish", None, 0),
+        ("wait", signal.SIGTERM, 128 + signal.SIGTERM, "chromium"),
+        ("wait", signal.SIGINT, 128 + signal.SIGINT, "chromium"),
+        ("wait", signal.SIGHUP, 128 + signal.SIGHUP, "chromium"),
+        ("wait", signal.SIGKILL, -signal.SIGKILL, "chromium"),
+        ("throw", None, 1, "chromium"),
+        ("finish", None, 0, "chromium"),
+        ("wait", signal.SIGTERM, 128 + signal.SIGTERM, "keep-me"),
+        ("wait", signal.SIGKILL, -signal.SIGKILL, "keep-me"),
+        ("wait", signal.SIGTERM, 128 + signal.SIGTERM, "org.chromium.Chromium.toolong"),
+        ("wait", signal.SIGKILL, -signal.SIGKILL, "org.chromium.Chromium.toolong"),
     ],
-    ids=["sigterm", "sigint", "sighup", "sigkill", "thrown-error", "finished"],
+    ids=[
+        "sigterm",
+        "sigint",
+        "sighup",
+        "sigkill",
+        "thrown-error",
+        "finished",
+        "sigterm-foreign-socket",
+        "sigkill-foreign-socket",
+        "sigterm-near-miss-socket",
+        "sigkill-near-miss-socket",
+    ],
 )
 def test_chrome_and_its_profile_end_with_node(
-    tmp_path: Path, mode: str, signal_number: signal.Signals | None, exit_code: int
+    tmp_path: Path,
+    mode: str,
+    signal_number: signal.Signals | None,
+    exit_code: int,
+    socket_dir: str,
 ) -> None:
+    keep = None if socket_dir == "chromium" else socket_dir
     assert NODE is not None
     tmpdir = tmp_path / "tmp"
     tmpdir.mkdir()
@@ -92,7 +122,7 @@ def test_chrome_and_its_profile_end_with_node(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        env={**os.environ, "TMPDIR": str(tmpdir)},
+        env={**os.environ, "TMPDIR": str(tmpdir), "FAKE_SOCKET_DIR": socket_dir},
         start_new_session=True,
     )
     pids: list[int] = []
@@ -114,9 +144,11 @@ def test_chrome_and_its_profile_end_with_node(
             node.stdin.flush()
         assert node.wait(timeout=15) == exit_code
         deadline = time.monotonic() + 10
-        while _leftovers(pids, profile, tmpdir) and time.monotonic() < deadline:
+        while _leftovers(pids, profile, tmpdir, keep) and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert _leftovers(pids, profile, tmpdir) == []
+        assert _leftovers(pids, profile, tmpdir, keep) == []
+        if keep is not None:
+            assert (tmpdir / keep / "SingletonSocket").exists()
     finally:
         if node.poll() is None:
             node.kill()
