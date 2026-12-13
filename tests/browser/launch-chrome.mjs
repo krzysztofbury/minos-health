@@ -1,31 +1,40 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readlinkSync, rmSync } from "node:fs";
+import { accessSync, constants, mkdtempSync, readlinkSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-// Why: the shell execs Chrome so the child's pid is Chrome's and its group id; the subshell stays in that group until node's end of fd 3 closes, then a separate session kills the group and removes the profile, so a SIGKILLed node leaves nothing behind.
+// Why: sh execs Chrome into its own group; a watchdog in it cleans up if node dies (#414).
 const WATCHDOG = [
-  'profile=$1; shift',
-  '(',
+  "profile=$1; tmp=$2; shift 2",
+  "(",
   "  trap '' HUP INT TERM",
-  '  while read -r _; do :; done',
-  '  setsid -f sh -c \'',
-  '    kill -KILL "-$1" 2>/dev/null',
-  '    tries=0; while kill -0 "-$1" 2>/dev/null && [ "$tries" -lt 50 ]; do sleep 0.1; tries=$((tries + 1)); done',
-  '    socket=$(readlink "$2/SingletonSocket" 2>/dev/null); rm -rf -- "$2"',
-  '    case "${socket%/*}" in */org.chromium.Chromium.??????|*/com.google.Chrome.??????) rm -rf -- "${socket%/*}" ;; esac',
-  '  \' chrome-cleanup "$$" "$profile"',
-  '  sleep 60',
-  ') <&3 >/dev/null 2>&1 &',
-  'exec "$@" </dev/null 3<&-',
+  "  while read -r _; do :; done",
+  "  LC_ALL=C setsid -f sh -c '",
+  "    kill -KILL \"-$1\" 2>/dev/null",
+  "    tries=0",
+  "    while kill -0 \"-$1\" 2>/dev/null && [ \"$tries\" -lt 50 ]; do",
+  "      sleep 0.1; tries=$((tries + 1))",
+  "    done",
+  "    socket=$(readlink \"$2/SingletonSocket\" 2>/dev/null); rm -rf -- \"$2\"",
+  "    dir=${socket%/*}; a=[A-Za-z0-9]",
+  "    if [ -n \"$socket\" ] && [ \"${dir%/*}\" = \"$3\" ]; then",
+  "      case ${dir##*/} in",
+  "        org.chromium.Chromium.$a$a$a$a$a$a|com.google.Chrome.$a$a$a$a$a$a)",
+  "          rm -rf -- \"$dir\" ;;",
+  "      esac",
+  "    fi",
+  "  ' chrome-cleanup \"$$\" \"$profile\" \"$tmp\"",
+  "  sleep 60",
+  ") <&3 >/dev/null 2>&1 &",
+  "exec \"$@\" </dev/null 3<&-",
 ].join("\n");
 const SIGNALS = ["SIGHUP", "SIGINT", "SIGTERM"];
-const SINGLETON_DIRECTORY = /^(org\.chromium\.Chromium|com\.google\.Chrome)\.[A-Za-z0-9]{6}$/;
+const SOCKET_DIRECTORY = /^(org\.chromium\.Chromium|com\.google\.Chrome)\.[A-Za-z0-9]{6}$/;
 const live = new Set();
+let setsidFound = false;
 
 function onSignal(signal) {
-  for (const chrome of live) chrome.abort();
   process.exit(128 + os.constants.signals[signal]);
 }
 
@@ -49,13 +58,30 @@ function untrack(chrome) {
   }
 }
 
+function requireSetsid() {
+  if (setsidFound) return;
+  for (const directory of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!directory) continue;
+    try {
+      accessSync(path.join(directory, "setsid"), constants.X_OK);
+      setsidFound = true;
+      return;
+    } catch {
+      continue;
+    }
+  }
+  throw new Error("The Chrome launcher needs util-linux setsid on PATH");
+}
+
 function running(browser) {
   return browser.exitCode === null && browser.signalCode === null;
 }
 
 class ChromeProfile {
   constructor(prefix) {
-    if (!/^[A-Za-z0-9-]{1,40}$/.test(prefix)) throw new Error("Chrome profile prefix is unsupported");
+    if (!/^[A-Za-z0-9-]{1,40}$/.test(prefix)) {
+      throw new Error("Chrome profile prefix is unsupported");
+    }
     track(this);
     try {
       this.profile = mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -69,7 +95,10 @@ class ChromeProfile {
 
   start(executable, args) {
     if (this.group !== undefined) throw new Error("Chrome is already running for this profile");
-    const browser = spawn("/bin/sh", ["-c", WATCHDOG, "chrome-watchdog", this.profile, executable, ...args, `--user-data-dir=${this.profile}`], {
+    requireSetsid();
+    const watchdog = ["-c", WATCHDOG, "chrome-watchdog", this.profile, path.dirname(this.profile)];
+    const chrome = [executable, ...args, `--user-data-dir=${this.profile}`];
+    const browser = spawn("/bin/sh", [...watchdog, ...chrome], {
       detached: true,
       stdio: ["ignore", "pipe", "pipe", "pipe"],
     });
@@ -93,24 +122,37 @@ class ChromeProfile {
     if (this.group === undefined || !browser) return;
     if (running(browser)) {
       const exited = new Promise(resolve => browser.once("exit", resolve));
+      const grace = new AbortController();
       browser.kill("SIGTERM");
-      await Promise.race([exited, sleep(graceMs)]);
+      const timeout = sleep(graceMs, undefined, { signal: grace.signal }).catch(() => {});
+      await Promise.race([exited, timeout]);
+      grace.abort();
     }
-    const exited = running(browser) ? new Promise(resolve => browser.once("exit", resolve)) : undefined;
+    const exited = running(browser)
+      ? new Promise(resolve => browser.once("exit", resolve))
+      : undefined;
     this.killGroup();
     if (exited) await exited;
   }
 
-  removeProfile() {
-    let singleton;
+  socketDirectory() {
+    let socket;
     try {
-      singleton = path.dirname(readlinkSync(path.join(this.profile, "SingletonSocket")));
+      socket = readlinkSync(path.join(this.profile, "SingletonSocket"));
     } catch {
-      singleton = undefined;
+      return undefined;
     }
+    if (!path.isAbsolute(socket)) return undefined;
+    const directory = path.dirname(socket);
+    const owned = path.dirname(directory) === path.dirname(this.profile);
+    return owned && SOCKET_DIRECTORY.test(path.basename(directory)) ? directory : undefined;
+  }
+
+  removeProfile() {
+    const socketDirectory = this.socketDirectory();
     rmSync(this.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    if (singleton && path.isAbsolute(singleton) && SINGLETON_DIRECTORY.test(path.basename(singleton))) {
-      rmSync(singleton, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    if (socketDirectory) {
+      rmSync(socketDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   }
 

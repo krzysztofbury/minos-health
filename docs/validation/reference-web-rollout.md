@@ -147,15 +147,25 @@ node tests/browser/procedure-rank-browser.mjs /usr/bin/chromium \
 
 The sources-page script stays local-only because it serves fixture provenance.
 
-Every browser script starts Chrome through `tests/browser/launch-chrome.mjs`,
-which creates the profile under `os.tmpdir()` (so `TMPDIR` applies) and runs
+Every browser script starts Chrome through `tests/browser/launch-chrome.mjs`.
+It creates the profile under `os.tmpdir()`, so `TMPDIR` applies, and runs
 Chrome in its own process group. SIGINT, SIGTERM or SIGHUP to `node`, a thrown
-error and a normal exit all kill that group, Chrome's helpers included, remove
-the profile and Chrome's `org.chromium.Chromium.*` socket directory, and exit
-with 128 plus the signal number on a signal. If `node` is killed with SIGKILL,
-a small shell watchdog in the same group sees its pipe close and does the same.
-The launcher needs Linux with util-linux `setsid`, as on the CI runners and the
-release workstation.
+or uncaught error, `process.exit` and a normal finish all kill that group,
+Chrome's helpers included, and remove the profile; a signal exits with 128 plus
+the signal number. They also remove Chrome's socket directory
+(`org.chromium.Chromium.XXXXXX` for Chromium and Chrome for Testing,
+`com.google.Chrome.XXXXXX` for Google Chrome), but only when the profile's
+`SingletonSocket` link points into it and it sits in the same temporary
+directory as the profile. If `node` is killed with SIGKILL, a small shell
+watchdog in Chrome's group sees its pipe from `node` close and does the same.
+
+Two kinds of Chrome temporary directory are left behind. One is an empty
+`com.google.Chrome.chrome_chrome_url_fetcher_.XXXXXX` directory. The other is
+a socket directory with no `SingletonSocket` link, which Chrome leaves when it
+stops before binding its socket, for example when `TMPDIR` is too long for a
+socket path. Nothing ties either of these to one run, so the launcher leaves
+them. The launcher needs Linux with util-linux `setsid` on `PATH`, as on the CI
+runners and the release workstation, and throws without it (on macOS, say).
 
 The `reference-validation.yml` PR workflow exercises synthetic data only. A manual
 dispatch on reviewed `main` additionally publishes private, code/static-only GHCR
