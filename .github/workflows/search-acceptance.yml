@@ -15,7 +15,7 @@ jobs:
     name: Full gold search report
     if: github.repository == 'krzysztofbury/minos-health'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Check out reviewed source revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,6 +31,7 @@ jobs:
           cache-dependency-glob: uv.lock
 
       - name: Build pinned search bundle without activating it
+        id: bundle
         run: |
           set -euo pipefail
           uv sync --locked --all-groups --python 3.14.9
@@ -85,6 +86,26 @@ jobs:
           PY
           exit "$status"
 
+      - name: Install browser driver runtime
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.10.0"
+          package-manager-cache: false
+
+      - name: Check search state and name-to-points pages in a browser
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          uv run python scripts/run_local_site.py --bundle "$RUNNER_TEMP/search-bundle"
+          chromium="$(command -v google-chrome)"
+          status=0
+          for check in search-state name-points; do
+            node "tests/browser/$check-browser.mjs" "$chromium" \
+              http://minoshealth.pl:8080/ "$RUNNER_TEMP/browser-checks/$check" || status=1
+          done
+          exit "$status"
+
       - name: Retain only query-free evaluation reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -97,5 +118,7 @@ jobs:
       - name: Remove licensed inputs and generated bundle
         if: always()
         run: |
-          rm -rf -- "$RUNNER_TEMP/search-archive" "$RUNNER_TEMP/search-bundle"
+          uv run python scripts/run_local_site.py --down || true
+          rm -rf -- "$RUNNER_TEMP/search-archive" "$RUNNER_TEMP/search-bundle" \
+            "$RUNNER_TEMP/browser-checks" data/local-site
           rm -f -- "$RUNNER_TEMP/search-manifest.json"
