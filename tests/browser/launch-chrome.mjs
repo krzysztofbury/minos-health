@@ -133,6 +133,7 @@ class ChromeProfile {
       : undefined;
     this.killGroup();
     if (exited) await exited;
+    this.removeSocketDirectory();
   }
 
   socketDirectory() {
@@ -148,12 +149,16 @@ class ChromeProfile {
     return owned && SOCKET_DIRECTORY.test(path.basename(directory)) ? directory : undefined;
   }
 
-  removeProfile() {
+  removeSocketDirectory() {
     const socketDirectory = this.socketDirectory();
+    if (!socketDirectory) return;
+    rmSync(socketDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    rmSync(path.join(this.profile, "SingletonSocket"), { force: true });
+  }
+
+  removeProfile() {
+    this.removeSocketDirectory();
     rmSync(this.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    if (socketDirectory) {
-      rmSync(socketDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-    }
   }
 
   abort() {

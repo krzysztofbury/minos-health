@@ -156,8 +156,10 @@ the signal number. They also remove Chrome's socket directory
 (`org.chromium.Chromium.XXXXXX` for Chromium and Chrome for Testing,
 `com.google.Chrome.XXXXXX` for Google Chrome), but only when the profile's
 `SingletonSocket` link points into it and it sits in the same temporary
-directory as the profile. If `node` is killed with SIGKILL, a small shell
-watchdog in Chrome's group sees its pipe from `node` close and does the same.
+directory as the profile. Stopping Chrome to restart it on the same profile
+removes the socket directory under the same rule. If `node` is killed with
+SIGKILL, a small shell watchdog in Chrome's group sees its pipe from `node`
+close and does the same.
 
 Two kinds of Chrome temporary directory are left behind. One is an empty
 `com.google.Chrome.chrome_chrome_url_fetcher_.XXXXXX` directory. The other is
