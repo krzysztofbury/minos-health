@@ -3,10 +3,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).parents[2]
 
 
-def test_the_first_test_past_the_memory_ceiling_fails_the_run_once(
+def test_the_first_test_past_the_memory_ceiling_fails_and_stops_the_run(
     tmp_path: Path,
 ) -> None:
     _ = (tmp_path / "pytest.ini").write_text("[pytest]\npeak_rss_ceiling_mib = 1\n")
@@ -29,7 +31,8 @@ def test_the_first_test_past_the_memory_ceiling_fails_the_run_once(
         timeout=60,
         check=False,
     )
-    assert run.returncode == 1, run.stdout
+    assert run.returncode == pytest.ExitCode.INTERRUPTED, run.stdout
     assert "ERROR at teardown of test_first" in run.stdout
     assert "passed the 1 MiB peak_rss_ceiling_mib" in run.stdout
-    assert "2 passed, 1 error" in run.stdout
+    assert "Interrupted: peak resident memory" in run.stdout
+    assert "1 passed, 1 error" in run.stdout

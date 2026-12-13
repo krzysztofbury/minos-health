@@ -115,7 +115,7 @@ signed-release and deployment-acceptance gates remain #41/#27.
   drops its reference pool, trees and sitemap, which FastAPI's endpoint
   caches otherwise kept alive (about 38 MB per app). The serial suite's
   peak went from more than 4 GB (killed) to about 770 MB. A test guard fails
-  the run when one test process passes 2048 MiB.
+  and stops the run when one test process passes 2048 MiB.
 - ICD-9 code pages show their SZP rank again (#408). The 2026 rank list was
   reviewed only against CZS ICD-9 5.90, so since generation 94 (5.91, in force
   from 2026-01-01) went live on 2026-11-14 every procedure page said "Nie

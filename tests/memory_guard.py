@@ -1,4 +1,4 @@
-"""Fail the suite once a test process's peak memory passes the configured ceiling."""
+"""Stop the run when a test process's peak memory passes the configured ceiling."""
 
 import resource
 import sys
@@ -8,7 +8,6 @@ from typing import cast
 import pytest
 
 CEILING_OPTION = "peak_rss_ceiling_mib"
-_crossed: list[bool] = []
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -30,10 +29,12 @@ def peak_memory_stays_under_ceiling(request: pytest.FixtureRequest) -> Iterator[
     yield
     ceiling = float(cast(str, request.config.getini(CEILING_OPTION)))
     peak = peak_rss_mib()
-    if peak > ceiling and not _crossed:
-        _crossed.append(True)
-        reason = "memory builds up across tests (see CONTRIBUTING.md, Test memory)"
-        pytest.fail(
+    if peak > ceiling:
+        message = (
             f"peak resident memory {peak:.0f} MiB passed the {ceiling:.0f} MiB "
-            + f"{CEILING_OPTION} after this test: {reason}"
+            + f"{CEILING_OPTION}: memory builds up across tests "
+            + "(see CONTRIBUTING.md, Test memory)"
         )
+        # Why: a leak that keeps running exhausts the machine, so the run stops here.
+        request.session.shouldstop = message
+        pytest.fail(message)
