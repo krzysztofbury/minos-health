@@ -1,19 +1,18 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
-import os from "node:os";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { launchChrome } from "./launch-chrome.mjs";
 
 const [, , executable, url, output] = process.argv;
 assert.ok(executable && url && output);
-const profile = await mkdtemp(path.join(os.tmpdir(), "minos-jgp-browser-"));
-const args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"];
+const args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"];
 // Local containers serve plain HTTP under the production hostname; the public
 // origin is HTTPS-only, so an http: target can never reach production.
 const local = new URL(url).protocol === "http:";
 if (local) args.unshift("--host-resolver-rules=MAP minoshealth.pl 127.0.0.1");
-const browser = spawn(executable, args, { stdio: ["ignore", "pipe", "pipe"] });
+const chrome = launchChrome(executable, "minos-jgp-browser-", args);
+const { browser, profile } = chrome;
 browser.stdout.resume(); browser.stderr.resume();
 // DevToolsActivePort can appear before the initial about:blank page target.
 async function pageTarget(port) {
@@ -192,12 +191,5 @@ try {
   console.log(process.argv[5] === "comparison-only" ? "JGP comparison browser passed: desktop/laptop/mobile, keyboard dates, source scope, shared URL and no-JS rendering." : "JGP browser acceptance passed: comparisons, catalog, local filter, keyboard dates, scope filter, group values and explicit gap.");
 } finally {
   if (socket) socket.close();
-  browser.kill("SIGTERM");
-  await Promise.race([new Promise(resolve => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); }), new Promise(resolve => setTimeout(resolve, 3000))]);
-  if (browser.exitCode === null && browser.signalCode === null) {
-    browser.kill("SIGKILL");
-    await new Promise(resolve => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); });
-  }
-  // Chromium helpers can still write to the profile briefly after the main exit.
-  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await chrome.close();
 }
