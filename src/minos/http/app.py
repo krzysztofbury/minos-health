@@ -621,6 +621,9 @@ def create_app(
             # Readers are bounded; cancellation prevents the next step/retry.
             warmup.join()
             pool.close()
+            # Why: FastAPI's callable caches keep a stopped app alive, so it drops the bundle.
+            for name in ("pool", "trees", "jgp_sitemap"):
+                delattr(_app.state, name)
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     in_flight = 0
