@@ -708,6 +708,31 @@ retain the last good release and produce an actionable Telegram alert.
   watched; since #282 the NFZ watcher reads their status and amendments from
   the Sejm ELI API (see Grouping Builder Dictionaries).
 
+### Search Evaluation Re-pin 2026-12-14 (#407)
+
+RSK withdrew ICD-10 PL `013`: its file `b8dd1741...` and the re-export
+`d38bfc6b...` now return HTTP 401, and `basic-info/00CD10` lists only `015`
+(`ICD10_2008_PL_v2026_10_30`, UUID `4edaa2bd-2eee-456e-822e-f5ee97936f6d`,
+17,488,285 bytes, SHA-256 `14aaec5d...`, created 2026-11-05), the release
+production activated on 2026-11-12 (#351). The manual search-evaluation job
+fetches its sources from upstream, so it could no longer build.
+
+On the owner's decision, the search-evaluation composition now pins `015`
+alone, as `icd10-rsk-015-14aaec5db49f`, with RSK's validity start:
+`reference-catalog-public-validation.json`, the `icd10_release_id` of
+`jgp-conditions-reference.json`, the reviewed synonyms and the gold and safety
+fixtures. Against `015` each attachment 9 sheet has two fewer codes outside
+the dictionary (M72.3 and M72.5 now exist), so the reviewed counts fell from
+19 to 17 (`1a`) and 12 to 10 (`1ae`). The synonyms' source wording was reviewed
+on `013`; the build verifies that it still exists in `015`.
+
+The other validation manifests (`icd10-rsk-reviewed.json`,
+`reference-public-validation.json`, `reference-ranks-public-validation.json`,
+`reference-conditions-public-validation.json`) keep `013`: they record what was
+validated then, and their bytes stay in the private archive. Production is
+unchanged; it serves `013` for service dates before 2026-11-05 and `015` from
+then on.
+
 ## Archive And Failure Rules
 
 1. Poll with bounded timeouts, low concurrency, descriptive user agent, and

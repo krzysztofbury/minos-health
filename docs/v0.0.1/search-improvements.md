@@ -158,6 +158,9 @@ claim of practitioner validation. The production row is the activated selector. 
 composes the reviewed profile, fetches only allowlisted public endpoints and
 checks all 14 exact source checksums/sizes before building the licensed bundle.
 A changed, unavailable or redirected source fails closed, never updates a pin.
+Moving a pin is a reviewed manifest change: when RSK withdrew ICD-10 `013`, the
+owner re-pinned this composition to `015` (#407, see
+[Data Sources](data-sources.md#search-evaluation-re-pin-2026-12-14-407)).
 Both auto and portable reports use active rewrites with candidate mode disabled.
 Only practitioner-reviewed baseline regressions are release gates; the 44-case
 top-5 target and proposed cases remain reported. Uploaded artifacts contain only

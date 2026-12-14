@@ -4,7 +4,7 @@
   "source": "https://github.com/krzysztofbury/minos-health/issues/126",
   "notice": "No patient data. Proposed cases remain non-blocking until practitioner review. Noncommercial evaluation of the pinned Polish reference releases.",
   "releases": {
-    "icd10-pl": "icd10-rsk-013-f3dc9811520e",
+    "icd10-pl": "icd10-rsk-015-14aaec5db49f",
     "icd9-pl": "icd9-czs-5-90-gen-93-e3c744634e68"
   },
   "cases": [

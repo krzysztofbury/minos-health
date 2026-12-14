@@ -207,6 +207,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Search evaluation pins ICD-10 PL `015` (#407): RSK withdrew `013`, so the
+  manual search-evaluation job could not fetch its pinned file. Its
+  composition, conditions binding, reviewed synonyms and gold and safety
+  fixtures now name `icd10-rsk-015-14aaec5db49f`, the release production
+  serves since 2026-11-12. Production data is unchanged.
 - The privacy policy says the home search keeps its place (scroll, open
   lists, the "Pokaż wszystkie" and "Pokaż więcej" choices, the followed result
   link and the heading layout) with the query in the tab's history entry, never in the link or on the
