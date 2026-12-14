@@ -116,6 +116,17 @@ signed-release and deployment-acceptance gates remain #41/#27.
   caches otherwise kept alive (about 38 MB per app). The serial suite's
   peak went from more than 4 GB (killed) to about 770 MB. A test guard fails
   and stops the run when one test process passes 1536 MiB.
+
+- Browser checks no longer leave headless Chrome running (#414). A timeout
+  wrapper's SIGTERM, a Ctrl-C or a SIGKILL of `node` used to orphan Chrome,
+  its helpers and the profile under `/tmp` (seven runs once held about 1 GB of
+  RAM and 1.2 GB of tmpfs for 15 hours). All browser scripts now start Chrome
+  through `tests/browser/launch-chrome.mjs`, which kills Chrome's process group
+  and removes the profile and Chrome's `org.chromium.Chromium.*` or
+  `com.google.Chrome.*` socket directory however `node` ends; `TMPDIR` still
+  sets where profiles go. Chrome's empty url-fetcher directory and a socket
+  directory it never linked stay, as the rollout guide explains. The launcher
+  needs util-linux `setsid` and throws without it.
 - ICD-9 code pages show their SZP rank again (#408). The 2026 rank list was
   reviewed only against CZS ICD-9 5.90, so since generation 94 (5.91, in force
   from 2026-01-01) went live on 2026-11-14 every procedure page said "Nie

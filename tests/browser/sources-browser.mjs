@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { launchChrome } from "./launch-chrome.mjs";
 
 const [, , chromium, pageUrl, rskFixture, bawFixture, outputDirectory, nfzFixture] = process.argv;
 assert.ok(chromium && pageUrl && rskFixture && bawFixture && outputDirectory && nfzFixture);
@@ -98,15 +97,15 @@ async function screenshot(client, name) {
   await writeFile(path.join(outputDirectory, name), Buffer.from(image.data, "base64"));
 }
 
-const profile = await mkdtemp(path.join(os.tmpdir(), "minos-sources-browser-"));
-const browser = spawn(chromium, [
+const chrome = launchChrome(chromium, "minos-sources-browser-", [
   "--headless=new", "--no-sandbox", "--disable-background-networking",
   "--disable-component-update", "--disable-extensions", "--disable-gpu",
   "--disable-sync", "--hide-scrollbars",
   "--host-resolver-rules=MAP minoshealth.pl 127.0.0.1",
-  "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
+  "--no-first-run", "--remote-debugging-port=0",
   "about:blank",
-], { stdio: ["ignore", "pipe", "pipe"] });
+]);
+const { browser, profile } = chrome;
 // Drain both pipes immediately: a noisy runner must not block Chromium on write.
 browser.stdout.resume();
 let startupDiagnostics = Buffer.alloc(0);
@@ -467,11 +466,5 @@ try {
   assert.equal(await evaluate(client, `document.documentElement.scrollWidth > innerWidth`), false);
   await screenshot(client, "home-desktop.png");
 } finally {
-  browser.kill("SIGTERM");
-  await Promise.race([
-    new Promise((resolve) => browser.once("exit", resolve)),
-    new Promise((resolve) => setTimeout(resolve, 3000)),
-  ]);
-  if (browser.exitCode === null && browser.signalCode === null) browser.kill("SIGKILL");
-  await rm(profile, { force: true, recursive: true, maxRetries: 10, retryDelay: 200 });
+  await chrome.close();
 }
