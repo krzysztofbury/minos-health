@@ -118,6 +118,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The test suite no longer builds up memory across tests (#416). Each
+  `PolishMorphology` allocated a native `morfeusz2` analyzer of about 9 MB
+  that the library never frees; released analyzers are now reused, so a
+  process holds only as many as are alive at once. A stopped API app now
+  drops its reference pool, trees and sitemap, which FastAPI's endpoint
+  caches otherwise kept alive (about 38 MB per app). The serial suite's
+  peak went from more than 4 GB (killed) to about 770 MB. A test guard fails
+  and stops the run when one test process passes 1536 MiB.
 - Browser checks no longer leave headless Chrome running (#414). A timeout
   wrapper's SIGTERM, a Ctrl-C or a SIGKILL of `node` used to orphan Chrome,
   its helpers and the profile under `/tmp` (seven runs once held about 1 GB of
