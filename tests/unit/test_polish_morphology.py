@@ -56,12 +56,18 @@ def test_analyzer_version_drift_is_rejected(monkeypatch: pytest.MonkeyPatch) -> 
         _ = PolishMorphology()
 
 
-def test_a_released_analyzer_is_reused_and_live_ones_never_share() -> None:
+def test_a_released_analyzer_is_reused_and_live_ones_never_share(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("minos.domain.morphology._IDLE", [])
     first = PolishMorphology()
     second = PolishMorphology()
     native = (first._analyzer, second._analyzer)  # pyright: ignore[reportPrivateUsage]
     assert native[0] is not native[1]
     del first, second
     third = PolishMorphology()
-    assert any(third._analyzer is item for item in native)  # pyright: ignore[reportPrivateUsage]
-    assert third.variants("cukrzycy") == PolishMorphology().variants("cukrzycy")
+    fourth = PolishMorphology()
+    reused = (third._analyzer, fourth._analyzer)  # pyright: ignore[reportPrivateUsage]
+    assert reused[0] is not reused[1]
+    assert all(any(item is old for old in native) for item in reused)
+    assert third.variants("cukrzycy") == fourth.variants("cukrzycy")
