@@ -631,7 +631,10 @@ node tests/browser/search-state-browser.mjs /usr/bin/chromium \
   [NAME [SECOND_NAME [CODE_WITH_CHILDREN [CODE_WITH_OVER_20_GROUPS]]]]
 ```
 
-The manual "Evaluate pinned offline search" job runs it with the defaults
+The check starts Chrome with its back/forward cache off. The edge allows that
+cache for `/`, and a Chrome that uses it restores the page by itself, so a
+broken restore in `search.js` would pass unnoticed. The manual "Evaluate pinned
+offline search" job runs it with the defaults
 ([How CI Runs It](#how-ci-runs-it)).
 
 ## Index, Budget And Bounds
