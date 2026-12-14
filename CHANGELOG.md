@@ -116,7 +116,6 @@ signed-release and deployment-acceptance gates remain #41/#27.
   caches otherwise kept alive (about 38 MB per app). The serial suite's
   peak went from more than 4 GB (killed) to about 770 MB. A test guard fails
   and stops the run when one test process passes 1536 MiB.
-
 - Browser checks no longer leave headless Chrome running (#414). A timeout
   wrapper's SIGTERM, a Ctrl-C or a SIGKILL of `node` used to orphan Chrome,
   its helpers and the profile under `/tmp` (seven runs once held about 1 GB of
