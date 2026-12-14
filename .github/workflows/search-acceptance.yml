@@ -97,6 +97,9 @@ jobs:
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         run: |
           set -euo pipefail
+          # Why: the build writes the bundle owner-only, and the API container
+          # runs as uid 10004, which then fails its startup check.
+          chmod -R a+rX "$RUNNER_TEMP/search-bundle"
           uv run python scripts/run_local_site.py --bundle "$RUNNER_TEMP/search-bundle"
           chromium="$(command -v google-chrome)"
           status=0
