@@ -106,6 +106,16 @@ signed-release and deployment-acceptance gates remain #41/#27.
   dependency direction for `minos.domain`, `minos.store`, and `minos.grouper`
   in `pytest` and CI.
 
+### Security
+
+- The production `sshd` accepts only post-quantum hybrid key exchange (#397).
+  The hardening drop-in removes classic curve25519, ECDH and finite-field
+  Diffie-Hellman from OpenSSH's defaults, so the host (OpenSSH 9.6) offers only
+  `sntrup761x25519-sha512@openssh.com` and picks up `mlkem768x25519-sha256` once
+  the OS ships OpenSSH 9.9 or newer. A client offering only classic methods is
+  refused at the handshake. `site.yml` asserts the effective list before reload
+  and CI checks the rendered line for both SSH exposures.
+
 ### Fixed
 
 - The test suite no longer builds up memory across tests (#416). Each
