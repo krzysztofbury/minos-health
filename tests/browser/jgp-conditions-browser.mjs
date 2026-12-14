@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
-import os from "node:os";
+import { launchChrome } from "./launch-chrome.mjs";
 import path from "node:path";
 
 const [, , executable, url, output] = process.argv;
 assert.ok(executable && url && output);
-const profile = await mkdtemp(path.join(os.tmpdir(), "jc-"));
-const browser = spawn(executable, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
+const chrome = launchChrome(executable, "jc-", ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "about:blank"]);
+const { browser, profile } = chrome;
 browser.stdout.resume(); browser.stderr.resume();
 let socket;
 try {
@@ -85,11 +84,5 @@ try {
   console.log("Conditions browser acceptance passed: desktop/mobile, structured source rules, physical list evidence, unmatched codes without fabricated links, dated reverse links and date selection.");
 } finally {
   if (socket) socket.close();
-  browser.kill("SIGTERM");
-  await Promise.race([new Promise(resolve => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); }), new Promise(resolve => setTimeout(resolve, 3000))]);
-  if (browser.exitCode === null && browser.signalCode === null) {
-    browser.kill("SIGKILL");
-    await new Promise(resolve => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); });
-  }
-  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await chrome.close();
 }

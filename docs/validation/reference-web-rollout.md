@@ -85,7 +85,7 @@ measurements below retain their original context.
   limit of 600 connections and tasks is a backstop above what the edge can send. Capacity saturation is
   explicit HTTP 429/503, not partial results or an unbounded queue (#296).
 - JSON bodies: 4 KiB; body-read deadline: 2 seconds; query: 256 characters and
-  eight tokens; output: at most 20 results and the shared 512 Ki-character budget.
+  sixteen tokens; output: at most 20 results and the shared 512 Ki-character budget.
 - SQL retrieval keeps the two-million-VM-step ceiling. Its time limit is 2.4 s, so a
   cold read answers instead of failing; a page that still times out retries itself.
 - API: non-root UID 10004, read-only root/data, no capabilities or outbound
@@ -147,6 +147,28 @@ node tests/browser/procedure-rank-browser.mjs /usr/bin/chromium \
 
 The sources-page script stays local-only because it serves fixture provenance.
 
+Every browser script starts Chrome through `tests/browser/launch-chrome.mjs`.
+It creates the profile under `os.tmpdir()`, so `TMPDIR` applies, and runs
+Chrome in its own process group. SIGINT, SIGTERM or SIGHUP to `node`, a thrown
+or uncaught error, `process.exit` and a normal finish all kill that group,
+Chrome's helpers included, and remove the profile; a signal exits with 128 plus
+the signal number. They also remove Chrome's socket directory
+(`org.chromium.Chromium.XXXXXX` for Chromium and Chrome for Testing,
+`com.google.Chrome.XXXXXX` for Google Chrome), but only when the profile's
+`SingletonSocket` link points into it and it sits in the same temporary
+directory as the profile. Stopping Chrome to restart it on the same profile
+removes the socket directory under the same rule. If `node` is killed with
+SIGKILL, a small shell watchdog in Chrome's group sees its pipe from `node`
+close and does the same.
+
+Two kinds of Chrome temporary directory are left behind. One is an empty
+`com.google.Chrome.chrome_chrome_url_fetcher_.XXXXXX` directory. The other is
+a socket directory with no `SingletonSocket` link, which Chrome leaves when it
+stops before binding its socket, for example when `TMPDIR` is too long for a
+socket path. Nothing ties either of these to one run, so the launcher leaves
+them. The launcher needs Linux with util-linux `setsid` on `PATH`, as on the CI
+runners and the release workstation, and throws without it (on macOS, say).
+
 The `reference-validation.yml` PR workflow exercises synthetic data only. A manual
 dispatch on reviewed `main` additionally publishes private, code/static-only GHCR
 images using a short-lived GitHub token. Publication does not deploy a host or
@@ -191,7 +213,7 @@ the same immutable service restored readiness. Independent synthetic-data
 container/browser/load acceptance also passed.
 
 Missing, changed and incorrectly selected artifacts fail closed in API integration
-tests. The 4 KiB/256-character/eight-token/result-count limits and query-free log
+tests. The 4 KiB/256-character/sixteen-token/result-count limits and query-free log
 allowlist are exercised at the HTTP boundary. The workflow security test permits
 package write only for the exact manual-main publication job after verification.
 

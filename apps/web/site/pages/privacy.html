@@ -1,5 +1,5 @@
       <div class="shell page-head">
-        <p class="page-meta">Dokument obowiązuje od 22.10.2026</p>
+        <p class="page-meta">Dokument obowiązuje od 12.12.2026</p>
         <h1>Polityka prywatności</h1>
         <p class="page-lead">Opisujemy tutaj, jakie dane mogą być przetwarzane podczas korzystania z minoshealth.pl. Serwis udostępnia wyszukiwarkę rozpoznań ICD-10 PL, procedur ICD-9 PL i grup JGP, przeglądanie słowników oraz grup JGP z warunkami grupowania i punktami bazowymi, Gruper dla zanonimizowanego pobytu, serwer MCP dla agentów AI, strony informacyjne i publiczny rejestr pochodzenia danych. Nie ma kont, płatności ani obsługi danych pacjentów; Gruper i serwer MCP przetwarzają wyłącznie zanonimizowane fakty kliniczne, w pamięci, bez zapisu.</p>
       </div>
@@ -22,7 +22,7 @@
           <li>zagregowane dane statystyczne o korzystaniu z serwisu,</li>
           <li>dane przekazane dobrowolnie w korespondencji e-mail.</li>
           <li>tekst zapytania o kod lub opis ICD-9 PL, ICD-10 PL albo grupy JGP, przetwarzany chwilowo w celu zwrócenia wyników,</li>
-          <li>wybór filtrów wyszukiwarki, zapamiętywany w tej przeglądarce zgodnie z punktem 7.</li>
+          <li>wybór filtrów wyszukiwarki i oddziału, zapamiętywany w tej przeglądarce zgodnie z punktem 7.</li>
         </ul>
         <p>
           Podstawą przetwarzania danych technicznych i statystycznych jest
@@ -97,11 +97,27 @@
           na stronie Źródła.
         </p>
         <p>
+          Po wyszukaniu strona główna zapisuje frazę, wybrane źródła i oddział we
+          fragmencie adresu, po znaku „#”, aby można było wrócić do wyszukiwania
+          przyciskiem Wstecz albo przesłać link. Przeglądarka nie wysyła
+          fragmentu adresu do serwera ani jako strony odsyłającej, a do
+          Plausible trafia tylko ścieżka „/”. Fraza jest jednak widoczna w pasku
+          adresu, w historii przeglądarki i w każdej kopii linku. Otwarcie
+          takiego linku nie zmienia zapamiętanych filtrów ani oddziału. Miejsce
+          w wynikach (przewinięcie, rozwinięte listy, użyte przyciski „Pokaż
+          wszystkie” i „Pokaż więcej”, otwarty z wyników link i układ
+          nagłówka) strona zapisuje razem z frazą w stanie tego wpisu historii
+          karty, aby przycisk Wstecz i
+          odświeżenie wracały w to samo miejsce. Ten stan nie trafia do linku
+          ani do serwera i znika razem z historią karty.
+        </p>
+        <p>
           Strona główna zlicza w Plausible wyłącznie odsłonę adresu „/”; treść
           zapytań, podpowiedzi i wyników nie trafia do Plausible. Strony
-          słowników i grup JGP nie ładują Plausible. Zapamiętane filtry nie są
-          przekazywane do Plausible ani do API; API otrzymuje tylko wybór źródła
-          potrzebny do wykonania danego wyszukiwania.
+          słowników i grup JGP nie ładują Plausible. Zapamiętane filtry i oddział
+          nie są przekazywane do Plausible ani do API; API otrzymuje tylko wybór
+          źródła potrzebny do wykonania danego wyszukiwania. Oddział zawęża
+          grupy JGP w przeglądarce, w otrzymanej już odpowiedzi.
         </p>
         <p>
           Gruper (strona „Gruper” i narzędzie <code>group_case</code> serwera
@@ -175,6 +191,17 @@
           Jeśli zapis jest niedostępny, wyszukiwarka nadal działa bez trwałego
           zapamiętywania. Wyjątek dotyczący chwilowego przekazania frazy przez
           sessionStorage opisujemy w punkcie 5.
+        </p>
+        <p>
+          Po wybraniu oddziału w polu „Mój oddział” zapisujemy go w localStorage
+          pod kluczem <code>minos.search.ward.v1</code>. Wpis zawiera wyłącznie
+          wersję formatu, identyfikator oddziału z listy na stronie (na przykład
+          gastroenterologia) oraz termin ważności: 90 dni od wyboru. Nie zawiera
+          treści wyszukiwań, kodów medycznych ani identyfikatora użytkownika.
+          Przycisk „Wyczyść oddział” albo wybór „Wszystkie oddziały” usuwa tylko
+          ten wpis; przycisk „Przywróć domyślne filtry” go nie zmienia. Wpis o
+          innym kształcie, z nieznanym oddziałem albo z dłuższym terminem jest
+          usuwany, nie stosowany.
         </p>
       </section>
 

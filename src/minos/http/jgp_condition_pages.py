@@ -10,6 +10,7 @@ from minos.http.pages import (
     _e,  # pyright: ignore[reportPrivateUsage]
     display_date,
     fold,
+    plural_pl,
 )
 from minos.ingest.jgp_conditions_codec import decode_condition
 
@@ -197,7 +198,8 @@ def _payload(node: c.Condition, selectors: dict[int, str]) -> str:
     if isinstance(payload, c.ListCoverage):
         return (
             ", ".join(selectors[i] for i in payload.selector_ids)
-            + f"; co najmniej {payload.minimum_distinct_lists} różnych list i {payload.minimum_procedures} procedur"
+            + f"; co najmniej {_count(payload.minimum_distinct_lists, 'różna lista', 'różne listy', 'różnych list')}"
+            + f" i {_count(payload.minimum_procedures, 'procedura', 'procedury', 'procedur')}"
         )
     if isinstance(payload, c.DateRelation):
         return "W różnych terminach: " + "; ".join(
@@ -213,13 +215,13 @@ def _payload(node: c.Condition, selectors: dict[int, str]) -> str:
     raise ArtifactError("unsupported condition reached structured display")
 
 
+def _count(count: int, one: str, few: str, many: str) -> str:
+    return f"{count} {plural_pl(count, one, few, many)}"
+
+
 def source_positions(count: int) -> str:
     """Polish agreement: 1 pozycja, 2-4 pozycje, 5+ pozycji (12-14 pozycji)."""
-    if count == 1:
-        return "1 pozycja źródłowa"
-    if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14):
-        return f"{count} pozycje źródłowe"
-    return f"{count} pozycji źródłowych"
+    return _count(count, "pozycja źródłowa", "pozycje źródłowe", "pozycji źródłowych")
 
 
 def _rule_tree(

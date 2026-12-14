@@ -106,6 +106,15 @@ def _e(value: object) -> str:
 DATE_ATTRIBUTES = frozenset({"data_od", "data_do"})
 
 
+def plural_pl(count: int, one: str, few: str, many: str) -> str:
+    """Polish count agreement: 1 grupa, 2 grupy, 5 grup, 22 grupy, 12 grup."""
+    if count == 1:
+        return one
+    if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14):
+        return few
+    return many
+
+
 def display_date(value: object) -> str:
     """Visible ISO dates and months in the Polish DD.MM.RRRR / MM.RRRR form.
 

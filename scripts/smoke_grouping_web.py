@@ -57,8 +57,20 @@ def _smoke(
     output.mkdir(parents=True, exist_ok=False)
     body = grouping_body()
     expected = "A01"
+    names = {
+        "principalName": "wariant zerowy",
+        "principalPick": "E11.0",
+        "wardName": "interna",
+        "wardSlug": "interna",
+    }
     if not synthetic:
         expected = "F72"
+        names = {
+            "principalName": "przepuklina pachwinowa",
+            "principalPick": "K40.9",
+            "wardName": "chirurgia og",
+            "wardSlug": "chirurgia-ogolna",
+        }
         body = {
             "schema_version": 1,
             "service_date": "2026-10-02",
@@ -215,6 +227,8 @@ def _smoke(
                 str(output),
                 str(fixture),
                 expected,
+                "5.52.01.0001363",
+                json.dumps(names),
             ],
             timeout=120,
             check=True,

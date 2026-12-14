@@ -91,7 +91,12 @@ def test_http_search_preserves_cli_evidence_and_source_selection(
     [
         ({"query": ""}, 400),
         ({"query": "x" * 257}, 400),
-        ({"query": "one two three four five six seven eight nine"}, 400),
+        (
+            {
+                "query": "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen"
+            },
+            400,
+        ),
         ({"system": "unknown"}, 400),
         ({"release_id": "absent"}, 400),
         ({"limit": True}, 400),

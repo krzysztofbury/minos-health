@@ -10,6 +10,8 @@ from minos.domain.normalization import normalize_description
 from minos.domain.reference import NodeKind, ReferenceError
 
 SEARCH_VERSION = "lexical-3"
+# Why: a price-list name runs to fifteen words (#403); 256 characters still bound it.
+MAX_QUERY_WORDS = 16
 _POLISH_FOLD = str.maketrans("ąćęłńóśźż", "acelnoszz")
 IndexMode = Literal["auto", "portable"]
 MatchType = Literal[
@@ -20,6 +22,10 @@ MatchType = Literal[
     "substring",
     "folded_tokens",
     "synonym_tokens",
+    "partial_tokens",
+    "corrected_tokens",
+    "expanded_tokens",
+    "procedure_list",
 ]
 
 
@@ -107,6 +113,18 @@ class SpellingSuggestion:
 
 
 @dataclass(frozen=True)
+class Correction:
+    """What was searched in place of typed words: a likely misspelling's
+    source word, or the Polish words a compound or abbreviation stands for."""
+
+    typed: str
+    used: str
+    source: Literal["spelling", "word_formation", "glossary"] = "spelling"
+    review_status: Literal["proposed", "reviewed"] | None = None
+    kept: bool = False
+
+
+@dataclass(frozen=True)
 class SearchResult:
     system: str
     release_id: str
@@ -118,6 +136,7 @@ class SearchResult:
     index_used: str
     morphology: tuple[tuple[str, tuple[str, ...]], ...]
     search_version: str = SEARCH_VERSION
+    corrections: tuple[Correction, ...] = ()
 
 
 _WRAPPER = re.compile(
@@ -159,7 +178,9 @@ def prepare_query(text: str, *, language: str = "pl") -> SearchQuery:
             interpretation.append("polish_lookup_wrapper")
             effective = without_wrapper
     tokens = text_tokens(effective)
-    if not 1 <= len(tokens) <= 8 or any(len(token) > 64 for token in tokens):
+    if not 1 <= len(tokens) <= MAX_QUERY_WORDS or any(
+        len(token) > 64 for token in tokens
+    ):
         raise SearchInputError("search query exceeds token limits or has no words")
     return SearchQuery(
         literal_text,

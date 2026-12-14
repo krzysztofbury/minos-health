@@ -20,6 +20,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from datetime import date
 from http.client import HTTPResponse
 from pathlib import Path
 from typing import Annotated, ClassVar, Literal, cast, final
@@ -27,7 +28,9 @@ from typing import Annotated, ClassVar, Literal, cast, final
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from minos.domain.jgp_ruleset import today_in_poland
 from minos.store.artifact import dataset_identity
+from minos.store.komunikat import page_rank_sample
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from scripts.render_validation_compose import Deployment
 
@@ -262,26 +265,22 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def verify_bundle(bundle: Path) -> tuple[str, str, tuple[str, int] | None]:
+def verify_bundle(
+    bundle: Path, day: date | None = None
+) -> tuple[str, str, tuple[str, int] | None]:
+    """Check the database digest and pick the rank today's ICD-9 page must show."""
     manifest = read_artifact_manifest(bundle)
     if file_sha256(bundle / "minos.db") != manifest.database_sha256:
         raise DeployError("bundle database does not match its manifest")
     sample: tuple[str, int] | None = None
     if manifest.dataset.komunikaty:
+        shown_on = day or today_in_poland()
         with open_reference_bundle(bundle) as (connection, _):
-            row = cast(
-                tuple[str, int] | None,
-                connection.execute(
-                    """SELECT rank.code, rank.rank FROM procedure_rank AS rank
-                    JOIN algorithm_release AS release ON release.id = rank.release_id
-                    JOIN concept ON concept.source_release_id = release.icd9_release_id
-                      AND concept.lookup_code = rank.code
-                    WHERE rank.grouper_type = 'SZP' ORDER BY rank.code LIMIT 1"""
-                ).fetchone(),
+            sample = page_rank_sample(connection, manifest.dataset, shown_on)
+        if sample is None:
+            raise DeployError(
+                f"the ICD-9 release in force on {shown_on} has no SZP rank to verify"
             )
-        if row is None:
-            raise DeployError("rank bundle has no canonical SZP rank to verify")
-        sample = row
     return manifest.database_sha256, dataset_identity(manifest.dataset), sample
 
 
@@ -377,8 +376,6 @@ def plan(arguments: Arguments) -> Plan:
     group_sample = jgp_sample(bundle)
     modifier_state: Literal["unbound", "reviewed"] = "unbound"
     if group_sample is not None:
-        from datetime import date
-
         from minos.store.jgp_ruleset import resolve_ruleset
 
         with open_reference_bundle(bundle) as (connection, _):

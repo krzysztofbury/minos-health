@@ -5,6 +5,7 @@
   "use strict";
 
   var NAMES = { "icd10-pl": "ICD-10", "icd9-pl": "ICD-9", "icd11-pl": "ICD-11" };
+  var plural = window.MinosPlural;
   var HANDOFF_KEY = "minos.dictionary.query";
   var SEARCH_LIMIT = 20;
   var searchController;
@@ -315,7 +316,8 @@
     var first = tree.querySelector('[role="treeitem"]');
     if (first) first.tabIndex = 0;
     showUnplaced(roots.unplaced || [], null);
-    setStatus(roots.children.length + " pozycji najwyższego poziomu. Rozwiń pozycję strzałką lub kliknięciem.");
+    var rootCount = roots.children.length;
+    setStatus(rootCount + " " + plural(rootCount, "pozycja", "pozycje", "pozycji") + " najwyższego poziomu. Rozwiń pozycję strzałką lub kliknięciem.");
   }
 
   function showUnplaced(items, matches) {
@@ -451,7 +453,7 @@
       if (!matches) {
         setStatus("Nic nie znaleziono. Sprawdź pisownię albo wpisz kod.");
       } else {
-        setStatus((answer.truncated ? "Pokazano " + matches + " najlepszych dopasowań" : "Znaleziono " + matches + (matches === 1 ? " pozycję" : " pozycji")) + " w miejscu, w którym występują w słowniku.");
+        setStatus((answer.truncated ? "Pokazano " + matches + " " + plural(matches, "najlepsze dopasowanie", "najlepsze dopasowania", "najlepszych dopasowań") : "Znaleziono " + matches + " " + plural(matches, "pozycję", "pozycje", "pozycji")) + " w miejscu, w którym występują w słowniku.");
       }
     }).catch(function (error) { if (error.name !== "AbortError") setStatus(failure(error.code), true); });
   }
@@ -460,7 +462,7 @@
     event.preventDefault();
     var query = clean(input.value);
     if (!query) { input.focus(); return; }
-    if (query.length > 120 || query.split(" ").length > 8) { setStatus("Wpisz najwyżej 8 słów i 120 znaków.", true); return; }
+    if (query.length > 120 || query.split(" ").length > 16) { setStatus("Wpisz najwyżej 16 słów i 120 znaków.", true); return; }
     narrow(query);
   });
   reset.addEventListener("click", function () {

@@ -147,6 +147,46 @@ class DatasetManifest(BaseModel):
         default=None, exclude_if=absent_context
     )
 
+    def rank_list(self, icd9_release_id: str) -> KomunikatManifest | None:
+        """The komunikat whose rank list is reviewed against this ICD-9 release."""
+        return next(
+            (item for item in self.komunikaty if icd9_release_id in item.icd9_releases),
+            None,
+        )
+
+    def releases_without_rank_list(self, day: date) -> tuple[str, ...]:
+        """Canonical ICD-9 releases shown on ``day`` or later that no rank list binds.
+
+        Pages show the release in force, so each of these loses its ranks on its
+        first day. A later start day counts once, by the release
+        ``release_in_force`` picks on it. Empty when the bundle carries no rank
+        list at all.
+        """
+        if not self.komunikaty:
+            return ()
+        current = self.release_in_force("icd9-pl", day)
+        if current is None:
+            return ()
+        later = {
+            _start_day(source): source
+            for source in sorted(
+                (
+                    source
+                    for source in self.sources
+                    if source.system == "icd9-pl"
+                    and source.context_for is None
+                    and _start_day(source) > day
+                ),
+                key=_recency,
+            )
+        }
+        shown = [current, *(later[start] for start in sorted(later))]
+        return tuple(
+            source.release_id
+            for source in shown
+            if self.rank_list(source.release_id) is None
+        )
+
     def release_in_force(self, system: str, day: date) -> SourceManifest | None:
         """The canonical release of ``system`` that governs the Polish ``day``.
 
@@ -280,13 +320,14 @@ class DatasetManifest(BaseModel):
                 catalog.service_from <= replaced.service_from
             ):
                 raise ValueError("superseded catalog release has another lineage")
-        for item in self.komunikaty:
-            target = sources.get(item.icd9_release_id)
+        bound = [
+            release_id for item in self.komunikaty for release_id in item.icd9_releases
+        ]
+        for release_id in bound:
+            target = sources.get(release_id)
             if target is None or (target.system, target.origin) != ("icd9-pl", "czs"):
                 raise ValueError("komunikat reference requires canonical CZS")
-        if len({item.icd9_release_id for item in self.komunikaty}) != len(
-            self.komunikaty
-        ):
+        if len(set(bound)) != len(bound):
             raise ValueError("ambiguous komunikat reference selection")
         for source in self.sources:
             if source.context_for is None:

@@ -14,6 +14,7 @@ from minos.domain.reference import ReferenceError
 from minos.domain.search import IndexMode, SearchRequest, prepare_query
 from minos.ingest.manifest_types import Identifier, SourceText
 from minos.store.artifact import dataset_identity, read_regular_file
+from minos.store.bundle_cache import BundleCache
 from minos.store.reference import open_reference_bundle
 from minos.store.search import search_reference
 from scripts.evaluate_search import EvaluationError
@@ -80,10 +81,12 @@ def evaluate(bundle: Path, probes: SafetySet, index: IndexMode) -> dict[str, obj
                 ):
                     raise EvaluationError("probe target absent from pinned release")
         analyzer = PolishMorphology()
+        cache = BundleCache()
         for case in probes.cases:
             failure: str | None = None
             codes: list[str | None] = []
             suggestions = 0
+            corrections = 0
             try:
                 result = search_reference(
                     connection,
@@ -96,9 +99,11 @@ def evaluate(bundle: Path, probes: SafetySet, index: IndexMode) -> dict[str, obj
                         service_date=probes.service_date,
                     ),
                     analyzer=analyzer,
+                    cache=cache,
                 )
                 codes = [hit.code for hit in result.hits]
                 suggestions = len(result.suggestions)
+                corrections = len(result.corrections)
             except ReferenceError as error:
                 failure = type(error).__name__
             rank = next(
@@ -123,6 +128,7 @@ def evaluate(bundle: Path, probes: SafetySet, index: IndexMode) -> dict[str, obj
                     "contradictory_hits": contradictions,
                     "returned_codes": codes,
                     "suggestion_count": suggestions,
+                    "correction_count": corrections,
                     "empty_expectation_met": not codes and failure is None
                     if case.expect_empty
                     else None,
@@ -135,7 +141,7 @@ def evaluate(bundle: Path, probes: SafetySet, index: IndexMode) -> dict[str, obj
             "service_date": probes.service_date.isoformat(),
             "index": index,
             "review_status": probes.review_status,
-            "notice": "Observation only. Not clinical validation or an independently reviewed held-out gate. Suggestions are never accepted as search hits.",
+            "notice": "Observation only. Not clinical validation or an independently reviewed held-out gate. A corrected spelling is reported with the hits it produced; suggestions are never accepted as search hits.",
             "cases": rows,
         }
 

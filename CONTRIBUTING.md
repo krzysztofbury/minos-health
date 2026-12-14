@@ -67,7 +67,9 @@ spelling suggestions. Minos supplies a release/language-scoped vocabulary derive
 from source text, explicit score cutoffs, stable ordering and resource limits.
 Suggestions never silently correct codes or trigger a replacement query. No
 classification-specific fuzzy algorithm or manually maintained spelling corpus
-is used.
+is used. Name ranking (#403) searches a word nothing else reaches as its
+nearest source word and always reports it; its pinned word-formation table and
+glossary map terms to words, not misspellings to corrections.
 
 Development-only dependencies are pre-commit (MIT) for reproducible repository
 checks, Bandit (Apache-2.0) for Python static security analysis, pip-audit

@@ -7,10 +7,12 @@ from zipfile import ZipFile
 import pytest
 from pydantic import ValidationError
 
+from minos.domain.jgp_ruleset import today_in_poland
 from minos.domain.komunikat import DepartmentSpecialty, ProcedureRank
 from minos.domain.reference import SourceError
 from minos.ingest.komunikat import parse_algorithm, parse_companion
 from minos.ingest.komunikat_manifest import KomunikatManifest
+from minos.ingest.reference_manifest import DatasetManifest
 from minos.ingest.workbook_archive import WorkbookLimits
 from tests.fixtures.komunikat import (
     PARAGRAPHS,
@@ -19,6 +21,11 @@ from tests.fixtures.komunikat import (
     docx_bytes,
     package_bytes,
     stage_komunikat,
+)
+
+REVIEWED = (
+    Path(__file__).resolve().parents[2]
+    / "manifests/sources/reference-conditions-public-validation.json"
 )
 
 
@@ -218,3 +225,14 @@ def test_komunikat_manifest_refuses_mixed_notice_and_unreviewed_pairing(
     )
     with pytest.raises(ValidationError, match="different notices"):
         _ = KomunikatManifest.model_validate(data)
+
+
+def test_the_reviewed_icd9_release_in_force_today_has_its_rank_list() -> None:
+    dataset = DatasetManifest.model_validate_json(REVIEWED.read_bytes())
+    governing = dataset.release_in_force("icd9-pl", today_in_poland())
+    assert governing is not None
+    evidence = dataset.rank_list(governing.release_id)
+    assert evidence is not None, governing.release_id
+    assert {item.icd9_release_id for item in dataset.characteristics} == {
+        evidence.icd9_release_id
+    }

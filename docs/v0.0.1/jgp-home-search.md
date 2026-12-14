@@ -14,14 +14,21 @@ response. The result heading shows `stan na YYYY-MM-DD`; a knowledge-horizon
 notice remains visible when today exceeds reviewed source coverage.
 
 Results carry code, unchanged source name, catalog (1a/1ae), governing act and
-the dated group-page URL. No points are shown in search. Group pages retain the
-base-points-without-modifiers label. **Więcej opcji** opens the dated catalog;
-the home page has no date, catalog or scope controls.
+the dated group-page URL. Since #403 the API also returns each group's catalog
+base points and the procedures a name reaches, and the home page shows both
+([name search](name-search.md#on-the-home-page)): each group row carries its
+base points, and the procedures follow with their groups and points. Group
+pages retain the base-points-without-modifiers label. **Więcej opcji** opens the dated catalog;
+the home page has no date or catalog controls. Its "Mój oddział" picker narrows
+the groups in the browser by the catalog's scope columns
+([name search](name-search.md#my-ward)).
 
 ## Matching And Bounds
 
 - Exact code, then code prefix, then name tokens, then pinned Morfeusz2/SGJP
   alternatives, then the same conservative Polish folding fallback as ICD.
+  Groups reached through procedure and diagnosis lists and partly matching
+  names follow (#403).
 - Stable source order breaks ties. Numbers, short operators and negation stay
   literal. Deliberately typed diacritics are not broadened.
 - A read-only shared index is built once from verified catalog rows before
@@ -33,8 +40,11 @@ the home page has no date, catalog or scope controls.
 - Reviewed whole-query device-to-procedure expansions follow existing matches,
   retain the selected date and source labels, and are labelled as related
   procedures. See [dictionary recovery](../validation/dictionary-search-recovery.md).
-- Query text travels only in POST bodies. No new URL, logging or browser-storage
-  path is introduced. Suggestions keep the response's dated URL across midnight.
+- Query text travels only in POST bodies. Since #403 the home search also
+  keeps it in the URL fragment for a shareable link, which browsers never send
+  ([name search](name-search.md#search-in-the-link)); no logging or
+  browser-storage path holds it. Suggestions keep the response's dated URL
+  across midnight.
 
 ## Acceptance And Known Vocabulary Gap
 

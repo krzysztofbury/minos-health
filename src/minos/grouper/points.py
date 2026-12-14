@@ -77,4 +77,12 @@ def base_points(rules: GroupRules, stay: StayFacts) -> BasePoints:
     over, extra_points = (
         _extra(values, stay, days, financed, extra) if measure == standard else (0, 0)
     )
-    return BasePoints(True, reason, measure, values[measure], over, extra_points)
+    return BasePoints(
+        True,
+        reason,
+        measure,
+        values[measure],
+        over,
+        extra_points,
+        values.get(standard) if reason == "short_stay_value" else None,
+    )

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { writeFile, rm } from "node:fs/promises";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
-import os from "node:os";
+import { chromeProfile } from "./launch-chrome.mjs";
 import path from "node:path";
 
 const [, , executable, url, output] = process.argv;
@@ -15,7 +14,8 @@ const home = new URL("/", url).href;
 const key = "minos.search.filters.v1";
 const order = ["icd10-pl", "icd9-pl", "jgp"];
 const ttl_ms = 90 * 24 * 60 * 60 * 1000;
-const profile = await mkdtemp(path.join(os.tmpdir(), "fp-"));
+const chrome = chromeProfile("fp-");
+const { profile } = chrome;
 const sleep = (duration_ms) => new Promise(resolve => setTimeout(resolve, duration_ms));
 const requests = [], errors = [];
 let browser, socket, send, evaluate;
@@ -29,10 +29,7 @@ async function stopBrowser() {
   }
   const exited = () => browser.exitCode !== null || browser.signalCode !== null;
   for (let attempt = 0; !exited() && attempt < 60; attempt++) await sleep(50);
-  if (!exited()) browser.kill("SIGTERM");
-  for (let attempt = 0; !exited() && attempt < 60; attempt++) await sleep(50);
-  if (!exited()) browser.kill("SIGKILL");
-  for (let attempt = 0; !exited() && attempt < 60; attempt++) await sleep(50);
+  await chrome.stop();
   assert.ok(exited(), "Owned Chromium must exit before deleting its profile");
   browser = undefined;
   socket = undefined;
@@ -41,7 +38,7 @@ async function stopBrowser() {
 async function startBrowser() {
   await rm(path.join(profile, "DevToolsActivePort"), { force: true });
   const host = local ? ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1"] : [];
-  browser = spawn(executable, [...host, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
+  browser = chrome.start(executable, [...host, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"]);
   let startupError;
   browser.once("error", error => { startupError = error; });
   browser.stdout.resume(); browser.stderr.resume();
@@ -108,7 +105,8 @@ async function wait(expression) {
 async function openHome(reload = false) {
   // Do not let an old ready DOM satisfy a new navigation's readiness condition.
   if (reload) {
-    await evaluate("document.querySelector('#query').disabled = true");
+    // Why: a reload keeps the URL fragment, which restores the last search and its sources; these checks reload a fresh home page.
+    await evaluate("document.querySelector('#query').disabled = true; history.replaceState(null, '', location.pathname)");
     await send("Page.reload", { ignoreCache: true });
   } else {
     await send("Page.navigate", { url: "about:blank" });
@@ -148,7 +146,17 @@ async function submitTyped(query, systems) {
   await press("Enter", 13);
   await wait(`document.querySelectorAll('.result-group').length === ${systems.length} && [...document.querySelectorAll('.result-group')].every(node => ['ready', 'uncovered'].includes(node.dataset.searchState))`);
   assert.deepEqual(searchRequests().slice(before).map(request => JSON.parse(request.postData).system).sort(), [...systems].sort(), "Typed submission must naturally fan out once per source");
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('.result-group')].map(node => node.getAttribute('aria-labelledby').replace('group-', ''))"), systems);
+  const lower = query.trim().toLowerCase();
+  const code = /^(?=.*[0-9])[a-z0-9]+(?:[.-][a-z0-9]+)*\.?$/.test(lower);
+  const digits = code && /^[0-9]/.test(lower);
+  const lead = (code ? (digits ? ["jgp", "icd9-pl"] : []) : ["jgp"]).filter(system => systems.includes(system));
+  const last = (digits ? ["icd10-pl"] : []).filter(system => systems.includes(system));
+  const planned = [...lead, ...systems.filter(system => !lead.includes(system) && !last.includes(system)), ...last];
+  const sections = await evaluate("[...document.querySelectorAll('.result-group')].map(node => [node.getAttribute('aria-labelledby').replace('group-', ''), node.dataset.searchState === 'ready' && node.dataset.resultCount === '0' && !node.querySelector('.procedure-block:not([hidden])')])");
+  const empty = new Set(sections.filter(([, none]) => none).map(([system]) => system));
+  const expected = code ? [...planned.filter(system => !empty.has(system)), ...planned.filter(system => empty.has(system))] : planned;
+  assert.deepEqual(sections.map(([system]) => system), expected, "A name or a digit-led code puts JGP first; a typed code puts its empty sections last, each part in the selected order");
+  return empty;
 }
 async function snapshot(name) {
   await evaluate("document.fonts.ready.then(() => true)");
@@ -252,7 +260,8 @@ async function blockedStorage() {
       }
       assert.ok(await evaluate("window.__blockedCalls > 0"), `${mode} guard was not exercised`);
       // Working search is the important fallback, not just lack of exceptions.
-      await submitTyped("E11", await selected());
+      const empty = await submitTyped("E11", await selected());
+      if ((await selected()).includes("icd9-pl")) assert.ok(empty.has("icd9-pl"), "E11 leaves the ICD-9 section empty, so the typed-code order is exercised");
     } finally {
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: script.identifier });
       await openHome(true);
@@ -404,6 +413,9 @@ try {
   assert.deepEqual((await send("Network.getAllCookies")).cookies, []);
   console.log(`Filter browser passed: defaults, typed three-source fanout, metadata/raster/privacy, real changes, reload/restart, fixed expiry, empty selection, keyboard reset, text zoom, query privacy${local ? ', invalid records, blocked storage, missing availability and cancellation' : ' (no fault injection)'}.`);
 } finally {
-  await stopBrowser();
-  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  try {
+    await stopBrowser();
+  } finally {
+    await chrome.close();
+  }
 }

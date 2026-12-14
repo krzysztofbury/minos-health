@@ -24,6 +24,10 @@ class KomunikatFile(BaseModel):
     fetched_at: AwareDatetime
 
 
+def _no_additional_release(value: object) -> bool:
+    return value == ()
+
+
 class KomunikatManifest(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(
         extra="forbid", frozen=True, strict=True
@@ -34,6 +38,9 @@ class KomunikatManifest(BaseModel):
         str, Field(pattern=r"^[1-9][0-9]?\.(?:[1-9]|1[0-2])\.20[0-9]{2}$")
     ]
     icd9_release_id: Identifier
+    additional_icd9_release_ids: Annotated[
+        tuple[Identifier, ...], Field(max_length=8)
+    ] = Field(default=(), exclude_if=_no_additional_release)
     pairing: Literal["reference-only"]
     publisher: SourceText
     license: SourceText
@@ -70,4 +77,14 @@ class KomunikatManifest(BaseModel):
             raise ValueError("rank worksheet counts are incomplete")
         if set(self.expected_specialties) != {"SZP", "AOS", "REH"}:
             raise ValueError("specialty worksheet counts are incomplete")
+        if len(set(self.icd9_releases)) != len(self.icd9_releases):
+            raise ValueError("komunikat names an ICD-9 release twice")
         return self
+
+    @property
+    def icd9_releases(self) -> tuple[str, ...]:
+        """Every canonical ICD-9 release the rank list is reviewed against.
+
+        The first is the release the algorithm is paired with for grouping.
+        """
+        return (self.icd9_release_id, *self.additional_icd9_release_ids)

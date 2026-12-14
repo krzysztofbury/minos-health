@@ -4,8 +4,11 @@ import re
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Mapping
 from io import BytesIO
+from itertools import product
 from pathlib import Path
+from string import ascii_lowercase
 from typing import cast
 
 import pytest
@@ -18,6 +21,7 @@ from minos.domain.reference import (
     SourceHeader,
 )
 from minos.domain.search import (
+    Correction,
     IndexMode,
     SearchInputError,
     SearchRequest,
@@ -27,13 +31,15 @@ from minos.ingest.icd10 import parse_icd10
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest
 from minos.ingest.search_synonyms import SearchSynonym
+from minos.store import search
+from minos.store.query_budget import query_budget
 from minos.store.reference import open_reference_connection
 from minos.store.reference_build import (
     finalize_reference,
     import_release,
     initialize_reference,
 )
-from minos.store.search import search_reference
+from minos.store.search import RESERVED_OPERATIONS, search_reference, stage_rows
 from scripts.evaluate_search import EvaluationError, GoldSet, evaluate
 from scripts.evaluate_search_safety import SafetySet
 from scripts.evaluate_search_safety import evaluate as evaluate_safety
@@ -81,19 +87,23 @@ def folded_search_bundle(tmp_path: Path, search_source: DatasetManifest) -> Path
 
 @pytest.mark.parametrize("index", ["auto", "portable"])
 @pytest.mark.parametrize(
-    "query,codes",
+    "query,codes,match",
     [
-        ("niewydolnosc", ["E10.0"]),
-        # A typed diacritic is never folded away: "tęstowy" is not "testowy".
-        ("tęstowy", []),
-        ("powiklan bez", ["E11.1"]),
-        ("wariantu z powiklaniami", []),
-        ("cukrzyca typu 9", []),
-        ("E119", []),
+        ("niewydolnosc", ["E10.0"], "folded_tokens"),
+        # A typed diacritic is never folded silently: "tęstowy" is a reported correction.
+        ("tęstowy", ["E00-E99", "E11.0", "E10.0", "E11.1"], "corrected_tokens"),
+        ("powiklan bez", ["E11.1"], "folded_tokens"),
+        ("wariantu z powiklaniami", ["E11.0", "E10.0"], "partial_tokens"),
+        ("cukrzyca typu 9", ["E10.0"], "partial_tokens"),
+        ("E119", [], None),
     ],
 )
 def test_folded_fallback_is_labelled_portable_and_keeps_qualifiers_literal(
-    folded_search_bundle: Path, query: str, codes: list[str], index: str
+    folded_search_bundle: Path,
+    query: str,
+    codes: list[str],
+    match: str | None,
+    index: str,
 ) -> None:
     with open_reference_connection(folded_search_bundle) as connection:
         result = search_reference(
@@ -103,8 +113,11 @@ def test_folded_fallback_is_labelled_portable_and_keeps_qualifiers_literal(
             ),
         )
     assert [hit.code for hit in result.hits] == codes
-    if codes:
-        assert result.hits[0].match_type == "folded_tokens"
+    assert {hit.match_type for hit in result.hits} <= {match}
+    assert result.corrections == (
+        (Correction("tęstowy", "testowy"),) if match == "corrected_tokens" else ()
+    )
+    if match == "folded_tokens":
         assert any(
             character in result.hits[0].matched_text for character in "ąćęłńóśźż"
         )
@@ -128,7 +141,8 @@ def test_folded_profile_keeps_exact_precedence_and_legacy_bundle_compatibility(
         legacy = search_reference(
             connection, SearchRequest("icd10-pl", prepare_query("niewydolnosc"))
         )
-        assert not legacy.hits
+        assert [hit.match_type for hit in legacy.hits] == ["corrected_tokens"]
+        assert legacy.corrections == (Correction("niewydolnosc", "niewydolności"),)
 
 
 @pytest.mark.parametrize(
@@ -223,7 +237,9 @@ def test_synonym_rewrite_requires_review_keeps_qualifiers_and_preserves_source_e
             connection,
             SearchRequest("icd10-pl", prepare_query("wariant syntetyczny odpowiednik")),
         )
-        assert bool(qualified.hits) == (reviewed and not whole_query_only)
+        assert any(hit.match_type == "synonym_tokens" for hit in qualified.hits) == (
+            reviewed and not whole_query_only
+        )
 
 
 def test_synonym_hits_leave_room_for_literal_matches(
@@ -425,7 +441,7 @@ def test_evaluation_reports_all_cases_without_query_text_and_checks_exact_releas
                     {
                         "id": "G02",
                         "system": "icd10-pl",
-                        "query": "niewydolnosc",
+                        "query": "drukarka",
                         "codes": ["E10.0"],
                         "category": "synthetic",
                         "source": "proposed",
@@ -441,7 +457,7 @@ def test_evaluation_reports_all_cases_without_query_text_and_checks_exact_releas
     assert report["top5"] == 1
     assert report["baseline_regressions"] == ["G02"]
     assert report["reviewed_baseline_regressions"] == []
-    assert "niewydolnosc" not in json.dumps(report)
+    assert "drukarka" not in json.dumps(report)
     absent = gold.cases[0].model_copy(update={"codes": ("ZZ99",)})
     with pytest.raises(EvaluationError, match="exact pinned release"):
         _ = evaluate(search_bundle, gold.model_copy(update={"cases": (absent,)}))
@@ -477,7 +493,7 @@ def test_safety_report_records_contradictions_and_never_accepts_spelling_suggest
                         "acceptable": ["E11"],
                         "contradictory": [],
                         "source_url": "https://example.org/synthetic",
-                        "rationale": "Synthetic typo, never silently accept correction.",
+                        "rationale": "Synthetic typo; every correction is reported.",
                     },
                     {
                         "id": "S03",
@@ -509,9 +525,9 @@ def test_safety_report_records_contradictions_and_never_accepts_spelling_suggest
     rows = cast(list[dict[str, object]], report["cases"])
     assert rows[0]["rank"] == 1
     assert rows[0]["contradictory_hits"] == [{"code": "E10.0", "rank": 2}]
-    assert rows[1]["rank"] is None
-    assert rows[1]["suggestion_count"]
-    assert rows[1]["returned_codes"] == []
+    assert rows[1]["rank"] == 1
+    assert rows[1]["correction_count"] == 1
+    assert rows[1]["returned_codes"] == ["E11", "E10", "E10.0", "E11.0", "E11.1"]
     assert rows[2]["empty_expectation_met"] is True
     assert rows[3]["empty_expectation_met"] is False
     assert rows[3]["failure"] == "SearchInputError"
@@ -550,14 +566,20 @@ def test_safety_corpus_rejects_ambiguous_observation_contract(corruption: str) -
     ("query", "codes"),
     [
         ("e11", ["E11", "E11.0", "E11.1"]),
-        ("Testowy wariant", ["E11.0", "E10.0", "E11.1"]),
-        ("pokaż mi możliwe kody dla cukrzycy", ["E10.0", "E10", "E11"]),
-        ("cukrzycy typu 2", ["E11"]),
-        ("cukrzycą typu 2", ["E11"]),
+        ("Testowy wariant", ["E11.0", "E10.0", "E11.1", "E00-E99"]),
+        (
+            "pokaż mi możliwe kody dla cukrzycy",
+            ["E10.0", "E10", "E11", "E11.0", "E11.1"],
+        ),
+        ("cukrzycy typu 2", ["E11", "E11.0", "E11.1", "E10.0"]),
+        ("cukrzycą typu 2", ["E11", "E11.0", "E11.1", "E10.0"]),
         ("niewydolność", ["E10.0"]),
-        ("wariantu bez powikłania", ["E11.1"]),
-        ("wariantu z powikłaniami", []),
-        ("Testowy wariant dotyczący cukrzycy", ["E10.0"]),
+        ("wariantu bez powikłania", ["E11.1", "E11.0", "E10.0"]),
+        ("wariantu z powikłaniami", ["E11.0", "E10.0"]),
+        (
+            "Testowy wariant dotyczący cukrzycy",
+            ["E10.0", "E11.0", "E11.1", "E11", "E10", "E00-E99"],
+        ),
         ("bursztyn", ["E10.0"]),
         ("riant", ["E10.0", "E11.0", "E11.1"]),
         ("powikłań bez", ["E11.1"]),
@@ -580,6 +602,8 @@ def test_lexical_precedence_and_portable_index_have_the_same_source_results(
     with open_reference_connection(search_bundle) as connection:
         result = search_reference(connection, request)
     assert [hit.code for hit in result.hits] == codes
+    if query == "wariantu z powikłaniami":
+        assert {hit.match_type for hit in result.hits} == {"partial_tokens"}
     if query == "Testowy wariant dotyczący cukrzycy":
         assert result.hits[0].match_type == "exact_description"
     if query == "niewydolność":
@@ -638,7 +662,7 @@ def test_english_is_explicit_and_unowned_root_text_never_invents_a_code(
     assert root.hits[0].node_ordinal == 10
 
 
-def test_spelling_is_an_explicit_source_vocabulary_suggestion_not_a_hidden_search(
+def test_spelling_is_corrected_from_source_vocabulary_and_always_reported(
     search_bundle: Path,
 ) -> None:
     with open_reference_connection(search_bundle) as connection:
@@ -648,10 +672,17 @@ def test_spelling_is_an_explicit_source_vocabulary_suggestion_not_a_hidden_searc
         code = search_reference(
             connection, SearchRequest("icd10-pl", prepare_query("E11.9"))
         )
-    assert result.hits == ()
-    assert result.suggestions[0].replacement == "cukrzyca"
-    assert result.suggestions[0].distance == 1
+    assert [hit.code for hit in result.hits] == [
+        "E11",
+        "E10",
+        "E10.0",
+        "E11.0",
+        "E11.1",
+    ]
+    assert {hit.match_type for hit in result.hits} == {"corrected_tokens"}
+    assert result.corrections == (Correction("cukrzycca", "cukrzyca"),)
     assert code.suggestions == ()
+    assert code.corrections == ()
 
 
 def test_search_limits_deduplicate_concepts_and_report_more_matches(
@@ -947,8 +978,9 @@ def test_search_and_spelling_use_generic_reference_records_not_icd10_code_rules(
         )
         assert exact.hits[0].code == code
         assert exact.hits[0].match_type == "exact_code"
-        assert spelling.hits == ()
-        assert spelling.suggestions[0].replacement == "bursztynowy"
+        assert [hit.code for hit in spelling.hits] == [code]
+        assert spelling.hits[0].match_type == "corrected_tokens"
+        assert spelling.corrections == (Correction("bursztynnowy", "bursztynowy"),)
         inflected = search_reference(
             connection,
             SearchRequest(
@@ -1025,6 +1057,145 @@ def test_negation_remains_a_literal_word_in_morphology_and_substring_fallback(
         connection.close()
 
 
+def labelled(manifest: DatasetManifest, labels: tuple[str, ...]) -> sqlite3.Connection:
+    """An in-memory reference database whose concepts Q1, Q2, ... carry the labels."""
+    source = manifest.sources[0].model_copy(
+        update={
+            "expected": manifest.sources[0].expected.model_copy(
+                update={
+                    "nodes": len(labels),
+                    "relations": 0,
+                    "concepts": len(labels),
+                    "descriptions": len(labels),
+                }
+            )
+        }
+    )
+    events: list[SourceHeader | ReferenceNode | ReferenceRelation] = [
+        SourceHeader((), ())
+    ]
+    for ordinal, label in enumerate(labels, 1):
+        events.append(
+            ReferenceNode(
+                ordinal,
+                f"Q{ordinal}",
+                label,
+                (),
+                "classification",
+                f"Q{ordinal}",
+                (ConceptDescription("pl", "preferred", label, label),),
+            )
+        )
+    connection = sqlite3.connect(":memory:", autocommit=True)
+    _ = connection.execute("PRAGMA foreign_keys=ON")
+    _ = connection.execute("BEGIN")
+    initialize_reference(connection, manifest)
+    import_release(connection, source, events)
+    _ = finalize_reference(connection)
+    _ = connection.execute("COMMIT")
+    return connection
+
+
+@pytest.mark.parametrize("index", ["auto", "portable"])
+def test_a_substring_cutting_its_end_words_is_found_through_a_middle_word(
+    search_source: DatasetManifest, index: IndexMode
+) -> None:
+    connection = labelled(
+        search_source,
+        (
+            "ostre zapalenie wyrostka robaczkowego",
+            "ostre zapalenie, wyrostka robaczkowego",
+            "zapalenie wyrostka",
+        ),
+    )
+    try:
+        result = search_reference(
+            connection,
+            SearchRequest(
+                "icd10-pl", prepare_query("stre zapalenie wyrostka robacz"), index=index
+            ),
+        )
+        assert [hit.code for hit in result.hits if hit.match_type == "substring"] == [
+            "Q1"
+        ]
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize(
+    ("query", "match_type"),
+    [
+        ("złamań kości udowych", "morphology_tokens"),
+        ("udowych złamań kości", "morphology_tokens"),
+        ("złamań udowych kości", "morphology_tokens"),
+        ("zlamanie kosci udowej", "folded_tokens"),
+        ("udowej zlamanie kosci", "folded_tokens"),
+        ("zlamanie udowej kosci", "folded_tokens"),
+    ],
+)
+def test_an_every_word_stage_checks_the_words_beyond_the_two_rarest(
+    search_source: DatasetManifest, query: str, match_type: str
+) -> None:
+    connection = labelled(
+        search_source.model_copy(update={"search_profile": "polish-folded-1"}),
+        (
+            "złamanie kości udowej",
+            "złamanie kości",
+            "tętnica udowej",
+            "żyła udowej",
+            "nerw udowej",
+        ),
+    )
+    try:
+        result = search_reference(
+            connection, SearchRequest("icd10-pl", prepare_query(query))
+        )
+        assert [hit.code for hit in result.hits if hit.match_type == match_type] == [
+            "Q1"
+        ]
+    finally:
+        connection.close()
+
+
+def test_an_every_word_stage_from_its_rarest_word_answers_within_its_share(
+    search_source: DatasetManifest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fillers = ("".join(letters) for letters in product(ascii_lowercase, repeat=4))
+    connection = labelled(
+        search_source,
+        (
+            "przewlekłe zapalenie wyrostka",
+            *(f"zapalenie przewlekłe {next(fillers)}" for _ in range(5000)),
+        ),
+    )
+    stages: list[tuple[str, int]] = []
+
+    def counted(
+        connection: sqlite3.Connection,
+        filename: str,
+        parameters: Mapping[str, object],
+        *,
+        cap: int | None = None,
+    ) -> list[tuple[int, int]]:
+        rows = stage_rows(connection, filename, parameters, cap=cap)
+        stages.append((filename, len(rows)))
+        return rows
+
+    monkeypatch.setattr(search, "stage_rows", counted)
+    try:
+        # Why: from its first, most common word this stage ran out of this share.
+        with query_budget(connection, operations=RESERVED_OPERATIONS + 500_000):
+            _ = search_reference(
+                connection,
+                SearchRequest(
+                    "icd10-pl", prepare_query("zapaleń przewlekłych wyrostków")
+                ),
+            )
+        assert stages == [("search_morphology.sql", 1)]
+    finally:
+        connection.close()
+
+
 def test_titles_rank_before_inclusion_terms_then_source_order(
     tmp_path: Path,
 ) -> None:
@@ -1056,6 +1227,12 @@ def test_titles_rank_before_inclusion_terms_then_source_order(
         with open_reference_connection(bundle) as connection:
             result = search_reference(connection, request)
         # Source order alone would return A01 (inclusion term only) first.
-        assert [hit.code for hit in result.hits] == ["A03", "A02.1", "A02", "A01"]
+        assert [hit.code for hit in result.hits] == [
+            "A03",
+            "A02.1",
+            "A02",
+            "A01",
+            "A00-A99",
+        ]
         assert result.hits[0].matched_text == "Zapalenie rankingowe nieokreślone"
         assert result.hits[3].matched_text == "Zapalenie rankingowe płatowe"

@@ -114,6 +114,8 @@ class BasePoints:
     base_hundredths: int | None = None
     extra_days: int = 0
     extra_hundredths: int = 0
+    # Why: a short-stay value replaces the group's full value, and a reader comparing the two needs both.
+    standard_hundredths: int | None = None
     kind: Literal["catalog_base_points_without_modifiers"] = (
         "catalog_base_points_without_modifiers"
     )

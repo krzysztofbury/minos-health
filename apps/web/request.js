@@ -1,4 +1,4 @@
-/* Bounded recovery for idempotent lookups. Queries stay in POST bodies. */
+/* Shared page helpers: bounded recovery for idempotent lookups, Polish count agreement and points. Queries stay in POST bodies. */
 (function () {
   "use strict";
   function pause(milliseconds, signal) {
@@ -9,6 +9,46 @@
       signal.addEventListener("abort", abort, { once: true });
     });
   }
+  // Why: every page that counts loads this script first, so 1 grupa, 22 grupy, 25 grup follow one rule.
+  window.MinosPlural = function (count, one, few, many) {
+    var tens = count % 100;
+    var units = count % 10;
+    if (count === 1) return one;
+    if (units >= 2 && units <= 4 && (tens < 12 || tens > 14)) return few;
+    return many;
+  };
+  // Why: two letters match too much to help and cost a request per keystroke, while a code is already specific from its second character (I1, 45).
+  window.MinosSuggestable = function (query) {
+    var text = String(query).trim();
+    return text.length >= (/^[A-Za-z]?\d/.test(text) ? 2 : 3);
+  };
+  // Why: a weak match from one source must not lead a strong one from another, so suggestions rank by how the words matched: exact, title start, word form, then the rest, with expansions last.
+  var STRENGTH = { exact_code: 0, exact_description: 0, prefix_tokens: 1, morphology_tokens: 2, folded_tokens: 2, expanded_tokens: 4, related_tokens: 4 };
+  window.MinosSuggestionStrength = function (hit) {
+    var kind = Object.prototype.hasOwnProperty.call(STRENGTH, hit.match_type) ? STRENGTH[hit.match_type] : 3;
+    var matched = hit.match && typeof hit.match.text === "string" ? hit.match.text.trim().toLowerCase() : "";
+    var inclusion = kind < 3 && matched !== "" && matched !== String(hit.label || "").trim().toLowerCase();
+    return kind * 2 + (inclusion ? 1 : 0);
+  };
+  window.MinosRankSuggestions = function (lists) {
+    var ranked = [];
+    lists.forEach(function (hits, source) {
+      hits.forEach(function (hit, position) { ranked.push({ hit: hit, key: [window.MinosSuggestionStrength(hit), source, position] }); });
+    });
+    ranked.sort(function (left, right) {
+      for (var at = 0; at < 3; at += 1) if (left.key[at] !== right.key[at]) return left.key[at] - right.key[at];
+      return 0;
+    });
+    return ranked.map(function (item) { return item.hit; });
+  };
+  // Why: points arrive as exact hundredths, so every page formats them one way without dividing floats: 3 340 pkt, 3 431,50 pkt.
+  window.MinosPoints = function (hundredths) {
+    if (!Number.isSafeInteger(hundredths)) return null;
+    var size = Math.abs(hundredths);
+    var whole = String(Math.trunc(size / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+    var fraction = size % 100;
+    return (hundredths < 0 ? "-" : "") + whole + (fraction ? "," + String(fraction).padStart(2, "0") : "") + "\u00a0pkt";
+  };
   window.MinosRequest = function (url, options, state) {
     options = options || {};
     state = state || {};

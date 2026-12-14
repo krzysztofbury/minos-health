@@ -17,6 +17,7 @@ from minos.store.bundle_cache import BundleCache
 from minos.store.comparison_snapshot import build_comparison_cache
 from minos.store.jgp_comparison import catalog_versions
 from minos.store.jgp_search import GroupIndex, build_group_index
+from minos.store.name_search import offered_wards, prepare
 from minos.store.query_budget import DEFAULT_SECONDS, query_budget
 from minos.store.reference import open_reference_bundle
 
@@ -67,6 +68,21 @@ class ReferencePool:
                 self.group_index = build_group_index(
                     self._leases[0].connection, self._leases[0].analyzer
                 )
+            # Why: name indexes take seconds to build; a request must never pay that.
+            began = time.monotonic()
+            prepare(self._leases[0].connection, cache, self._leases[0].analyzer)
+            self.offered_wards = offered_wards(
+                self._leases[0].connection, cache, self._leases[0].analyzer
+            )
+            LOGGER.info(
+                json.dumps(
+                    {
+                        "event": "name_index_preload",
+                        "status": "completed",
+                        "duration_ms": round((time.monotonic() - began) * 1000),
+                    }
+                )
+            )
             # The cache is complete before readiness. It belongs to this verified
             # pool, never a module-global release-key cache shared across bundles.
             began = time.monotonic()

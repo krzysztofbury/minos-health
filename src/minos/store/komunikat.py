@@ -1,6 +1,7 @@
 """Exact-code rank evidence, never a fallback rule or an inferred rank zero."""
 
 import sqlite3
+from datetime import date
 from typing import cast
 
 from minos.domain.komunikat import first_reporting_month
@@ -37,14 +38,7 @@ def procedure_rank_evidence(
         )
     if canonical is None:
         raise SearchInputError("code is not in the selected canonical ICD-9 catalog")
-    evidence = next(
-        (
-            item
-            for item in manifest.komunikaty
-            if item.icd9_release_id == icd9_release_id
-        ),
-        None,
-    )
+    evidence = manifest.rank_list(icd9_release_id)
     result: dict[str, object] = {
         "code": code,
         "icd9_release_id": icd9_release_id,
@@ -74,6 +68,31 @@ def procedure_rank_evidence(
             }
         )
     return result
+
+
+def page_rank_sample(
+    connection: sqlite3.Connection, manifest: DatasetManifest, day: date
+) -> tuple[str, int] | None:
+    """The first SZP rank shown by a code page of the ICD-9 release in force.
+
+    None when that release has no rank list, so its pages show no rank.
+    """
+    release = manifest.release_in_force("icd9-pl", day)
+    evidence = manifest.rank_list(release.release_id) if release else None
+    if release is None or evidence is None:
+        return None
+    with query_budget(connection):
+        return cast(
+            tuple[str, int] | None,
+            connection.execute(
+                """SELECT rank.code, rank.rank FROM procedure_rank AS rank
+                JOIN concept ON concept.source_release_id = ?
+                  AND concept.lookup_code = rank.code
+                WHERE rank.release_id = ? AND rank.grouper_type = 'SZP'
+                ORDER BY rank.code LIMIT 1""",
+                (release.release_id, evidence.release_id),
+            ).fetchone(),
+        )
 
 
 def _source_metadata(evidence: KomunikatManifest) -> dict[str, object]:

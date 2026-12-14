@@ -1,13 +1,30 @@
-WITH matching(document_id) AS (
-    SELECT token.document_id
-    FROM json_each(:variants) AS requested
-    CROSS JOIN json_each(requested.value) AS alternative
+WITH driver(document_id) AS MATERIALIZED (
+    SELECT DISTINCT token.document_id
+    FROM json_each(json_extract(:variants, '$[0]')) AS alternative
     CROSS JOIN search_word_lemma AS mapping ON mapping.source_release_id = :release_id
       AND mapping.language = :language AND mapping.lemma = alternative.value
     CROSS JOIN search_token AS token ON token.source_release_id = mapping.source_release_id
       AND token.language = mapping.language AND token.word = mapping.word
-    GROUP BY token.document_id
-    HAVING count(DISTINCT requested.key) = json_array_length(:variants)
+), second(document_id) AS MATERIALIZED (
+    SELECT DISTINCT token.document_id
+    FROM json_each(json_extract(:variants, '$[1]')) AS alternative
+    CROSS JOIN search_word_lemma AS mapping ON mapping.source_release_id = :release_id
+      AND mapping.language = :language AND mapping.lemma = alternative.value
+    CROSS JOIN search_token AS token ON token.source_release_id = mapping.source_release_id
+      AND token.language = mapping.language AND token.word = mapping.word
+), matching(document_id) AS (
+    SELECT driver.document_id FROM driver
+    WHERE (json_array_length(:variants) < 2 OR driver.document_id IN second) AND NOT EXISTS (
+        SELECT 1 FROM json_each(:variants) AS requested
+        WHERE requested.key > 0 AND NOT EXISTS (
+            SELECT 1 FROM json_each(requested.value) AS alternative
+            CROSS JOIN search_word_lemma AS mapping ON mapping.source_release_id = :release_id
+              AND mapping.language = :language AND mapping.lemma = alternative.value
+            CROSS JOIN search_token AS token ON token.source_release_id = mapping.source_release_id
+              AND token.language = mapping.language AND token.word = mapping.word
+              AND token.document_id = driver.document_id
+        )
+    )
 ), candidates(ordinal, document_id, title_rank, prefix_rank) AS (
     SELECT coalesce(owner.concept_ordinal, document.node_ordinal), document.id,
            CASE WHEN document.description_type <> 'context'

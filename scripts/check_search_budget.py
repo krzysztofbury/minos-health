@@ -19,6 +19,8 @@ from typing import cast
 from minos.domain.morphology import PolishMorphology
 from minos.domain.reference import ReferenceError
 from minos.domain.search import SearchInputError, SearchRequest, prepare_query
+from minos.store.bundle_cache import BundleCache
+from minos.store.name_dictionary import prepare_dictionaries
 from minos.store.query_budget import query_budget
 from minos.store.reference import open_reference_bundle
 from minos.store.search import search_reference
@@ -70,6 +72,8 @@ def measure(bundle: Path) -> list[Measure]:
     measures: list[Measure] = []
     analyzer = PolishMorphology()
     with open_reference_bundle(bundle) as (connection, _manifest):
+        cache = BundleCache()
+        prepare_dictionaries(connection, cache)
         for system, release in _releases(connection):
             for term in _broadest(connection, release):
                 try:
@@ -84,7 +88,9 @@ def measure(bundle: Path) -> list[Measure]:
                 ) as counter:
                     error: str | None = None
                     try:
-                        _ = search_reference(connection, request, analyzer=analyzer)
+                        _ = search_reference(
+                            connection, request, analyzer=analyzer, cache=cache
+                        )
                     except ReferenceError as refused:
                         error = type(refused).__name__
                 measures.append(Measure(system, term, counter.operations, error))

@@ -230,7 +230,7 @@ def _project(
                     },
                 )
                 for item in dataset.komunikaty
-                if item.icd9_release_id == release
+                if release in item.icd9_releases
             ],
         )
     elif family == "catalog":
