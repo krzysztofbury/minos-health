@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
-import os from "node:os";
+import { launchChrome } from "./launch-chrome.mjs";
 import path from "node:path";
 
 const [, , executable, url, output] = process.argv;
 assert.ok(executable && url && output);
 assert.equal(new URL(url).protocol, "http:", "Fault injection is local-only");
-const profile = await mkdtemp(path.join(os.tmpdir(), "sr-"));
-const browser = spawn(executable, ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
+const chrome = launchChrome(executable, "sr-", ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"]);
+const { browser, profile } = chrome;
 browser.stdout.resume(); browser.stderr.resume();
 let socket;
 try {
@@ -135,10 +134,5 @@ try {
   console.log('Recovery browser passed: real dictionary/JGP searches and clicks, 800ms feedback, transient and sustained 429, HTML 503, timeout, Retry-After, manual recovery, stale cancellation, empty results, desktop/mobile, query privacy.');
 } finally {
   if (socket) socket.close();
-  browser.kill("SIGTERM");
-  await Promise.race([new Promise(resolve => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); }), new Promise(resolve => setTimeout(resolve, 3000))]);
-  if (browser.exitCode === null && browser.signalCode === null) {
-    browser.kill("SIGKILL"); await new Promise(resolve => browser.once("exit", resolve));
-  }
-  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await chrome.close();
 }

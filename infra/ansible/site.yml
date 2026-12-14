@@ -3213,6 +3213,10 @@
               - "'allowtcpforwarding no' in sshd_effective.stdout"
               - "'allowstreamlocalforwarding no' in sshd_effective.stdout"
               - "'denyusers root' not in sshd_effective.stdout"
+              # Every effective key exchange is a post-quantum hybrid (#397).
+              - >-
+                sshd_effective.stdout is search('(?m)^kexalgorithms
+                (sntrup761x25519-sha512(@openssh[.]com)?|mlkem768x25519-sha256)(,(sntrup761x25519-sha512(@openssh[.]com)?|mlkem768x25519-sha256))*$')
 
         - name: Reload SSH only after effective validation
           ansible.builtin.systemd_service:

@@ -1,10 +1,9 @@
 /* Bounded, local-only workflow observations. Never export queries or URLs. */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
-import os from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { launchChrome } from "./launch-chrome.mjs";
 
 const [, , executable, url, output, taskFile] = process.argv;
 assert.ok(executable && url && output && taskFile);
@@ -19,8 +18,8 @@ for (const task of tasks) {
   assert.ok(typeof task.query === 'string' && task.query.length <= 120 && task.query.length > 0);
   assert.ok(task.group_prefix.startsWith('/') && task.href_prefix.startsWith('/'));
 }
-const profile = await mkdtemp(path.join(os.tmpdir(), "wf-"));
-const browser = spawn(executable, ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
+const chrome = launchChrome(executable, "wf-", ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"]);
+const { browser, profile } = chrome;
 browser.stdout.resume(); browser.stderr.resume();
 let socket;
 try {
@@ -198,8 +197,5 @@ try {
   console.log("Local workflow observations recorded; no practitioner performance claim.");
 } finally {
   if (socket) socket.close();
-  browser.kill("SIGTERM");
-  await Promise.race([new Promise(resolve => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); }), new Promise(resolve => setTimeout(resolve, 3000))]);
-  if (browser.exitCode === null && browser.signalCode === null) { browser.kill("SIGKILL"); await new Promise(resolve => browser.once("exit", resolve)); }
-  await rm(profile, {recursive: true, force:true, maxRetries:10, retryDelay:200});
+  await chrome.close();
 }
