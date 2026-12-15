@@ -29,6 +29,7 @@ from tests.fixtures.jgp_catalog import catalog_workbook, default_sheets, stage_c
 from tests.fixtures.jgp_conditions import manifest as source_manifest
 from tests.fixtures.jgp_conditions import workbook
 from tests.integration.test_jgp_conditions_reference import conditions_manifest
+from tests.integration.test_reference_pages import assert_designed_not_found
 
 if TYPE_CHECKING:
     from openpyxl.worksheet.worksheet import Worksheet
@@ -453,8 +454,8 @@ def test_reverse_pages_keep_one_group_each_and_dated_catalog_links(
         assert second.status_code == 200
         assert 'href="/jgp/2026-07-01/X100"' in second.text
         assert 'href="/jgp/2026-07-01/A01"' not in second.text
-        assert (
-            client.get("/slowniki/icd-10/E11.0/jgp/2026-07-01/1a/3").status_code == 404
+        assert_designed_not_found(
+            client.get("/slowniki/icd-10/E11.0/jgp/2026-07-01/1a/3")
         )
 
 
