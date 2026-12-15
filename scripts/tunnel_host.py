@@ -129,6 +129,11 @@ def install(path: Path, content: bytes, owner: dict[str, int]) -> None:
         os.fchmod(target.fileno(), owner["mode"])
         os.fsync(target.fileno())
     os.replace(temporary, path)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def inspect(layout: host.Layout, _: dict[str, object]) -> dict[str, object]:

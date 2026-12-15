@@ -545,3 +545,76 @@ def test_plan_takes_revision_and_image_from_remote_main(
     printed = cast(dict[str, object], json.loads(capsys.readouterr().out))
     assert printed["revision"] == head and printed["image"] == pinned
     assert (printed["config_changes"], printed["image_changes"]) == (True, False)
+
+
+def test_tunnel_inspect_reports_the_live_hashes_and_image_and_changes_nothing(
+    tunnel: tuple[Path, Path, Path],
+) -> None:
+    root = tunnel[0]
+    files = sorted(path for path in root.rglob("*") if path.is_file())
+    compose = (root / "compose.yaml").read_bytes()
+    assert sha(compose) != sha(LIVE_CONFIG)
+
+    facts = call(tunnel, "tunnel-inspect", {"root": str(root)})
+
+    assert facts["live_config_sha256"] == sha(LIVE_CONFIG)
+    assert facts["compose_sha256"] == sha(compose)
+    assert facts["image"] == OLD_TUNNEL
+    assert sorted(path for path in root.rglob("*") if path.is_file()) == files
+    assert not (root / "tunnel-stage").exists()
+    assert (root / "compose.yaml").read_bytes() == compose
+    assert live_config(tunnel).read_bytes() == LIVE_CONFIG
+    assert ups(tunnel) == []
+
+
+def test_plan_refuses_without_a_public_status_choice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Untouched:
+        def call(self, *_: object, **_kwargs: object) -> dict[str, object]:
+            raise AssertionError("the host must not be asked")
+
+    path = tmp_path / "plan.json"
+    monkeypatch.setattr(deploy_tunnel, "Host", Untouched)
+    monkeypatch.setattr(deploy_tunnel, "remote_main", lambda: "a" * 40)
+    monkeypatch.setattr(
+        sys, "argv", ["deploy_tunnel", "plan", "--plan", str(path), "--version", VERSION]
+    )  # fmt: skip
+    with pytest.raises(SystemExit):
+        deploy_tunnel.main()
+    assert "--public-status" in capsys.readouterr().out
+    assert not path.exists()
+
+
+def test_stage_refuses_when_the_rerendered_bytes_differ_from_the_plan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Untouched:
+        def call(self, *_: object, **_kwargs: object) -> dict[str, object]:
+            raise AssertionError("the host must not be asked")
+
+    plan = deploy_tunnel.TunnelPlan(
+        revision="a" * 40,
+        image=NEW_TUNNEL,
+        version=VERSION,
+        compose_sha256="c" * 64,
+        public_status=True,
+        config_sha256=sha(NEW_CONFIG),
+        live_config_sha256=sha(LIVE_CONFIG),
+    )
+    path = tmp_path / "plan.json"
+    _ = path.write_text(plan.model_dump_json())
+    monkeypatch.setattr(deploy_tunnel, "Host", Untouched)
+
+    def reviewed(_revision: str, _pin: str) -> None:
+        return None
+
+    def configuration(_revision: str, _public_status: bool) -> bytes:
+        return LIVE_CONFIG
+
+    monkeypatch.setattr(deploy_tunnel, "reviewed", reviewed)
+    monkeypatch.setattr(deploy_tunnel, "configuration", configuration)
+    monkeypatch.setattr(sys, "argv", ["deploy_tunnel", "stage", "--plan", str(path)])
+    with pytest.raises(SystemExit):
+        deploy_tunnel.main()
+    assert "differs from the plan" in capsys.readouterr().out
