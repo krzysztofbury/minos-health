@@ -3,11 +3,12 @@ import base64
 import hashlib
 import io
 import json
+import re
 import sqlite3
 from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
-from typing import cast, final
+from typing import Literal, cast, final
 
 import httpx
 import pytest
@@ -235,16 +236,42 @@ def test_new_generation_is_judged_once_and_reported_every_run(
                 "system": "icd9-pl",
                 "decision": "would_activate",
                 "release_id": release_id,
+                "added_codes": 0,
+                "removed_codes": 0,
+                "changed_preferred_descriptions": 0,
             }
         ],
     }
     assert first == second == (0, summary)
-    assert run.pushes == [("up", f"would_activate {release_id}")] * 2
+    assert run.pushes == [("up", f"would_activate {release_id} +0 -0 ~0")] * 2
     names = ["fetch", "propose", "first_build", "second_build", "compare"]
     assert stages == [("icd9-pl", name) for name in names]
     assert run.stages == []
     assert reads == len(set(run.r2.reads)) > 1
     assert len(run.r2.reads) == reads
+
+
+def test_a_generation_that_retitles_every_code_holds_the_monitor_down(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    czs = re.sub(
+        rb'nazwa="([^"]+)"',
+        rb'nazwa="\1 przepisana"',
+        icd9._generation(),  # pyright: ignore[reportPrivateUsage]
+    )
+    run = _icd9_run(tmp_path, czs)
+
+    code, summary = run(capsys)
+
+    verdict = {
+        "system": "icd9-pl",
+        "decision": "rejected",
+        "criterion": "regression",
+        "code": "changed_preferred_descriptions_exceed_bound",
+    }
+    assert (code, summary) == (0, {"version": 1, "verdicts": [verdict]})
+    message = "rejected icd9-pl regression/changed_preferred_descriptions_exceed_bound"
+    assert run.pushes == [("down", message)]
 
 
 @pytest.mark.parametrize(
@@ -595,9 +622,12 @@ def test_new_rsk_product_is_judged_from_its_projection_entry(
         "system": "icd10-pl",
         "decision": "would_activate",
         "release_id": release_id,
+        "added_codes": 0,
+        "removed_codes": 0,
+        "changed_preferred_descriptions": 1,
     }
     assert (code, summary) == (0, {"version": 1, "verdicts": [verdict]})
-    assert run.pushes == [("up", f"would_activate {release_id}")]
+    assert run.pushes == [("up", f"would_activate {release_id} +0 -0 ~1")]
 
 
 def _acceptance(root: Path) -> Path:
@@ -663,11 +693,24 @@ def test_accepted_bundle_is_handed_over_with_its_request(
 
 
 def test_a_lost_search_gold_case_refuses_the_candidate(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     renamed = icd9._generation(closes=None).replace(  # pyright: ignore[reportPrivateUsage]
         b'nazwa="  Badanie moczu  "', b'nazwa="Synthetic renamed"'
     )
+    # Why: a retitled code of four is over any valid ceiling; this tests gold.
+    load = processor._policy  # pyright: ignore[reportPrivateUsage]
+
+    def lenient(
+        directory: Path, system: Literal["icd10-pl", "icd9-pl"]
+    ) -> tuple[Path, object]:
+        path, policy = load(directory, system)
+        update = {"max_changed_preferred_description_ratio": 1.0}
+        return path, policy.model_copy(update=update)
+
+    monkeypatch.setattr(processor, "_policy", lenient)
     run = _icd9_run(tmp_path, renamed, _acceptance(tmp_path))
 
     code, summary = run(capsys)

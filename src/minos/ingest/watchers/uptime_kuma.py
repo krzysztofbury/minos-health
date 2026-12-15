@@ -26,7 +26,7 @@ _SOURCE_ID = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 _PUSH_TOKEN = re.compile(r"[A-Za-z0-9]{32}")
 # Data-update verdicts (#141 B3) reach Telegram, so only release identifiers,
 # fixed criteria and refusal codes may appear in them.
-_VERDICT = r"would_activate [a-z0-9][a-z0-9-]{0,95}|rejected icd(?:10|9)-pl [a-z]{1,16}/[a-z0-9_]{1,64}"
+_VERDICT = r"would_activate [a-z0-9][a-z0-9-]{0,95} \+[0-9]{1,6} -[0-9]{1,6} ~[0-9]{1,6}|rejected icd(?:10|9)-pl [a-z]{1,16}/[a-z0-9_]{1,64}"
 # A BAW document whose JGP workbooks, an RSK ICD-11 PL version whose files,
 # a legal grouping dictionary whose act changed, an NFZ monthly report no
 # release pins, or a live ICD-9 release no rank list binds, waits for review.

@@ -78,6 +78,7 @@ class RskIcd10Policy(BaseModel):
     notices: Annotated[tuple[SourceText, ...], Field(min_length=1, max_length=16)]
     max_removed_code_ratio: float = Field(ge=0, le=0.2)
     max_concept_count_change_ratio: float = Field(ge=0, le=0.2)
+    max_changed_preferred_description_ratio: float = Field(ge=0, le=0.2)
     # "owner" sends every correction to the owner; "from_file_creation" (owner
     # decision of 2026-11-12, #351) lets one apply from its RSK file creation.
     corrections: Literal["owner", "from_file_creation"] = "owner"

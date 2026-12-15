@@ -126,8 +126,10 @@ before the live start, and any correction under `"owner"` are
 `manifests/policy/rsk-icd10-automatic.json` is the owner's class-level approval
 (2026-10-20, corrections 2026-11-12). It pins the SHA-256 of the RSK
 description, which carries the licence statement, and the publisher; any
-change refuses the release. It also bounds removed codes (1%) and the concept
-count change (5%).
+change refuses the release. It also bounds removed codes (1%), the concept
+count change (5%) and kept codes whose preferred title changed (1%,
+`changed_preferred_descriptions_exceed_bound`, #361; the CZS ICD-9 policy has
+the same three bounds).
 
 The parser reads the RSK3 export of `015` (#351): the namespace without its
 trailing slash, modifiers written as their owner's code and digit (`M00:1`,
@@ -305,7 +307,10 @@ One run:
    the size, bounded at 64 MiB and 1 MiB for basic-info), downloads them with
    checksum mode, and runs the B1 or B2 proposal and evaluation.
 4. Stores the reports in `state/verdicts.json` (current keys only) and pushes
-   the `data-update` monitor: up with `idle` or `would_activate <release_id>`,
+   the `data-update` monitor: up with `idle` or
+   `would_activate <release_id> +<added> -<removed> ~<retitled>` (codes added,
+   codes removed and kept codes whose preferred title changed; the printed
+   verdict carries the same three counts),
    down with `rejected <system> <criterion>/<code>` or `failed: <step>`.
    `release_content_unchanged` is reported as `idle`: a red monitor would hide
    the next real alert. A message of more than twelve parts keeps the first

@@ -244,10 +244,16 @@ def test_uptime_kuma_target_file_rejects_duplicate_keys(tmp_path: Path) -> None:
     [
         ("idle", True),
         ("failed: fetch", True),
-        ("would_activate icd9-czs-5-90-gen-94-0a1b2c3d4e5f", True),
+        ("would_activate icd9-czs-5-90-gen-94-0a1b2c3d4e5f +1 -0 ~3", True),
+        ("would_activate icd9-czs-5-90-gen-94-0a1b2c3d4e5f", False),
+        ("would_activate icd10-rsk-015-14aaec5db49f +2 -0 ~2", True),
+        ("would_activate icd10-rsk-015-14aaec5db49f +12371 -0 ~12371", True),
+        ("would_activate icd10-rsk-015-14aaec5db49f +2 -0", False),
+        ("would_activate icd10-rsk-015-14aaec5db49f +2 \u22120 ~2", False),
+        ("would_activate icd10-rsk-015-14aaec5db49f +-2 -0 ~2", False),
         (
             "rejected icd9-pl history/retroactive_amendment_exceeds_bound; "
-            + "would_activate icd10-rsk-014-0a1b2c3d4e5f",
+            + "would_activate icd10-rsk-014-0a1b2c3d4e5f +0 -0 ~0",
             True,
         ),
         ("rejected icd9-pl history/x at /var/lib/minos/work", False),

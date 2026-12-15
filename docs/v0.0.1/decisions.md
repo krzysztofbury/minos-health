@@ -1276,6 +1276,35 @@ IAM trust nor establishes cryptographically verified provenance or activation.
 Do not silently roll back this change or provision IAM/KMS/signer/host services.
 Future live changes still require exact reviewed plans.
 
+### Ceiling On Changed Preferred Titles (#361, 2026-12-15)
+
+Titles are what search returns, so a terminology release that keeps every code
+but rewrites its preferred titles changes every answer. Candidate evaluation
+therefore bounds, next to removed codes and the concept count change, the
+kept codes whose preferred title changed: more than
+`max_changed_preferred_description_ratio` times the previous release's code
+count refuses the release as `regression/changed_preferred_descriptions_exceed_bound`,
+and the `data-update` monitor goes down with it. The ratio lives in each
+automatic activation policy; its value is derived from historical generations
+(owner decision 2026-11-15).
+
+Every release pair Minos has archived, counted with the evaluator's own query
+(lookup code to its smallest preferred description):
+
+| Pair | Previous codes | Added | Removed | Changed titles | Ratio |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RSK ICD-10 `013` to `015` | 12,371 | 2 | 0 | 2 | 0.016% |
+| CZS ICD-9 generation 93 to 94 | 10,179 | 2 | 0 | 3 | 0.029% |
+
+RSK's 2026-09-22 re-export of `013` parses identically to the pin (#184), so
+it changes no title. The largest observed ratio is 0.03%. Both policies set the ceiling to 0.01
+(1%), the same as the removed-code bound: about 124 ICD-10 or 102 ICD-9 titles,
+over 30 times the largest observed change, while a rewrite of more than one
+title in a hundred goes to the owner. A refusal keeps the live release serving,
+so a ceiling that turns out too tight costs an owner review, not an outage.
+Raise it only from a new observed pair. The gold-set check stays separate and
+is not the guard for titles.
+
 ### Public MCP Server For Agents (#216, 2026-10-22)
 
 The owner asked for an MCP server so agents and LLMs can do what the site
