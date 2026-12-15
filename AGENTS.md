@@ -157,7 +157,8 @@ Releases ([validation deployment guide](docs/validation/validation-deploy.md)):
   the retained `validation-rollback/<revision>/compose.yaml`.
 - `scripts/deploy_watcher.py`, `scripts/deploy_tunnel.py` and
   `scripts/deploy_kuma.py` release one service each: `plan`, `stage`,
-  `activate`, then `rollback --plan` if needed.
+  `activate`, then `rollback --plan` if needed. `deploy_tunnel` also releases
+  the cloudflared configuration rendered from its template (#438).
 - Every host-changing command holds `/opt/minos/.validation-deploy.lock`.
   Read-only: `inspect`, each tool's `plan`, and `prune` without `--apply`.
   Everything else changes the host, including `verify`, which writes a receipt.

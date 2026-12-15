@@ -474,8 +474,10 @@ deployment lock it already holds.
 
 ### Tunnel Updates (#270)
 
-`scripts/deploy_tunnel.py` replaces only the `cloudflared` image, for example a
-Cloudflare security release, under the same deployment lock. The digest must
+`scripts/deploy_tunnel.py` replaces only the `cloudflared` image, its
+configuration file, or both, for example a Cloudflare security release or a
+change to `infra/ansible/templates/cloudflared-config.yml.j2` (#438), under the
+same deployment lock. The digest must
 first be the pin in `infra/ansible/templates/minos-compose.yml.j2` on remote
 `main`; `site.yml` and CI carry the same digest. Dependabot reads none of
 these files, so `packaging/runtime-pins/Dockerfile` names the image with its
@@ -484,43 +486,67 @@ Dependabot PR fails until the other pins move with it.
 
 `scripts/smoke_tunnel_deploy.py` runs activation, automatic recovery, failed
 recovery followed by explicit rollback, and a clean activation and rollback
-against Docker Compose in CI, with a stand-in image that answers the
-cloudflared commands (the real `tunnel ready` needs a connected tunnel). It
-also checks the premise of rollback's `--force-recreate`: Compose leaves an
-unhealthy container on unchanged configuration in place. Staging's pull,
+against Docker Compose in CI, each for an image release and for a
+configuration-only release, with a stand-in image that answers the cloudflared
+commands (the real `tunnel ready` needs a connected tunnel). It also checks the
+premise of rollback's `--force-recreate`: Compose leaves an unhealthy container
+on unchanged configuration in place, and a running container keeps reading the
+file it started with after the bind-mounted file is replaced. Staging's pull,
 platform, version and ingress checks run only against the real image.
 
 ```sh
-uv run python -m scripts.deploy_tunnel plan --plan test-output/tunnel/<version>/plan.json \
-  --version <version>
-uv run python -m scripts.deploy_tunnel stage --plan test-output/tunnel/<version>/plan.json
-uv run python -m scripts.deploy_tunnel activate --plan test-output/tunnel/<version>/plan.json
+uv run python -m scripts.deploy_tunnel plan --plan test-output/tunnel/<release>/plan.json \
+  --version <version> --public-status
+uv run python -m scripts.deploy_tunnel stage --plan test-output/tunnel/<release>/plan.json
+uv run python -m scripts.deploy_tunnel activate --plan test-output/tunnel/<release>/plan.json
 ```
 
 - `plan` takes the revision from remote `main` and the image from that
   revision's template pin unless `--revision` or `--image` is given, and
-  prints both (#272), so no one retypes a SHA or digest. It records the live
-  Compose SHA-256 and refuses a digest that is not the
-  pin on remote `main` or a revision without a successful full main CI run
-  (push or dispatch).
-- `stage` refuses unless all five services are healthy, pulls the image, and
-  checks without network that it is `linux/amd64`, that its binary reports the
-  planned version and that it validates the live ingress configuration. Its
-  write-once records stay in `tunnel-stage/<digest>-<compose SHA-256>/`, so a
-  new plan after any Compose change starts fresh, and `prune` keeps their
-  images.
-- `activate` writes the staged Compose, which differs only in the `cloudflared`
-  image, recreates only that service (`--no-deps --wait`, 120 seconds), and
-  requires every other container unchanged with the same restart count, all
+  prints both (#272), so no one retypes a SHA or digest. It renders the
+  cloudflared configuration from that revision's template with the host's
+  `cloudflared_tunnel_id` (the materialized host variables) and
+  `--public-status` or `--no-public-status`, the
+  `uptime_kuma_public_status_enabled` value `site.yml` last applied (`true`
+  since the public status page went live). It records the candidate
+  configuration SHA-256 next to the live configuration and Compose SHA-256 and
+  prints whether the image and the configuration change. It refuses a digest
+  that is not the pin on remote `main` or a revision without a successful full
+  main CI run (push or dispatch). A release that changes only the
+  configuration keeps the live, pinned image and is valid; one that changes
+  neither is refused at `stage`.
+- `scripts/tunnel_config.py` is the renderer. It accepts only the constructs
+  the template uses, with Ansible's template defaults, and refuses any other;
+  CI renders the template with Ansible and with this renderer for both
+  status-page settings and requires identical bytes, so `site.yml` and the
+  release install the same file.
+- `stage` re-renders the configuration and requires the planned SHA-256, then
+  sends the bytes inside the host program on standard input, never as an
+  argument. It refuses unless all five services are healthy and the live
+  configuration still has its planned SHA-256, keeps the previous
+  configuration bytes and the live file's owner, group and mode, pulls the
+  image, and checks without network that it is `linux/amd64`, that its binary
+  reports the planned version and that it validates the candidate
+  configuration (`tunnel ingress validate`). Its write-once records stay in
+  `tunnel-stage/<SHA-256 of image, compose and both configurations>/`, so a new
+  plan after any Compose or configuration change starts fresh, and `prune`
+  keeps their images. Receipts and printed results carry configuration
+  hashes, never contents.
+- `activate` installs the staged configuration with the live file's owner,
+  group and mode and writes the staged Compose, which differs only in the
+  `cloudflared` image, then recreates only that service (`--no-deps
+  --force-recreate --wait`, 120 seconds): a configuration-only release leaves
+  the Compose unchanged, and a running container never reads a replaced file.
+  It requires every other container unchanged with the same restart count, all
   five healthy and the new tunnel on the planned image. On failure it restores
-  the previous Compose and tunnel. The workstation then records the host
-  receipt and requires public `/readyz` within five paced probes; if they fail,
-  the new tunnel stays in place: check `activate-receipt.json`, probe again, or
-  roll back.
-- `rollback --plan` restores the exact previous Compose bytes and recreates the
-  tunnel even when its configuration already matches, judging the other
-  services as they run at rollback time. It works while the live Compose is the
-  staged previous or candidate file.
+  the previous configuration, Compose and tunnel. The workstation then records
+  the host receipt and requires public `/readyz` within five paced probes; if
+  they fail, the new tunnel stays in place: check `activate-receipt.json`,
+  probe again, or roll back.
+- `rollback --plan` restores the exact previous configuration and Compose
+  bytes and recreates the tunnel, judging the other services as they run at
+  rollback time. It works while the live Compose and configuration are each
+  the staged previous or candidate file.
 
 There is one tunnel instance, so the public site is unreachable while it
 restarts, up to its 20-second stop grace period plus the new connection.

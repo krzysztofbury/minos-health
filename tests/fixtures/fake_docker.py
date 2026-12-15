@@ -44,6 +44,17 @@ def service_config(service: object) -> str:
     return hashlib.sha256(json.dumps(service, sort_keys=True).encode()).hexdigest()
 
 
+def mounted(volumes: object, target: str) -> str | None:
+    """SHA-256 of the bind-mounted file a new container reads at start."""
+    for volume in cast(list[object], volumes or []):
+        if isinstance(volume, dict):
+            entry = cast(dict[str, str], volume)
+            path = Path(entry["source"])
+            if entry.get("target") == target and path.is_file():
+                return hashlib.sha256(path.read_bytes()).hexdigest()
+    return None
+
+
 def kuma_database(arguments: list[str]) -> Path:
     """kuma.db in the data directory the selected Compose file mounts."""
     compose = cast(
@@ -96,6 +107,11 @@ def compose_up(state: dict[str, object], arguments: list[str]) -> int:
             "health": "healthy",
             "config": config,
         }
+        if service == "cloudflared":
+            containers[f"{service}-{state['sequence']}"]["mounted"] = mounted(
+                cast(dict[str, object], compose["services"][service]).get("volumes"),
+                "/etc/cloudflared/config.yml",
+            )
         if service == "uptime-kuma" and state.get("kuma_created_only"):
             # Created but never started: an OCI or mount error.
             state["kuma_created_only"] = False
@@ -252,6 +268,8 @@ def main(arguments: list[str]) -> int:
             ]
         case ["run", "--rm", *rest] if rest[-2:] == ["ingress", "validate"]:
             status = 1 if state.get("invalid_ingress") else 0
+            source = rest[rest.index("--volume") + 1].split(":")[0]
+            state["validated"] = hashlib.sha256(Path(source).read_bytes()).hexdigest()
         case ["run", "--rm", *rest] if rest[-2:-1] == ["-p"]:
             output = [cast(str, state["kuma_version"])]
         case ["compose", *rest] if rest[-2:] == ["stop", "uptime-kuma"]:

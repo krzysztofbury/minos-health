@@ -15,6 +15,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- `deploy_tunnel` releases the cloudflared configuration as well as its image
+  (#438). `plan` renders `cloudflared-config.yml.j2` at the reviewed revision
+  with the host's variables and records its SHA-256 next to the live
+  configuration and Compose SHA-256; a configuration-only release is valid.
+  `stage` validates the candidate with the pinned binary without network,
+  `activate` installs it with the live file's owner, group and mode and
+  recreates only the tunnel, and a failure or `rollback` restores the exact
+  previous bytes. CI requires the release renderer and Ansible to produce
+  identical files, and the Docker smoke covers configuration-only releases.
 - Sweep keys in `.agents/cos.json` (#435): `bombadil_channel` names the
   notification channel for items that need the owner, and `status_page` is the
   public Uptime Kuma status page the factory sweep reads for monitor outages.
@@ -236,9 +245,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - Tunnel origin keepalive (#327): cloudflared now closes idle connections to
   the edge after 10 seconds, before nginx's 15-second `keepalive_timeout`, so
   it never reuses a connection nginx has just closed. This is a hypothesis
-  for the 520s of 2026-11-03, not a confirmed cause. The live tunnel config
-  comes only from the maintenance playbook, so a validation host keeps the
-  old 90-second default until the owner installs the new file.
+  for the 520s of 2026-11-03, not a confirmed cause. A validation host keeps
+  the old 90-second default until `deploy_tunnel` releases the new file
+  (#438).
 - The edge-recreation figure in the #192 decision now gives the measured
   production value (about 24 seconds of 502 on 2026-10-19) instead of "about
   one second".

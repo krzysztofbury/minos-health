@@ -10,7 +10,7 @@ from typing import cast
 
 import pytest
 
-from scripts import deploy_tunnel, tunnel_host, validation_host
+from scripts import deploy_tunnel, tunnel_config, tunnel_host, validation_host
 from scripts.deploy_validation import DeployError, parse_host_answer
 from tests.fixtures.fake_docker import service_config
 from tests.unit.test_validation_deploy import ROOT, docker_state
@@ -19,12 +19,28 @@ from tests.unit.test_validation_deploy import site as site
 OLD_TUNNEL = "docker.io/cloudflare/cloudflared@sha256:" + "8" * 64
 NEW_TUNNEL = "docker.io/cloudflare/cloudflared@sha256:" + "9" * 64
 VERSION = "2026.10.4"
+LIVE_CONFIG = b"tunnel: live\ningress:\n  - service: http_status:404\n"
+NEW_CONFIG = b"tunnel: live\noriginRequest:\n  keepAliveTimeout: 10s\n" + (
+    b"ingress:\n  - service: http_status:404\n"
+)
+
+
+def sha(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def live_config(site: tuple[Path, Path, Path]) -> Path:
+    return site[2] / "cloudflared" / "config.yml"
 
 
 @pytest.fixture
 def tunnel(site: tuple[Path, Path, Path]) -> tuple[Path, Path, Path]:
     """The validation host with all five reviewed services healthy."""
     root, _, base = site
+    config = live_config(site)
+    config.parent.mkdir()
+    _ = config.write_bytes(LIVE_CONFIG)
+    config.chmod(0o440)
     _, document = validation_host.load_compose(root / "compose.yaml")
     selected = tunnel_host.service(document)
     selected.update(
@@ -34,7 +50,7 @@ def tunnel(site: tuple[Path, Path, Path]) -> tuple[Path, Path, Path]:
         volumes=[
             {
                 "type": "bind",
-                "source": "/etc/minos/cloudflared/config.yml",
+                "source": str(config),
                 "target": tunnel_host.CONFIG_TARGET,
                 "read_only": True,
             }
@@ -58,32 +74,39 @@ def tunnel(site: tuple[Path, Path, Path]) -> tuple[Path, Path, Path]:
     }
     images = cast(dict[str, dict[str, object]], state["images"])
     images["old-tunnel"] = {"references": [OLD_TUNNEL], "size": 60, "revision": ""}
-    cast(dict[str, str], state["registry"])[NEW_TUNNEL] = ""
+    cast(dict[str, str], state["registry"]).update({OLD_TUNNEL: "", NEW_TUNNEL: ""})
     state["cloudflared_version"] = VERSION
     _ = (base / "docker-state.json").write_text(json.dumps(state))
     return site
 
 
-def params(site: tuple[Path, Path, Path]) -> dict[str, object]:
+def params(
+    site: tuple[Path, Path, Path],
+    image: str = NEW_TUNNEL,
+    config: bytes = LIVE_CONFIG,
+) -> dict[str, object]:
     root = site[0]
     return {
-        "image": NEW_TUNNEL,
+        "image": image,
         "version": VERSION,
-        "compose_sha256": hashlib.sha256(
-            (root / "compose.yaml").read_bytes()
-        ).hexdigest(),
+        "compose_sha256": sha((root / "compose.yaml").read_bytes()),
+        "config_sha256": sha(config),
+        "live_config_sha256": sha(live_config(site).read_bytes()),
         "root": str(root),
     }
 
 
 def call(
-    site: tuple[Path, Path, Path], command: str, values: dict[str, object]
+    site: tuple[Path, Path, Path],
+    command: str,
+    values: dict[str, object],
+    config: bytes | None = None,
 ) -> dict[str, object]:
     base = site[2]
     payload = base64.urlsafe_b64encode(json.dumps(values).encode()).decode()
     result = subprocess.run(
         [sys.executable, "-", command, payload],
-        input=deploy_tunnel.program(),
+        input=deploy_tunnel.program(config),
         capture_output=True,
         timeout=30,
         check=False,
@@ -103,6 +126,11 @@ def others(site: tuple[Path, Path, Path]) -> dict[str, dict[str, object]]:
     }
 
 
+def tunnels(site: tuple[Path, Path, Path]) -> list[dict[str, object]]:
+    containers = cast(dict[str, dict[str, object]], docker_state(site)["containers"])
+    return [row for row in containers.values() if row["service"] == "cloudflared"]
+
+
 def ups(site: tuple[Path, Path, Path]) -> list[list[str]]:
     return [
         args
@@ -118,8 +146,8 @@ def test_only_the_tunnel_image_changes_and_rollback_restores_the_bytes(
     original = compose.read_bytes()
     before = others(tunnel)
     values = params(tunnel)
-    assert call(tunnel, "stage", values)["event"] == "tunnel_staged"
-    assert call(tunnel, "stage", values)["event"] == "tunnel_staged"
+    assert call(tunnel, "stage", values, LIVE_CONFIG)["event"] == "tunnel_staged"
+    assert call(tunnel, "stage", values, LIVE_CONFIG)["event"] == "tunnel_staged"
     assert compose.read_bytes() == original
     runs = [
         args
@@ -138,10 +166,12 @@ def test_only_the_tunnel_image_changes_and_rollback_restores_the_bytes(
         "event": "tunnel_activated",
         "image": NEW_TUNNEL,
         "version": VERSION,
+        "config_sha256": sha(LIVE_CONFIG),
         "preserved": True,
         "healthy": True,
         "image_matches": True,
     }
+    assert live_config(tunnel).read_bytes() == LIVE_CONFIG
     expected = cast(dict[str, object], json.loads(original))
     tunnel_host.service(expected)["image"] = NEW_TUNNEL
     assert json.loads(compose.read_bytes()) == expected
@@ -156,12 +186,24 @@ def test_only_the_tunnel_image_changes_and_rollback_restores_the_bytes(
 
 
 @pytest.mark.parametrize(
-    "change", ["version", "platform", "ingress", "compose", "unhealthy"]
+    "change",
+    [
+        "version",
+        "platform",
+        "ingress",
+        "compose",
+        "unhealthy",
+        "candidate",
+        "missing",
+        "live-config",
+        "nothing",
+    ],
 )
 def test_staging_refuses_before_any_live_change(
     tunnel: tuple[Path, Path, Path], change: str
 ) -> None:
-    values = params(tunnel)
+    values = params(tunnel, config=NEW_CONFIG)
+    candidate: bytes | None = NEW_CONFIG
     state = docker_state(tunnel)
     containers = cast(dict[str, dict[str, object]], state["containers"])
     if change == "version":
@@ -172,17 +214,25 @@ def test_staging_refuses_before_any_live_change(
         state["invalid_ingress"] = True
     elif change == "compose":
         values["compose_sha256"] = "0" * 64
+    elif change == "candidate":
+        candidate = LIVE_CONFIG
+    elif change == "missing":
+        candidate = None
+    elif change == "live-config":
+        values["live_config_sha256"] = sha(NEW_CONFIG)
+    elif change == "nothing":
+        values = params(tunnel, image=OLD_TUNNEL)
+        candidate = LIVE_CONFIG
     else:
         containers["edge-0"]["health"] = "unhealthy"
     _ = (tunnel[2] / "docker-state.json").write_text(json.dumps(state))
     original = (tunnel[0] / "compose.yaml").read_bytes()
     with pytest.raises(DeployError):
-        _ = call(tunnel, "stage", values)
+        _ = call(tunnel, "stage", values, candidate)
     assert (tunnel[0] / "compose.yaml").read_bytes() == original
+    assert live_config(tunnel).read_bytes() == LIVE_CONFIG
     stage = tunnel_host.directory(
-        validation_host.Layout(tunnel[0], "minos"),
-        NEW_TUNNEL,
-        cast(str, values["compose_sha256"]),
+        validation_host.Layout(tunnel[0], "minos"), tunnel_host.planned(values)
     )
     assert not (stage / "prepared.json").exists()
     assert not ups(tunnel)
@@ -196,7 +246,7 @@ def test_failed_activation_restores_the_previous_tunnel(
 ) -> None:
     original = (tunnel[0] / "compose.yaml").read_bytes()
     values = params(tunnel)
-    _ = call(tunnel, "stage", values)
+    _ = call(tunnel, "stage", values, LIVE_CONFIG)
     state = docker_state(tunnel)
     state["fail_after_cloudflared"] = 1
     _ = (tunnel[2] / "docker-state.json").write_text(json.dumps(state))
@@ -215,7 +265,7 @@ def test_failed_automatic_rollback_leaves_explicit_rollback_possible(
 ) -> None:
     original = (tunnel[0] / "compose.yaml").read_bytes()
     values = params(tunnel)
-    _ = call(tunnel, "stage", values)
+    _ = call(tunnel, "stage", values, LIVE_CONFIG)
     state = docker_state(tunnel)
     state["fail_after_cloudflared"] = 2
     _ = (tunnel[2] / "docker-state.json").write_text(json.dumps(state))
@@ -231,7 +281,7 @@ def test_rollback_is_judged_against_services_as_they_run_now(
 ) -> None:
     original = (tunnel[0] / "compose.yaml").read_bytes()
     values = params(tunnel)
-    _ = call(tunnel, "stage", values)
+    _ = call(tunnel, "stage", values, LIVE_CONFIG)
     _ = call(tunnel, "activate", values)
     state = docker_state(tunnel)
     cast(dict[str, dict[str, object]], state["containers"])["watcher-0"]["restarts"] = 3
@@ -244,13 +294,132 @@ def test_activation_refuses_a_changed_preserved_service_before_up(
     tunnel: tuple[Path, Path, Path],
 ) -> None:
     values = params(tunnel)
-    _ = call(tunnel, "stage", values)
+    _ = call(tunnel, "stage", values, LIVE_CONFIG)
     state = docker_state(tunnel)
     cast(dict[str, dict[str, object]], state["containers"])["edge-0"]["restarts"] = 1
     _ = (tunnel[2] / "docker-state.json").write_text(json.dumps(state))
     with pytest.raises(DeployError, match="preserved services changed"):
         _ = call(tunnel, "activate", values)
     assert not ups(tunnel)
+
+
+def test_a_configuration_only_release_recreates_only_the_tunnel_and_rolls_back(
+    tunnel: tuple[Path, Path, Path],
+) -> None:
+    compose = tunnel[0] / "compose.yaml"
+    original = compose.read_bytes()
+    config = live_config(tunnel)
+    owner = tunnel_host.ownership(config)
+    before = others(tunnel)
+    values = params(tunnel, image=OLD_TUNNEL, config=NEW_CONFIG)
+    staged = call(tunnel, "stage", values, NEW_CONFIG)
+    assert staged["config_changes"] is True
+    assert docker_state(tunnel)["validated"] == sha(NEW_CONFIG)
+    assert config.read_bytes() == LIVE_CONFIG
+    activated = call(tunnel, "activate", values)
+    assert activated["event"] == "tunnel_activated"
+    assert activated["config_sha256"] == sha(NEW_CONFIG)
+    assert config.read_bytes() == NEW_CONFIG
+    assert tunnel_host.ownership(config) == owner
+    assert compose.read_bytes() == original
+    assert [row["mounted"] for row in tunnels(tunnel)] == [sha(NEW_CONFIG)]
+    assert others(tunnel) == before
+    assert ups(tunnel) and all(
+        args[-1] == "cloudflared" and "--force-recreate" in args for args in ups(tunnel)
+    )
+    rolled_back = call(tunnel, "rollback", values)
+    assert rolled_back["config_sha256"] == sha(LIVE_CONFIG)
+    assert config.read_bytes() == LIVE_CONFIG
+    assert tunnel_host.ownership(config) == owner
+    assert [row["mounted"] for row in tunnels(tunnel)] == [sha(LIVE_CONFIG)]
+    assert others(tunnel) == before
+
+
+@pytest.mark.parametrize("failures", [1, 2])
+def test_a_failed_configuration_activation_restores_the_previous_bytes(
+    tunnel: tuple[Path, Path, Path], failures: int
+) -> None:
+    config = live_config(tunnel)
+    values = params(tunnel, image=OLD_TUNNEL, config=NEW_CONFIG)
+    _ = call(tunnel, "stage", values, NEW_CONFIG)
+    state = docker_state(tunnel)
+    state["fail_after_cloudflared"] = failures
+    _ = (tunnel[2] / "docker-state.json").write_text(json.dumps(state))
+    with pytest.raises(DeployError, match="tunnel activation failed") as failure:
+        _ = call(tunnel, "activate", values)
+    assert config.read_bytes() == LIVE_CONFIG
+    if failures == 1:
+        assert failure.value.details["recovery"] == {
+            "preserved": True,
+            "healthy": True,
+            "image_matches": True,
+        }
+    else:
+        assert failure.value.details["recovery"] == {"restored": False}
+        assert call(tunnel, "rollback", values)["healthy"] is True
+    assert [row["mounted"] for row in tunnels(tunnel)] == [sha(LIVE_CONFIG)]
+
+
+@pytest.mark.parametrize("change", ["content", "mode"])
+def test_activation_refuses_a_live_configuration_changed_since_staging(
+    tunnel: tuple[Path, Path, Path], change: str
+) -> None:
+    config = live_config(tunnel)
+    values = params(tunnel, image=OLD_TUNNEL, config=NEW_CONFIG)
+    _ = call(tunnel, "stage", values, NEW_CONFIG)
+    config.chmod(0o640)
+    if change == "content":
+        _ = config.write_bytes(b"tunnel: edited\n")
+    else:
+        config.chmod(0o444)
+    edited = config.read_bytes()
+    with pytest.raises(DeployError, match="since staging|inspect before activation"):
+        _ = call(tunnel, "activate", values)
+    assert config.read_bytes() == edited
+    assert not ups(tunnel)
+
+
+def test_rollback_refuses_an_unrelated_live_configuration(
+    tunnel: tuple[Path, Path, Path],
+) -> None:
+    config = live_config(tunnel)
+    values = params(tunnel, image=OLD_TUNNEL, config=NEW_CONFIG)
+    _ = call(tunnel, "stage", values, NEW_CONFIG)
+    _ = call(tunnel, "activate", values)
+    config.chmod(0o640)
+    _ = config.write_bytes(b"tunnel: edited\n")
+    with pytest.raises(DeployError, match="rollback refused"):
+        _ = call(tunnel, "rollback", values)
+    assert config.read_bytes() == b"tunnel: edited\n"
+
+
+@pytest.mark.parametrize("public_status", [False, True])
+def test_the_release_renders_the_reviewed_template_with_the_status_route(
+    public_status: bool,
+) -> None:
+    template = (ROOT / tunnel_config.TEMPLATE).read_text()
+    tunnel_id = "11111111-2222-3333-4444-555555555555"
+    rendered = tunnel_config.render(template, tunnel_id, public_status).decode()
+    assert rendered.startswith(f"tunnel: {tunnel_id}\n")
+    assert ("hostname: status.minoshealth.pl\n" in rendered) is public_status
+    assert "{" not in rendered and rendered.endswith("http_status:404\n")
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "tunnel: {{ other }}\n",
+        "{% if uptime_kuma_public_status_enabled | bool %}\nx\n",
+        "{% endif %}\n",
+        "  {% if uptime_kuma_public_status_enabled | bool %}\nx\n{% endif %}\n",
+        "{# note #}\n",
+    ],
+)
+def test_the_renderer_refuses_constructs_ansible_would_render_differently(
+    template: str,
+) -> None:
+    with pytest.raises(tunnel_config.TemplateError):
+        _ = tunnel_config.render(template, "11111111-2222-3333-4444-555555555555", True)
 
 
 @pytest.mark.parametrize("changed", ["none", "push", "main", "digest", "ci", "pr"])
@@ -330,11 +499,15 @@ def test_plan_takes_revision_and_image_from_remote_main(
 ) -> None:
     head = "a" * 40
     pinned = "docker.io/cloudflare/cloudflared@sha256:" + "7" * 64
+    tunnel_id = "11111111-2222-3333-4444-555555555555"
+    template = "tunnel: {{ cloudflared_tunnel_id }}\n"
 
     def run(arguments: list[str]) -> str:
         if arguments[1] == "ls-remote":
             return head + "\trefs/heads/main\n"
         if arguments[1] == "show":
+            if arguments[2] == f"{head}:{tunnel_config.TEMPLATE}":
+                return template
             assert arguments[2] == f"{head}:{deploy_tunnel.TEMPLATE}"
             return f"  cloudflared:\n    image: {pinned}\n"
         if arguments[:2] == ["gh", "run"]:
@@ -342,20 +515,33 @@ def test_plan_takes_revision_and_image_from_remote_main(
         return ""
 
     class Inspecting:
-        def call(self, command: str, _params: dict[str, object]) -> dict[str, object]:
-            assert command == "inspect"
-            return {"compose_sha256": "c" * 64}
+        def call(
+            self, command: str, _params: dict[str, object], *, program: bytes
+        ) -> dict[str, object]:
+            assert command == "tunnel-inspect" and b"tunnel.CANDIDATE = None" in program
+            return {
+                "compose_sha256": "c" * 64,
+                "live_config_sha256": "d" * 64,
+                "image": pinned,
+            }
 
+    host_vars = tmp_path / "host_vars.yml"
+    _ = host_vars.write_text(f'cloudflared_tunnel_id: "{tunnel_id}"\n')
+    monkeypatch.setattr(deploy_tunnel, "HOST_VARS", host_vars)
     monkeypatch.setattr(deploy_tunnel, "run", run)
     monkeypatch.setattr(deploy_tunnel, "Host", Inspecting)
     path = tmp_path / "plan.json"
     monkeypatch.setattr(
         sys,
         "argv",
-        ["deploy_tunnel", "plan", "--plan", str(path), "--version", VERSION],
-    )
+        ["deploy_tunnel", "plan", "--plan", str(path), "--version", VERSION,
+         "--public-status"],
+    )  # fmt: skip
     deploy_tunnel.main()
     plan = deploy_tunnel.TunnelPlan.model_validate_json(path.read_bytes())
     assert (plan.revision, plan.image) == (head, pinned)
+    assert plan.config_sha256 == sha(f"tunnel: {tunnel_id}\n".encode())
+    assert (plan.live_config_sha256, plan.public_status) == ("d" * 64, True)
     printed = cast(dict[str, object], json.loads(capsys.readouterr().out))
     assert printed["revision"] == head and printed["image"] == pinned
+    assert (printed["config_changes"], printed["image_changes"]) == (True, False)

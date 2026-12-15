@@ -4,9 +4,11 @@ The unit tests run the same host program against a fake Docker whose Compose
 semantics the tests define. This smoke checks those semantics against Docker
 Compose: an image change recreates only the tunnel, an unhealthy container on
 unchanged configuration is left in place unless rollback forces recreation,
-and every other service keeps its container. A stand-in image answers the
-cloudflared commands, because the real healthcheck needs a connected tunnel;
-staging's pull, platform, version and ingress checks stay with the real image.
+and every other service keeps its container. A configuration-only release
+(#438) must reach a new container through the file bind mount, which a running
+container never sees replaced. A stand-in image answers the cloudflared
+commands, because the real healthcheck needs a connected tunnel; staging's
+pull, platform, version and ingress checks stay with the real image.
 """
 
 import argparse
@@ -30,6 +32,11 @@ ROOT = Path(__file__).resolve().parents[1]
 STANDIN = ROOT / "tests/fixtures/cloudflared-standin"
 VARIANTS = ("old", "new", "broken")
 VERSION = "2026.10.4"
+LIVE_CONFIG = b"tunnel: smoke\ningress:\n  - service: http_status:404\n"
+UNREADY_CONFIG = b"tunnel: smoke\n# standin: unready\n" + LIVE_CONFIG[14:]
+NEW_CONFIG = (
+    b"tunnel: smoke\noriginRequest:\n  keepAliveTimeout: 10s\n" + LIVE_CONFIG[14:]
+)
 
 
 def terminate(_number: int, _frame: FrameType | None) -> None:
@@ -83,6 +90,16 @@ def main(output: Path, tag: str) -> None:
         "target": "/control",
         "read_only": True,
     }
+    config = root / "cloudflared" / "config.yml"
+    config.parent.mkdir(mode=0o755)
+    _ = config.write_bytes(LIVE_CONFIG)
+    config.chmod(0o644)
+    config_mount = {
+        "type": "bind",
+        "source": str(config),
+        "target": tunnel_host.CONFIG_TARGET,
+        "read_only": True,
+    }
     previous: dict[str, object] = {
         "services": {
             name: {**service(images["old"]), "volumes": [mount]}
@@ -90,6 +107,7 @@ def main(output: Path, tag: str) -> None:
             for name in ("cloudflared", *sorted(tunnel_host.PRESERVED), "reference-api")
         }
     }
+    tunnel_host.service(previous)["volumes"] = [mount, config_mount]
     layout = validation_host.Layout(root, "minos-tunnel-smoke-" + uuid.uuid4().hex[:10])
     original = validation_host.canonical(previous)
     validation_host.write_private(layout.compose, original)
@@ -102,37 +120,51 @@ def main(output: Path, tag: str) -> None:
         str(layout.compose),
     ]
 
-    def stage(candidate_image: str, marker: str) -> dict[str, object]:
+    def stage(
+        candidate_image: str, marker: str, candidate_config: bytes = LIVE_CONFIG
+    ) -> dict[str, object]:
         """Write the records `stage` would write, without pulling a registry image."""
+        live_config = config.read_bytes()
         params: dict[str, object] = {
             # Records are keyed by the planned digest; the candidate Compose
             # names the local stand-in that the host actually runs.
             "image": "docker.io/cloudflare/cloudflared@sha256:" + marker * 64,
             "version": VERSION,
             "compose_sha256": hashlib.sha256(layout.compose.read_bytes()).hexdigest(),
+            "config_sha256": hashlib.sha256(candidate_config).hexdigest(),
+            "live_config_sha256": hashlib.sha256(live_config).hexdigest(),
             "root": str(root),
             "project": layout.project,
         }
-        directory = tunnel_host.directory(
-            layout, cast(str, params["image"]), cast(str, params["compose_sha256"])
-        )
+        directory = tunnel_host.directory(layout, tunnel_host.planned(params))
         directory.mkdir(parents=True)
         candidate = copy.deepcopy(previous)
         tunnel_host.service(candidate)["image"] = candidate_image
-        validation_host.write_once(
-            directory / "previous.json", layout.compose.read_bytes()
-        )
-        validation_host.write_once(
-            directory / "candidate.json", validation_host.canonical(candidate)
-        )
-        validation_host.write_once(
-            directory / "baseline.json",
-            validation_host.canonical(tunnel_host.baseline(layout)),
-        )
-        validation_host.write_once(
-            directory / "prepared.json", validation_host.canonical(params)
-        )
+        records = {
+            "previous.json": layout.compose.read_bytes(),
+            "candidate.json": validation_host.canonical(candidate),
+            "baseline.json": validation_host.canonical(tunnel_host.baseline(layout)),
+            tunnel_host.PREVIOUS_CONFIG: live_config,
+            tunnel_host.CANDIDATE_CONFIG: candidate_config,
+            "config-owner.json": validation_host.canonical(
+                tunnel_host.ownership(config)
+            ),
+            "prepared.json": validation_host.canonical(params),
+        }
+        for name, content in records.items():
+            validation_host.write_once(directory / name, content)
         return params
+
+    def running_config() -> bytes:
+        """The configuration the tunnel container actually reads."""
+        container = subprocess.run(
+            [*prefix, "ps", "--quiet", "cloudflared"],
+            check=True, timeout=60, capture_output=True, text=True,
+        ).stdout.strip()  # fmt: skip
+        return subprocess.run(
+            ["docker", "exec", container, "cat", tunnel_host.CONFIG_TARGET],
+            check=True, timeout=60, capture_output=True,
+        ).stdout  # fmt: skip
 
     def call(command: str, params: dict[str, object]) -> dict[str, object]:
         encoded = base64.urlsafe_b64encode(json.dumps(params).encode()).decode()
@@ -200,6 +232,40 @@ def main(output: Path, tag: str) -> None:
         assert call("rollback", params)["preserved"] is True
         assert layout.compose.read_bytes() == original
         assert tunnel_host.baseline(layout) == preserved
+
+        # Why: a configuration-only release leaves Compose unchanged, so recovery must force it.
+        details = failure("activate", stage(images["old"], "d", UNREADY_CONFIG))
+        assert details["recovery"] == {
+            "preserved": True,
+            "healthy": True,
+            "image_matches": True,
+        }, details
+        assert config.read_bytes() == LIVE_CONFIG
+        assert running_config() == LIVE_CONFIG
+        assert layout.compose.read_bytes() == original
+        assert tunnel_host.baseline(layout) == preserved
+
+        (control / "refuse-old").touch(mode=0o644)
+        params = stage(images["old"], "e", UNREADY_CONFIG)
+        assert failure("activate", params)["recovery"] == {"restored": False}
+        assert config.read_bytes() == LIVE_CONFIG
+        (control / "refuse-old").unlink()
+        rolled_back = call("rollback", params)
+        assert rolled_back["config_sha256"] == params["live_config_sha256"], rolled_back
+        assert running_config() == LIVE_CONFIG
+        assert tunnel_host.baseline(layout) == preserved
+
+        params = stage(images["old"], "f", NEW_CONFIG)
+        activated = call("activate", params)
+        assert activated["config_sha256"] == params["config_sha256"], activated
+        assert config.read_bytes() == NEW_CONFIG
+        assert running_config() == NEW_CONFIG
+        assert layout.compose.read_bytes() == original
+        assert tunnel_host.baseline(layout) == preserved
+        assert call("rollback", params)["preserved"] is True
+        assert config.read_bytes() == LIVE_CONFIG
+        assert running_config() == LIVE_CONFIG
+        assert tunnel_host.baseline(layout) == preserved
         print(
             json.dumps(
                 {
@@ -207,6 +273,9 @@ def main(output: Path, tag: str) -> None:
                     "failed_recovery_then_forced_rollback": "passed",
                     "unchanged_unhealthy_container_kept": "passed",
                     "activation_and_rollback": "passed",
+                    "config_failed_activation_recovery": "passed",
+                    "config_failed_recovery_then_rollback": "passed",
+                    "config_activation_and_rollback": "passed",
                     "preserved_containers": len(preserved),
                     "seconds": round(time.monotonic() - started, 2),
                 }
