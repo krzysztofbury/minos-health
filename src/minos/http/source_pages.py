@@ -16,13 +16,17 @@ from minos.http.pages import (
     _shell,  # pyright: ignore[reportPrivateUsage]
     display_date,
 )
+from minos.http.reference import ReferencePool
+from minos.http.source_flow_view import render_source_flow
 from minos.http.source_reader import (
     IDENTITY,
     PublicSnapshot,
     Source,
     SourceUnavailable,
     load_snapshot,
+    load_status_projection,
 )
+from minos.store.artifact import dataset_identity
 
 SOURCE_ROUTE = re.compile(
     rf"/zrodla(?:/(rsk|baw|nfz)(?:/obserwacje/({IDENTITY}))?(?:/([0-9A-Z]{{6}}|[1-9][0-9]{{0,15}}))?(?:/strona/([1-9][0-9]{{0,2}}))?)?"
@@ -291,7 +295,13 @@ def _listing(
     return "".join(parts)
 
 
-def source_page(root: Path, path: str) -> tuple[int, str]:
+def source_page(
+    root: Path,
+    path: str,
+    *,
+    now: datetime | None = None,
+    release: str | None = None,
+) -> tuple[int, str]:
     match = SOURCE_ROUTE.fullmatch(path)
     if match is None:
         raise LookupError("route absent")
@@ -326,8 +336,13 @@ def source_page(root: Path, path: str) -> tuple[int, str]:
                 )
             parts.append("</section>")
             sections.append("".join(parts))
-        content = _shell("source_catalog.html").replace(
-            "{{initial_catalog}}", "".join(sections)
+        flow = render_source_flow(
+            load_status_projection(root), live=True, now=now, release=release
+        )
+        content = (
+            _shell("source_catalog.html")
+            .replace("{{source_flow}}", flow)
+            .replace("{{initial_catalog}}", "".join(sections))
         )
         content = content.replace(
             "Wczytywanie słowników i zarządzeń...",
@@ -416,6 +431,11 @@ def source_page(root: Path, path: str) -> tuple[int, str]:
     return 200, html
 
 
+def _release(app: FastAPI) -> str | None:
+    pool = cast(ReferencePool | None, getattr(app.state, "pool", None))
+    return None if pool is None else dataset_identity(pool.manifest.dataset)[:12]
+
+
 def register_source_pages(app: FastAPI, public_directory: Path) -> None:
     slots = threading.BoundedSemaphore(2)
 
@@ -446,7 +466,9 @@ def register_source_pages(app: FastAPI, public_directory: Path) -> None:
             return error(503, "Katalog jest zajęty. Spróbuj ponownie.")
         try:
             try:
-                status, html = source_page(public_directory, request.url.path)
+                status, html = source_page(
+                    public_directory, request.url.path, release=_release(app)
+                )
             except LookupError:
                 return error(404, "Nie znaleziono zestawu lub obserwacji")
             except SourceUnavailable:

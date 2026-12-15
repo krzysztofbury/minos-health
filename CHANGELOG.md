@@ -15,6 +15,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- `/zrodla` shows the data flow above the catalog, server-rendered (#432,
+  part of #427): each publisher with what Minos takes from it, its watcher and
+  schedule in Polish time, the last check, the result and, on failure, a short
+  Polish reason and since when; then the watchers and the data update, then
+  the dictionaries, grouper and JGP pages. A watcher more than 2 hours past its
+  next check reads as "no check since", every watcher past due adds a page
+  notice linking `status.minoshealth.pl`, and a missing or invalid status file
+  keeps the flow and catalog with live state marked unavailable. The static
+  edge build shows the same flow without live state.
 - The watcher publishes an allowlisted public status of every source (#430,
   part of #427). After each terminal run and on startup it replaces
   `/var/lib/minos/public/status/sources.json` atomically with, per publisher

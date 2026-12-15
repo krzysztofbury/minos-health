@@ -16,6 +16,7 @@ from typing import Literal, final
 
 from minos.domain.wards import WARDS
 from minos.http.pages import not_found_content
+from minos.http.source_flow_view import render_source_flow
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "apps/web"
@@ -265,7 +266,8 @@ PAGES = (
         ("maintenance", "validation"),
         script="/sources.js",
         values={
-            "initial_catalog": "<p>Katalog online jest dostępny po włączeniu JavaScript. Oficjalne źródła są podlinkowane poniżej.</p>"
+            "initial_catalog": "<p>Katalog online jest dostępny po włączeniu JavaScript. Oficjalne źródła są podlinkowane poniżej.</p>",
+            "source_flow": render_source_flow(None, live=False),
         },
     ),
     Page(

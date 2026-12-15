@@ -88,6 +88,42 @@ try {
   assert.ok(await evaluate('document.querySelectorAll("#source-fallback .source-card").length >= 3'));
   assert.equal(await evaluate('document.querySelector("#catalog-controls").hidden'), true);
   await screenshot("catalog-nojs-desktop.png");
+  const flowChecks = [];
+  for (const scheme of ["light", "dark"]) {
+    for (const width of [390, 320]) {
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await navigate("/zrodla", width);
+      assert.equal(await evaluate(`matchMedia("(prefers-color-scheme: ${scheme})").matches`), true);
+      const flow = await evaluate(`(() => {
+        const section = document.querySelector("#przeplyw");
+        const stages = [...section.querySelectorAll(".flow-stage")];
+        const nodes = [...section.querySelectorAll(".flow-node")];
+        const card = id => section.querySelector('[data-publisher="' + id + '"]');
+        const box = section.getBoundingClientRect();
+        return {
+          beforeCatalog: Boolean(section.compareDocumentPosition(document.querySelector("#catalog")) & Node.DOCUMENT_POSITION_FOLLOWING),
+          stagesTopToBottom: stages.length === 3 && stages.every((stage, index) => index === 0 || stage.getBoundingClientRect().top >= stages[index - 1].getBoundingClientRect().bottom),
+          oneColumn: nodes.every(node => Math.abs(node.getBoundingClientRect().left - nodes[0].getBoundingClientRect().left) < 1),
+          inside: nodes.every(node => node.getBoundingClientRect().right <= innerWidth && node.scrollWidth <= node.clientWidth),
+          failing: card("dane_gov").dataset.state + "|" + card("dane_gov").textContent,
+          changed: card("baw").dataset.state,
+          ok: card("rsk").dataset.state,
+          height: Math.ceil(box.height), top: Math.floor(box.top + scrollY),
+        };
+      })()`);
+      assert.equal(flow.beforeCatalog, true);
+      assert.equal(flow.stagesTopToBottom, true, "flow stages are not stacked");
+      assert.equal(flow.oneColumn, true, `flow is not one column at ${width}`);
+      assert.equal(flow.inside, true, `flow node overflows at ${width}`);
+      assert.match(flow.failing, /^failing\|.*Błąd.*Serwis odpowiada błędem HTTP 503 \(próba 3 z 3\)\. Obserwator NFZ nie kończy sprawdzeń od 14\.12\.2026 05:00/s);
+      assert.equal(flow.changed, "changed");
+      assert.equal(flow.ok, "ok");
+      const image = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: flow.top, width, height: flow.height, scale: 1 } });
+      await writeFile(path.join(output, `flow-nojs-${width}-${scheme}.png`), Buffer.from(image.data, "base64"));
+      flowChecks.push({ width, scheme });
+    }
+  }
+  await send("Emulation.setEmulatedMedia", { features: [] });
   await navigate("/zrodla", 320);
   await screenshot("catalog-nojs-320.png");
   await send("Emulation.setTouchEmulationEnabled", { enabled: true });
@@ -129,7 +165,7 @@ try {
   await evaluate('document.querySelector("#source-search").value = "private-canary"; document.querySelector("#source-search").dispatchEvent(new Event("input", { bubbles: true }))');
   assert.equal(requests.some(url => url.includes("private-canary")), false);
   assert.deepEqual(errors, []);
-  const receipt = { no_js: true, widths: [1440, 390, 320], keyboard: true, touch: true, text_zoom: "200%", provider_failure_retains_ssr: true, retry_recovers: true, no_query_in_requests: true, errors };
+  const receipt = { no_js: true, flow: flowChecks, widths: [1440, 390, 320], keyboard: true, touch: true, text_zoom: "200%", provider_failure_retains_ssr: true, retry_recovers: true, no_query_in_requests: true, errors };
   await writeFile(path.join(output, "browser.json"), JSON.stringify(receipt, null, 2) + "\n");
   console.log(JSON.stringify(receipt));
 } finally {
