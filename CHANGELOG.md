@@ -15,6 +15,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- Browser checks in search acceptance (#407): the manual "Evaluate pinned
+  offline search" workflow serves the bundle it builds through the local
+  validation stack and runs the search-state and name-to-points browser checks
+  against it. A branch that breaks Back or reload restore, folds or the phone
+  suggestion layout now fails the workflow. The screenshots stay on the runner
+  and are deleted with the bundle.
 - Rank review alert (#410): the data-update processor holds its Kuma monitor
   down with `manual ranks <release id>` while a live CZS ICD-9 release, in
   force today or starting later, has no reviewed rank list, so an automatic
@@ -201,6 +207,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Search evaluation pins ICD-10 PL `015` (#407): RSK withdrew `013`, so the
+  manual search-evaluation job could not fetch its pinned file. Its
+  composition, conditions binding, reviewed synonyms and gold and safety
+  fixtures now name `icd10-rsk-015-14aaec5db49f`, the release production
+  serves since 2026-11-12. Production data is unchanged.
 - Updated `cloudflared` to `2026.12.0` and Uptime Kuma to `2.5.13` across the
   runtime pins, Ansible, CI and docs (#420). Both are host releases through
   `scripts/deploy_tunnel.py` and `scripts/deploy_kuma.py`; nothing changes on

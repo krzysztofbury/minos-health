@@ -16,7 +16,7 @@
       "license": "No stated publisher license; owner-authorized noncommercial reference development, not commercial legal clearance",
       "notices": ["Source: NFZ BAW, attachment 9 to 46/2026/DSOZ. Original descriptions and cell evidence retained.", "Reference evidence only. Unsupported interpretation is not encounter eligibility or an executable ruleset. Exact RSK enrichment retains its own attribution and noncommercial terms."],
       "icd9_release_id": "icd9-czs-5-90-gen-93-e3c744634e68",
-      "icd10_release_id": "icd10-rsk-013-f3dc9811520e",
+      "icd10_release_id": "icd10-rsk-015-14aaec5db49f",
       "catalog_release_id": "jgp-catalog-46-2026-original-3d4197ceb459",
       "correspondence": "source_local_exact_reference",
       "workbook": {
@@ -31,7 +31,7 @@
            "lists": 892, "member_occurrences": 35081, "unique_members": 35058, "conditions": 3446,
            "kind_counts": {"all": 622, "any": 226, "clinical_measure": 8, "diagnosis_count": 2, "diagnosis_presence": 779, "discharge_mode": 47, "episode_duration": 163, "external_disease_code": 1, "not": 9, "patient_age": 362, "procedure_all_members": 7, "procedure_count": 105, "procedure_date_relation": 1, "procedure_duration": 1, "procedure_list_coverage": 2, "procedure_presence": 854, "unsupported": 198, "ward_duration": 2, "when": 57},
            "unsupported_reasons": {"alternative_scope_unreviewed": 1, "ancestor_interpretation_unsupported": 809, "boolean_scope_unreviewed": 50, "child_interpretation_unsupported": 107, "clinical_unit_missing": 4, "date_allocation_unreviewed": 1, "diagnosis_role_unspecified": 13, "guard_intro_scope_unreviewed": 4, "guard_occurrence_scope_unreviewed": 57, "list_definition_unbound": 4, "list_reference_unresolved": 49, "rank_compatibility_unbound": 29, "unconsumed_source_text": 90},
-          "unmatched_codes": 19
+          "unmatched_codes": 17
         }
       }
     },
@@ -50,7 +50,7 @@
       "license": "No stated publisher license; owner-authorized noncommercial reference development, not commercial legal clearance",
       "notices": ["Source: NFZ BAW, attachment 9 after 74/2026/DSOZ. Original descriptions and cell evidence retained.", "Reference evidence only. Unsupported interpretation is not encounter eligibility or an executable ruleset. Exact RSK enrichment retains its own attribution and noncommercial terms."],
       "icd9_release_id": "icd9-czs-5-90-gen-93-e3c744634e68",
-      "icd10_release_id": "icd10-rsk-013-f3dc9811520e",
+      "icd10_release_id": "icd10-rsk-015-14aaec5db49f",
       "catalog_release_id": "jgp-catalog-46-2026-after-74-fbe73d5fb7a3",
       "correspondence": "source_local_exact_reference",
       "workbook": {
@@ -65,14 +65,14 @@
            "lists": 872, "member_occurrences": 32130, "unique_members": 32109, "conditions": 3332,
            "kind_counts": {"all": 574, "any": 219, "clinical_measure": 11, "diagnosis_count": 2, "diagnosis_presence": 730, "discharge_mode": 47, "episode_duration": 126, "external_disease_code": 1, "not": 10, "patient_age": 331, "procedure_all_members": 8, "procedure_count": 173, "procedure_date_relation": 1, "procedure_duration": 1, "procedure_laterality": 1, "procedure_list_coverage": 2, "procedure_presence": 809, "unsupported": 226, "ward_duration": 2, "when": 58},
            "unsupported_reasons": {"alternative_scope_unreviewed": 1, "ancestor_interpretation_unsupported": 865, "boolean_scope_unreviewed": 53, "child_interpretation_unsupported": 121, "classification_family_unbound": 3, "clinical_unit_missing": 4, "date_allocation_unreviewed": 1, "diagnosis_role_unspecified": 13, "exemption_trigger_unbound": 5, "guard_intro_scope_unreviewed": 4, "guard_occurrence_scope_unreviewed": 57, "list_definition_unbound": 6, "list_reference_unresolved": 67, "rank_compatibility_unbound": 29, "secondary_exemption_scope_unbound": 1, "title_only_qualifier": 5, "unconsumed_source_text": 89},
-          "unmatched_codes": 19
+          "unmatched_codes": 17
         },
         "1ae": {
           "groups": 121, "evidence_cells": 10418, "unbound_member_occurrences": 0,
            "lists": 176, "member_occurrences": 9540, "unique_members": 9532, "conditions": 454,
            "kind_counts": {"all": 101, "any": 27, "diagnosis_presence": 109, "episode_duration": 36, "patient_age": 39, "procedure_all_members": 1, "procedure_count": 33, "procedure_presence": 96, "unsupported": 12},
            "unsupported_reasons": {"ancestor_interpretation_unsupported": 59, "boolean_scope_unreviewed": 4, "child_interpretation_unsupported": 6, "unconsumed_source_text": 8},
-          "unmatched_codes": 12
+          "unmatched_codes": 10
         }
       }
     },
@@ -91,7 +91,7 @@
       "license": "No stated publisher license; owner-authorized noncommercial reference development, not commercial legal clearance",
       "notices": ["Source: NFZ BAW, attachment 9 after 102/2026/DSOZ. Original descriptions and cell evidence retained.", "Reference evidence only. Unsupported interpretation is not encounter eligibility or an executable ruleset. Exact RSK enrichment retains its own attribution and noncommercial terms."],
       "icd9_release_id": "icd9-czs-5-90-gen-93-e3c744634e68",
-      "icd10_release_id": "icd10-rsk-013-f3dc9811520e",
+      "icd10_release_id": "icd10-rsk-015-14aaec5db49f",
       "catalog_release_id": "jgp-catalog-46-2026-after-102-32dc947fc6ac",
       "correspondence": "source_local_exact_reference",
       "workbook": {
@@ -106,14 +106,14 @@
            "lists": 877, "member_occurrences": 32437, "unique_members": 32423, "conditions": 3380,
            "kind_counts": {"all": 581, "any": 225, "clinical_measure": 11, "diagnosis_count": 2, "diagnosis_presence": 744, "discharge_mode": 51, "episode_duration": 129, "external_disease_code": 1, "not": 10, "patient_age": 332, "procedure_all_members": 8, "procedure_count": 172, "procedure_date_relation": 1, "procedure_duration": 1, "procedure_laterality": 1, "procedure_list_coverage": 2, "procedure_presence": 827, "program_membership": 2, "unsupported": 220, "ward_duration": 2, "when": 58},
            "unsupported_reasons": {"alternative_scope_unreviewed": 1, "ancestor_interpretation_unsupported": 869, "boolean_scope_unreviewed": 55, "child_interpretation_unsupported": 115, "classification_family_unbound": 3, "clinical_unit_missing": 4, "date_allocation_unreviewed": 1, "diagnosis_role_unspecified": 13, "exemption_trigger_unbound": 5, "guard_intro_scope_unreviewed": 4, "guard_occurrence_scope_unreviewed": 57, "list_definition_unbound": 6, "list_reference_unresolved": 61, "rank_compatibility_unbound": 29, "secondary_exemption_scope_unbound": 1, "title_only_qualifier": 5, "unconsumed_source_text": 87},
-          "unmatched_codes": 19
+          "unmatched_codes": 17
         },
         "1ae": {
           "groups": 121, "evidence_cells": 10413, "unbound_member_occurrences": 0,
            "lists": 176, "member_occurrences": 9535, "unique_members": 9534, "conditions": 454,
            "kind_counts": {"all": 101, "any": 27, "diagnosis_presence": 109, "episode_duration": 36, "patient_age": 39, "procedure_all_members": 1, "procedure_count": 33, "procedure_presence": 96, "unsupported": 12},
            "unsupported_reasons": {"ancestor_interpretation_unsupported": 59, "boolean_scope_unreviewed": 4, "child_interpretation_unsupported": 6, "unconsumed_source_text": 8},
-          "unmatched_codes": 12
+          "unmatched_codes": 10
         }
       }
     }

@@ -17,7 +17,8 @@ const home = new URL("/", url).href;
 const WARD_KEY = "minos.search.ward.v1";
 const TTL_MS = 90 * 24 * 60 * 60 * 1000;
 await mkdir(output, { recursive: true });
-const chrome = launchChrome(executable, "ss-", ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"]);
+// Why: with the back/forward cache on, Back restores "/" by itself and skips the search's own restore.
+const chrome = launchChrome(executable, "ss-", ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "--headless=new", "--disable-features=BackForwardCache", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"]);
 const { browser, profile } = chrome;
 browser.stdout.resume(); browser.stderr.resume();
 let socket;
