@@ -207,6 +207,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Agent and release docs (retro of 2026-12-15): an owner approval also covers
+  the head a conflict-free `agent-merge --update` of `main` creates
+  (`.agents/escalation.md`); the live host takes an `sshd` drop-in change
+  through `ssh-tailnet.yml` private stage, then a manual `sshd -T` check;
+  the documented Ansible commands pin `uvx --python 3.14`, because
+  ansible-core 2.21.4 does not import on Python 3.15; `available_mib` in
+  release events is host memory, not disk; Kuma is planned after a tunnel
+  release, at a fresh plan path.
+
 - Search evaluation pins ICD-10 PL `015` (#407): RSK withdrew `013`, so the
   manual search-evaluation job could not fetch its pinned file. Its
   composition, conditions binding, reviewed synonyms and gold and safety

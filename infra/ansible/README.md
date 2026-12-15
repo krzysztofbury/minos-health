@@ -117,7 +117,12 @@ Design:
   exchange method found`; that is intended. `site.yml` asserts the effective
   `sshd -T` list holds only these hybrids before it reloads `sshd`, and goes
   through the same validate, fresh-login and rollback path as any drop-in
-  change. To revert, delete the `KexAlgorithms` line from
+  change. `site.yml` never runs over the live validation deployment, so the
+  live host takes a drop-in change through
+  `ssh-tailnet.yml -e ssh_tailnet_stage=private` (rollout step 5 below), which
+  validates, proves a fresh login and rolls back on failure but does not run
+  that assert. Check afterwards that `sshd -T` lists only the hybrids and that
+  a client offering only `curve25519-sha256` is refused. To revert, delete the `KexAlgorithms` line from
   `/etc/ssh/sshd_config.d/10-minos-hardening.conf` and reload `ssh.service`.
 - A compromised host or device is removed by deleting its node in the
   Tailscale admin console. Reimaging alone does not revoke a copied node key.
@@ -150,7 +155,7 @@ Rollout, each production run approved separately:
    trap 'rm -f -- "$key_file"' EXIT
    op read "op://MinosHealth/minos-production-tailscale/minos-production-tailscale" > "$key_file"
    ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
-     uvx --from ansible-core==2.21.4 ansible-playbook \
+     uvx --python 3.14 --from ansible-core==2.21.4 ansible-playbook \
      infra/ansible/ssh-tailnet.yml -e ssh_tailnet_stage=join \
      -e "tailscale_auth_key_source=$key_file"
    ```
@@ -164,7 +169,7 @@ Rollout, each production run approved separately:
 
    ```sh
    ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
-     uvx --from ansible-core==2.21.4 ansible-playbook \
+     uvx --python 3.14 --from ansible-core==2.21.4 ansible-playbook \
      infra/ansible/ssh-tailnet.yml -e ssh_tailnet_stage=private
    ```
 
@@ -228,7 +233,7 @@ Verify first:
 
 ```sh
 ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
-  uvx --from ansible-core==2.21.4 ansible-playbook \
+  uvx --python 3.14 --from ansible-core==2.21.4 ansible-playbook \
   infra/ansible/site.yml --check --diff \
   -e watcher_archive_backend=s3 \
   -e watcher_s3_bucket=minos-archive \
@@ -282,7 +287,7 @@ op document get minos-production-cloudflared-credentials \
 op document get minos-production-watcher-r2-credentials \
   --vault MinosHealth --out "$credential_dir/watcher-r2-credentials"
 ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
-  uvx --from ansible-core==2.21.4 ansible-playbook \
+  uvx --python 3.14 --from ansible-core==2.21.4 ansible-playbook \
   infra/ansible/site.yml --diff \
   -e watcher_archive_backend=s3 \
   -e watcher_s3_bucket=minos-archive \
@@ -483,7 +488,7 @@ bind-mounted data. Do not run the two Kuma services concurrently.
 
    ```sh
    ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
-     uvx --from ansible-core==2.21.4 ansible-playbook \
+     uvx --python 3.14 --from ansible-core==2.21.4 ansible-playbook \
      infra/ansible/site.yml --diff \
      -e watcher_archive_backend=s3 \
      -e watcher_s3_bucket=minos-archive \
@@ -501,7 +506,7 @@ bind-mounted data. Do not run the two Kuma services concurrently.
 
    ```sh
    ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
-     uvx --from ansible-core==2.21.4 ansible-playbook \
+     uvx --python 3.14 --from ansible-core==2.21.4 ansible-playbook \
      infra/ansible/site.yml --diff \
      -e watcher_archive_backend=s3 \
      -e watcher_s3_bucket=minos-archive \
