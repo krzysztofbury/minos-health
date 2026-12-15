@@ -948,3 +948,21 @@ def _assert_cli_runtime_settings_parse(
         == environment["MINOS_WATCHER_UPTIME_KUMA_TARGETS_FILE"]
     )
     assert settings.uptime_kuma_required is False
+
+
+def test_tunnel_closes_idle_origin_connections_before_the_edge_does() -> None:
+    # Why: a request sent on a connection nginx has just closed is reset (#327).
+    template = source("infra/ansible/templates/cloudflared-config.yml.j2")
+    document = mapping(
+        cast(object, yaml.safe_load(re.sub(r"\{[{%].*?[}%]\}", "", template)))
+    )
+    origin = mapping(document["originRequest"])
+    tunnel_idle = re.fullmatch(r"([0-9]+)s", cast(str, origin["keepAliveTimeout"]))
+    edge_idle = re.search(
+        r"^    keepalive_timeout ([0-9]+);$",
+        source("infra/ansible/files/edge-nginx.conf"),
+        re.MULTILINE,
+    )
+    assert tunnel_idle is not None
+    assert edge_idle is not None
+    assert int(tunnel_idle.group(1)) < int(edge_idle.group(1))

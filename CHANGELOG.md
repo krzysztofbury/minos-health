@@ -217,6 +217,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Tunnel origin keepalive (#327): cloudflared now closes idle connections to
+  the edge after 10 seconds, before nginx's 15-second `keepalive_timeout`, so
+  it never reuses a connection nginx has just closed. This is a hypothesis
+  for the 520s of 2026-11-03, not a confirmed cause. The live tunnel config
+  comes only from the maintenance playbook, so a validation host keeps the
+  old 90-second default until the owner installs the new file.
+- The edge-recreation figure in the #192 decision now gives the measured
+  production value (about 24 seconds of 502 on 2026-10-19) instead of "about
+  one second".
 - Agent and release docs (retro of 2026-12-15): an owner approval also covers
   the head a conflict-free `agent-merge --update` of `main` creates
   (`.agents/escalation.md`); the live host takes an `sshd` drop-in change

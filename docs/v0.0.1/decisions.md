@@ -11,8 +11,10 @@ Status: accepted planning record, 2026-08-06; amended 2026-08-21, 2026-09-17,
 For #192, the owner chose blue/green for the API only. Each release starts the
 new API colour beside the live one, moves the edge after real API health, and
 retires the old colour after real edge health. The API startup no longer
-interrupts public traffic. The edge is still recreated per release (about one
-second), which the public-edge Kuma monitor's retries absorb. The #181 deadline,
+interrupts public traffic. The edge is still recreated per release: 0.5 seconds
+unready in the local smoke, but about 24 seconds of 502 on the first production
+activation (2026-10-19), which the owner accepted as a known limit and the
+public-edge Kuma monitor's retries absorb. The #181 deadline,
 fail-closed checks and exact prior Compose rollback stay. Activation requires
 `MemAvailable` for two APIs. Rollback without that room retires the current API
 first, because recovery outranks availability. See
