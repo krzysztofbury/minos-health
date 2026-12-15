@@ -88,10 +88,18 @@ def mark_step(step: str) -> None:
 
 
 def note_rejected_response(response: httpx.Response) -> None:
-    """Record the status and host of a response the client is about to reject."""
+    """Record the status and host of the step's latest response if it is rejected.
+
+    A successful response clears them, so a retry that succeeds never leaves
+    an earlier status to name a later, different failure.
+    """
     trace = _TRACE.get()
+    if trace is None:
+        return
     status = response.status_code
-    if trace is None or 200 <= status <= 299:
+    if 200 <= status <= 299:
+        trace.http_status = None
+        trace.host = None
         return
     trace.http_status = status if 100 <= status <= 599 else None
     try:
@@ -115,10 +123,12 @@ def classify_failure(
     bounded_max = min(max(max_attempts, 1), _MAX_ATTEMPTS)
     bounded_attempt = min(max(attempt, 1), bounded_max)
     error_class, http_status, host = _classify_chain(error)
+    if error_class is None:
+        error_class = _PHASE_CLASSES.get(safe_phase)
     if error_class is None and trace is not None and trace.http_status is not None:
         error_class, http_status, host = "http_status", trace.http_status, trace.host
     if error_class is None:
-        error_class = _PHASE_CLASSES.get(safe_phase) or _classify_kind(error)
+        error_class = _classify_kind(error)
     return FailureReason(
         safe_phase,
         step,

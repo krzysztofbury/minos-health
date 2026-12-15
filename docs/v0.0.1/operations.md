@@ -585,7 +585,7 @@ fields:
 | `phase` | Where the run stopped: `collect`, `archive`, `commit`, `load_state`, `retry_deadline`, `retry_wait` or `collector_dispatch` |
 | `step` | The endpoint group the collector was calling, `<collector>:<group>`, for example `nfz:listing`, `nfz:baw_order_detail`, `nfz:dane_gov_listing`, `baw:file_download` or `rsk:product_download`; `<source>:<phase>` when no group was marked yet |
 | `error_class` | `timeout`, `connection_refused`, `connection_failed`, `tls`, `http_status`, `parse_error` (the answer broke the source contract), `archive`, `state` (control database), `deadline` (claim retry budget) or `runtime` |
-| `http_status` | The rejected HTTP status code when `error_class` is `http_status`, else null |
+| `http_status` | The rejected HTTP status code when `error_class` is `http_status`, else null; only the step's latest response counts, so a 503 followed by a successful retry never names a later parse, archive or state failure |
 | `host` | The host name of the failing request, never a path, query or Worker host; null when unknown |
 | `attempt`, `max_attempts` | The in-run attempt that failed and the run's retry policy limit |
 

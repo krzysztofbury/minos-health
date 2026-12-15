@@ -14,19 +14,31 @@ import pytest
 from loguru import logger
 
 from minos.cli.watcher_status import read_watcher_status
-from minos.ingest.watchers.archive import BlobStagingArea, FilesystemBlobArchive
+from minos.ingest.watchers.archive import (
+    BlobArchiveError,
+    BlobStagingArea,
+    FilesystemBlobArchive,
+)
 from minos.ingest.watchers.config import WATCHER_SOURCE_CONFIGURATION_CODECS
 from minos.ingest.watchers.control import (
     CommittedRun,
     ControlStore,
+    ControlStoreError,
     RecoveryReceipt,
     RetryPolicy,
     SourceConfiguration,
+)
+from minos.ingest.watchers.dane_gov.client import (
+    DaneGovSourceError,
+    create_dane_gov_client,
+    fetch_newest_report,
 )
 from minos.ingest.watchers.failure import (
     StepTraceScope,
     classify_failure,
     mark_step,
+    note_rejected_response,
+    transport_failure_details,
 )
 from minos.ingest.watchers.nfz.collector import NfzSourceCollector
 from minos.ingest.watchers.nfz.discovery import create_nfz_client
@@ -359,3 +371,107 @@ def test_kuma_falls_back_to_the_category_for_a_summary_outside_the_fixed_shape()
         "collect failed: nfz:listing HTTP 503, attempt 1/1",
         "failed: collection_failure",
     ]
+
+
+_DANE_GOV_LISTING = (
+    Path(__file__).parents[1] / "fixtures/dane_gov/resources-2581.json"
+).read_bytes()
+
+
+def _no_sleep(_seconds: float) -> None:
+    return None
+
+
+def _dane_gov_after_a_503(
+    monkeypatch: pytest.MonkeyPatch, retry: httpx.Response
+) -> tuple[StepTraceScope, BaseException | None]:
+    monkeypatch.setattr("minos.ingest.watchers.dane_gov.client.time.sleep", _no_sleep)
+    answers = iter([httpx.Response(503)])
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        return next(answers, retry)
+
+    trace = StepTraceScope()
+    mark_step("nfz:dane_gov_listing")
+    try:
+        with create_dane_gov_client(transport=httpx.MockTransport(answer)) as client:
+            _ = fetch_newest_report(client)
+    except DaneGovSourceError as error:
+        return trace, error
+    return trace, None
+
+
+def _classify(error: BaseException, phase: str, trace: StepTraceScope) -> FailureReason:
+    return classify_failure(
+        error, phase=phase, trace=trace, source_id="nfz", attempt=1, max_attempts=3
+    )
+
+
+def test_a_retried_503_does_not_name_the_later_parse_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    trace, error = _dane_gov_after_a_503(
+        monkeypatch,
+        httpx.Response(200, content=b"<html/>", headers={"content-type": "text/html"}),
+    )
+    try:
+        assert error is not None
+        reason = _classify(error, "collect", trace)
+        details = transport_failure_details(error)
+    finally:
+        trace.close()
+
+    assert (reason.step, reason.error_class, reason.http_status) == (
+        "nfz:dane_gov_listing",
+        "parse_error",
+        None,
+    )
+    assert (details["error_class"], details["http_status"]) == ("parse_error", None)
+
+
+@pytest.mark.parametrize(
+    ("phase", "error", "expected"),
+    [
+        ("commit", ControlStoreError("x"), "state"),
+        ("archive", BlobArchiveError("x"), "archive"),
+    ],
+)
+def test_a_retried_503_does_not_name_a_later_state_or_archive_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    phase: str,
+    error: BaseException,
+    expected: str,
+) -> None:
+    listing = httpx.Response(
+        200,
+        content=_DANE_GOV_LISTING,
+        headers={"content-type": "application/vnd.api+json"},
+    )
+    trace, collect_error = _dane_gov_after_a_503(monkeypatch, listing)
+    try:
+        assert collect_error is None
+        reason = _classify(error, phase, trace)
+    finally:
+        trace.close()
+
+    assert (reason.error_class, reason.http_status) == (expected, None)
+
+
+def test_a_tolerated_rejection_still_in_the_trace_does_not_rename_a_commit_failure() -> (
+    None
+):
+    trace = StepTraceScope()
+    try:
+        mark_step("nfz:jgp_file")
+        note_rejected_response(
+            httpx.Response(404, request=httpx.Request("GET", "https://x.example/"))
+        )
+        reason = _classify(ControlStoreError("x"), "commit", trace)
+    finally:
+        trace.close()
+
+    assert (reason.error_class, reason.http_status, reason.host) == (
+        "state",
+        None,
+        None,
+    )
