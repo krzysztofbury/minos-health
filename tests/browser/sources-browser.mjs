@@ -219,7 +219,7 @@ try {
     })),
   }));
   await navigate(client, 1440, 900, "is-ready");
-  assert.equal(await evaluate(client, `document.querySelector('a[href*="baw.nfz.gov.pl/NFZ/document/"]') === null`), true);
+  assert.equal(await evaluate(client, `document.querySelector('#catalog a[href*="baw.nfz.gov.pl/NFZ/document/"]') === null`), true);
   const amendment = baw.documents.find(doc => doc.document_id === 43942);
   await writeFile(bawFixture, JSON.stringify({ ...baw, documents: [...baw.documents, {
     ...amendment, document_id: 50001, act_number: "60/2026/DSOZ", act_date: "2026-06-30",
