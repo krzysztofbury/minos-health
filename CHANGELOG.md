@@ -15,6 +15,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- Sweep keys in `.agents/cos.json` (#435): `bombadil_channel` names the
+  notification channel for items that need the owner, and `status_page` is the
+  public Uptime Kuma status page the factory sweep reads for monitor outages.
+  No code in this repository reads either key.
 - Watcher failure reasons (#425): a failed or expired watcher run now names
   what failed in its log line, its incident and its Kuma down push, for example
   `collect failed: nfz:dane_gov_listing HTTP 503, attempt 2/3`. The reason holds
