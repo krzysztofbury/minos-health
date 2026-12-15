@@ -3,7 +3,8 @@
 
 The real healthcheck (`tunnel ready`) needs a connected tunnel, so the Docker
 smoke runs this stand-in to exercise Compose recreation and health, not
-cloudflared itself.
+cloudflared itself. A configuration marked `standin: unready` stands for one
+the real connector cannot serve (#438).
 """
 
 import os
@@ -20,6 +21,9 @@ elif arguments[-1:] == ["run"]:
     # Readiness is decided once at start, like a connector that failed to
     # register: a later control change does not heal a running container.
     refused = Path("/control/refuse-" + variant).exists()
+    config = Path("/etc/cloudflared/config.yml")
+    if config.is_file() and "standin: unready" in config.read_text():
+        refused = True
     if variant != "broken" and not refused:
         READY.touch()
     while True:

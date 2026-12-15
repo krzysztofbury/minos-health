@@ -147,6 +147,13 @@ jobs:
             --module-name ansible.builtin.template \
             --args "src=${GITHUB_WORKSPACE}/infra/ansible/templates/cloudflared-config.yml.j2 dest=${RUNNER_TEMP}/cloudflared-public-status-config.yml" \
             --extra-vars '{"cloudflared_tunnel_id":"11111111-2222-3333-4444-555555555555","uptime_kuma_public_status_enabled":true}'
+          # deploy_tunnel installs the same bytes site.yml would (#438).
+          uv run python -m scripts.tunnel_config \
+            --tunnel-id 11111111-2222-3333-4444-555555555555 --no-public-status \
+            | cmp - "$RUNNER_TEMP/cloudflared-config.yml"
+          uv run python -m scripts.tunnel_config \
+            --tunnel-id 11111111-2222-3333-4444-555555555555 --public-status \
+            | cmp - "$RUNNER_TEMP/cloudflared-public-status-config.yml"
           docker compose --file "$RUNNER_TEMP/minos-compose.yaml" config --quiet
           docker run --rm --network none \
             --volume "$RUNNER_TEMP/cloudflared-config.yml:/etc/cloudflared/config.yml:ro" \

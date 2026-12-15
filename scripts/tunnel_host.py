@@ -1,17 +1,20 @@
-"""Tunnel-only cloudflared image transitions sharing the validation deployment lock.
+"""Tunnel-only cloudflared transitions sharing the validation deployment lock.
 
 Validation releases keep the tunnel container unchanged and the maintenance
 playbook never runs over a validation deployment, so a cloudflared security
 release needs its own bounded path (#270). Only the ``cloudflared`` image in the
-live Compose changes; a changed command or user is refused. The single-service
-helpers also serve the Uptime Kuma release (#274).
+live Compose and the configuration file it mounts change; a changed command or
+user is refused (#438). The single-service helpers also serve the Uptime Kuma
+release (#274).
 """
 
 import copy
 import json
+import os
 import re
+import stat
 from pathlib import Path
-from typing import cast
+from typing import NamedTuple, cast
 
 from scripts import validation_host as host
 
@@ -26,18 +29,36 @@ SERVICES = {"edge", "watcher", "uptime-kuma", "cloudflared"}
 PRESERVED = SERVICES - {"cloudflared"}
 # A single tunnel instance: the public site is unreachable while it restarts.
 WAIT_TIMEOUT_S = 120
+MAX_CONFIG_BYTES = 64 * 1024
+PREVIOUS_CONFIG = "previous-config.yml"
+CANDIDATE_CONFIG = "candidate-config.yml"
+CANDIDATE: bytes | None = None
+
+
+class Planned(NamedTuple):
+    image: str
+    version: str
+    compose: str
+    config: str
+    live_config: str
 
 
 def service(document: dict[str, object]) -> dict[str, object]:
     return cast(dict[str, dict[str, object]], document["services"])["cloudflared"]
 
 
-def planned(params: dict[str, object]) -> tuple[str, str, str]:
+def planned(params: dict[str, object]) -> Planned:
     image, version = params.get("image"), params.get("version")
     compose = params.get("compose_sha256")
+    config, live_config = params.get("config_sha256"), params.get("live_config_sha256")
+    for value, name in ((compose, "compose"), (config, "configuration")):
+        host.require(
+            isinstance(value, str) and host.DIGEST.fullmatch(value) is not None,
+            f"{name} digest is invalid",
+        )
     host.require(
-        isinstance(compose, str) and host.DIGEST.fullmatch(compose) is not None,
-        "compose digest is invalid",
+        isinstance(live_config, str) and host.DIGEST.fullmatch(live_config) is not None,
+        "live configuration digest is invalid",
     )
     host.require(
         isinstance(image, str) and IMAGE.fullmatch(image) is not None,
@@ -47,13 +68,20 @@ def planned(params: dict[str, object]) -> tuple[str, str, str]:
         isinstance(version, str) and VERSION.fullmatch(version) is not None,
         "cloudflared version is invalid",
     )
-    return cast(str, image), cast(str, version), cast(str, compose)
+    return Planned(
+        cast(str, image),
+        cast(str, version),
+        cast(str, compose),
+        cast(str, config),
+        cast(str, live_config),
+    )
 
 
-def directory(layout: host.Layout, image: str, compose: str) -> Path:
-    # Keyed by the starting Compose too: the digest outlives main revisions, and
-    # a plan against a newer live Compose must not meet stale write-once records.
-    return layout.root / "tunnel-stage" / f"{image.rsplit(':', 1)[1]}-{compose}"
+def directory(layout: host.Layout, plan: Planned) -> Path:
+    # Keyed by the starting Compose and configuration too: a plan against newer
+    # live files must not meet stale write-once records.
+    key = "\n".join((plan.image, plan.compose, plan.config, plan.live_config))
+    return layout.root / "tunnel-stage" / host.sha256_bytes(key.encode())
 
 
 def config_source(document: dict[str, object]) -> str:
@@ -68,6 +96,55 @@ def config_source(document: dict[str, object]) -> str:
         "cloudflared configuration mount differs",
     )
     return cast(str, mounts[0]["source"])
+
+
+def read_config(path: Path) -> bytes:
+    host.require(
+        path.is_file() and not path.is_symlink(), "cloudflared configuration missing"
+    )
+    content = path.read_bytes()
+    host.require(
+        0 < len(content) <= MAX_CONFIG_BYTES, "cloudflared configuration size differs"
+    )
+    return content
+
+
+def ownership(path: Path) -> dict[str, int]:
+    status = path.lstat()
+    return {
+        "uid": status.st_uid,
+        "gid": status.st_gid,
+        "mode": stat.S_IMODE(status.st_mode),
+    }
+
+
+def install(path: Path, content: bytes, owner: dict[str, int]) -> None:
+    """Atomically replace a file with the given owner, group and mode."""
+    temporary = path.with_name("." + path.name + ".partial")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "wb") as target:
+        _ = target.write(content)
+        target.flush()
+        os.fchown(target.fileno(), owner["uid"], owner["gid"])
+        os.fchmod(target.fileno(), owner["mode"])
+        os.fsync(target.fileno())
+    os.replace(temporary, path)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def inspect(layout: host.Layout, _: dict[str, object]) -> dict[str, object]:
+    """Read-only facts a tunnel plan binds to; hashes only, never contents."""
+    content, current = host.load_compose(layout.compose)
+    config = read_config(Path(config_source(current)))
+    return {
+        "compose_sha256": host.sha256_bytes(content),
+        "live_config_sha256": host.sha256_bytes(config),
+        "image": service(current)["image"],
+    }
 
 
 def render(document: dict[str, object], image: str) -> dict[str, object]:
@@ -225,48 +302,112 @@ def verify(image: str, version: str, config: str, target: Path) -> None:
 
 
 def stage(layout: host.Layout, params: dict[str, object]) -> dict[str, object]:
-    image, version, compose = planned(params)
-    target = directory(layout, image, compose)
+    plan = planned(params)
+    configuration = CANDIDATE
+    host.require(
+        configuration is not None
+        and 0 < len(configuration) <= MAX_CONFIG_BYTES
+        and host.sha256_bytes(configuration) == plan.config,
+        "candidate configuration differs from tunnel plan",
+    )
+    candidate_config = cast(bytes, configuration)
+    target = directory(layout, plan)
     content, current = host.load_compose(layout.compose)
     host.require(
-        host.sha256_bytes(content) == params["compose_sha256"],
+        host.sha256_bytes(content) == plan.compose,
         "live compose differs from tunnel plan",
     )
+    live_path = Path(config_source(current))
+    previous_config = read_config(live_path)
+    host.require(
+        host.sha256_bytes(previous_config) == plan.live_config,
+        "live configuration differs from tunnel plan",
+    )
+    owner = ownership(live_path)
     before = baseline(layout)
-    candidate = render(current, image)
+    candidate = render(current, plan.image)
     live_image = cast(str, service(current)["image"])
-    host.require(live_image != image, "cloudflared already uses candidate")
+    host.require(
+        live_image != plan.image or plan.config != plan.live_config,
+        "cloudflared already uses candidate",
+    )
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
     host.write_once(target / "previous.json", content)
     host.write_once(target / "candidate.json", host.canonical(candidate))
     host.write_once(target / "baseline.json", host.canonical(before))
-    verify(image, version, config_source(current), target)
+    host.write_once(target / PREVIOUS_CONFIG, previous_config)
+    host.write_once(target / "config-owner.json", host.canonical(owner))
+    staged = target / CANDIDATE_CONFIG
+    host.write_once(staged, candidate_config)
+    os.chown(staged, owner["uid"], owner["gid"])
+    os.chmod(staged, owner["mode"])
+    verify(plan.image, plan.version, str(staged), target)
     _ = checked(layout, before, live_image)
     host.require(
         layout.compose.read_bytes() == content, "live compose changed during staging"
     )
+    host.require(
+        read_config(live_path) == previous_config,
+        "live configuration changed during staging",
+    )
     host.write_once(target / "prepared.json", host.canonical(params))
-    return {"event": "tunnel_staged", "image": image, "version": version}
+    return {
+        "event": "tunnel_staged",
+        "image": plan.image,
+        "version": plan.version,
+        "config_sha256": plan.config,
+        "config_changes": plan.config != plan.live_config,
+    }
+
+
+def switch(
+    layout: host.Layout,
+    path: Path,
+    compose: bytes,
+    configuration: bytes,
+    owner: dict[str, int],
+) -> None:
+    install(path, configuration, owner)
+    host.write_private(layout.compose, compose)
 
 
 def transition(
     layout: host.Layout, params: dict[str, object], *, rollback: bool
 ) -> dict[str, object]:
-    image, version, compose = planned(params)
-    target = directory(layout, image, compose)
+    """Install the selected Compose and configuration, then recreate the tunnel.
+
+    A configuration-only release leaves the Compose unchanged, so every up
+    forces recreation for the new container to read the installed file.
+    """
+    plan = planned(params)
+    target = directory(layout, plan)
     prepared = cast(
         dict[str, object], json.loads((target / "prepared.json").read_bytes())
     )
     host.require(prepared == params, "tunnel plan differs from staged evidence")
     previous = (target / "previous.json").read_bytes()
     candidate = (target / "candidate.json").read_bytes()
+    previous_config = (target / PREVIOUS_CONFIG).read_bytes()
+    candidate_config = (target / CANDIDATE_CONFIG).read_bytes()
+    host.require(
+        host.sha256_bytes(previous_config) == plan.live_config
+        and host.sha256_bytes(candidate_config) == plan.config,
+        "staged configuration differs from tunnel plan",
+    )
+    owner = cast(
+        dict[str, int], json.loads((target / "config-owner.json").read_bytes())
+    )
     expected = cast(
         list[list[str]], json.loads((target / "baseline.json").read_bytes())
     )
     current = layout.compose.read_bytes()
+    live_path = Path(config_source(cast(dict[str, object], json.loads(previous))))
+    current_config = read_config(live_path)
     if rollback:
         host.require(
-            current in (previous, candidate), "unrelated live compose; rollback refused"
+            current in (previous, candidate)
+            and current_config in (previous_config, candidate_config),
+            "unrelated live compose or configuration; rollback refused",
         )
         # Judge rollback against the services as they run now, not at staging:
         # a later watcher restart must not turn a good rollback into a failure.
@@ -274,26 +415,31 @@ def transition(
             list(row[:3]) for row in host.containers(layout) if row[0] != "cloudflared"
         ]
         host.write_private(target / "rollback-baseline.json", host.canonical(expected))
-        selected, label = previous, "rollback"
+        selected, selected_config, label = previous, previous_config, "rollback"
     else:
         host.require(
-            current == previous, "live compose changed; inspect before activation retry"
+            current == previous and current_config == previous_config,
+            "live compose or configuration changed; inspect before activation retry",
+        )
+        host.require(
+            ownership(live_path) == owner,
+            "live configuration ownership changed since staging",
         )
         host.require(
             baseline(layout) == expected, "preserved services changed since staging"
         )
-        selected, label = candidate, "activate"
-    host.write_private(layout.compose, selected)
+        selected, selected_config, label = candidate, candidate_config, "activate"
     running = cast(str, service(cast(dict[str, object], json.loads(selected)))["image"])
     try:
-        up(layout, target / f"{label}.json", force=rollback)
+        switch(layout, live_path, selected, selected_config, owner)
+        up(layout, target / f"{label}.json", force=True)
         result = checked(layout, expected, running)
     except (host.HostError, OSError) as error:
         if rollback:
             raise
-        host.write_private(layout.compose, previous)
         try:
-            up(layout, target / "automatic-rollback.json")
+            switch(layout, live_path, previous, previous_config, owner)
+            up(layout, target / "automatic-rollback.json", force=True)
             restored = checked(
                 layout,
                 expected,
@@ -313,7 +459,8 @@ def transition(
     receipt = {
         "event": "tunnel_rolled_back" if rollback else "tunnel_activated",
         "image": running,
-        "version": None if rollback else version,
+        "version": None if rollback else plan.version,
+        "config_sha256": host.sha256_bytes(selected_config),
         **result,
     }
     host.write_private(target / f"{label}-receipt.json", host.canonical(receipt))
