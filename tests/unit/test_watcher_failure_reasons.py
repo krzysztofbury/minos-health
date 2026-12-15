@@ -28,6 +28,12 @@ from minos.ingest.watchers.control import (
     RetryPolicy,
     SourceConfiguration,
 )
+from minos.ingest.watchers.czs.client import (
+    CzsSourceError,
+    CzsVersion,
+    create_czs_client,
+)
+from minos.ingest.watchers.czs.display import fetch_display_version
 from minos.ingest.watchers.dane_gov.client import (
     DaneGovSourceError,
     create_dane_gov_client,
@@ -474,4 +480,31 @@ def test_a_tolerated_rejection_still_in_the_trace_does_not_rename_a_commit_failu
         "state",
         None,
         None,
+    )
+
+
+@pytest.mark.parametrize("status", [503, 404])
+def test_a_rejected_modtar_display_redirect_is_named_by_its_http_status(
+    status: int,
+) -> None:
+    version = CzsVersion("MODTAR", 104, "2026-11-02T12:35:12", 2026, "SZP")
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status)
+
+    trace = StepTraceScope()
+    try:
+        mark_step("nfz:czs_display")
+        with create_czs_client(transport=httpx.MockTransport(answer)) as client:
+            with pytest.raises(CzsSourceError) as raised:
+                _ = fetch_display_version(client, version)
+        reason = _classify(raised.value, "collect", trace)
+    finally:
+        trace.close()
+
+    assert (reason.step, reason.error_class, reason.http_status, reason.host) == (
+        "nfz:czs_display",
+        "http_status",
+        status,
+        "slowniki.nfz.gov.pl",
     )
