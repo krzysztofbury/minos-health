@@ -17,6 +17,7 @@ from minos.domain.reference import ArtifactError, QueryLimitError, QueryTimeoutE
 from minos.domain.release_diff import DiffInputError
 from minos.http.jgp_comparison_pages import ALL, comparison_page
 from minos.http.jgp_pages import _jgp_page  # pyright: ignore[reportPrivateUsage]
+from minos.http.pages import not_found_page
 from minos.http.reference import CapacityError, ReferencePool
 from minos.store.artifact import dataset_identity
 from minos.store.jgp_comparison import catalog_versions, compare_catalog_dates
@@ -68,7 +69,11 @@ def register_comparison_pages(app: FastAPI, *, cache_control: str) -> None:
         if not COMPARISON_ROUTE.fullmatch(
             f"/jgp/porownaj/{dataset}/{before}/{before_release}/{after}/{after_release}/{scope}/{group}"
         ):
-            return error(404, "Nieprawidłowy adres porównania.")
+            return HTMLResponse(
+                not_found_page(),
+                status_code=404,
+                headers={"Cache-Control": "no-store"},
+            )
         try:
             selected = Selection.model_validate(
                 {

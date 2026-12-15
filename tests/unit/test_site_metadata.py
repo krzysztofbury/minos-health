@@ -1,8 +1,11 @@
 import json
 import re
+import shutil
 import struct
+import subprocess
 from dataclasses import replace
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import override
 
 import pytest
@@ -117,3 +120,35 @@ def test_robots_keep_crawlers_on_the_indexable_pages() -> None:
         "/slowniki/icd-9/52.191/jgp/2026-10-31",
     ):
         assert not _allowed(robots, path), path
+
+
+def test_the_edge_404_is_the_designed_page_with_a_served_script() -> None:
+    from scripts.build_validation_edge import (
+        _routes,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    files = render_site("validation")
+    page = files["404.html"].decode()
+    assert '<p class="not-found-label">Błąd 404</p>' in page
+    assert '<form class="not-found-search" id="not-found-search" role="search"' in page
+    assert '<script defer src="/not-found.js"></script>' in page
+    shortcuts = re.findall(r'<a class="start-link" href="([^"]+)"', page)
+    assert shortcuts == ["/slowniki/icd-10", "/slowniki/icd-9", "/jgp", "/gruper"]
+    # Why: the edge serves only listed assets, so an unlisted script would 404.
+    assert "not-found.js" in files
+    assert "location = /not-found.js {" in _routes()
+
+
+def test_the_not_found_search_keeps_the_query_in_the_fragment() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is required for the page script suite")
+    completed = subprocess.run(
+        [node, "--test", "tests/js/not-found.test.mjs"],
+        cwd=Path(__file__).resolve().parents[2],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
