@@ -26,12 +26,14 @@ from minos.ingest.watchers.control import (
     RunClaim,
     UncertainControlOutcomeError,
 )
+from minos.ingest.watchers.failure import StepTraceScope, classify_failure
 from minos.ingest.watchers.protocols import (
     CollectedRun,
     CollectionContext,
     CollectorNotRegisteredError,
     CollectorRegistry,
     FailureCategory,
+    FailureReason,
     HeartbeatClient,
     NoopPublicProjectionPublisher,
     PublicProjectionPublisher,
@@ -232,6 +234,8 @@ class WatcherOrchestrator:
     ) -> CompletedRun:
         phase = "load_state"
         committed: CommittedRun | None = None
+        attempt = 1
+        trace: StepTraceScope | None = None
 
         def set_phase(value: str) -> None:
             nonlocal phase
@@ -253,9 +257,13 @@ class WatcherOrchestrator:
                 claim.identity.run_id,
             )
             for attempt in range(1, retry_policy.max_attempts + 1):
+                if trace is not None:
+                    trace.close()
+                    trace = None
                 phase = "retry_deadline"
                 self._require_retry_budget(claim)
                 phase = "collect"
+                trace = StepTraceScope()
                 try:
                     collection_archive = _CollectionArchive(self._archive, set_phase)
                     context = CollectionContext(
@@ -315,19 +323,31 @@ class WatcherOrchestrator:
             )
         except BaseException as error:
             if committed is None:
+                reason = classify_failure(
+                    error,
+                    phase=phase,
+                    trace=trace,
+                    source_id=claim.identity.source_id,
+                    attempt=attempt,
+                    max_attempts=retry_policy.max_attempts,
+                )
                 if isinstance(error, UncertainControlOutcomeError):
-                    self._log_unpersisted_run_failure(claim, phase, error)
+                    self._log_unpersisted_run_failure(claim, phase, error, reason)
                     self._deliver_monitor_event(
                         "failure",
                         claim.identity.source_id,
                         claim.identity.run_id,
                         category=_failure_category(phase, error),
+                        reason=reason,
                     )
                 else:
-                    self._abort_running_claim(claim, phase, error)
+                    self._abort_running_claim(claim, phase, error, reason)
             else:
                 self._record_reconciliation_failure(committed, phase, error)
             raise
+        finally:
+            if trace is not None:
+                trace.close()
 
     def _require_retry_budget(
         self,
@@ -392,12 +412,13 @@ class WatcherOrchestrator:
         claim: RunClaim,
         phase: str,
         primary_error: BaseException,
+        reason: FailureReason,
     ) -> None:
         category = _failure_category(phase, primary_error)
         incident = IncidentDraft(
             uuid4().hex,
             category,
-            {"phase": phase},
+            reason.details(),
         )
         try:
             transition = self._store.abort_claim(
@@ -409,7 +430,7 @@ class WatcherOrchestrator:
             primary_error.add_note(
                 f"claim abort also failed: {type(abort_error).__name__}"
             )
-            self._log_unpersisted_run_failure(claim, phase, primary_error)
+            self._log_unpersisted_run_failure(claim, phase, primary_error, reason)
         else:
             if transition.status == "expired":
                 event = "watcher_run_expired"
@@ -426,14 +447,15 @@ class WatcherOrchestrator:
                 run_id=claim.identity.run_id,
                 run_mode=claim.run_mode,
                 category=category,
-                phase=phase,
                 persisted=True,
+                **reason.details(),
             ).error(message)
         self._deliver_monitor_event(
             "failure",
             claim.identity.source_id,
             claim.identity.run_id,
             category=category,
+            reason=reason,
         )
 
     def _record_reconciliation_failure(
@@ -471,6 +493,7 @@ class WatcherOrchestrator:
         claim: RunClaim,
         phase: str,
         error: BaseException,
+        reason: FailureReason,
     ) -> None:
         logger.bind(
             event="watcher_run_finalization_failed",
@@ -478,8 +501,8 @@ class WatcherOrchestrator:
             run_id=claim.identity.run_id,
             run_mode=claim.run_mode,
             category=_failure_category(phase, error),
-            phase=phase,
             persisted=False,
+            **reason.details(),
         ).error("Watcher run finalization failed")
 
     def _log_reconciliation_failure(
@@ -505,6 +528,7 @@ class WatcherOrchestrator:
         run_id: str,
         *,
         category: FailureCategory | None = None,
+        reason: FailureReason | None = None,
     ) -> None:
         try:
             if monitor_event == "start":
@@ -514,7 +538,7 @@ class WatcherOrchestrator:
             elif category is None:
                 raise WatcherRuntimeError("monitor failure has no category")
             else:
-                self._heartbeat.failure(source_id, category)
+                self._heartbeat.failure(source_id, category, reason)
         except BaseException:
             logger.bind(
                 event="watcher_monitor_delivery_failed",

@@ -15,6 +15,7 @@ import httpx
 from loguru import logger
 from pydantic import Field, TypeAdapter
 
+from minos.ingest.watchers.failure import note_rejected_response
 from minos.ingest.watchers.protocols import SourceDriftWatcherError
 
 from ..config import RskSettings
@@ -502,6 +503,7 @@ def _validate_identity_encoding(response: httpx.Response) -> None:
 
 
 def _require_ok_status(response: httpx.Response) -> None:
+    note_rejected_response(response)
     if response.status_code != 200:
         raise RskProtocolError("RSK returned an unexpected successful status")
 

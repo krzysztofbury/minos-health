@@ -16,6 +16,7 @@ from minos.ingest.watchers.czs.client import (
     CzsVersion,
     fetch_czs_page,
 )
+from minos.ingest.watchers.failure import note_rejected_response
 
 _BASE = "https://slowniki.nfz.gov.pl"
 _ENTRY = _BASE + "/WersjeSlownikow/MainDictionary?kodSlownika=MODTAR"
@@ -159,6 +160,7 @@ def fetch_display_version(
     if "cookie" in request.headers or "authorization" in request.headers:
         raise CzsSourceError("CZS display request contains credentials")
     with closing(client.send(request, stream=True)) as response:
+        note_rejected_response(response)
         if response.status_code != 302:
             raise CzsSourceError("CZS MODTAR current version redirect changed")
         location = cast(str, response.headers.get("location", ""))

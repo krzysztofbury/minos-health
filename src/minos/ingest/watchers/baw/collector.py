@@ -39,6 +39,7 @@ from minos.ingest.watchers.control import (
     ObservationBlob,
     ObservationDraft,
 )
+from minos.ingest.watchers.failure import mark_step, note_rejected_response
 from minos.ingest.watchers.protocols import (
     CollectedRun,
     CollectionContext,
@@ -160,6 +161,7 @@ class BawSourceCollector:
                 if seed_id in relations:
                     continue
                 self._require_deadline(context)
+                mark_step("baw:relations")
                 relation = get_json(
                     client, f"/api/documents/GetAmendments/{seed_id}", optional=True
                 )
@@ -231,6 +233,7 @@ class BawSourceCollector:
                     continue
                 if len(details) >= _MAX_DOCUMENTS:
                     raise BawSourceError("BAW document graph exceeds its bound")
+                mark_step("baw:document_detail")
                 response = get_json(
                     client, f"/api/documents/4/details/{document_id}/null"
                 )
@@ -313,6 +316,7 @@ class BawSourceCollector:
                 ):
                     products[file.identity] = previous
                     continue
+                mark_step("baw:file_download")
                 blob = self._download(context, client, file, digests)
                 downloaded_document_ids.add(file.document_id)
                 products[file.identity] = blob.sha256
@@ -337,6 +341,7 @@ class BawSourceCollector:
             # Re-check the source views used to select bytes before advancing state.
             for document_id in sorted(downloaded_document_ids):
                 self._require_deadline(context)
+                mark_step("baw:recheck")
                 refetch = get_json(
                     client, f"/api/documents/4/details/{document_id}/null"
                 )
@@ -438,6 +443,7 @@ class BawSourceCollector:
     ) -> StagedBlob:
         endpoint = "GetZipxAttachment/4" if file.zipx_attachment else "4"
         with client.stream("GET", f"/api/file/{endpoint}/{file.file_id}") as response:
+            note_rejected_response(response)
             if response.status_code in _RETRYABLE_HTTP:
                 raise BawRetryableError("BAW download temporarily failed")
             if response.status_code != 200:

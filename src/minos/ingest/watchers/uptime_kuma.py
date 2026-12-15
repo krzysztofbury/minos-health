@@ -10,7 +10,11 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from minos.ingest.watchers.protocols import FAILURE_CATEGORIES, FailureCategory
+from minos.ingest.watchers.protocols import (
+    FAILURE_CATEGORIES,
+    FailureCategory,
+    FailureReason,
+)
 
 _BASE_URL = "http://uptime-kuma:3001"
 _MAX_TARGET_FILE_BYTES = 65_536
@@ -40,6 +44,11 @@ _PART = rf"(?:{_VERDICT}|{_MANUAL})"
 _REPORT = re.compile(
     rf"idle|failed: [a-z_]{{1,32}}|{_ACTIVATION}|"
     + rf"{_PART}(?:; {_PART}){{0,11}}|{_PART}(?:; {_PART}){{10}}; more [1-9][0-9]?"
+)
+
+_FAILURE = re.compile(
+    r"[a-z_]{1,32} failed: [a-z][a-z0-9_-]{0,31}:[a-z][a-z0-9_]{0,47} "
+    + r"(?:HTTP [1-5][0-9]{2}|[A-Za-z ]{3,24}), attempt [1-9][0-9]?/[1-9][0-9]{0,2}"
 )
 
 
@@ -163,12 +172,19 @@ class UptimeKumaClient:
     def success(self, source_id: str) -> None:
         self._push(source_id, status="up", message="completed")
 
-    def failure(self, source_id: str, category: FailureCategory) -> None:
-        # Kuma forwards the push message into Telegram, so only the fixed
-        # category may follow the constant prefix.
+    def failure(
+        self,
+        source_id: str,
+        category: FailureCategory,
+        reason: FailureReason | None = None,
+    ) -> None:
+        # Why: Kuma forwards the push message into Telegram, so only fixed labels pass.
         if category not in FAILURE_CATEGORIES:
             raise UptimeKumaError("Uptime Kuma failure category is unsupported")
-        self._push(source_id, status="down", message=f"failed: {category}")
+        message = f"failed: {category}"
+        if reason is not None and _FAILURE.fullmatch(reason.summary()) is not None:
+            message = reason.summary()
+        self._push(source_id, status="down", message=message)
 
     def report(self, source_id: str, *, up: bool, message: str) -> None:
         if _REPORT.fullmatch(message) is None:

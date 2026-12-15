@@ -11,6 +11,8 @@ from typing import cast, final, override
 
 import httpx
 
+from minos.ingest.watchers.failure import note_rejected_response
+
 _BASE = "https://bip.aotm.gov.pl"
 _LISTING = _BASE + "/taryfikacja-swiadczen/860-taryfikacja-obwieszczenia"
 _FILE_PATH = "/assets/files/taryfikacja/taryfy/obwieszczenia/"
@@ -106,6 +108,7 @@ def _fetch(client: httpx.Client, url: str, maximum: int) -> AotmitResponse:
     if "cookie" in request.headers or "authorization" in request.headers:
         raise AotmitSourceError("AOTMiT request contains credentials")
     with closing(client.send(request, stream=True)) as response:
+        note_rejected_response(response)
         if response.status_code in (408, 429, 500, 502, 503, 504):
             raise AotmitRetryableError("AOTMiT request temporarily failed")
         if response.status_code != 200:

@@ -10,6 +10,7 @@ from zipfile import BadZipFile, ZipFile
 
 import httpx
 
+from minos.ingest.watchers.failure import note_rejected_response
 from minos.ingest.watchers.nfz.discovery import (
     NfzHtmlResponse,
     NfzListingError,
@@ -103,6 +104,7 @@ def fetch_companion(client: httpx.Client, url: str) -> Icd9Companion:
     if "cookie" in request.headers or "authorization" in request.headers:
         raise NfzListingError("NFZ ICD-9 request contains credentials")
     with closing(client.send(request, stream=True)) as response:
+        note_rejected_response(response)
         if response.status_code in (408, 429, 500, 502, 503, 504):
             raise NfzRetryableError("NFZ ICD-9 companion request temporarily failed")
         if response.status_code != 200:

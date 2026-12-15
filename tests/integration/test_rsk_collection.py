@@ -17,7 +17,7 @@ from minos.ingest.watchers.control import (
     SourceConfiguration,
 )
 from minos.ingest.watchers.orchestrator import WatcherOrchestrator
-from minos.ingest.watchers.protocols import FailureCategory
+from minos.ingest.watchers.protocols import FailureCategory, FailureReason
 from minos.ingest.watchers.publication import (
     ImmutableGenerationPublisher,
     PublicPublicationError,
@@ -75,7 +75,12 @@ class _Heartbeat:
     def success(self, source_id: str) -> None:
         assert source_id == "rsk"
 
-    def failure(self, source_id: str, category: FailureCategory) -> None:
+    def failure(
+        self,
+        source_id: str,
+        category: FailureCategory,
+        _reason: FailureReason | None = None,
+    ) -> None:
         raise AssertionError(f"unexpected {category} heartbeat for {source_id}")
 
 

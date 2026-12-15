@@ -1205,8 +1205,10 @@ with bounded backoff, deduplicate by candidate and failure identity, and report
 delivery failure separately; notification failure never changes activation
 success/failure or loses the incident. Distinct failed candidates need alerts
 even when a Kuma monitor is already down. Watcher pushes carry only `completed`
-or a fixed `failed: <category>` message (2026-10-20), which names the failed
-capture class but does not satisfy this detailed per-candidate alert contract. #21 owns implementation and actual Telegram delivery evidence.
+or a fixed `failed: <category>` message (2026-10-20), since 2026-12-15 (#425)
+a bounded `<phase> failed: <step> <error class>, attempt <n>/<max>` reason built
+from fixed labels, which names the failed capture step and class but does not
+satisfy this detailed per-candidate alert contract. #21 owns implementation and actual Telegram delivery evidence.
 No unattended processing or notification integration is enabled by this record.
 
 ### Validation-Stage Scope And Deferred Automation (2026-10-06)

@@ -112,10 +112,13 @@ be active, but the run remains retryable until local finalization completes.
 `heartbeat_pending` is retained as a compatibility name for this durable local
 phase. It does not represent a monitoring request. After durable terminal
 completion, the watcher makes a best-effort Uptime Kuma up or down push. A down
-push carries only `failed: <category>`, one of the fixed run failure classes
-(for example `source_drift`, `archive_failure`, `collection_failure`), so the
-Telegram alert distinguishes upstream drift from storage or network failure
-without source text, URLs or exception messages. Push failure never blocks or
+push for a failed run carries its failure reason (#425), for example
+`collect failed: nfz:dane_gov_listing HTTP 503, attempt 2/3`, so the Telegram
+alert itself names the phase, the step, the error class and the attempt (see
+[reading a watcher failure](#reading-a-watcher-failure)). A failure outside a
+run, such as reconciliation, still pushes `failed: <category>`, one of the fixed
+run failure categories. Neither carries source text, URLs or exception
+messages; the Kuma client rejects any other shape. Push failure never blocks or
 changes the watcher result.
 
 Startup first restores a missing or stale projection from the latest committed
@@ -570,6 +573,35 @@ database under the running watcher. It needs no process lock: SQLite's writer
 lock orders it with the watcher, and a busy database fails the call after 5 s
 without changing anything.
 
+### Reading A Watcher Failure
+
+A failed run (#425) records one reason in three places: the `Watcher run
+failed` log line (or `Watcher run expired`, `Watcher run finalization failed`),
+the run's incident details and the Kuma down push. All three carry the same
+fields:
+
+| Field | Meaning |
+| --- | --- |
+| `phase` | Where the run stopped: `collect`, `archive`, `commit`, `load_state`, `retry_deadline`, `retry_wait` or `collector_dispatch` |
+| `step` | The endpoint group the collector was calling, `<collector>:<group>`, for example `nfz:listing`, `nfz:baw_order_detail`, `nfz:dane_gov_listing`, `baw:file_download` or `rsk:product_download`; `<source>:<phase>` when no group was marked yet |
+| `error_class` | `timeout`, `connection_refused`, `connection_failed`, `tls`, `http_status`, `parse_error` (the answer broke the source contract), `archive`, `state` (control database), `deadline` (claim retry budget) or `runtime` |
+| `http_status` | The rejected HTTP status code when `error_class` is `http_status`, else null; only the step's latest response counts, so a 503 followed by a successful retry never names a later parse, archive or state failure |
+| `host` | The host name of the failing request, never a path, query or Worker host; null when unknown |
+| `attempt`, `max_attempts` | The in-run attempt that failed and the run's retry policy limit |
+
+A `timeout`, refused connection, TLS failure or 408, 429 and 5xx status is
+retried inside the run, so it usually reports `attempt <max>/<max>`; a
+`parse_error` or another status fails on `attempt 1`. The durable schedule then
+retries the run later, so one outage is several failed runs.
+
+`minos watcher status <source> --json` shows, per source, `latest_failure`
+(the newest failed or expired run with its times, `error_category` and the
+fields above; null fields for a run recorded before #425) and `open_outage`:
+null after a successful run, otherwise `began_at`, when the first failed run
+since the last success started, and `failed_runs`, how many runs have failed
+since. A `jgp_statistics_unreachable` incident also records the
+`error_class`, `http_status` and `host` of the dane.gov.pl read it tolerated.
+
 Read a bounded recent log window from the host-local Docker log store:
 
 ```sh
@@ -782,6 +814,12 @@ the search probe, are on the public status page, so
 credentials, together with public `/readyz`. It also reports a Kuma that
 stopped checking, from an edge heartbeat older than 10 minutes, since such a
 Kuma sends no alert.
+
+Kuma's uptime percentage for a push monitor is a ratio of beats, not of time.
+Each watcher run pushes one beat, so one failed scheduled run plus two failed
+retries and one success read as 25% for an outage of 11 minutes (NFZ,
+2026-12-14). Read an outage's length from `open_outage` or the run times in
+`minos watcher status`, not from the Kuma percentage.
 
 Because Kuma is on the same Mikr.us host, it cannot detect or notify for a total
 host, network, or power outage. This limitation is accepted for now. There is no
