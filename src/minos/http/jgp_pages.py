@@ -768,7 +768,7 @@ def error_page(
     The date bar appears only when the bundle's calendar was read.
     """
     if code == "not_found":
-        return not_found_page()
+        return not_found_page(template=SHELL)
     covered = f" Minos obejmuje świadczenia od {calendar[0]}." if calendar else ""
     messages = {
         "no_ruleset_for_date": (

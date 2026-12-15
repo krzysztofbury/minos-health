@@ -16,7 +16,10 @@ from minos.domain.jgp_ruleset import (
 from minos.domain.reference import ArtifactError, QueryLimitError, QueryTimeoutError
 from minos.domain.release_diff import DiffInputError
 from minos.http.jgp_comparison_pages import ALL, comparison_page
-from minos.http.jgp_pages import _jgp_page  # pyright: ignore[reportPrivateUsage]
+from minos.http.jgp_pages import (
+    SHELL,
+    _jgp_page,  # pyright: ignore[reportPrivateUsage]
+)
 from minos.http.pages import not_found_page
 from minos.http.reference import CapacityError, ReferencePool
 from minos.store.artifact import dataset_identity
@@ -70,7 +73,7 @@ def register_comparison_pages(app: FastAPI, *, cache_control: str) -> None:
             f"/jgp/porownaj/{dataset}/{before}/{before_release}/{after}/{after_release}/{scope}/{group}"
         ):
             return HTMLResponse(
-                not_found_page(),
+                not_found_page(template=SHELL),
                 status_code=404,
                 headers={"Cache-Control": "no-store"},
             )

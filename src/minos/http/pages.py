@@ -647,6 +647,7 @@ def not_found_page(
     description: str = "Nie ma takiej strony w serwisie Minos Health.",
     path: str = "/404",
     robots: str = "noindex, nofollow",
+    template: str = "page_shell.html",
 ) -> str:
     return _page(
         title=title,
@@ -655,6 +656,7 @@ def not_found_page(
         content=not_found_content(heading, lead),
         head=NOT_FOUND_HEAD,
         robots=robots,
+        template=template,
     )
 
 

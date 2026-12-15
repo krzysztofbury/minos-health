@@ -280,22 +280,33 @@ def test_uvicorn_stays_a_backstop_above_the_guard() -> None:
     assert connections is not None and int(limit[1]) >= int(connections[1]) // 2
 
 
+# Why: a dataset id that is not 64 hex digits fails COMPARISON_ROUTE.
+INVALID_COMPARISON = (
+    f"/jgp/porownaj/{'x' * 64}/2026-09-30/catalog-before"
+    + "/2026-10-01/catalog-after/wszystkie/A01"
+)
+
+
 @pytest.mark.parametrize(
-    "path",
+    ("path", "section"),
     [
         # Why: these page routes answered the API's JSON envelope before #411.
-        "/slowniki/icd-10/E11.0/jgp/2026-02-30",
-        "/slowniki/icd-11/A01/jgp/2026-07-01",
-        "/slowniki/icd-10/E11.0/jgp/2026-07-01/1b/1",
-        "/slowniki/icd-12/A01",
-        "/jgp/2026-02-30",
-        "/jgp/2026-07-01/zakres/0",
+        ("/slowniki/icd-10/E11.0/jgp/2026-02-30", "/slowniki"),
+        ("/slowniki/icd-11/A01/jgp/2026-07-01", "/slowniki"),
+        ("/slowniki/icd-10/E11.0/jgp/2026-07-01/1b/1", "/slowniki"),
+        ("/slowniki/icd-12/A01", "/slowniki"),
+        ("/jgp/2026-02-30", "/jgp"),
+        ("/jgp/2026-07-01/zakres/0", "/jgp"),
+        pytest.param(INVALID_COMPARISON, "/jgp", id="invalid-comparison"),
     ],
 )
 def test_every_page_route_404_is_the_designed_page(
-    client: TestClient, path: str
+    client: TestClient, path: str, section: str
 ) -> None:
-    assert_designed_not_found(client.get(path))
+    answer = client.get(path)
+    assert_designed_not_found(answer)
+    current = re.findall(r'<a href="([^"]+)" aria-current="page">', answer.text)
+    assert current and set(current) == {section}
 
 
 def test_api_routes_keep_their_json_404(client: TestClient) -> None:
