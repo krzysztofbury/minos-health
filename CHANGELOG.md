@@ -15,6 +15,18 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- The watcher publishes an allowlisted public status of every source (#430,
+  part of #427). After each terminal run and on startup it replaces
+  `/var/lib/minos/public/status/sources.json` atomically with, per publisher
+  and per watcher, the result (`ok`, `changed`, `failing`, `unknown`), last
+  check, failing since, last change, next due run and a reason made only of
+  the error class, HTTP status and attempt counts. A failed step is attributed
+  to its publisher through the checked-in flow definition
+  (`src/minos/domain/source_flow.py`), which now also holds the watcher
+  schedules; archive, state and other internal failures stay on the watcher.
+  Hosts, steps, run IDs and URLs never enter the file, and a failure to write
+  it only logs `watcher_status_projection_failed`. The `/zrodla` page reads it
+  in #432.
 - `deploy_tunnel` releases the cloudflared configuration as well as its image
   (#438). `plan` renders `cloudflared-config.yml.j2` at the reviewed revision
   with the host's variables and records its SHA-256 next to the live

@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
+from minos.domain.source_flow import PUBLISHER_INCIDENT_RULES
+
 _STATUS_FORMAT_VERSION = 1
 _CONTROL_SCHEMA_VERSION = 4
 _MAX_SOURCES = 128
@@ -23,6 +25,7 @@ _MAX_PROGRESS_CALLBACKS = 100_000
 _FIXED_SQL_EXECUTES = 9
 _SQL_EXECUTES_PER_SOURCE = 8
 _MAX_FAILURE_DETAILS_BYTES = 65_536
+_MAX_CHANGE_CATEGORIES = 64
 _FAILURE_STEP = re.compile(r"[a-z][a-z0-9_-]{0,31}:[a-z][a-z0-9_]{0,47}")
 _FAILURE_LABEL = re.compile(r"[a-z][a-z_]{0,31}")
 _FAILURE_HOST = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?")
@@ -75,6 +78,7 @@ class WatcherRuntimeError(RuntimeError):
 class _StatusConnection(sqlite3.Connection):
     deadline: float = 0.0
     execute_count: int = 0
+    max_executes: int = 0
 
 
 def resolve_status_database(database: Path | None) -> Path:
@@ -93,18 +97,7 @@ def read_watcher_status(database: Path, source_id: str | None = None) -> JsonObj
     try:
         connection = _open_read_only(database)
         _ = _execute(connection, "BEGIN")
-        state_revision, updated_at_ms = _validate_snapshot(connection)
-        sources = _read_sources(connection, source_id)
-        global_incidents, global_incidents_truncated = _read_incidents(connection, None)
-        return {
-            "format_version": _STATUS_FORMAT_VERSION,
-            "schema_version": _CONTROL_SCHEMA_VERSION,
-            "state_revision": state_revision,
-            "updated_at": _timestamp(updated_at_ms),
-            "open_incidents": global_incidents,
-            "open_incidents_truncated": global_incidents_truncated,
-            "sources": sources,
-        }
+        return _read_snapshot(connection, source_id)
     except WatcherRuntimeError:
         raise
     except OSError, sqlite3.Error, TypeError, ValueError, OverflowError:
@@ -115,6 +108,136 @@ def read_watcher_status(database: Path, source_id: str | None = None) -> JsonObj
                 connection.close()
             except sqlite3.Error:
                 raise WatcherRuntimeError("watcher status is unavailable") from None
+
+
+def read_status_projection_input(database: Path) -> tuple[JsonObject, JsonObject]:
+    """Read the status snapshot and the public projection's watermarks at once.
+
+    Both come from one read transaction, so the watermarks describe the same
+    state revision as the snapshot.
+    """
+    connection: _StatusConnection | None = None
+    try:
+        connection = _open_read_only(database)
+        connection.max_executes += _MAX_SOURCES + 2 * len(PUBLISHER_INCIDENT_RULES)
+        _ = _execute(connection, "BEGIN")
+        snapshot = _read_snapshot(connection, None)
+        source_ids = [
+            source["source_id"]
+            for source in cast(list[JsonObject], snapshot["sources"])
+        ]
+        changes: list[JsonValue] = []
+        for source_id in source_ids:
+            changes.extend(_read_change_watermarks(connection, _text(source_id)))
+        incidents: list[JsonValue] = [
+            _read_publisher_incident(
+                connection,
+                rule.source_id,
+                rule.incident_category,
+                rule.recovery_observation_kind,
+            )
+            for rule in PUBLISHER_INCIDENT_RULES
+            if rule.source_id in source_ids
+        ]
+        return snapshot, {"changes": changes, "publisher_incidents": incidents}
+    except WatcherRuntimeError:
+        raise
+    except OSError, sqlite3.Error, TypeError, ValueError, OverflowError:
+        raise WatcherRuntimeError("watcher status is unavailable") from None
+    finally:
+        if connection is not None:
+            try:
+                connection.close()
+            except sqlite3.Error:
+                raise WatcherRuntimeError("watcher status is unavailable") from None
+
+
+def _read_snapshot(
+    connection: _StatusConnection,
+    source_id: str | None,
+) -> JsonObject:
+    state_revision, updated_at_ms = _validate_snapshot(connection)
+    sources = _read_sources(connection, source_id)
+    global_incidents, global_incidents_truncated = _read_incidents(connection, None)
+    return {
+        "format_version": _STATUS_FORMAT_VERSION,
+        "schema_version": _CONTROL_SCHEMA_VERSION,
+        "state_revision": state_revision,
+        "updated_at": _timestamp(updated_at_ms),
+        "open_incidents": global_incidents,
+        "open_incidents_truncated": global_incidents_truncated,
+        "sources": sources,
+    }
+
+
+def _read_change_watermarks(
+    connection: _StatusConnection,
+    source_id: str,
+) -> list[JsonValue]:
+    rows = _fetch_rows(
+        connection,
+        """
+        SELECT change_category, MAX(created_at_ms)
+        FROM source_changes
+        WHERE source_id = ?
+        GROUP BY change_category
+        ORDER BY change_category
+        LIMIT ?
+        """,
+        (source_id, _MAX_CHANGE_CATEGORIES + 1),
+    )
+    if len(rows) > _MAX_CHANGE_CATEGORIES:
+        raise WatcherRuntimeError("watcher status change category limit is exceeded")
+    return [
+        {
+            "source_id": source_id,
+            "change_category": _text(row[0]),
+            "latest_created_at": _timestamp(_timestamp_integer(row[1])),
+        }
+        for row in rows
+    ]
+
+
+def _read_publisher_incident(
+    connection: _StatusConnection,
+    source_id: str,
+    incident_category: str,
+    recovery_observation_kind: str,
+) -> JsonValue:
+    incident = _fetch_row(
+        connection,
+        """
+        SELECT created_at_ms, details_json
+        FROM incidents
+        WHERE source_id = ? AND incident_category = ?
+        ORDER BY created_at_ms DESC, incident_id DESC
+        LIMIT 1
+        """,
+        (source_id, incident_category),
+    )
+    recovery = _fetch_row(
+        connection,
+        """
+        SELECT MAX(o.observed_at_ms)
+        FROM observations AS o
+        JOIN watcher_runs AS r
+          ON r.run_id = o.run_id AND r.source_id = o.source_id
+        WHERE o.source_id = ? AND o.observation_kind = ?
+          AND r.status = 'successful'
+        """,
+        (source_id, recovery_observation_kind),
+    )
+    return {
+        "source_id": source_id,
+        "incident_category": incident_category,
+        "latest_incident_at": None
+        if incident is None
+        else _timestamp(_timestamp_integer(incident[0])),
+        "reason": None if incident is None else _failure_reason(incident[1]),
+        "latest_recovery_at": None
+        if recovery is None
+        else _optional_timestamp(recovery[0]),
+    }
 
 
 def format_watcher_status(snapshot: JsonObject) -> str:
@@ -162,6 +285,7 @@ def _open_read_only(database: Path) -> _StatusConnection:
     try:
         connection.deadline = time.monotonic() + _MAX_QUERY_SECONDS
         connection.execute_count = 0
+        connection.max_executes = _MAX_SQL_EXECUTES
         progress_callbacks = 0
 
         def enforce_query_bound() -> int:
@@ -717,7 +841,7 @@ def _execute(
 ) -> sqlite3.Cursor:
     _enforce_deadline(connection)
     connection.execute_count += 1
-    if connection.execute_count > _MAX_SQL_EXECUTES:
+    if connection.execute_count > connection.max_executes:
         raise WatcherRuntimeError("watcher status query limit is exceeded")
     try:
         return connection.execute(query, parameters)

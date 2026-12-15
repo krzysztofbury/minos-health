@@ -119,7 +119,9 @@ reports. See [the CLI contract](docs/v0.0.1/release-diff.md) and
 The same Mikr.us host also runs self-hosted Uptime Kuma 2.5.13 at
 `status.minoshealth.pl`. Its public page is limited to coarse service state;
 detailed watcher state remains private through `minos watcher status`, with
-issue #54 reserved for a future private detailed admin portal. This replaces a
+issue #54 reserved for a future private detailed admin portal. For `/zrodla`,
+the watcher publishes an allowlisted status of each source (last check, result,
+failing since and a short reason; no hosts, URLs or run IDs) after every run. This replaces a
 paid external monitoring SaaS, not the need for monitoring. Because Kuma shares
 the host, it cannot detect or notify for a total Mikr.us host, network, or power
 outage. This limitation is accepted for now.

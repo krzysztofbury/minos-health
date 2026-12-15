@@ -36,10 +36,12 @@ from minos.ingest.watchers.protocols import (
     FailureReason,
     HeartbeatClient,
     NoopPublicProjectionPublisher,
+    NoopStatusProjection,
     PublicProjectionPublisher,
     RecoveryPublisher,
     RetryableWatcherError,
     SourceDriftWatcherError,
+    StatusProjection,
     WatcherRuntimeError,
 )
 from minos.ingest.watchers.recovery import (
@@ -195,6 +197,7 @@ class WatcherOrchestrator:
         recovery_publisher: RecoveryPublisher,
         heartbeat: HeartbeatClient,
         public_projection_publisher: PublicProjectionPublisher | None = None,
+        status_projection: StatusProjection | None = None,
         sleep: Callable[[float], None] = time.sleep,
         now_ms: Callable[[], int] | None = None,
     ) -> None:
@@ -205,6 +208,7 @@ class WatcherOrchestrator:
         self._public_projection_publisher = (
             public_projection_publisher or NoopPublicProjectionPublisher()
         )
+        self._status_projection = status_projection or NoopStatusProjection()
         self._heartbeat = heartbeat
         self._sleep = sleep
         self._now_ms = now_ms or _utc_now_ms
@@ -547,6 +551,16 @@ class WatcherOrchestrator:
                 monitor_event=monitor_event,
                 category=category,
             ).warning("Watcher monitor delivery failed")
+        if monitor_event != "start":
+            self.refresh_status_projection()
+
+    def refresh_status_projection(self) -> None:
+        try:
+            self._status_projection.refresh()
+        except Exception:
+            logger.bind(event="watcher_status_projection_failed").warning(
+                "Watcher status projection failed"
+            )
 
 
 def _validate_collected_run(

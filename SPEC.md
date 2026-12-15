@@ -449,7 +449,8 @@ run production workloads. The watcher and APScheduler run on the same Mikr.us
 Compose host as the edge and API, with a separate mutable control SQLite
 database protected by revisioned recovery images in R2. The same host runs
 self-hosted Uptime Kuma 2.5.13 for coarse public service state and watcher
-completion notifications. This avoids paid external monitoring SaaS, but cannot
+completion notifications; the watcher additionally publishes an allowlisted
+per-source status for `/zrodla` into its public projection directory (#427). This avoids paid external monitoring SaaS, but cannot
 detect or notify for a total Mikr.us host, network, or power outage. That
 same-host limitation is accepted for now. Object storage is one EU-jurisdiction
 R2 bucket with bucket-scoped tokens (#200); Minos no longer uses AWS. See

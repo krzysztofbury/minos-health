@@ -791,7 +791,13 @@ Initial operational signals are:
 SQLite incidents and `minos watcher status [SOURCE_ID] --json` are the watcher
 status authority. Docker's bounded local logs provide process detail. The
 self-hosted Uptime Kuma public page provides coarse service state only; issue
-#54 remains the future private detailed admin portal. Kuma HTTP monitors,
+#54 remains the future private detailed admin portal. The watcher also
+replaces `/var/lib/minos/public/status/sources.json` after every terminal run
+and on startup: the allowlisted per-source status `/zrodla` reads (#427). A
+failure to write it logs `watcher_status_projection_failed` and changes nothing
+else; the next run or restart rewrites it, so a missing or old file is a
+display problem, never a watcher state problem. Its `generated_at` and each
+watcher's `next_due_at` let a reader tell a stalled watcher from a quiet one. Kuma HTTP monitors,
 watcher terminal up/down pushes, and notifications do not replace SQLite as the
 detailed authority. Monitor requests are best-effort and never block or alter
 watcher completion.
