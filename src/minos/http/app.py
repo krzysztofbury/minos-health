@@ -61,6 +61,7 @@ from minos.http.pages import (
     hub_page,
     icd11_map_section,
     missing_page,
+    not_found_page,
     recovery_page,
     sitemap,
     until_polish_midnight,
@@ -139,6 +140,13 @@ def failure(status: int, code: str) -> JSONResponse:
         {"api": 1, "status": "error", "error": {"code": code}},
         status_code=status,
         headers={"Retry-After": "1"} if status in (429, 503) else None,
+    )
+
+
+def not_found() -> HTMLResponse:
+    """A page route's 404: the designed page, never the API's JSON envelope."""
+    return HTMLResponse(
+        not_found_page(), status_code=404, headers={"Cache-Control": "no-store"}
     )
 
 
@@ -897,23 +905,23 @@ def create_app(
     ) -> Response:
         # Codes are public identifiers, never typed free text; no query strings.
         if dictionary not in DICTIONARIES or not CODE_PATTERN.fullmatch(code):
-            return failure(404, "not_found")
+            return not_found()
         if service_date is not None and DICTIONARIES[dictionary].system == "icd11-pl":
-            return failure(404, "not_found")
+            return not_found()
         if membership_catalog is not None and (
             membership_catalog not in ("1a", "1ae")
             or membership_page is None
             or not re.fullmatch(r"[1-9][0-9]?", membership_page)
         ):
-            return failure(404, "not_found")
+            return not_found()
         selected: date | None = None
         if service_date is not None:
             if not re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}", service_date):
-                return failure(404, "not_found")
+                return not_found()
             try:
                 selected = date.fromisoformat(service_date)
             except ValueError:
-                return failure(404, "not_found")
+                return not_found()
         if code != code.upper():
             return RedirectResponse(
                 f"/slowniki/{dictionary}/{code.upper()}"
@@ -947,7 +955,7 @@ def create_app(
                 headers={"Cache-Control": "no-store"},
             )
         except SearchInputError:
-            return failure(404, "not_found")
+            return not_found()
         except (
             CapacityError,
             QueryLimitError,

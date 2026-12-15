@@ -212,6 +212,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
   composition, conditions binding, reviewed synonyms and gold and safety
   fixtures now name `icd10-rsk-015-14aaec5db49f`, the release production
   serves since 2026-11-12. Production data is unchanged.
+- A designed not-found page (#411): every page 404 a browser can reach, from
+  the edge (an unknown address) or the API (an unknown code, a malformed date,
+  a JGP membership page past the last one), shows one page that says "Nie ma
+  takiej strony" in plain Polish, offers a working search box that opens the
+  home search with the query in the URL fragment, and links the ICD-10 and
+  ICD-9 dictionaries, the JGP groups and the grouper. An unknown code still
+  names the code and the dictionary. Page routes no longer answer the API's
+  JSON envelope; API routes keep their JSON errors. It ships with the next
+  site and API release.
 - The privacy policy says the home search keeps its place (scroll, open
   lists, the "Pokaż wszystkie" and "Pokaż więcej" choices, the followed result
   link and the heading layout) with the query in the tab's history entry, never in the link or on the
