@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
-import os from "node:os";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { launchChrome } from "./launch-chrome.mjs";
 
 const [, , executable, url, output] = process.argv;
 assert.ok(executable && url && output);
-const profile = await mkdtemp(path.join(os.tmpdir(), "minos-search-browser-"));
-const args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"];
+const args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"];
 if (new URL(url).protocol === "http:") args.unshift("--host-resolver-rules=MAP minoshealth.pl 127.0.0.1");
-const browser = spawn(executable, args, { stdio: ["ignore", "pipe", "pipe"] });
+const chrome = launchChrome(executable, "minos-search-browser-", args);
+const { browser, profile } = chrome;
 browser.stdout.resume(); browser.stderr.resume();
 // DevToolsActivePort can appear before the initial about:blank page target.
 async function pageTarget(port) {
@@ -118,11 +117,5 @@ try {
   console.log("Real browser acceptance passed: desktop/mobile search, suggestions, dictionary tree, keyboard, no query URLs or storage.");
 } finally {
   if (socket) socket.close();
-  browser.kill("SIGTERM");
-  await Promise.race([
-    new Promise((resolve) => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); }),
-    new Promise((resolve) => setTimeout(resolve, 3000)),
-  ]);
-  if (browser.exitCode === null && browser.signalCode === null) browser.kill("SIGKILL");
-  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await chrome.close();
 }

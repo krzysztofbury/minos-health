@@ -587,22 +587,86 @@ def code_page(
     )
 
 
-def missing_page(dictionary: Dictionary, code: str) -> str:
-    content = (
-        '      <div class="shell page-head not-found">\n'
-        + '        <p class="not-found-code">404</p>\n'
-        + f"        <h1>Nie ma kodu {_e(code)} w słowniku {_e(dictionary.name)}</h1>\n"
-        + '        <p class="page-lead">Sprawdź pisownię kodu albo wyszukaj go po opisie.</p>\n'
-        + '        <p class="not-found-actions"><a class="button" href="/">Przejdź do wyszukiwarki</a>'
-        + f'<a class="button button-quiet" href="/slowniki/{dictionary.slug}">Przeglądaj słownik</a></p>\n'
-        + "      </div>"
+NOT_FOUND_HEAD: Final = '    <script src="/not-found.js" defer></script>\n'
+NOT_FOUND_LEAD: Final = (
+    "Adres mógł się zmienić albo zawierać literówkę. Wyszukaj kod lub opis tutaj:"
+)
+SEARCH_ICON: Final = (
+    '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+    + '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>'
+)
+SECTIONS: Final = (
+    ("/slowniki/icd-10", "Słownik ICD-10", "Rozpoznania rozdziałami"),
+    ("/slowniki/icd-9", "Słownik ICD-9", "Procedury według działów"),
+    ("/jgp", "Grupy JGP", "Katalog grup i punkty"),
+    ("/gruper", "Gruper JGP", "Rozpoznanie i procedury do grupy"),
+)
+
+
+def not_found_content(
+    heading: str = "Nie ma takiej strony", lead: str = NOT_FOUND_LEAD
+) -> str:
+    """The one not-found page (#411): the search box first, then the sections.
+
+    The static edge 404 and every API page route share it. The box stays
+    disabled until not-found.js runs, so no browser sends a query in a URL.
+    """
+    sections = "".join(
+        f'<li><a class="start-link" href="{href}"><strong>{name}</strong>'
+        + f"<span>{hint}</span></a></li>"
+        for href, name, hint in SECTIONS
     )
+    return (
+        '      <section class="shell not-found-page" aria-labelledby="not-found-title">\n'
+        + '        <p class="not-found-label">Błąd 404</p>\n'
+        + f'        <h1 id="not-found-title">{_e(heading)}</h1>\n'
+        + f'        <p class="page-lead">{_e(lead)}</p>\n'
+        + '        <form class="not-found-search" id="not-found-search" role="search" autocomplete="off" novalidate>\n'
+        + '          <div class="search-box">\n'
+        + '            <label class="visually-hidden" for="not-found-query">Kod lub opis</label>\n'
+        + '            <input class="search-input" id="not-found-query" name="q" type="search"'
+        + ' maxlength="120" spellcheck="false" enterkeyhint="search" autocapitalize="none"'
+        + ' autocorrect="off" placeholder="np. J18 lub cukrzyca" disabled>\n'
+        + '            <button class="search-submit" type="submit" aria-label="Szukaj" disabled>'
+        + f"{SEARCH_ICON}</button>\n"
+        + "          </div>\n"
+        + "        </form>\n"
+        + '        <section class="start" aria-labelledby="not-found-sections">\n'
+        + '          <h2 class="start-title" id="not-found-sections">Albo przejdź do działu</h2>\n'
+        + f'          <ul class="start-list">{sections}</ul>\n'
+        + "        </section>\n"
+        + "      </section>"
+    )
+
+
+def not_found_page(
+    heading: str = "Nie ma takiej strony",
+    lead: str = NOT_FOUND_LEAD,
+    *,
+    title: str = "Nie znaleziono strony - Minos Health",
+    description: str = "Nie ma takiej strony w serwisie Minos Health.",
+    path: str = "/404",
+    robots: str = "noindex, nofollow",
+    template: str = "page_shell.html",
+) -> str:
     return _page(
+        title=title,
+        description=description,
+        path=path,
+        content=not_found_content(heading, lead),
+        head=NOT_FOUND_HEAD,
+        robots=robots,
+        template=template,
+    )
+
+
+def missing_page(dictionary: Dictionary, code: str) -> str:
+    return not_found_page(
+        f"Nie ma kodu {code} w słowniku {dictionary.name}",
+        "Sprawdź pisownię kodu albo wyszukaj go po opisie:",
         title=f"Nie znaleziono kodu - {dictionary.name} - Minos Health",
         description=f"Kodu {code} nie ma w słowniku {dictionary.name}.",
         path=f"/slowniki/{dictionary.slug}",
-        content=content,
-        head="",
         robots="noindex, follow",
     )
 

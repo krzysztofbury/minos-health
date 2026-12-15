@@ -27,6 +27,7 @@ ASSET_ROUTES = (
     "/search.js",
     "/dictionary.js",
     "/jgp.js",
+    "/not-found.js",
     "/social-preview-v2.jpg",
     "/icon-512.png",
 )

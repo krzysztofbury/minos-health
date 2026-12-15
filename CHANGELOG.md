@@ -106,8 +106,36 @@ signed-release and deployment-acceptance gates remain #41/#27.
   dependency direction for `minos.domain`, `minos.store`, and `minos.grouper`
   in `pytest` and CI.
 
+### Security
+
+- The production `sshd` accepts only post-quantum hybrid key exchange (#397).
+  The hardening drop-in removes classic curve25519, ECDH and finite-field
+  Diffie-Hellman from OpenSSH's defaults, so the host (OpenSSH 9.6) offers only
+  `sntrup761x25519-sha512@openssh.com` and picks up `mlkem768x25519-sha256` once
+  the OS ships OpenSSH 9.9 or newer. A client offering only classic methods is
+  refused at the handshake. `site.yml` asserts the effective list before reload
+  and CI checks the rendered line for both SSH exposures.
+
 ### Fixed
 
+- The test suite no longer builds up memory across tests (#416). Each
+  `PolishMorphology` allocated a native `morfeusz2` analyzer of about 9 MB
+  that the library never frees; released analyzers are now reused, so a
+  process holds only as many as are alive at once. A stopped API app now
+  drops its reference pool, trees and sitemap, which FastAPI's endpoint
+  caches otherwise kept alive (about 38 MB per app). The serial suite's
+  peak went from more than 4 GB (killed) to about 770 MB. A test guard fails
+  and stops the run when one test process passes 1536 MiB.
+- Browser checks no longer leave headless Chrome running (#414). A timeout
+  wrapper's SIGTERM, a Ctrl-C or a SIGKILL of `node` used to orphan Chrome,
+  its helpers and the profile under `/tmp` (seven runs once held about 1 GB of
+  RAM and 1.2 GB of tmpfs for 15 hours). All browser scripts now start Chrome
+  through `tests/browser/launch-chrome.mjs`, which kills Chrome's process group
+  and removes the profile and Chrome's `org.chromium.Chromium.*` or
+  `com.google.Chrome.*` socket directory however `node` ends; `TMPDIR` still
+  sets where profiles go. Chrome's empty url-fetcher directory and a socket
+  directory it never linked stay, as the rollout guide explains. The launcher
+  needs util-linux `setsid` and throws without it.
 - ICD-9 code pages show their SZP rank again (#408). The 2026 rank list was
   reviewed only against CZS ICD-9 5.90, so since generation 94 (5.91, in force
   from 2026-01-01) went live on 2026-11-14 every procedure page said "Nie
@@ -173,6 +201,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- A designed not-found page (#411): every page 404 a browser can reach, from
+  the edge (an unknown address) or the API (an unknown code, a malformed date,
+  a JGP membership page past the last one), shows one page that says "Nie ma
+  takiej strony" in plain Polish, offers a working search box that opens the
+  home search with the query in the URL fragment, and links the ICD-10 and
+  ICD-9 dictionaries, the JGP groups and the grouper. An unknown code still
+  names the code and the dictionary. Page routes no longer answer the API's
+  JSON envelope; API routes keep their JSON errors. It ships with the next
+  site and API release.
 - The privacy policy says the home search keeps its place (scroll, open
   lists, the "Pokaż wszystkie" and "Pokaż więcej" choices, the followed result
   link and the heading layout) with the query in the tab's history entry, never in the link or on the

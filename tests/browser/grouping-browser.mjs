@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
-import os from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { launchChrome } from "./launch-chrome.mjs";
 
 const [, , executable, url, output, bodyFile, expected, product = "5.52.01.0001363", optionsJson = "{}"] = process.argv;
 assert.ok(executable && url && output && bodyFile && expected);
 const body = JSON.parse(await readFile(bodyFile, "utf8"));
 const options = { principalName: "", principalPick: "", wardName: "", wardSlug: "", ...JSON.parse(optionsJson) };
-const profile = await mkdtemp(path.join(os.tmpdir(), "minos-grouping-browser-"));
-const browser = spawn(executable, ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", ...(url.startsWith("http:") ? ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1"] : []), `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
+const chrome = launchChrome(executable, "minos-grouping-browser-", ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", ...(url.startsWith("http:") ? ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1"] : []), "about:blank"]);
+const { browser, profile } = chrome;
 browser.stdout.resume(); browser.stderr.resume();
 let socket;
 try {
@@ -454,11 +453,5 @@ try {
   console.log("Grouping browser passed: one screen with defaults, name and everyday ward search by keyboard, result without a click, one request per settled edit, still points, stale answers refused, second ward, modifiers, products, incomplete report, clear, remembered ward and privacy.");
 } finally {
   if (socket) socket.close();
-  browser.kill("SIGTERM");
-  await Promise.race([new Promise(resolve => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); }), new Promise(resolve => setTimeout(resolve, 3000))]);
-  if (browser.exitCode === null && browser.signalCode === null) {
-    browser.kill("SIGKILL");
-    await new Promise(resolve => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); });
-  }
-  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await chrome.close();
 }

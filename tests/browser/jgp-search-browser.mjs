@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
-import os from "node:os";
+import { launchChrome } from "./launch-chrome.mjs";
 import path from "node:path";
 
 const [, , executable, url, output, conditions] = process.argv;
 assert.ok(executable && url && output);
-const profile = await mkdtemp(path.join(os.tmpdir(), "js-"));
 const host = new URL(url).protocol === "http:" ? ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1"] : [];
-const browser = spawn(executable, [...host, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
+const chrome = launchChrome(executable, "js-", [...host, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"]);
+const { browser, profile } = chrome;
 browser.stdout.resume(); browser.stderr.resume();
 let socket;
 try {
@@ -136,11 +135,5 @@ try {
   console.log("JGP search browser passed: desktop/mobile, exact result, dated links, catalog/act, keyboard chips/results, no overflow or query URLs/storage; only filter preferences persist.");
 } finally {
   if (socket) socket.close();
-  browser.kill("SIGTERM");
-  await Promise.race([new Promise(resolve => { if (browser.exitCode !== null || browser.signalCode !== null) resolve(); else browser.once("exit", resolve); }), new Promise(resolve => setTimeout(resolve, 3000))]);
-  if (browser.exitCode === null && browser.signalCode === null) {
-    browser.kill("SIGKILL");
-    await new Promise(resolve => browser.once("exit", resolve));
-  }
-  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await chrome.close();
 }

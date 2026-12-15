@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Literal, final
 
 from minos.domain.wards import WARDS
+from minos.http.pages import not_found_content
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "apps/web"
@@ -312,6 +313,8 @@ PAGES = (
         None,
         ("validation",),
         analytics=False,
+        script="/not-found.js",
+        values={"not_found": not_found_content()},
     ),
     Page(
         "unavailable.html",
@@ -551,6 +554,7 @@ def render_site(mode: Mode) -> dict[str, bytes]:
             "dictionary.js",
             "jgp.js",
             "grouper.js",
+            "not-found.js",
         ):
             files[name] = (WEB / name).read_bytes()
         for name in FONTS:
