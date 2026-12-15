@@ -20,9 +20,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   basis the orders cite), what dane.gov.pl holds and how old it is (datasets
   27, 696 and 2581), and the Polish-address restriction measured from
   2026-11-10 next to the 2026-12-15 probe (both TCP) that no longer saw it.
-  Every claim
-  carries a date and an official or public evidence link; the API page and the
-  static edge build render the same section, and a test checks both.
+  Every claim carries a date and an official or public evidence link; the API
+  page and the static edge build render the same section, and a test checks
+  both.
 - The watcher publishes an allowlisted public status of every source (#430,
   part of #427). After each terminal run and on startup it replaces
   `/var/lib/minos/public/status/sources.json` atomically with, per publisher
