@@ -408,8 +408,8 @@ docker compose --project-name minos --file /opt/minos/compose.yaml \
 Keep the service stopped until the complete directory has been archived,
 encrypted, transferred off-host, and checked. Never copy the live SQLite
 database, WAL, or shared-memory files. Restore the same pinned version first:
-Uptime Kuma 2.5.12, official MIT `slim-rootless` on `linux/amd64`, digest
-`sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc`.
+Uptime Kuma 2.5.13, official MIT `slim-rootless` on `linux/amd64`, digest
+`sha256:fcd08ebd043fbd3ab05a5d58d908d64fe72d05afab67aa0616aa7e623c4bd227`.
 Ansible refuses an image change while preserved data exists. A Kuma upgrade
 goes through `scripts.deploy_kuma` (#274), which stops Kuma, keeps a stopped
 copy of this directory and restores it on recovery or rollback; refresh the

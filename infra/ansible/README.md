@@ -15,7 +15,7 @@ The watcher image and host identity use the release-contract UID/GID
 are mounted only into the watcher. The R2 key (#200) remains an
 operator-supplied host file in the S3-compatible credential format; no secret
 value is stored in this directory.
-Self-hosted Uptime Kuma 2.5.12 uses dedicated UID/GID `10003:10003`, the pinned
+Self-hosted Uptime Kuma 2.5.13 uses dedicated UID/GID `10003:10003`, the pinned
 official MIT `slim-rootless` image on `linux/amd64`, no Docker socket or host port,
 a private monitoring network, a separate outbound HTTP monitor and notification
 network, and persistent `/var/lib/minos/uptime-kuma` data.
@@ -106,6 +106,19 @@ Design:
 - `sshd` refuses TCP and Unix-socket forwarding (`AllowStreamLocalForwarding
   no`; `AllowTcpForwarding` does not cover sockets), outside the reviewed
   short-lived Kuma exception below.
+- `sshd` accepts only post-quantum hybrid key exchange (#397):
+  `KexAlgorithms -curve25519-sha256*,ecdh-sha2-*,diffie-hellman-*` removes the
+  classic methods from OpenSSH's default list instead of naming the hybrids, so
+  OpenSSH 9.6 (Ubuntu 24.04) keeps `sntrup761x25519-sha512@openssh.com` and 9.9
+  or newer also offers `mlkem768x25519-sha256` with no config change. Do not
+  name `mlkem768x25519-sha256` in the drop-in: 9.6 does not know it and
+  `sshd -t` fails. A client without sntrup761 or ML-KEM (OpenSSH older than
+  8.5, some mobile SSH apps) is refused at the handshake with `no matching key
+  exchange method found`; that is intended. `site.yml` asserts the effective
+  `sshd -T` list holds only these hybrids before it reloads `sshd`, and goes
+  through the same validate, fresh-login and rollback path as any drop-in
+  change. To revert, delete the `KexAlgorithms` line from
+  `/etc/ssh/sshd_config.d/10-minos-hardening.conf` and reload `ssh.service`.
 - A compromised host or device is removed by deleting its node in the
   Tailscale admin console. Reimaging alone does not revoke a copied node key.
 - Break-glass: Mikr.us M.A.R.I.A.N (panel, "Pomoc i diagnostyka") runs
@@ -513,9 +526,9 @@ bind-mounted data. Do not run the two Kuma services concurrently.
 
    Keep Kuma stopped while the complete directory is archived, encrypted, moved
    off-host, and checked. Restore the same pinned Uptime Kuma version first. The
-   accepted image is version 2.5.12, official MIT `slim-rootless` on
+   accepted image is version 2.5.13, official MIT `slim-rootless` on
    `linux/amd64`, at
-   `sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc`.
+   `sha256:fcd08ebd043fbd3ab05a5d58d908d64fe72d05afab67aa0616aa7e623c4bd227`.
    Ansible fails closed on an image change while preserved data exists. Image
    upgrades go through `scripts.deploy_kuma`, which keeps a stopped copy of the
    data and rewrites the marker (#274); see

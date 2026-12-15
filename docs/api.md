@@ -237,6 +237,10 @@ show today in Europe/Warsaw under their own URL and are the indexable JGP pages;
 `/sitemap-jgp.xml` lists them. Page errors use the same cases as the API,
 rendered as uncached HTML; see the
 [JGP page decision](v0.0.1/decisions.md#jgp-group-browser-pages-2026-10-03).
+A malformed or unknown page address (`not_found`) on any page route, the
+`/slowniki` code pages included, answers the shared not-found page (#411): an
+uncached HTML 404 with a search box and links to the main sections, never the
+API's JSON envelope.
 
 ### Dated condition reference (combined #32 / #46 branch)
 

@@ -28,7 +28,7 @@
     watcher_secrets_gid: 10002
     uptime_kuma_uid: 10003
     uptime_kuma_gid: 10003
-    uptime_kuma_image_reference: docker.io/louislam/uptime-kuma@sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc
+    uptime_kuma_image_reference: docker.io/louislam/uptime-kuma@sha256:fcd08ebd043fbd3ab05a5d58d908d64fe72d05afab67aa0616aa7e623c4bd227
     uptime_kuma_public_status_enabled: false
     watcher_uptime_kuma_required: false
     watcher_nfz_activation_enabled: false
@@ -46,7 +46,7 @@
           - uptime_kuma_gid == 10003
           - >-
             uptime_kuma_image_reference ==
-            'docker.io/louislam/uptime-kuma@sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc'
+            'docker.io/louislam/uptime-kuma@sha256:fcd08ebd043fbd3ab05a5d58d908d64fe72d05afab67aa0616aa7e623c4bd227'
           - uptime_kuma_public_status_enabled is boolean
           - watcher_uptime_kuma_required is boolean
           - watcher_nfz_activation_enabled is boolean
@@ -1282,7 +1282,7 @@
           - uptime_kuma_image.stdout.split('|')[0] == 'linux/amd64'
           - uptime_kuma_image.stdout.split('|')[1] == 'node'
           - >-
-            'louislam/uptime-kuma@sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc' in
+            'louislam/uptime-kuma@sha256:fcd08ebd043fbd3ab05a5d58d908d64fe72d05afab67aa0616aa7e623c4bd227' in
             (uptime_kuma_image.stdout.split('|')[2] | from_json)
         fail_msg: The pinned Uptime Kuma image identity architecture or user is invalid.
       when: not ansible_check_mode
@@ -1371,7 +1371,7 @@
           - none
           - --volume
           - /opt/minos/candidate/cloudflared-config.yml:/etc/cloudflared/config.yml:ro
-          - docker.io/cloudflare/cloudflared@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
+          - docker.io/cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
           - tunnel
           - --config
           - /etc/cloudflared/config.yml
@@ -1407,7 +1407,7 @@
           - /opt/minos/candidate/cloudflared-config.yml:/etc/cloudflared/config.yml:ro
           - --volume
           - /etc/minos/cloudflared/candidate/{{ cloudflared_tunnel_id }}.json:/run/secrets/cloudflared-credentials.json:ro
-          - docker.io/cloudflare/cloudflared@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
+          - docker.io/cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
           - tunnel
           - --config
           - /etc/cloudflared/config.yml
@@ -2829,7 +2829,7 @@
           - minos_edge_boundary[18] == "10"
           - minos_cloudflared_boundary[0] == "healthy"
           - minos_cloudflared_boundary[1] == "{}"
-          - minos_cloudflared_boundary[2] == "docker.io/cloudflare/cloudflared@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d"
+          - minos_cloudflared_boundary[2] == "docker.io/cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254"
           - minos_cloudflared_boundary[3] == "minos_edge"
           - minos_cloudflared_boundary[4] == "65532:65532"
           - minos_cloudflared_boundary[5] == "true"
@@ -3213,6 +3213,10 @@
               - "'allowtcpforwarding no' in sshd_effective.stdout"
               - "'allowstreamlocalforwarding no' in sshd_effective.stdout"
               - "'denyusers root' not in sshd_effective.stdout"
+              # Every effective key exchange is a post-quantum hybrid (#397).
+              - >-
+                sshd_effective.stdout is search('(?m)^kexalgorithms
+                (sntrup761x25519-sha512(@openssh[.]com)?|mlkem768x25519-sha256)(,(sntrup761x25519-sha512(@openssh[.]com)?|mlkem768x25519-sha256))*$')
 
         - name: Reload SSH only after effective validation
           ansible.builtin.systemd_service:

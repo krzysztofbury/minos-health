@@ -1,19 +1,18 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { launchChrome } from "./launch-chrome.mjs";
 
 const [, , chromium, origin, output] = process.argv;
 assert.ok(chromium && origin && output);
-const profile = await mkdtemp(path.join(os.tmpdir(), "source-citations-"));
-const browser = spawn(chromium, [
+const chrome = launchChrome(chromium, "source-citations-", [
   "--headless=new", "--no-sandbox", "--disable-background-networking",
   "--disable-component-update", "--disable-extensions", "--disable-gpu",
-  "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`,
+  "--no-first-run", "--remote-debugging-port=0",
   "--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", "about:blank",
-], { stdio: ["ignore", "pipe", "pipe"] });
+]);
+const { browser, profile } = chrome;
 browser.stdout.resume();
 browser.stderr.resume();
 let socket;
@@ -135,7 +134,5 @@ try {
   console.log(JSON.stringify(receipt));
 } finally {
   if (socket) socket.close();
-  browser.kill("SIGTERM");
-  await new Promise(resolve => browser.exitCode !== null ? resolve() : browser.once("exit", resolve));
-  await rm(profile, { recursive: true, force: true });
+  await chrome.close();
 }

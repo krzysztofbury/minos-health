@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { writeFile, rm } from "node:fs/promises";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
-import os from "node:os";
+import { chromeProfile } from "./launch-chrome.mjs";
 import path from "node:path";
 
 const [, , executable, url, output] = process.argv;
@@ -15,7 +14,8 @@ const home = new URL("/", url).href;
 const key = "minos.search.filters.v1";
 const order = ["icd10-pl", "icd9-pl", "jgp"];
 const ttl_ms = 90 * 24 * 60 * 60 * 1000;
-const profile = await mkdtemp(path.join(os.tmpdir(), "fp-"));
+const chrome = chromeProfile("fp-");
+const { profile } = chrome;
 const sleep = (duration_ms) => new Promise(resolve => setTimeout(resolve, duration_ms));
 const requests = [], errors = [];
 let browser, socket, send, evaluate;
@@ -29,10 +29,7 @@ async function stopBrowser() {
   }
   const exited = () => browser.exitCode !== null || browser.signalCode !== null;
   for (let attempt = 0; !exited() && attempt < 60; attempt++) await sleep(50);
-  if (!exited()) browser.kill("SIGTERM");
-  for (let attempt = 0; !exited() && attempt < 60; attempt++) await sleep(50);
-  if (!exited()) browser.kill("SIGKILL");
-  for (let attempt = 0; !exited() && attempt < 60; attempt++) await sleep(50);
+  await chrome.stop();
   assert.ok(exited(), "Owned Chromium must exit before deleting its profile");
   browser = undefined;
   socket = undefined;
@@ -41,7 +38,7 @@ async function stopBrowser() {
 async function startBrowser() {
   await rm(path.join(profile, "DevToolsActivePort"), { force: true });
   const host = local ? ["--host-resolver-rules=MAP minoshealth.pl 127.0.0.1"] : [];
-  browser = spawn(executable, [...host, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "pipe", "pipe"] });
+  browser = chrome.start(executable, [...host, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"]);
   let startupError;
   browser.once("error", error => { startupError = error; });
   browser.stdout.resume(); browser.stderr.resume();
@@ -416,6 +413,9 @@ try {
   assert.deepEqual((await send("Network.getAllCookies")).cookies, []);
   console.log(`Filter browser passed: defaults, typed three-source fanout, metadata/raster/privacy, real changes, reload/restart, fixed expiry, empty selection, keyboard reset, text zoom, query privacy${local ? ', invalid records, blocked storage, missing availability and cancellation' : ' (no fault injection)'}.`);
 } finally {
-  await stopBrowser();
-  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  try {
+    await stopBrowser();
+  } finally {
+    await chrome.close();
+  }
 }

@@ -1,6 +1,8 @@
+import gc
 import json
 import logging
 import time
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -316,3 +318,12 @@ def test_lookups_reuse_analyzers_loaded_before_readiness(
             response = client.post("/api/v1/search", json=request_body(query))
             assert response.status_code == 200
         assert len(constructed) == loaded
+
+
+def test_a_stopped_app_lets_its_reference_pool_go(tmp_path: Path) -> None:
+    # Why: FastAPI's endpoint caches keep every app, so a stopped one must drop its pool.
+    app = create_app(bundle(tmp_path))
+    with TestClient(app):
+        pool = weakref.ref(cast(object, app.state.pool))
+    _ = gc.collect()
+    assert pool() is None

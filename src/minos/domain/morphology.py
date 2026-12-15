@@ -2,6 +2,7 @@
 
 from importlib import import_module
 from typing import Protocol, cast, final
+from weakref import finalize
 
 from minos.domain.normalization import normalize_description
 from minos.domain.reference import ArtifactError, QueryLimitError
@@ -34,6 +35,10 @@ class _MorfeuszModule(Protocol):
     ) -> _Analyzer: ...
 
 
+# Why: morfeusz2 never frees a native instance (about 9 MB), so released ones are reused.
+_IDLE: list[_Analyzer] = []
+
+
 @final
 class PolishMorphology:
     def __init__(self) -> None:
@@ -41,14 +46,18 @@ class PolishMorphology:
             module = cast(_MorfeuszModule, cast(object, import_module("morfeusz2")))
             if module.__version__ != "1.99.15":
                 raise ArtifactError("incompatible Polish analyzer version")
-            self._analyzer = module.Morfeusz(
-                dict_name="sgjp",
-                generate=False,
-                expand_dag=False,
-                expand_tags=False,
-                case_handling=module.CONDITIONALLY_CASE_SENSITIVE,
-                whitespace=module.SKIP_WHITESPACES,
-            )
+            try:
+                self._analyzer = _IDLE.pop()
+            except IndexError:
+                self._analyzer = module.Morfeusz(
+                    dict_name="sgjp",
+                    generate=False,
+                    expand_dag=False,
+                    expand_tags=False,
+                    case_handling=module.CONDITIONALLY_CASE_SENSITIVE,
+                    whitespace=module.SKIP_WHITESPACES,
+                )
+            _ = finalize(self, _IDLE.append, self._analyzer)
             if self._analyzer.dict_id() != DICTIONARY_ID:
                 raise ArtifactError("incompatible Polish dictionary identity")
         except (ImportError, RuntimeError, OSError, AttributeError) as error:
