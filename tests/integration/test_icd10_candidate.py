@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal, cast
@@ -21,6 +22,7 @@ from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.artifact import ArtifactManifest
 from tests.integration.test_reference_artifact import FIXTURES, stage_source
 
+_POLICIES = Path(__file__).parents[2] / "manifests/policy"
 _DESCRIPTION = "Synthetic RSK licence statement."
 _PUBLISHER = "Synthetic Publisher"
 _LIVE_FROM = datetime(2025, 1, 1, tzinfo=UTC)
@@ -81,6 +83,7 @@ def _basic_info(product: bytes, **changes: object) -> dict[str, object]:
 def _policy(
     *,
     max_removed: float = 0.2,
+    max_changed: float = 0.2,
     corrections: Literal["owner", "from_file_creation"] = "owner",
 ) -> RskIcd10Policy:
     return RskIcd10Policy(
@@ -95,6 +98,7 @@ def _policy(
         notices=("Synthetic notice.",),
         max_removed_code_ratio=max_removed,
         max_concept_count_change_ratio=0.2,
+        max_changed_preferred_description_ratio=max_changed,
         corrections=corrections,
     )
 
@@ -313,6 +317,53 @@ def test_removing_codes_beyond_the_policy_bound_is_refused(
         "criterion": "regression",
         "code": "removed_codes_exceed_bound",
     }
+
+
+def _retitled(product: bytes) -> bytes:
+    header, nodes = product.split(b"<nodes>", 1)
+    return (
+        header
+        + b"<nodes>"
+        + re.sub(rb"<name>([^<]+)</name>", rb"<name>\1 przepisana</name>", nodes)
+    )
+
+
+def test_a_release_that_rewrites_every_title_is_refused_under_the_owner_bound(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    owner = RskIcd10Policy.load(_POLICIES / "rsk-icd10-automatic.json")
+    _, bundle = _live(tmp_path)
+    policy = _policy(max_changed=owner.max_changed_preferred_description_ratio)
+
+    code, report = _run_cli(tmp_path, bundle, _retitled(_MINIMAL), policy, capsys)
+
+    assert code == 9
+    assert report == {
+        "version": 1,
+        "decision": "rejected",
+        "criterion": "regression",
+        "code": "changed_preferred_descriptions_exceed_bound",
+    }
+
+
+@pytest.mark.parametrize(
+    ("max_changed", "decision"),
+    # Why: _CHANGED retitles one of the six live codes, a ratio of 1/6.
+    [(1 / 6, "would_activate"), (0.16, "rejected")],
+)
+def test_changed_titles_up_to_the_bound_still_activate(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    max_changed: float,
+    decision: str,
+) -> None:
+    _, bundle = _live(tmp_path)
+
+    _, report = _run_cli(
+        tmp_path, bundle, _CHANGED, _policy(max_changed=max_changed), capsys
+    )
+
+    assert report["decision"] == decision
 
 
 def _case(name: str) -> tuple[bytes, dict[str, object]]:

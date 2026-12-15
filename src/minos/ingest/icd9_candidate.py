@@ -70,6 +70,7 @@ class CzsIcd9Policy(BaseModel):
     max_backdating_days: int = Field(ge=0, le=366)
     max_removed_code_ratio: float = Field(ge=0, le=0.2)
     max_concept_count_change_ratio: float = Field(ge=0, le=0.2)
+    max_changed_preferred_description_ratio: float = Field(ge=0, le=0.2)
 
     @model_validator(mode="after")
     def validate_templates(self) -> Self:

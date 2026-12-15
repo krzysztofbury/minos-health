@@ -15,6 +15,16 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- Changed-title ceiling (#361): a terminology candidate whose kept codes
+  change more than 1% of their preferred titles is refused as
+  `regression/changed_preferred_descriptions_exceed_bound`, and the
+  data-update monitor goes down, instead of activating automatically. A
+  handful of changed titles (RSK `015`: 2, CZS generation 94: 3) still
+  activates. The value and its derivation are in the decision record. The
+  printed verdict and the Kuma message now carry the added, removed and
+  changed-title counts, e.g. `would_activate icd10-rsk-015-... +2 -0 ~2`;
+  the processor's rules version moves to 4, so stored verdicts are judged
+  again.
 - Browser checks in search acceptance (#407): the manual "Evaluate pinned
   offline search" workflow serves the bundle it builds through the local
   validation stack and runs the search-state and name-to-points browser checks
