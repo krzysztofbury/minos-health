@@ -20,6 +20,7 @@ from minos.ingest.watchers.control import (
     ObservationBlob,
     ObservationDraft,
 )
+from minos.ingest.watchers.failure import mark_step
 from minos.ingest.watchers.models import DownloadResult, HttpObservation
 from minos.ingest.watchers.protocols import (
     CollectedRun,
@@ -242,6 +243,7 @@ class RskSourceCollector:
         captured_at: datetime,
         archived_digests: set[str],
     ) -> _SourceSnapshot:
+        mark_step("rsk:role_catalog")
         catalog_observation = get_default_rsk_role_catalog(
             client,
             _operation_settings(settings, context, self._now_ms()),
@@ -263,6 +265,7 @@ class RskSourceCollector:
         records: list[_MetadataRecord] = []
         total_file_count = 0
         for resource in sorted(catalog, key=lambda item: item.hcd):
+            mark_step("rsk:catalog_metadata")
             record = self._fetch_metadata_record(
                 context,
                 client,
@@ -338,6 +341,7 @@ class RskSourceCollector:
         if selected_size_bytes is None:
             raise RskSourceDriftError("RSK selected product size is missing")
         _require_collection_bytes(snapshot.total_bytes + selected_size_bytes)
+        mark_step("rsk:product_download")
         result, product_blob = self._download_product(
             context,
             client,

@@ -4,6 +4,7 @@ from typing import cast, final, override
 import httpx
 
 from minos.ingest.watchers.baw.models import BawResponse, BawSourceError
+from minos.ingest.watchers.failure import note_rejected_response
 
 BASE_URL = "https://baw.nfz.gov.pl"
 MAX_METADATA_BYTES = 2 * 1024 * 1024
@@ -77,6 +78,7 @@ def get_json(client: httpx.Client, path: str, *, optional: bool = False) -> BawR
 
 
 def _check_status(response: httpx.Response, *, optional: bool = False) -> None:
+    note_rejected_response(response)
     if response.status_code == 204 and optional:
         return
     if response.status_code == 200:

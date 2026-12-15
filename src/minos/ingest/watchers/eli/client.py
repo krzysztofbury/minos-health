@@ -9,6 +9,8 @@ from typing import ClassVar, cast, final, override
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from minos.ingest.watchers.failure import note_rejected_response
+
 _HOST = "api.sejm.gov.pl"
 _BASE = f"https://{_HOST}/eli/acts/"
 _MAX_BYTES = 256 * 1024
@@ -171,6 +173,7 @@ def _fetch_act_once(client: httpx.Client, eli: str, url: str) -> EliResponse:
     with closing(
         client.send(client.build_request("GET", url), stream=True)
     ) as response:
+        note_rejected_response(response)
         if response.status_code in (408, 429, 500, 502, 503, 504):
             raise EliRetryableError("ELI request temporarily failed")
         if response.status_code != 200:

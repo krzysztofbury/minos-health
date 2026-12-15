@@ -1,4 +1,6 @@
+import json
 import os
+import re
 import sqlite3
 import time
 from datetime import UTC, datetime, timedelta
@@ -17,9 +19,13 @@ _MAX_QUERY_SECONDS = 10.0
 _PROGRESS_INTERVAL_INSTRUCTIONS = 1000
 _MAX_PROGRESS_CALLBACKS = 100_000
 # Setup, BEGIN, validation, source listing, and global incidents use nine
-# executes; each of the at most 128 sources uses exactly six more.
+# executes; each of the at most 128 sources uses exactly eight more.
 _FIXED_SQL_EXECUTES = 9
-_SQL_EXECUTES_PER_SOURCE = 6
+_SQL_EXECUTES_PER_SOURCE = 8
+_MAX_FAILURE_DETAILS_BYTES = 65_536
+_FAILURE_STEP = re.compile(r"[a-z][a-z0-9_-]{0,31}:[a-z][a-z0-9_]{0,47}")
+_FAILURE_LABEL = re.compile(r"[a-z][a-z_]{0,31}")
+_FAILURE_HOST = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?")
 _MAX_SQL_EXECUTES = _FIXED_SQL_EXECUTES + (_MAX_SOURCES * _SQL_EXECUTES_PER_SOURCE)
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -268,6 +274,8 @@ def _source_snapshot(
         "schedules": _read_schedules(connection, source_id),
         "latest_run": _read_run(connection, source_id, successful_only=False),
         "latest_successful_run": _read_run(connection, source_id, successful_only=True),
+        "latest_failure": _read_latest_failure(connection, source_id),
+        "open_outage": _read_open_outage(connection, source_id),
         "recent_changes": recent_changes,
         "recent_changes_truncated": recent_changes_truncated,
         "open_incidents": open_incidents,
@@ -354,6 +362,119 @@ def _read_run(
         "committed_state_revision": _optional_integer(row[10], minimum=1),
         "error_category": _optional_text(row[11]),
     }
+
+
+def _read_latest_failure(
+    connection: _StatusConnection,
+    source_id: str,
+) -> JsonValue:
+    row = _fetch_row(
+        connection,
+        """
+        SELECT r.run_id, r.status, r.started_at_ms, r.finished_at_ms,
+               r.error_category,
+               (
+                   SELECT i.details_json
+                   FROM incidents AS i
+                   WHERE i.run_id = r.run_id AND i.source_id = r.source_id
+                     AND i.incident_category = r.error_category
+                   ORDER BY i.created_at_ms DESC, i.incident_id DESC
+                   LIMIT 1
+               )
+        FROM watcher_runs AS r
+        WHERE r.source_id = ? AND r.status IN ('failed', 'expired')
+        ORDER BY r.started_at_ms DESC, r.run_id DESC
+        LIMIT 1
+        """,
+        (source_id,),
+    )
+    if row is None:
+        return None
+    reason = _failure_reason(row[5])
+    return {
+        "run_id": _text(row[0]),
+        "status": _text(row[1]),
+        "started_at": _timestamp(_timestamp_integer(row[2])),
+        "finished_at": _optional_timestamp(row[3]),
+        "error_category": _optional_text(row[4]),
+        **reason,
+    }
+
+
+def _read_open_outage(
+    connection: _StatusConnection,
+    source_id: str,
+) -> JsonValue:
+    row = _fetch_row(
+        connection,
+        """
+        SELECT COUNT(*), MIN(started_at_ms)
+        FROM watcher_runs
+        WHERE source_id = ? AND status IN ('failed', 'expired')
+          AND started_at_ms > COALESCE(
+              (
+                  SELECT MAX(started_at_ms)
+                  FROM watcher_runs
+                  WHERE source_id = ? AND status = 'successful'
+              ),
+              0
+          )
+        """,
+        (source_id, source_id),
+    )
+    if row is None:
+        raise WatcherRuntimeError("watcher status contains invalid state")
+    failed_runs = _integer(row[0], minimum=0)
+    if failed_runs == 0:
+        return None
+    return {
+        "began_at": _timestamp(_timestamp_integer(row[1])),
+        "failed_runs": failed_runs,
+    }
+
+
+def _failure_reason(details_json: object) -> dict[str, JsonValue]:
+    reason: dict[str, JsonValue] = {
+        "phase": None,
+        "step": None,
+        "error_class": None,
+        "http_status": None,
+        "host": None,
+        "attempt": None,
+        "max_attempts": None,
+    }
+    if details_json is None:
+        return reason
+    if (
+        not isinstance(details_json, str)
+        or len(details_json) > _MAX_FAILURE_DETAILS_BYTES
+    ):
+        raise WatcherRuntimeError("watcher status contains invalid state")
+    try:
+        decoded = cast(object, json.loads(details_json))
+    except RecursionError, ValueError:
+        raise WatcherRuntimeError("watcher status contains invalid state") from None
+    if not isinstance(decoded, dict):
+        raise WatcherRuntimeError("watcher status contains invalid state")
+    details = cast(dict[str, object], decoded)
+    for key, pattern in (
+        ("phase", _FAILURE_LABEL),
+        ("step", _FAILURE_STEP),
+        ("error_class", _FAILURE_LABEL),
+        ("host", _FAILURE_HOST),
+    ):
+        value = details.get(key)
+        if isinstance(value, str) and pattern.fullmatch(value) is not None:
+            reason[key] = value
+    for key, minimum, maximum in (
+        ("http_status", 100, 599),
+        ("attempt", 1, 100),
+        ("max_attempts", 1, 100),
+    ):
+        value = details.get(key)
+        if type(value) is int and minimum <= value <= maximum:
+            reason[key] = value
+    return reason
 
 
 def _read_changes(
@@ -473,6 +594,8 @@ def _format_source(source: dict[str, JsonValue]) -> list[str]:
         "fencing_epoch",
         "latest_run",
         "latest_successful_run",
+        "latest_failure",
+        "open_outage",
     )
     for field in scalar_fields:
         value = source.get(field)

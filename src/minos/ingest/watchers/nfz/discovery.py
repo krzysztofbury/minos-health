@@ -16,6 +16,7 @@ from minos.ingest.watchers.baw.models import (
     BawSourceError,
     parse_document,
 )
+from minos.ingest.watchers.failure import note_rejected_response
 
 _MAX_LISTING_BYTES = 256 * 1024
 _MAX_DETAIL_BYTES = 256 * 1024
@@ -153,6 +154,7 @@ def _fetch_html(client: httpx.Client, url: str, limit_bytes: int) -> NfzHtmlResp
         raise NfzListingError("NFZ listing request contains credentials")
     response = client.send(request, stream=True, follow_redirects=False)
     try:
+        note_rejected_response(response)
         if response.status_code != 200:
             if response.status_code in (408, 429, 500, 502, 503, 504):
                 raise NfzRetryableError("NFZ publication request temporarily failed")

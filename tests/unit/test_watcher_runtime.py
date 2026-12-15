@@ -63,6 +63,7 @@ from minos.ingest.watchers.protocols import (
     CollectionContext,
     CollectorRegistry,
     FailureCategory,
+    FailureReason,
     RetryableWatcherError,
     SourceDriftWatcherError,
 )
@@ -379,7 +380,12 @@ class _Heartbeat:
         _ = source_id
         self._events.append("heartbeat_success")
 
-    def failure(self, source_id: str, category: FailureCategory) -> None:
+    def failure(
+        self,
+        source_id: str,
+        category: FailureCategory,
+        _reason: FailureReason | None = None,
+    ) -> None:
         _ = source_id
         self._events.append(f"heartbeat_failure:{category}")
 
@@ -455,6 +461,12 @@ def _configure_scheduled_source(database_path: Path) -> None:
     with _open_source_store(database_path) as store:
         _ = store.configure_source(SourceConfiguration("rsk", "rsk", {}, True))
         _ = store.set_schedule(SourceSchedule("rsk", "0 3 * * *", 300, 3, 0.5, 30.0))
+
+
+_ARCHIVE_FAILURE_DETAILS = (
+    '{"attempt":1,"error_class":"archive","host":null,"http_status":null,'
+    + '"max_attempts":1,"phase":"archive","step":"rsk:archive"}'
+)
 
 
 def test_orchestrator_orders_archive_commit_recovery_and_heartbeat(
@@ -588,7 +600,12 @@ class _UnavailableMonitor:
         _ = source_id
         raise RuntimeError(self._secret)
 
-    def failure(self, source_id: str, category: FailureCategory) -> None:
+    def failure(
+        self,
+        source_id: str,
+        category: FailureCategory,
+        _reason: FailureReason | None = None,
+    ) -> None:
         _ = source_id, category
         raise RuntimeError(self._secret)
 
@@ -809,7 +826,15 @@ def test_later_multi_blob_archive_failure_leaves_no_control_commit(
             ("archive_failure",)
         ]
         incident_details = _query(database, "SELECT details_json FROM incidents")
-        assert json.loads(cast(str, incident_details[0][0])) == {"phase": "archive"}
+        assert json.loads(cast(str, incident_details[0][0])) == {
+            "phase": "archive",
+            "step": "rsk:archive",
+            "error_class": "archive",
+            "http_status": None,
+            "host": None,
+            "attempt": 1,
+            "max_attempts": 1,
+        }
     finally:
         store.close()
 
@@ -857,7 +882,7 @@ def test_malformed_archive_receipt_is_rejected_before_commit(
         assert _query(
             database,
             "SELECT incident_category, details_json FROM incidents",
-        ) == [("archive_failure", '{"phase":"archive"}')]
+        ) == [("archive_failure", _ARCHIVE_FAILURE_DETAILS)]
     finally:
         store.close()
 
@@ -898,7 +923,12 @@ def test_collector_teardown_failure_prevents_control_commit(tmp_path: Path) -> N
         assert _query(
             database,
             "SELECT incident_category, details_json FROM incidents",
-        ) == [("collection_failure", '{"phase":"collect"}')]
+        ) == [
+            (
+                "collection_failure",
+                '{"attempt":1,"error_class":"runtime","host":null,"http_status":null,"max_attempts":1,"phase":"collect","step":"rsk:collect"}',
+            )
+        ]
     finally:
         store.close()
 
@@ -970,6 +1000,12 @@ def test_archive_failure_records_incident_without_advancing_cursor(
                 "category": "archive_failure",
                 "phase": "archive",
                 "persisted": True,
+                "step": "rsk:archive",
+                "error_class": "archive",
+                "http_status": None,
+                "host": None,
+                "attempt": 1,
+                "max_attempts": 3,
             },
         )
     finally:
@@ -1031,6 +1067,12 @@ def test_expired_collection_failure_logs_only_allowlisted_fields(
                 "category": "archive_failure",
                 "phase": "archive",
                 "persisted": True,
+                "step": "rsk:archive",
+                "error_class": "archive",
+                "http_status": None,
+                "host": None,
+                "attempt": 1,
+                "max_attempts": 1,
             },
         )
         encoded_logs = repr(lifecycle_logger.records)
@@ -1088,6 +1130,12 @@ def test_abort_failure_log_does_not_claim_persistence(
                 "category": "archive_failure",
                 "phase": "archive",
                 "persisted": False,
+                "step": "rsk:archive",
+                "error_class": "archive",
+                "http_status": None,
+                "host": None,
+                "attempt": 1,
+                "max_attempts": 1,
             },
         )
         assert "/private/path" not in repr(lifecycle_logger.records)

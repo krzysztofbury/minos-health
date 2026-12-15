@@ -36,6 +36,63 @@ FailureCategory = Literal[
 ]
 FAILURE_CATEGORIES: frozenset[str] = frozenset(get_args(FailureCategory))
 
+# Why: a failure reason reaches Telegram, so it holds only fixed labels.
+FailureClass = Literal[
+    "archive",
+    "connection_failed",
+    "connection_refused",
+    "deadline",
+    "http_status",
+    "parse_error",
+    "runtime",
+    "state",
+    "timeout",
+    "tls",
+]
+_DESCRIPTIONS: dict[FailureClass, str] = {
+    "archive": "archive",
+    "connection_failed": "connection failed",
+    "connection_refused": "connection refused",
+    "deadline": "deadline",
+    "http_status": "HTTP",
+    "parse_error": "parse error",
+    "runtime": "runtime",
+    "state": "state",
+    "timeout": "timeout",
+    "tls": "TLS",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class FailureReason:
+    phase: str
+    step: str
+    error_class: FailureClass
+    http_status: int | None
+    host: str | None
+    attempt: int
+    max_attempts: int
+
+    def details(self) -> dict[str, JsonValue]:
+        return {
+            "phase": self.phase,
+            "step": self.step,
+            "error_class": self.error_class,
+            "http_status": self.http_status,
+            "host": self.host,
+            "attempt": self.attempt,
+            "max_attempts": self.max_attempts,
+        }
+
+    def summary(self) -> str:
+        description = _DESCRIPTIONS[self.error_class]
+        if self.error_class == "http_status" and self.http_status is not None:
+            description = f"HTTP {self.http_status}"
+        return (
+            f"{self.phase} failed: {self.step} {description}, "
+            + f"attempt {self.attempt}/{self.max_attempts}"
+        )
+
 
 class WatcherRuntimeError(RuntimeError):
     """The watcher cannot continue without violating its runtime contract."""
@@ -137,7 +194,13 @@ class HeartbeatClient(Protocol):
 
     def success(self, source_id: str) -> None: ...
 
-    def failure(self, source_id: str, category: FailureCategory) -> None: ...
+    def failure(
+        self,
+        source_id: str,
+        category: FailureCategory,
+        reason: FailureReason | None = None,
+        /,
+    ) -> None: ...
 
 
 class CapacityGate(Protocol):

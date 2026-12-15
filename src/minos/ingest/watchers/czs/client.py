@@ -16,6 +16,8 @@ import httpx
 from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import fromstring as safe_fromstring
 
+from minos.ingest.watchers.failure import note_rejected_response
+
 _SOAP_ENDPOINT = (
     "https://slowniki-ws.nfz.gov.pl/ws-broker-czs/services/ServiceBrokerAnonymous"
 )
@@ -223,6 +225,7 @@ def _fetch(
     if "cookie" in request.headers or "authorization" in request.headers:
         raise CzsSourceError("CZS request contains credentials")
     with closing(client.send(request, stream=True)) as response:
+        note_rejected_response(response)
         if response.status_code in (408, 429, 500, 502, 503, 504):
             raise CzsRetryableError("CZS request temporarily failed")
         if response.status_code != 200:

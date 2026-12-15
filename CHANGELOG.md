@@ -15,6 +15,18 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- Watcher failure reasons (#425): a failed or expired watcher run now names
+  what failed in its log line, its incident and its Kuma down push, for example
+  `collect failed: nfz:dane_gov_listing HTTP 503, attempt 2/3`. The reason holds
+  the phase, the endpoint group (`nfz:listing`, `nfz:baw_order_detail`,
+  `baw:file_download`, `rsk:product_download` and others), the error class
+  (timeout, refused connection, TLS, HTTP status with its code, parse error,
+  archive, state), the host name and the attempt, and never a URL, header,
+  body or exception message. `minos watcher status <source> --json` adds
+  `latest_failure` and `open_outage` (when the outage began and how many runs
+  have failed since), and a `jgp_statistics_unreachable` incident records the
+  class of the dane.gov.pl failure it tolerated. The operations guide explains
+  the fields and that Kuma's push monitor uptime is a ratio of beats, not time.
 - Browser checks in search acceptance (#407): the manual "Evaluate pinned
   offline search" workflow serves the bundle it builds through the local
   validation stack and runs the search-state and name-to-points browser checks

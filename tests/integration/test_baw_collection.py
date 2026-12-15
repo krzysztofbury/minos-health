@@ -42,6 +42,7 @@ from minos.ingest.watchers.orchestrator import WatcherOrchestrator
 from minos.ingest.watchers.protocols import (
     CollectorRegistry,
     FailureCategory,
+    FailureReason,
     RetryableWatcherError,
     SourceDriftWatcherError,
     SourcePublicProjectionPublisher,
@@ -93,7 +94,12 @@ class _Heartbeat:
     def success(self, source_id: str) -> None:
         assert source_id in ("baw", "nfz")
 
-    def failure(self, source_id: str, category: FailureCategory) -> None:
+    def failure(
+        self,
+        source_id: str,
+        category: FailureCategory,
+        _reason: FailureReason | None = None,
+    ) -> None:
         _ = category
         assert source_id in ("baw", "nfz")
 
@@ -1108,6 +1114,32 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
             database,
             "SELECT count(*) FROM incidents WHERE incident_category = 'jgp_statistics_unreachable'",
         ) == [(1,)]
+        assert _query(
+            database,
+            "SELECT details_json FROM incidents WHERE incident_category = 'jgp_statistics_unreachable'",
+        ) == [
+            (
+                '{"error_class":"timeout","grace_days":7,"host":"api.dane.gov.pl",'
+                + '"http_status":null}',
+            )
+        ]
+        assert json.loads(
+            cast(
+                str,
+                _query(
+                    database,
+                    "SELECT details_json FROM incidents WHERE incident_category = 'collection_failure'",
+                )[0][0],
+            )
+        ) == {
+            "phase": "collect",
+            "step": "nfz:dane_gov_listing",
+            "error_class": "timeout",
+            "http_status": None,
+            "host": "api.dane.gov.pl",
+            "attempt": unread.retry_policy.max_attempts,
+            "max_attempts": unread.retry_policy.max_attempts,
+        }
         nfz_clock_shift_ms[0] = 0
         reachable = store.claim_manual("nfz")
         _ = orchestrator.run_claim(reachable, reachable.retry_policy)
@@ -1128,6 +1160,15 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
             database,
             "SELECT count(*) FROM incidents WHERE incident_category = 'jgp_statistics_unreachable'",
         ) == [(2,)]
+        assert _query(
+            database,
+            "SELECT details_json FROM incidents WHERE incident_category = 'jgp_statistics_unreachable' ORDER BY created_at_ms DESC, rowid DESC LIMIT 1",
+        ) == [
+            (
+                '{"error_class":"http_status","grace_days":7,"host":"api.dane.gov.pl",'
+                + '"http_status":504}',
+            )
+        ]
         source_identity, metadata_json = _query(
             database,
             "SELECT source_identity, metadata_json FROM observations WHERE observation_kind = 'jgp_statistics_report' ORDER BY observed_at_ms DESC, rowid DESC LIMIT 1",

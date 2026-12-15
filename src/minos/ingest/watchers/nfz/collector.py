@@ -63,6 +63,7 @@ from minos.ingest.watchers.eli.client import (
     fetch_act,
     findings,
 )
+from minos.ingest.watchers.failure import mark_step, transport_failure_details
 from minos.ingest.watchers.nfz.discovery import (
     NfzListingError,
     NfzRetryableError,
@@ -341,6 +342,7 @@ class NfzSourceCollector:
             self._nfz_client_factory() as nfz_client,
             self._baw_client_factory() as baw_client,
         ):
+            mark_step("nfz:listing")
             listing, candidates = fetch_hospital_listing_evidence(nfz_client)
             if len(candidates) > _MAX_CANDIDATES:
                 raise SourceDriftWatcherError("NFZ hospital search exceeds its bound")
@@ -356,7 +358,9 @@ class NfzSourceCollector:
             )
             for candidate in candidates:
                 self._require_deadline(context)
+                mark_step("nfz:order_detail")
                 detail, document_id = fetch_order_detail_evidence(nfz_client, candidate)
+                mark_step("nfz:baw_order_detail")
                 baw_response = get_json(
                     baw_client, f"/api/documents/4/details/{document_id}/null"
                 )
@@ -453,12 +457,14 @@ class NfzSourceCollector:
             icd9_xml_digest = ""
             for channel in ("ICD9", f"MODTAR:{modtar_year}:SZP"):
                 self._require_deadline(context)
+                mark_step("nfz:czs_discovery")
                 if channel == "ICD9":
                     version, soap = discover_version(czs_client, "ICD9")
                 else:
                     version, soap = discover_version(
                         czs_client, "MODTAR", year=modtar_year, grouper_type="SZP"
                     )
+                mark_step("nfz:czs_xml")
                 xml = fetch_pinned_xml(czs_client, version)
                 soap_digest = self._archive(
                     context, soap.body, soap.media_type, archived
@@ -492,6 +498,7 @@ class NfzSourceCollector:
                 )
                 observations.append(observation)
                 if version.code == "MODTAR":
+                    mark_step("nfz:czs_display")
                     display, redirect, info = fetch_display_version(czs_client, version)
                     redirect_digest = (
                         self._archive(context, redirect.body, "text/html", archived)
@@ -665,6 +672,7 @@ class NfzSourceCollector:
         self._require_deadline(context)
         settings = RskSettings.model_validate({})
         with self._rsk_client_factory(settings) as client:
+            mark_step("nfz:rsk_icd9_catalog")
             response = get_rsk_catalog_basic_info(client, settings, "00CD09")
         metadata = parse_rsk_catalog_basic_info(response, "00CD09")
         candidates: set[str] = set()
@@ -724,6 +732,7 @@ class NfzSourceCollector:
         reported_disagreements: set[str],
     ) -> None:
         self._require_deadline(context)
+        mark_step("nfz:icd9_companion_page")
         page, versions = fetch_companion_page(client)
         page_digest = self._archive(context, page.body, "text/html", archived)
         observations.append(
@@ -758,6 +767,7 @@ class NfzSourceCollector:
             known.clear()
             return
         self._require_deadline(context)
+        mark_step("nfz:icd9_companion_file")
         xlsx = fetch_companion(client, url)
         digest = self._archive(context, xlsx.body, "application/zip", archived)
         observations.append(
@@ -805,6 +815,7 @@ class NfzSourceCollector:
         archived: set[str],
     ) -> None:
         self._require_deadline(context)
+        mark_step("nfz:aotmit_listing")
         listing, notices = fetch_aotmit_listing(client)
         url = "https://bip.aotm.gov.pl/taryfikacja-swiadczen/860-taryfikacja-obwieszczenia"
         digest = self._archive(context, listing.body, "text/html", archived)
@@ -831,6 +842,7 @@ class NfzSourceCollector:
         current: dict[str, str] = {}
         for item in selected:
             self._require_deadline(context)
+            mark_step("nfz:aotmit_pdf")
             pdf = fetch_aotmit_pdf(client, item)
             digest = self._archive(context, pdf.body, "application/pdf", archived)
             observation = self._observation(
@@ -903,6 +915,7 @@ class NfzSourceCollector:
             digests: list[str] = []
             for eli in (watched.pinned, watched.base):
                 self._require_deadline(context)
+                mark_step("nfz:eli_act")
                 answers.append(fetch_act(client, eli))
                 digests.append(
                     self._archive(
@@ -984,9 +997,10 @@ class NfzSourceCollector:
         budget_s = min(
             _STATISTICS_BUDGET_S, max(0.0, remaining_s - _STATISTICS_HEADROOM_S)
         )
+        mark_step("nfz:dane_gov_listing")
         try:
             answer = fetch_newest_report(client, max_seconds=budget_s)
-        except httpx.TransportError, DaneGovRetryableError:
+        except (httpx.TransportError, DaneGovRetryableError) as error:
             # The listing state holds; only the start of the outage is recorded.
             now_ms = self._now_ms()
             since = known.get("unreachable_since")
@@ -1002,7 +1016,10 @@ class NfzSourceCollector:
                             ]
                         ),
                         "jgp_statistics_unreachable",
-                        {"grace_days": _STATISTICS_GRACE_MS // 86_400_000},
+                        {
+                            "grace_days": _STATISTICS_GRACE_MS // 86_400_000,
+                            **transport_failure_details(error),
+                        },
                     )
                 )
             elif now_ms - int(since) >= _STATISTICS_GRACE_MS:
@@ -1097,6 +1114,7 @@ class NfzSourceCollector:
         archived: set[str],
     ) -> None:
         self._require_deadline(context)
+        mark_step("nfz:jgp_listing")
         listing, candidates = fetch_signal_listing(client, "jgp")
         url = "https://www.nfz.gov.pl/dla-swiadczeniodawcy/jednorodne-grupy-pacjentow/komunikaty-jgp/"
         digest = self._archive(context, listing.body, "text/html", archived)
@@ -1126,6 +1144,7 @@ class NfzSourceCollector:
         current_files: dict[str, str] = {}
         for item in sorted(selected, key=lambda value: value.item_id):
             self._require_deadline(context)
+            mark_step("nfz:jgp_detail")
             detail = fetch_signal_detail(client, item)
             files = parse_jgp_files(detail.body, item.item_id)
             detail_digest = self._archive(context, detail.body, "text/html", archived)
@@ -1190,6 +1209,7 @@ class NfzSourceCollector:
             signals[key] = detail_digest
             for file_url in files:
                 self._require_deadline(context)
+                mark_step("nfz:jgp_file")
                 file = fetch_jgp_file(client, file_url, item.item_id)
                 file_digest = self._archive(
                     context, file.body, "application/zip", archived
@@ -1256,6 +1276,7 @@ class NfzSourceCollector:
             seen: dict[int, NfzSignal] = {}
             for page in pages:
                 self._require_deadline(context)
+                mark_step("nfz:signal_listing")
                 listing, candidates = fetch_signal_listing(client, channel, page=page)
                 url = (
                     "https://www.nfz.gov.pl/aktualnosci/aktualnosci-centrali/"
@@ -1296,6 +1317,7 @@ class NfzSourceCollector:
                 raise SourceDriftWatcherError("NFZ signal page set exceeds its bound")
             for item in seen.values():
                 self._require_deadline(context)
+                mark_step("nfz:signal_detail")
                 detail = fetch_signal_detail(client, item)
                 if item.item_id == 8987 and (
                     b"74/2026" not in detail.body or b"1ae" not in detail.body.lower()

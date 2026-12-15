@@ -61,6 +61,7 @@ from minos.ingest.watchers.preflight import (
 from minos.ingest.watchers.protocols import (
     CollectorRegistry,
     FailureCategory,
+    FailureReason,
     HeartbeatClient,
     RecoveryPublisher,
     SourcePublicProjectionPublisher,
@@ -256,7 +257,12 @@ class _UnavailableHeartbeat:
         _ = source_id
         raise WatcherRuntimeError("heartbeat client is not configured")
 
-    def failure(self, source_id: str, category: FailureCategory) -> None:
+    def failure(
+        self,
+        source_id: str,
+        category: FailureCategory,
+        _reason: FailureReason | None = None,
+    ) -> None:
         _ = source_id, category
 
 
@@ -268,7 +274,12 @@ class _LocalHeartbeat:
     def success(self, source_id: str) -> None:
         _ = source_id
 
-    def failure(self, source_id: str, category: FailureCategory) -> None:
+    def failure(
+        self,
+        source_id: str,
+        category: FailureCategory,
+        _reason: FailureReason | None = None,
+    ) -> None:
         _ = source_id, category
 
 
