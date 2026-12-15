@@ -212,6 +212,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
   composition, conditions binding, reviewed synonyms and gold and safety
   fixtures now name `icd10-rsk-015-14aaec5db49f`, the release production
   serves since 2026-11-12. Production data is unchanged.
+- Updated `cloudflared` to `2026.12.0` and Uptime Kuma to `2.5.13` across the
+  runtime pins, Ansible, CI and docs (#420). Both are host releases through
+  `scripts/deploy_tunnel.py` and `scripts/deploy_kuma.py`; nothing changes on
+  the host until the owner approves them.
 - A designed not-found page (#411): every page 404 a browser can reach, from
   the edge (an unknown address) or the API (an unknown code, a malformed date,
   a JGP membership page past the last one), shows one page that says "Nie ma

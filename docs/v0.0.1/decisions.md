@@ -1598,10 +1598,10 @@ monitoring request. The watcher sends only up or down to Uptime Kuma after a
 durable terminal result; a failed monitor request is best-effort and never
 blocks or changes watcher completion.
 
-The accepted monitor is self-hosted Uptime Kuma 2.5.12 on the same Mikr.us host,
+The accepted monitor is self-hosted Uptime Kuma 2.5.13 on the same Mikr.us host,
 not a paid external monitoring SaaS. It uses the official MIT `slim-rootless`
 image on `linux/amd64`, pinned by its multi-arch digest
-`sha256:212d2131952eded9b2508620455f15f5c2c85c262aafd23b97a7447c53e1d1bc`,
+`sha256:fcd08ebd043fbd3ab05a5d58d908d64fe72d05afab67aa0616aa7e623c4bd227`,
 numeric identity `10003:10003`, no Docker socket, no host port, a private
 Compose monitoring network, a separate outbound notification and HTTP monitor
 network, and persistent `/app/data` at `/var/lib/minos/uptime-kuma`. The
