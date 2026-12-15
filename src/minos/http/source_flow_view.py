@@ -405,6 +405,7 @@ def render_source_flow(
         '<section id="przeplyw" class="shell source-flow" aria-labelledby="flow-title">'
         + '<h2 id="flow-title">Jak dane trafiają do Minos</h2>'
         + '<p class="flow-lead">Minos codziennie sprawdza oficjalne serwisy wydawców, zapisuje zmiany i kilka razy dziennie aktualizuje dane w słownikach, gruperze i na stronach JGP.</p>'
+        + '<a class="card-link" href="#catalog">Przejdź do katalogu wersji</a>'
         + notice
         + '<ol class="flow-stages">'
         + '<li class="flow-stage"><h3>Wydawcy</h3><div class="flow-nodes">'
