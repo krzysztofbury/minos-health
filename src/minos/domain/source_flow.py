@@ -31,6 +31,12 @@ class PublisherDefinition:
 
 
 @dataclass(frozen=True, slots=True)
+class ServedOutputDefinition:
+    output_id: str
+    public_path: str
+
+
+@dataclass(frozen=True, slots=True)
 class PublisherIncidentRule:
     """A tolerated publisher failure recorded as an incident on a successful run.
 
@@ -121,6 +127,40 @@ PUBLISHERS: tuple[PublisherDefinition, ...] = (
         "miesięczny raport JGP",
     ),
 )
+
+DATA_UPDATE_NODE = "data_update"
+
+SERVED_OUTPUTS: tuple[ServedOutputDefinition, ...] = (
+    ServedOutputDefinition("dictionaries", "/slowniki"),
+    ServedOutputDefinition("grouper", "/gruper"),
+    ServedOutputDefinition("jgp_pages", "/jgp"),
+)
+
+
+def publisher_node(publisher_id: str) -> str:
+    return f"publisher:{publisher_id}"
+
+
+def watcher_node(watcher_id: str) -> str:
+    return f"watcher:{watcher_id}"
+
+
+def output_node(output_id: str) -> str:
+    return f"output:{output_id}"
+
+
+def flow_edges() -> tuple[tuple[str, str], ...]:
+    """Every arrow of the flow: publisher to its watcher, watcher to the data
+    update, data update to each served output."""
+    return (
+        *(
+            (publisher_node(item.publisher_id), watcher_node(item.watcher_id))
+            for item in PUBLISHERS
+        ),
+        *((watcher_node(item.watcher_id), DATA_UPDATE_NODE) for item in WATCHERS),
+        *((DATA_UPDATE_NODE, output_node(item.output_id)) for item in SERVED_OUTPUTS),
+    )
+
 
 # Why: an unlisted step is the watcher's own failure, never guessed onto a publisher.
 STEP_PUBLISHERS: dict[str, str] = {
