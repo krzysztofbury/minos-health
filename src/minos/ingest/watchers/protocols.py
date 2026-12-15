@@ -189,6 +189,16 @@ class SourcePublicProjectionPublisher:
             self._publishers[source_id].restore(store)
 
 
+class StatusProjection(Protocol):
+    def refresh(self) -> None: ...
+
+
+@final
+class NoopStatusProjection:
+    def refresh(self) -> None:
+        pass
+
+
 class HeartbeatClient(Protocol):
     def start(self, source_id: str) -> None: ...
 

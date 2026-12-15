@@ -356,6 +356,9 @@ class WatcherService:
             except StaleClaimError:
                 continue
 
+    def refresh_status_projection(self) -> None:
+        self._orchestrator.refresh_status_projection()
+
     def scheduled_sources(self, *, limit: int = 100) -> tuple[ScheduledSource, ...]:
         return self._store.list_scheduled_sources(limit=limit)
 
