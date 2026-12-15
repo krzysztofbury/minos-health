@@ -18,5 +18,6 @@
   ],
   "max_removed_code_ratio": 0.01,
   "max_concept_count_change_ratio": 0.05,
+  "max_changed_preferred_description_ratio": 0.01,
   "corrections": "from_file_creation"
 }

@@ -63,6 +63,8 @@ class RegressionBounds(Protocol):
     def max_removed_code_ratio(self) -> float: ...
     @property
     def max_concept_count_change_ratio(self) -> float: ...
+    @property
+    def max_changed_preferred_description_ratio(self) -> float: ...
 
 
 class CandidateReport(BaseModel):
@@ -147,6 +149,11 @@ def evaluate_candidate(
     change = abs(len(codes) - len(previous_codes))
     if change > policy.max_concept_count_change_ratio * len(previous_codes):
         raise CandidateRejected("regression", "concept_count_change_exceeds_bound")
+    # Why: titles are what search returns; a mass rewrite changes every answer.
+    if changed > policy.max_changed_preferred_description_ratio * len(previous_codes):
+        raise CandidateRejected(
+            "regression", "changed_preferred_descriptions_exceed_bound"
+        )
     return CandidateReport(
         decision="would_activate",
         previous_release_id=previous_id,

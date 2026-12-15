@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from minos.domain.reference import ReferenceError
 from minos.ingest.archive_build import R2BlobReader, create_r2_client
+from minos.ingest.candidate_evaluation import CandidateReport
 from minos.ingest.object_storage import validate_r2_endpoint
 from minos.ingest.processor import (
     BlobReader,
@@ -206,7 +207,15 @@ def _report(
         summary["verdicts"] = [
             {"system": item.system}
             | item.report.model_dump(
-                include={"decision", "release_id", "criterion", "code"},
+                include={
+                    "decision",
+                    "release_id",
+                    "criterion",
+                    "code",
+                    "added_codes",
+                    "removed_codes",
+                    "changed_preferred_descriptions",
+                },
                 exclude_none=True,
             )
             for item in verdicts
@@ -264,7 +273,7 @@ def _message(
     ):
         return True, "idle"
     parts = [
-        f"would_activate {item.report.release_id}"
+        _activation(item.report)
         if item.report.decision == "would_activate"
         else f"rejected {item.system} {item.report.criterion}/{item.report.code}"
         for item in reported
@@ -295,3 +304,10 @@ def _message(
         hidden = len(parts) - MAX_REPORT_PARTS + 1
         parts = [*parts[: MAX_REPORT_PARTS - 1], f"more {hidden}"]
     return up, "; ".join(parts)
+
+
+def _activation(report: CandidateReport) -> str:
+    return (
+        f"would_activate {report.release_id} +{report.added_codes}"
+        + f" -{report.removed_codes} ~{report.changed_preferred_descriptions}"
+    )
