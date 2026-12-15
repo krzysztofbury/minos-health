@@ -2,6 +2,10 @@ tunnel: {{ cloudflared_tunnel_id }}
 credentials-file: /run/secrets/cloudflared-credentials.json
 metrics: 127.0.0.1:2000
 loglevel: info
+# Close idle origin connections before the edge's keepalive_timeout (15 s) does,
+# so cloudflared never sends a request on a connection nginx just closed (#327).
+originRequest:
+  keepAliveTimeout: 10s
 
 ingress:
   - hostname: minoshealth.pl
