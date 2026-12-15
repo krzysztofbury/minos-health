@@ -68,3 +68,11 @@ When review passed, CI is green and nothing above applies:
   `scripts/measure_*.py`, `scripts/smoke_*.py`).
 - Tests (except `tests/golden/**`) and docs (except `SPEC.md` and
   `docs/v0.0.1/**`).
+
+## Owner approval and branch updates
+
+An `Owner:` comment approves one head. It also covers the head that
+`agent-merge <N> --head <approved head> --update` creates by merging `main`
+into the branch without a conflict, once CI passes on it: merge such a pull
+request with `--update` instead of answering UPDATE. A conflict or any other
+new commit needs a developer, new reviews and a new `Owner:` approval.

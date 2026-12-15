@@ -241,7 +241,8 @@ event longer than 2,000 characters prints its scalar fields with the log path
 and the names of the omitted fields (#272). Every other event, such as
 `inspected`, `planned` or a receipt, prints in full. Run the command
 without `| tail` or `grep`, so the approved command and its output stay
-complete.
+complete. `available_mib` in these events is the host's available memory
+(`MemAvailable`), not disk; free disk is `free_bytes` in `inspected`.
 
 ### Commands
 
@@ -593,7 +594,10 @@ uv run python -m scripts.deploy_kuma activate --plan test-output/kuma/<version>/
 ```
 
 - `plan` works as for the tunnel: revision and image default to remote `main`
-  and its pin, and the live Compose SHA-256 is recorded.
+  and its pin, and the live Compose SHA-256 is recorded. A plan file is
+  write-once, so plan again at a fresh path after any Compose change. When the
+  tunnel and Kuma are released together, activate the tunnel first, then plan
+  Kuma.
 - `stage` refuses unless all five services are healthy, the live Kuma runs the
   live Compose image and the data marker names that image. It pulls the
   candidate and checks without network that it is `linux/amd64`, runs as

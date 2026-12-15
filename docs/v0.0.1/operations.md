@@ -946,7 +946,7 @@ the reference API image, so it starts working after the API release that ships
        "$(op read 'op://MinosHealth/clb4foeld7unl27zh7o6ainxja/data_activation')" \
        > "$secrets/kuma.json"
      ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
-       uvx --from ansible-core==2.21.4 ansible-playbook \
+       uvx --python 3.14 --from ansible-core==2.21.4 ansible-playbook \
        infra/ansible/processor.yml \
        -e processor_r2_credentials_source="$secrets/r2" \
        -e processor_uptime_kuma_targets_source="$secrets/kuma.json"
@@ -969,7 +969,7 @@ Automatic activation (#141 phase C) is off until the owner lists classes:
 
 ```sh
 ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
-  uvx --from ansible-core==2.21.4 ansible-playbook infra/ansible/processor.yml \
+  uvx --python 3.14 --from ansible-core==2.21.4 ansible-playbook infra/ansible/processor.yml \
   -e '{"processor_activation_classes": ["icd10-pl", "icd9-pl"]}'
 ```
 
