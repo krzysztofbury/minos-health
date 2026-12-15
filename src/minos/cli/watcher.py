@@ -13,6 +13,13 @@ from loguru import logger
 from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from minos.cli.watcher_status import read_status_projection_input
+from minos.domain.source_flow import (
+    BAW_DAILY_CRON,
+    NFZ_DAILY_CRON,
+    RSK_DAILY_CRON,
+    RSK_WEEKLY_VERIFICATION_CRON,
+)
 from minos.ingest.watchers.archive import (
     BlobArchive,
     BlobStagingArea,
@@ -71,6 +78,11 @@ from minos.ingest.watchers.publication import (
     ImmutableGenerationPublisher,
     prepare_public_root,
 )
+from minos.ingest.watchers.publication.status import (
+    STATUS_DIRECTORY,
+    StatusProjectionPublisher,
+    StatusProjectionWriter,
+)
 from minos.ingest.watchers.recovery import (
     FilesystemRecoveryStore,
     PublishedRecoveryImage,
@@ -96,10 +108,10 @@ _DEFAULT_READINESS_FILE = Path("/tmp/minos-watcher-ready.json")  # nosec B108
 _RSK_SOURCE_ID = "rsk"
 _BAW_SOURCE_ID = "baw"
 _NFZ_SOURCE_ID = "nfz"
-_RSK_DAILY_CRON = "0 3 * * *"
-_RSK_WEEKLY_VERIFICATION_CRON = "0 4 * * 0"
-_BAW_DAILY_CRON = "0 5 * * *"
-_NFZ_DAILY_CRON = "0 4 * * *"
+_RSK_DAILY_CRON = RSK_DAILY_CRON
+_RSK_WEEKLY_VERIFICATION_CRON = RSK_WEEKLY_VERIFICATION_CRON
+_BAW_DAILY_CRON = BAW_DAILY_CRON
+_NFZ_DAILY_CRON = NFZ_DAILY_CRON
 type RskClientFactory = Callable[[RskSettings], AbstractContextManager[httpx.Client]]
 
 
@@ -520,6 +532,11 @@ class WatcherCliAdapter:
                     ),
                 }
             ),
+            status_projection=StatusProjectionPublisher(
+                lambda: read_status_projection_input(self._paths.database),
+                StatusProjectionWriter(self._public_directory()),
+                now_ms=lambda: time.time_ns() // 1_000_000,
+            ),
         )
         return WatcherService(
             store=store,
@@ -540,6 +557,7 @@ class WatcherCliAdapter:
         prepare_public_root(self._public_directory())
         prepare_public_root(self._public_directory() / "baw")
         prepare_public_root(self._public_directory() / "nfz")
+        prepare_public_root(self._public_directory() / STATUS_DIRECTORY)
         BlobStagingArea(
             self._paths.staging_directory,
             maximum_size_bytes=self._capacity_limits.maximum_download_size_bytes,

@@ -55,6 +55,7 @@ class WatcherScheduler:
     def start(self, *, on_ready: Callable[[], None] | None = None) -> None:
         self._service.reconcile(limit=self._projection_limit)
         self._service.expire_stale_claims(limit=self._projection_limit)
+        self._service.refresh_status_projection()
         self._service.validate_scheduled_collectors(limit=self._projection_limit)
         self._install_future_jobs()
         self._install_durable_dispatch_job()

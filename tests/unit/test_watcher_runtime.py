@@ -1548,6 +1548,9 @@ class _SchedulerService:
         assert limit == 100
         self.events.append("expire")
 
+    def refresh_status_projection(self) -> None:
+        self.events.append("status_projection")
+
     def validate_scheduled_collectors(self, *, limit: int) -> None:
         assert limit == 100
         self.events.append("validate_collectors")
@@ -1685,6 +1688,7 @@ def test_scheduler_startup_order_and_bounded_catch_up() -> None:
     assert events == [
         "reconcile",
         "expire",
+        "status_projection",
         "validate_collectors",
         "future_jobs",
         "future_jobs",

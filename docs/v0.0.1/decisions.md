@@ -1645,8 +1645,9 @@ complete.
 administration paths on that host sit behind Cloudflare Access for the owner
 (2026-10-20), because the tunnel route covers the whole host; see
 [deployment](deployment.md#cloudflare-and-domains). Detailed watcher state
-remains private, and issue #54 remains the future private detailed admin
-portal. Since Kuma shares the host, it cannot detect or notify for a total
+remains private except for the allowlisted per-source status that `/zrodla`
+shows (see [Public Source Status](#public-source-status-on-zrodla-427-2026-12-15)),
+and issue #54 remains the future private detailed admin portal. Since Kuma shares the host, it cannot detect or notify for a total
 Mikr.us host, network, or power outage. This limitation is accepted for now.
 Docker logs are bounded locally. CloudWatch is not part of the runtime.
 Selection of an external error-reporting service remains open and must pass a
@@ -1659,6 +1660,42 @@ the required service, then mounted read-only into that container. Recovery
 copies stay in the password manager. GitHub stores no object-store credential.
 The bucket-scoped R2 watcher key is an explicit external-host secret and never
 enters Git, `.env`, GitHub, or an image.
+
+### Public Source Status On /zrodla (#427, 2026-12-15)
+
+The owner reversed the rule that `/zrodla` must not expose operational state
+(2026-12-15): the public page shows where each source comes from, how often it
+is checked and whether its last check worked, failures included. The data path
+(#427 plan, built in #430) keeps the watcher's isolation:
+
+- After every terminal run (success, failure, expiry, reconciliation failure)
+  and on startup, the watcher replaces one file,
+  `/var/lib/minos/public/status/sources.json`, built from the same control
+  state `minos watcher status` reads. It is written atomically (temporary file,
+  fsync, rename) with the same owner and mode rules as the provenance
+  projections, and it is bounded to 64 KiB. The API and edge keep their
+  read-only mounts and never read the control database.
+- The file is a derived read model. Writing it is best-effort: a failure logs
+  `watcher_status_projection_failed` and never changes a run's result, its
+  Uptime Kuma push or the control state. The next terminal run or restart
+  rewrites it.
+- Public fields are allowlisted: fixed publisher and watcher identifiers from
+  the checked-in flow definition (`src/minos/domain/source_flow.py`), the
+  results `ok`, `changed`, `failing` and `unknown`, UTC timestamps (last check,
+  last success, failing since, last change, next due run), the failed-run count
+  and a reason made only of `error_class`, `http_status`, `attempt` and
+  `max_attempts`. Hosts (the dane.gov.pl Worker origin included), steps, run
+  IDs, URLs, configuration, incident details and upstream text never enter it.
+- A failure is attributed to a publisher only through the fixed map from the
+  failed step to its publisher, and only for a collection-phase network, HTTP
+  or parse failure. Archive, state, runtime, deadline and expiry failures, and
+  unknown steps, belong to the watcher node. A publisher failure that a run
+  tolerates (`jgp_statistics_unreachable` for dane.gov.pl) marks that publisher
+  failing until a later successful run observes its report again. Publishers
+  not named by a failure keep their last successful check.
+- `status.minoshealth.pl` stays coarse; Uptime Kuma remains the alert channel.
+  The live state of the data update and activation processor is not part of
+  this projection.
 
 ## Open Gates
 

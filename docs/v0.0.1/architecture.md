@@ -154,7 +154,11 @@ The conditional Cloudflare route for `status.minoshealth.pl` defaults to false
 so the first-run setup cannot be taken over publicly. The public page exposes
 only coarse service state. Detailed schedules, runs, changes, incidents, and
 verified products stay in the private status command; issue #54 remains the
-future private detailed admin portal. This removes paid external monitoring
+future private detailed admin portal. The one exception is the allowlisted
+per-source status the watcher writes to `/var/lib/minos/public/status/sources.json`
+for `/zrodla` (#427): fixed identifiers, results, timestamps and a bounded
+failure reason, never hosts, steps, run IDs or URLs (see the
+[decision](decisions.md#public-source-status-on-zrodla-427-2026-12-15)). This removes paid external monitoring
 SaaS, but Kuma shares the monitored host and therefore cannot detect or notify
 for a total Mikr.us host, network, or power outage. This same-host limitation is
 accepted for now.
