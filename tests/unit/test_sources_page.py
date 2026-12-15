@@ -137,6 +137,54 @@ def _baw_projection() -> dict[str, object]:
     }
 
 
+_OFFICIAL_HOSTS = (
+    "rsk3.ezdrowie.gov.pl",
+    "slowniki.nfz.gov.pl",
+    "www.nfz.gov.pl",
+    "baw.nfz.gov.pl",
+    "dane.gov.pl",
+    "github.com/krzysztofbury/minos-health/issues/",
+)
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        ROOT / "src" / "minos" / "http" / "source_catalog.html",
+        STATIC_ROOT / "sources.html",
+    ],
+    ids=["api", "static-edge"],
+)
+def test_why_data_is_scattered_dates_and_links_every_claim(page: Path) -> None:
+    html = page.read_text()
+    section = re.search(
+        r'<section[^>]*aria-labelledby="why-scattered-title".*?</section>', html, re.S
+    )
+    assert section is not None, page
+    text = section.group()
+    assert "Dlaczego dane nie są w jednym miejscu" in text
+    claims: list[str] = re.findall(r"<li>(.*?)</li>", text, re.S)
+    assert len(claims) >= 5
+    for claim in claims:
+        assert re.search(r"\b\d{2}\.\d{2}\.\d{4}\b", claim), claim
+        links: list[str] = re.findall(r'href="https://([^"]+)"', claim)
+        assert links, claim
+        assert all(link.startswith(_OFFICIAL_HOSTS) for link in links), claim
+    for fact in (
+        "dane.gov.pl/pl/dataset/27,rejestr-systemow-kodowania",
+        "31.03.2021",
+        "dane.gov.pl/pl/dataset/696,icd-9-pl",
+        "5.39",
+        "02.08.2018",
+        "dane.gov.pl/pl/dataset/2581,miesieczny-raport-dot-hospitalizacji-jgp",
+        "art. 102 ust. 5 pkt 21 i 25 oraz art. 146 ust. 1",
+        "od 10.11.2026",
+    ):
+        assert fact in text, fact
+    access = next(claim for claim in claims if "10.11.2026" in claim)
+    assert "15.12.2026" in access
+
+
 def test_sources_javascript_schema_suite() -> None:
     node = shutil.which("node")
     if node is None:

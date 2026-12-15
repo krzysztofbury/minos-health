@@ -15,6 +15,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- `/zrodla` explains why the data is not in one place (#431): who publishes
+  ICD-10 PL, ICD-9 PL and the NFZ hospital orders, and where (with the legal
+  basis the orders cite), what dane.gov.pl holds and how old it is (datasets
+  27, 696 and 2581), and the Polish-address restriction measured from
+  2026-11-10 next to the 2026-12-15 probe that no longer saw it. Every claim
+  carries a date and an official or public evidence link; the API page and the
+  static edge build render the same section, and a test checks both.
 - `deploy_tunnel` releases the cloudflared configuration as well as its image
   (#438). `plan` renders `cloudflared-config.yml.j2` at the reviewed revision
   with the host's variables and records its SHA-256 next to the live
