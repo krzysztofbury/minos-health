@@ -37,6 +37,7 @@ from minos.ingest.watchers.protocols import (
     CollectionContext,
     CollectorRegistry,
     FailureCategory,
+    FailureReason,
     RetryableWatcherError,
     SourceDriftWatcherError,
     WatcherRuntimeError,
@@ -861,7 +862,12 @@ class _Heartbeat:
     def success(self, source_id: str) -> None:
         _ = source_id
 
-    def failure(self, source_id: str, category: FailureCategory) -> None:
+    def failure(
+        self,
+        source_id: str,
+        category: FailureCategory,
+        _reason: FailureReason | None = None,
+    ) -> None:
         _ = source_id, category
 
 

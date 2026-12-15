@@ -164,7 +164,7 @@
     "src/minos/ingest/watchers/recovery/operator_s3.py": 4,
     "src/minos/ingest/watchers/recovery/s3.py": 4,
     "src/minos/ingest/watchers/rsk/client.py": 1,
-    "src/minos/ingest/watchers/uptime_kuma.py": 9,
+    "src/minos/ingest/watchers/uptime_kuma.py": 7,
     "src/minos/ingest/workbook_archive.py": 3,
     "src/minos/store/artifact.py": 6,
     "src/minos/store/comparison_snapshot.py": 15,

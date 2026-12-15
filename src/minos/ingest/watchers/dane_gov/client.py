@@ -23,6 +23,7 @@ import httpx
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, ValidationError
 
 from minos.ingest.jgp_statistics_manifest import report_month
+from minos.ingest.watchers.failure import note_rejected_response
 from minos.ingest.watchers.nfz.public_models import Day, Text
 
 _HOST = "api.dane.gov.pl"
@@ -339,6 +340,7 @@ def _fetch_page_once(
         )
     )
     with closing(client.send(request, stream=True)) as response:
+        note_rejected_response(response)
         if response.status_code in _RETRYABLE_STATUSES:
             raise DaneGovRetryableError("dane.gov.pl request temporarily failed")
         if response.status_code != 200:
