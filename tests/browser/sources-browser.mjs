@@ -323,12 +323,14 @@ try {
   const mobile = await evaluate(client, `(() => ({
     cards: document.querySelectorAll(".source-card").length,
     overflow: document.documentElement.scrollWidth > innerWidth,
-    searchTop: document.getElementById("source-search").getBoundingClientRect().top,
+    jumpTop: document.querySelector('#przeplyw a[href="#catalog"]').getBoundingClientRect().top,
+    searchTop: (() => { document.getElementById("catalog").scrollIntoView(); const top = document.getElementById("source-search").getBoundingClientRect().top; scrollTo(0, 0); return top; })(),
     firstHeight: document.querySelector(".source-card").getBoundingClientRect().height,
   }))()`);
   assert.equal(mobile.cards, 4);
   assert.equal(mobile.overflow, false);
-  assert.ok(mobile.searchTop < 844, `search starts below first viewport: ${mobile.searchTop}`);
+  assert.ok(mobile.jumpTop < 844, `catalog link starts below first viewport: ${mobile.jumpTop}`);
+  assert.ok(mobile.searchTop >= 0 && mobile.searchTop < 844, `search is not in view at the catalog: ${mobile.searchTop}`);
   assert.ok(mobile.firstHeight < 450, `collapsed card is too tall: ${mobile.firstHeight}`);
   await screenshot(client, "sources-mobile.png");
   const faceted = await evaluate(client, `(() => {

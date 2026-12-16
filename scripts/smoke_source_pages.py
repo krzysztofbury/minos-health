@@ -13,18 +13,59 @@ import subprocess
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest
+from minos.ingest.watchers.publication.status import StatusProjectionWriter
 from scripts.build_validation_edge import build
 from scripts.render_validation_compose import api_service
 from tests.integration.test_canonical_reference import canonical_manifest
 from tests.integration.test_source_pages import publish, rsk
+from tests.unit.test_source_flow_page import (
+    _node,  # pyright: ignore[reportPrivateUsage]
+    _projection,  # pyright: ignore[reportPrivateUsage]
+)
 from tests.unit.test_sources_page import (
     _baw_projection,  # pyright: ignore[reportPrivateUsage]
 )
+
+
+def status_projection() -> dict[str, object]:
+    """A live-looking projection: dane.gov.pl failing, BAW changed, RSK watcher failed."""
+    document = _projection()
+    due = (datetime.now(UTC) + timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    for watcher in cast(list[dict[str, object]], document["watchers"]):
+        for schedule in cast(list[dict[str, object]], watcher["schedules"]):
+            schedule["next_due_at"] = due
+    _node(document, "publishers", "dane_gov").update(
+        result="failing",
+        failing_since="2026-12-14T04:00:00.000Z",
+        failed_runs=2,
+        reason={
+            "error_class": "http_status",
+            "http_status": 503,
+            "attempt": 3,
+            "max_attempts": 3,
+        },
+    )
+    _node(document, "publishers", "baw").update(
+        result="changed", last_change_at="2026-12-15T05:00:10.000Z"
+    )
+    _node(document, "watchers", "rsk").update(
+        result="failing",
+        failing_since="2026-12-15T03:00:00.000Z",
+        failed_runs=1,
+        reason={
+            "error_class": None,
+            "http_status": None,
+            "attempt": None,
+            "max_attempts": None,
+        },
+    )
+    return document
 
 
 def command(*args: str, timeout: int = 900) -> str:
@@ -61,6 +102,7 @@ def smoke(root: Path, output: Path, selected_bundle: Path | None) -> None:
         json.loads(Path("tests/fixtures/nfz_projection.json").read_bytes()),
     )
     _ = publish(public / "nfz", "NFZ", nfz)
+    StatusProjectionWriter(public).write(json.dumps(status_projection()).encode())
     edge = root / "edge"
     build(edge)
     api = api_service(api_image, bundle, manifest["database_sha256"])

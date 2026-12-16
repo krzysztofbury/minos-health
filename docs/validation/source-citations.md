@@ -52,6 +52,17 @@ algorithm is not covered by a successful small fixture replay.
   fetch preserves its server-rendered section until a validated retry succeeds.
   API-free maintenance retains its static catalog and official links; it does
   not advertise the API-backed source-detail routes.
+- Above the catalog, `/zrodla` renders the data flow (#432): publishers, the
+  watchers and the data update, and the served dictionaries, grouper and JGP
+  pages, with each schedule. The API adds the live state from
+  `status/sources.json`, validated again against the allowlist
+  (`src/minos/http/source_status_models.py`); a missing, unsafe or invalid file
+  renders the flow with "live state unavailable", and the static edge build
+  always does. A node whose watcher is more than 2 hours past its next due
+  check reads as unknown, and when every watcher is past due the page says the
+  source monitor is not reporting and links to `status.minoshealth.pl`. When a
+  watcher's own run fails, its publishers that were ok or changed read as a
+  failed last attempt beside their last successful check, never as working.
 - `/zrodla/rsk`, `/zrodla/baw` and `/zrodla/nfz` render provider catalogs.
   RSK datasets use `/zrodla/rsk/{hcd}`, BAW documents use
   `/zrodla/baw/{document_id}`. BAW lineage links keep original acts, amendments

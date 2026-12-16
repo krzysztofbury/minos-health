@@ -11,7 +11,13 @@ from typing import Literal, cast
 from pydantic import ValidationError
 
 from minos.http.source_models import BawProjection
+from minos.http.source_status_models import SourceStatusProjection
 from minos.ingest.watchers.nfz.public_models import NfzProjection
+from minos.ingest.watchers.publication.status import (
+    MAX_STATUS_PROJECTION_BYTES,
+    STATUS_DIRECTORY,
+    STATUS_FILE,
+)
 from minos.ingest.watchers.rsk.public_models import RskProvenanceProjection
 
 type Source = Literal["rsk", "baw", "nfz"]
@@ -141,3 +147,15 @@ def load_snapshot(
         )
     except OSError, ValueError, ValidationError:
         raise SourceUnavailable("public source is unavailable") from None
+
+
+def load_status_projection(root: Path) -> SourceStatusProjection | None:
+    try:
+        content = _file(
+            root,
+            [STATUS_DIRECTORY, STATUS_FILE],
+            MAX_STATUS_PROJECTION_BYTES,
+        )
+        return SourceStatusProjection.model_validate_json(content)
+    except OSError, ValueError, ValidationError, SourceUnavailable:
+        return None
