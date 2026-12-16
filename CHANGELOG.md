@@ -15,6 +15,24 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- `/zrodla` draws the data flow as a graph (#433, part of #427): four
+  columns (publishers, Minos watchers, the data update, what you use) joined
+  by curved edges, with equal-size nodes that show only a name and a status.
+  Selecting a node opens its detail (what Minos takes, the last check and
+  change, the next check, the official site, a link to the catalog filter,
+  and the nodes it receives from and passes to) in a side panel on wide
+  screens and a bottom sheet on phones and tablets (swipe down or Esc closes
+  it, focus returns to the node), and lights the node's upstream and
+  downstream path. Dots flow slowly along working edges and one "last run"
+  pulse runs the path on load; a failed watcher stops the pulse red and its
+  edges turn red and dashed, overdue edges are dotted. Nothing moves under
+  reduced motion or in a hidden tab, and a button stops the motion. Without
+  JavaScript the graph is still server-rendered and each node links to its
+  detail below it; the static edge build shows the graph without live state.
+  While the tab is visible the page checks the new exact edge route
+  `/api/v1/status/sources` (the watcher's status file, `no-store`) every 50
+  seconds and re-renders only the flow when the status changed or a watcher
+  passed its grace, keeping an open detail; a hidden tab sends nothing.
 - `/zrodla` shows the data flow above the catalog, server-rendered (#432,
   part of #427): each publisher with what Minos takes from it, its watcher and
   schedule in Polish time, the last check, the result and, on failure, a short
