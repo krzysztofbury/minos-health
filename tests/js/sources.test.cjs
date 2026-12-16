@@ -465,7 +465,7 @@ test("every flow catalog link selects its source and publisher in the catalog", 
   const fs = require("node:fs");
   const html = fs.readFileSync(path.join(__dirname, "../../infra/ansible/files/sources.html"), "utf8");
   const links = [...html.matchAll(/data-catalog-source="([a-z]+)" data-catalog-publisher="([a-z-]+)"/g)];
-  assert.equal(links.length, 7);
+  assert.equal(links.length, 10);
   for (const [, source, publisher] of links) {
     const hash = sources.catalogHash(source, publisher);
     assert.deepEqual(sources.readSelection(hash), { source, publisher, format: "all", sort: "relevance", page: 1 });
@@ -601,4 +601,56 @@ test("a network failure keeps polling without rendering", async () => {
   await clock.advance(3 * sources.STATUS_INTERVAL_MS);
   assert.equal(clock.keys.length, 3);
   assert.deepEqual(clock.renders, []);
+});
+
+const FLOW = [
+  { from: "publisher:rsk", to: "watcher:rsk", hop: 0, state: "ok" },
+  { from: "publisher:nfz_gov", to: "watcher:nfz", hop: 0, state: "broken" },
+  { from: "publisher:aotmit", to: "watcher:nfz", hop: 0, state: "broken" },
+  { from: "publisher:baw", to: "watcher:baw", hop: 0, state: "stalled" },
+  { from: "watcher:rsk", to: "data_update", hop: 1, state: "ok" },
+  { from: "watcher:baw", to: "data_update", hop: 1, state: "stalled" },
+  { from: "watcher:nfz", to: "data_update", hop: 1, state: "broken" },
+  { from: "data_update", to: "output:dictionaries", hop: 2, state: "ok" },
+  { from: "data_update", to: "output:grouper", hop: 2, state: "ok" },
+];
+
+test("a selected node lights its whole upstream and downstream path and nothing beside it", () => {
+  const watcher = sources.flowTrace(FLOW, "watcher:nfz");
+  assert.deepEqual([...watcher.nodes].sort(), ["data_update", "output:dictionaries", "output:grouper", "publisher:aotmit", "publisher:nfz_gov", "watcher:nfz"]);
+  assert.deepEqual([...watcher.edges].sort(), [1, 2, 6, 7, 8]);
+  const output = sources.flowTrace(FLOW, "output:grouper");
+  assert.equal(output.nodes.has("publisher:baw"), true);
+  assert.equal(output.nodes.has("output:dictionaries"), false);
+  assert.equal(output.edges.has(7), false);
+});
+
+test("the last-run pulse stops red at a failing watcher and skips overdue edges", () => {
+  const plan = sources.pulsePlan(FLOW, new Set(["watcher:nfz", "publisher:nfz_gov", "publisher:aotmit"]));
+  const byEdge = Object.fromEntries(plan.comets.map(comet => [comet.index, comet]));
+  assert.deepEqual(Object.keys(byEdge).map(Number).sort(), [0, 1, 2, 4, 7, 8]);
+  assert.equal(byEdge[1].tone, "bad");
+  assert.equal(byEdge[0].tone, "go");
+  assert.equal(byEdge[6], undefined);
+  assert.ok(byEdge[4].delay > byEdge[2].delay);
+  assert.ok(byEdge[7].delay > byEdge[4].delay);
+  const pings = Object.fromEntries(plan.pings.map(ping => [ping.node, ping]));
+  assert.equal(pings["watcher:nfz"].tone, "bad");
+  assert.equal(pings["watcher:rsk"].tone, "ok");
+  assert.equal(pings["watcher:baw"], undefined);
+});
+
+test("nothing pulses past the watchers when none of them delivers", () => {
+  const blocked = FLOW.map(edge => edge.hop === 1 ? { ...edge, state: "broken" } : edge);
+  const plan = sources.pulsePlan(blocked, new Set());
+  assert.equal(plan.comets.some(comet => comet.hop > 0), false);
+  assert.equal(plan.pings.some(ping => ping.node === "data_update"), false);
+});
+
+test("a sheet closes on a long or fast swipe down, not on a short slow one", () => {
+  assert.equal(sources.sheetDismissed(121, 2000, 400), true);
+  assert.equal(sources.sheetDismissed(119, 2000, 400), false);
+  assert.equal(sources.sheetDismissed(30, 200, 400), true);
+  assert.equal(sources.sheetDismissed(10, 50, 400), false);
+  assert.equal(sources.sheetDismissed(-40, 50, 400), false);
 });

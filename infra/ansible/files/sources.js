@@ -2034,6 +2034,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
   var STATUS_INTERVAL_MS = 50 * 1000;
   var MAX_STATUS_BYTES = 64 * 1024;
   var MAX_PAGE_BYTES = 4 * 1024 * 1024;
+  var SHEET_QUERY = "(max-width: 63.99rem)";
+  var REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+  var PULSE_HOP_MS = 620;
+  var PULSE_SEGMENT = 26;
   var MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
   var MAX_RESPONSE_CHUNKS = 65536;
   var MAX_ENTRIES = 8192;
@@ -2860,12 +2864,14 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
   function linkCatalog(root) {
     root.querySelectorAll("a[data-catalog-source]").forEach(function (link) {
       var hash = catalogHash(link.getAttribute("data-catalog-source"), link.getAttribute("data-catalog-publisher"));
-      if (!hash) return;
-      link.setAttribute("href", hash);
-      link.addEventListener("click", function (event) {
-        if (location.hash === hash) { event.preventDefault(); focusCatalog(); } else { state.focusCatalog = true; }
-      });
+      if (hash) link.setAttribute("href", hash);
     });
+  }
+  function followCatalog(event) {
+    var link = event.target.closest("a[data-catalog-source]");
+    var hash = link ? link.getAttribute("href") : "";
+    if (!hash || hash.charAt(0) !== "#" || hash === "#catalog") return;
+    if (location.hash === hash) { event.preventDefault(); focusCatalog(); } else { state.focusCatalog = true; }
   }
   function syncSelection() {
     document.querySelectorAll("[data-source]").forEach(function (button) {
@@ -3023,6 +3029,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       if (state.focusCatalog) { state.focusCatalog = false; focusCatalog(); }
     });
     linkCatalog(document);
+    document.addEventListener("click", followCatalog);
     document.getElementById("source-search").addEventListener("input", function (event) {
       state.query = event.target.value;
       state.page = 1;
@@ -3093,15 +3100,305 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       },
     };
   }
-  function flowFocus(section) {
-    var active = document.activeElement;
-    if (!active || !section.contains(active)) return null;
-    var node = active.closest("[data-publisher], [data-watcher]");
-    if (!node) return null;
-    var key = node.hasAttribute("data-publisher") ? "[data-publisher=\"" + node.getAttribute("data-publisher") + "\"]" : "[data-watcher=\"" + node.getAttribute("data-watcher") + "\"]";
-    return { key: key, index: Array.from(node.querySelectorAll("summary, a")).indexOf(active) };
+  function flowTrace(edges, id) {
+    var nodes = new Set([id]);
+    var lit = new Set();
+    ["from", "to"].forEach(function (side) {
+      var other = side === "from" ? "to" : "from";
+      var frontier = [id];
+      while (frontier.length) {
+        var current = frontier.pop();
+        edges.forEach(function (edge, index) {
+          if (edge[side] !== current) return;
+          lit.add(index);
+          if (!nodes.has(edge[other])) { nodes.add(edge[other]); frontier.push(edge[other]); }
+        });
+      }
+    });
+    return { nodes: nodes, edges: lit };
   }
-  async function refreshFlow(announce) {
+  function pulsePlan(edges, failing) {
+    var comets = [];
+    var pings = {};
+    var start = 200;
+    for (var hop = 0; hop < 3; hop += 1) {
+      var last = -1;
+      edges.forEach(function (edge, index) {
+        if (edge.hop !== hop || edge.state === "stalled" || (hop > 0 && edge.state === "broken")) return;
+        var delay = start + Math.min(comets.filter(function (comet) { return comet.hop === hop; }).length * 25, 165);
+        comets.push({ index: index, hop: hop, delay: delay, tone: edge.state === "broken" ? "bad" : "go" });
+        var at = delay + PULSE_HOP_MS * 0.85;
+        if (!pings[edge.to] || at < pings[edge.to].delay) pings[edge.to] = { node: edge.to, delay: at, tone: failing.has(edge.to) ? "bad" : "ok" };
+        last = Math.max(last, delay);
+      });
+      if (last < 0) break;
+      start = last + PULSE_HOP_MS - 90;
+    }
+    return { comets: comets, pings: Object.keys(pings).map(function (key) { return pings[key]; }) };
+  }
+  function sheetDismissed(distance, elapsedMs, height) {
+    return distance > height * 0.3 || (distance > 10 && distance / Math.max(1, elapsedMs) > 0.11);
+  }
+  function screenLength(path, svg) {
+    var box = svg.viewBox.baseVal;
+    var rect = svg.getBoundingClientRect();
+    var sx = rect.width / box.width;
+    var sy = rect.height / box.height;
+    var total = path.getTotalLength();
+    var previous = path.getPointAtLength(0);
+    var length = 0;
+    for (var step = 1; step <= 24; step += 1) {
+      var point = path.getPointAtLength(total * step / 24);
+      length += Math.hypot((point.x - previous.x) * sx, (point.y - previous.y) * sy);
+      previous = point;
+    }
+    return length;
+  }
+  function enhanceFlow(section, restore) {
+    var card = section.querySelector(".graph-card");
+    var graph = section.querySelector(".graph");
+    var panel = section.querySelector(".flow-panel");
+    if (!card || !graph || !panel || typeof panel.showModal !== "function") return null;
+    var title = panel.querySelector("h3");
+    var kind = panel.querySelector(".panel-kind");
+    var body = panel.querySelector(".panel-body");
+    var motion = card.querySelector(".graph-motion");
+    var live = card.getAttribute("data-live") === "true";
+    var reduce = matchMedia(REDUCED_MOTION_QUERY);
+    var sheet = matchMedia(SHEET_QUERY);
+    var nodes = {};
+    var details = {};
+    graph.querySelectorAll(".graph-node").forEach(function (node) { nodes[node.getAttribute("data-node")] = node; });
+    section.querySelectorAll(".flow-details [data-node]").forEach(function (detail) { details[detail.getAttribute("data-node")] = detail; });
+    var groups = Array.from(graph.querySelectorAll(".edge"));
+    var edges = Array.from(graph.querySelector(".graph-edges").querySelectorAll(".edge")).map(function (group) {
+      return { from: group.getAttribute("data-from"), to: group.getAttribute("data-to"), hop: Number(group.getAttribute("data-hop")), state: group.getAttribute("data-state") };
+    });
+    var cleanup = [];
+    var running = [];
+    var selected = null;
+    var traced = null;
+    var restoreFocus = true;
+    var offscreen = false;
+    var paused = Boolean(restore && restore.paused);
+    var played = Boolean(restore);
+    function listen(target, type, handler) {
+      target.addEventListener(type, handler);
+      cleanup.push(function () { target.removeEventListener(type, handler); });
+    }
+    function trace(id) {
+      if (id === traced) return;
+      traced = id;
+      graph.classList.toggle("is-tracing", id !== null);
+      var lit = id === null ? { nodes: new Set(), edges: new Set() } : flowTrace(edges, id);
+      Object.keys(nodes).forEach(function (key) { nodes[key].classList.toggle("on", lit.nodes.has(key)); });
+      groups.forEach(function (group) {
+        var index = edges.findIndex(function (edge) { return edge.from === group.getAttribute("data-from") && edge.to === group.getAttribute("data-to"); });
+        group.classList.toggle("on", lit.edges.has(index));
+      });
+    }
+    function fill(detail) {
+      kind.textContent = detail.querySelector(".flow-kind").textContent;
+      title.textContent = detail.querySelector("h4").textContent;
+      panel.setAttribute("data-state", detail.getAttribute("data-state"));
+      var content = document.createDocumentFragment();
+      Array.from(detail.children).forEach(function (child) {
+        if (child.tagName !== "HEADER") content.appendChild(child.cloneNode(true));
+      });
+      body.replaceChildren(content);
+    }
+    function open(id, options) {
+      options = options || {};
+      if (!details[id] || !nodes[id]) return;
+      if (selected && nodes[selected]) nodes[selected].setAttribute("aria-expanded", "false");
+      selected = id;
+      nodes[id].setAttribute("aria-expanded", "true");
+      fill(details[id]);
+      trace(id);
+      if (!panel.open) {
+        var modal = sheet.matches;
+        panel.classList.toggle("is-sheet", modal);
+        panel.classList.toggle("is-docked", !modal);
+        panel.toggleAttribute("data-instant", Boolean(options.instant));
+        restoreFocus = true;
+        if (modal) panel.showModal(); else panel.show();
+      } else if (!options.instant && !reduce.matches) {
+        body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+      }
+      panel.scrollTop = 0;
+      if (options.focus !== false) title.focus({ preventScroll: true });
+    }
+    function close(options) {
+      options = options || {};
+      if (!panel.open) return;
+      restoreFocus = options.restoreFocus !== false;
+      panel.toggleAttribute("data-instant", Boolean(options.instant) || panel.classList.contains("is-docked"));
+      panel.close();
+    }
+    listen(panel, "close", function () {
+      var node = selected ? nodes[selected] : null;
+      if (node) node.setAttribute("aria-expanded", "false");
+      selected = null;
+      trace(null);
+      panel.style.transform = "";
+      var active = document.activeElement;
+      if (node && restoreFocus && (!active || active === document.body || panel.contains(active))) node.focus({ preventScroll: true });
+    });
+    Object.keys(nodes).forEach(function (key) {
+      nodes[key].setAttribute("aria-haspopup", "dialog");
+      nodes[key].setAttribute("aria-controls", panel.id);
+      nodes[key].setAttribute("aria-expanded", "false");
+    });
+    listen(graph, "click", function (event) {
+      var node = event.target.closest(".graph-node");
+      if (!node) return;
+      event.preventDefault();
+      var id = node.getAttribute("data-node");
+      if (selected === id && panel.open) close({ instant: event.detail === 0 }); else open(id, { instant: event.detail === 0 });
+    });
+    listen(panel, "click", function (event) {
+      var chip = event.target.closest("[data-goto]");
+      if (chip) { event.preventDefault(); open(chip.getAttribute("data-goto"), { instant: event.detail === 0 }); return; }
+      if (event.target.closest(".panel-close")) { close({ instant: event.detail === 0 }); return; }
+      if (event.target.closest("a[data-catalog-source]")) close({ instant: true, restoreFocus: false });
+    });
+    listen(graph, "pointerover", function (event) {
+      var node = event.pointerType === "mouse" ? event.target.closest(".graph-node") : null;
+      if (node) trace(node.getAttribute("data-node"));
+    });
+    listen(graph, "pointerout", function (event) {
+      var node = event.pointerType === "mouse" ? event.target.closest(".graph-node") : null;
+      if (node && !node.contains(event.relatedTarget)) trace(selected);
+    });
+    listen(graph, "focusin", function (event) {
+      var node = event.target.closest(".graph-node");
+      if (node && node.matches(":focus-visible")) trace(node.getAttribute("data-node"));
+    });
+    listen(graph, "focusout", function () { trace(selected); });
+    listen(graph, "keydown", function (event) {
+      var node = event.target.closest(".graph-node");
+      if (!node) return;
+      var id = node.getAttribute("data-node");
+      var column = Array.from(node.closest("[data-col], .graph-update").querySelectorAll(".graph-node"));
+      var index = column.indexOf(node);
+      var target = null;
+      if (event.key === "ArrowDown") target = column[index + 1];
+      else if (event.key === "ArrowUp") target = column[index - 1];
+      else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+        var edge = edges.find(function (item) { return event.key === "ArrowRight" ? item.from === id : item.to === id; });
+        target = edge ? nodes[event.key === "ArrowRight" ? edge.to : edge.from] : null;
+      }
+      if (!target) return;
+      event.preventDefault();
+      target.focus();
+    });
+    listen(document, "keydown", function (event) {
+      if (event.key === "Escape" && panel.open && !panel.classList.contains("is-sheet")) { event.preventDefault(); close({ instant: true }); }
+    });
+    function modeChanged() {
+      if (!panel.open) return;
+      var id = selected;
+      var inside = panel.contains(document.activeElement);
+      close({ instant: true, restoreFocus: false });
+      open(id, { instant: true, focus: inside });
+    }
+    listen(sheet, "change", modeChanged);
+    var grab = panel.querySelector(".sheet-grab");
+    var drag = null;
+    listen(grab, "pointerdown", function (event) {
+      if (drag || !panel.open || !panel.classList.contains("is-sheet")) return;
+      drag = { pointer: event.pointerId, start: event.clientY, time: performance.now(), height: panel.offsetHeight, distance: 0 };
+      grab.setPointerCapture(event.pointerId);
+      panel.setAttribute("data-dragging", "");
+    });
+    listen(grab, "pointermove", function (event) {
+      if (!drag || event.pointerId !== drag.pointer) return;
+      var raw = event.clientY - drag.start;
+      drag.distance = raw >= 0 ? raw : -(Math.abs(raw) * 110) / (200 + 0.55 * Math.abs(raw));
+      panel.style.transform = "translateY(" + drag.distance + "px)";
+    });
+    function endDrag(event) {
+      if (!drag || event.pointerId !== drag.pointer) return;
+      var dismiss = sheetDismissed(drag.distance, performance.now() - drag.time, drag.height);
+      drag = null;
+      panel.removeAttribute("data-dragging");
+      panel.toggleAttribute("data-instant", false);
+      if (dismiss) close(); else panel.style.transform = "";
+    }
+    listen(grab, "pointerup", endDrag);
+    listen(grab, "pointercancel", endDrag);
+    function cancelPulse() {
+      running.forEach(function (animation) { animation.cancel(); });
+      running = [];
+    }
+    function playPulse() {
+      cancelPulse();
+      if (!live || reduce.matches || paused) return;
+      var svg = Array.from(graph.querySelectorAll(".graph-edges")).find(function (item) { return item.getClientRects().length > 0; });
+      if (!svg) return;
+      var visible = Array.from(svg.querySelectorAll(".edge"));
+      var failing = new Set(Object.keys(nodes).filter(function (key) { return nodes[key].getAttribute("data-state") === "failing"; }));
+      var plan = pulsePlan(edges, failing);
+      plan.comets.forEach(function (comet) {
+        var path = visible[comet.index].querySelector(".edge-comet");
+        var length = screenLength(path, svg);
+        path.setAttribute("data-tone", comet.tone);
+        path.style.strokeDasharray = PULSE_SEGMENT + " " + (length + PULSE_SEGMENT);
+        running.push(path.animate([
+          { strokeDashoffset: PULSE_SEGMENT, opacity: 0 },
+          { opacity: 1, offset: 0.12 },
+          { opacity: 1, offset: 0.88 },
+          { strokeDashoffset: -length, opacity: 0 },
+        ], { duration: PULSE_HOP_MS, delay: comet.delay, easing: "cubic-bezier(0.77, 0, 0.175, 1)", fill: "both" }));
+      });
+      plan.pings.forEach(function (ping) {
+        var ring = nodes[ping.node] ? nodes[ping.node].querySelector(".node-ring") : null;
+        if (!ring) return;
+        ring.setAttribute("data-tone", ping.tone);
+        running.push(ring.animate([
+          { opacity: 0, transform: "scale(0.98)" },
+          { opacity: 0.9, transform: "scale(1)", offset: 0.2 },
+          { opacity: 0, transform: "scale(1.04)" },
+        ], { duration: 520, delay: ping.delay, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "both" }));
+      });
+    }
+    function syncMotion() {
+      card.classList.toggle("is-animated", live);
+      card.classList.toggle("is-paused", paused || offscreen || document.visibilityState === "hidden");
+      if (motion) {
+        motion.hidden = !live || reduce.matches;
+        motion.textContent = paused ? "Wznów animację" : "Zatrzymaj animację";
+      }
+      if (reduce.matches || paused) cancelPulse();
+    }
+    if (motion) listen(motion, "click", function () { paused = !paused; syncMotion(); });
+    listen(document, "visibilitychange", syncMotion);
+    listen(reduce, "change", syncMotion);
+    var observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(function (entries) {
+      offscreen = !entries[entries.length - 1].isIntersecting;
+      syncMotion();
+      if (!offscreen && !played) { played = true; playPulse(); }
+    }) : null;
+    if (observer) observer.observe(graph);
+    section.classList.add("is-interactive");
+    syncMotion();
+    if (restore && restore.selected) open(restore.selected, { instant: true, focus: restore.focus === "panel" });
+    else if (restore && restore.focus && nodes[restore.focus]) nodes[restore.focus].focus({ preventScroll: true });
+    return {
+      snapshot: function () {
+        var active = document.activeElement;
+        var node = active && graph.contains(active) ? active.closest(".graph-node") : null;
+        return { selected: panel.open ? selected : null, focus: panel.contains(active) ? "panel" : node ? node.getAttribute("data-node") : null, paused: paused };
+      },
+      destroy: function () {
+        cleanup.forEach(function (remove) { remove(); });
+        if (observer) observer.disconnect();
+        cancelPulse();
+        if (panel.open) panel.close();
+      },
+    };
+  }
+  async function refreshFlow(announce, swap) {
     var response = await fetch(FLOW_PAGE_PATH, {
       cache: "no-store", credentials: "same-origin", headers: { Accept: "text/html" },
       method: "GET", redirect: "error", signal: AbortSignal.timeout(15000),
@@ -3112,26 +3409,17 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     var current = document.getElementById("przeplyw");
     if (!fresh || !current || !fresh.hasAttribute("data-status")) return null;
     fresh = document.adoptNode(fresh);
-    current.querySelectorAll("[data-publisher]").forEach(function (node) {
-      var detail = node.querySelector("details");
-      var match = fresh.querySelector("[data-publisher=\"" + node.getAttribute("data-publisher") + "\"] details");
-      if (detail && match) match.open = detail.open;
-    });
-    var focus = flowFocus(current);
     linkCatalog(fresh);
-    current.replaceWith(fresh);
-    if (focus && focus.index >= 0) {
-      var target = fresh.querySelector(focus.key);
-      var focusable = target ? target.querySelectorAll("summary, a")[focus.index] : null;
-      if (focusable) focusable.focus({ preventScroll: true });
-    }
+    swap(current, fresh);
     var notice = fresh.querySelector(".flow-notice");
     announce.textContent = "Zaktualizowano stan źródeł. " + (notice ? notice.textContent : "");
     return { staleAt: parseStaleAt(fresh.getAttribute("data-stale-at")) };
   }
   function bindFlow() {
     var section = document.getElementById("przeplyw");
-    if (!section || !section.hasAttribute("data-status")) return;
+    if (!section) return;
+    var controller = enhanceFlow(section, null);
+    if (!section.hasAttribute("data-status")) return;
     var announce = element("p", "visually-hidden");
     announce.setAttribute("role", "status");
     section.after(announce);
@@ -3139,10 +3427,17 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       initialKey: section.getAttribute("data-status"),
       staleAt: parseStaleAt(section.getAttribute("data-stale-at")),
       fetchKey: fetchStatusKey,
-      refresh: function () { return refreshFlow(announce); },
+      refresh: function () {
+        return refreshFlow(announce, function (current, fresh) {
+          var snapshot = controller ? controller.snapshot() : null;
+          if (controller) controller.destroy();
+          current.replaceWith(fresh);
+          controller = enhanceFlow(fresh, snapshot);
+        });
+      },
       now: Date.now,
       setTimer: function (callback, delay) { return setTimeout(callback, delay); },
-      clearTimer: clearTimeout,
+      clearTimer: function (id) { clearTimeout(id); },
       isHidden: function () { return document.visibilityState === "hidden"; },
     });
     document.addEventListener("visibilitychange", refresher.visibilityChanged);
@@ -3183,6 +3478,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       statusKey: statusKey,
       parseStaleAt: parseStaleAt,
       createFlowRefresher: createFlowRefresher,
+      flowTrace: flowTrace,
+      pulsePlan: pulsePlan,
+      sheetDismissed: sheetDismissed,
       STATUS_INTERVAL_MS: STATUS_INTERVAL_MS,
     };
   }

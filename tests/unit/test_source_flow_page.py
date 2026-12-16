@@ -7,8 +7,9 @@ from typing import cast
 
 import pytest
 
-from minos.domain.source_flow import PUBLISHERS, WATCHERS
+from minos.domain.source_flow import PUBLISHERS, WATCHERS, flow_edges
 from minos.domain.source_status import build_status_projection
+from minos.http.source_flow_graph import layouts
 from minos.http.source_flow_view import (
     CATALOG_FILTERS,
     UNAVAILABLE,
@@ -441,13 +442,13 @@ def test_a_real_dane_gov_failure_reaches_the_page(tmp_path: Path) -> None:
     assert 'data-state="ok"' in _card(html, 'data-publisher="rsk"')
 
 
-def _detail(card: str) -> str:
-    match = re.search(r'<details class="fold flow-detail">.*?</details>', card)
+def _links(card: str) -> str:
+    match = re.search(r'<p class="flow-links">.*?</p>', card)
     assert match is not None
     return match.group()
 
 
-def test_each_publisher_detail_opens_on_what_minos_takes_and_its_catalog(
+def test_each_publisher_detail_names_what_minos_takes_and_its_catalog(
     tmp_path: Path,
 ) -> None:
     document = _projection()
@@ -457,21 +458,23 @@ def test_each_publisher_detail_opens_on_what_minos_takes_and_its_catalog(
     html = _page(_public(tmp_path, document))
 
     for publisher in PUBLISHERS:
-        detail = _detail(_card(html, f'data-publisher="{publisher.publisher_id}"'))
+        card = _card(html, f'data-publisher="{publisher.publisher_id}"')
         source, facet = CATALOG_FILTERS[publisher.publisher_id]
-        assert detail.startswith('<details class="fold flow-detail"><summary>')
-        assert f"Minos pobiera {publisher.takes}" in _text(detail)
-        assert f"Wydawca {publisher.institution}" in _text(detail)
-        assert f'href="{publisher.official_url}"' in detail
+        assert f'id="flow-publisher-{publisher.publisher_id}"' in card
+        assert f"Minos pobiera {publisher.takes}" in _text(card)
+        assert f"Wydawca {publisher.institution}" in _text(card)
+        assert f'href="{publisher.official_url}"' in _links(card)
         assert (
             f'<a class="card-link" href="/zrodla/{source}" data-catalog-source="{source}"'
             + f' data-catalog-publisher="{facet}">'
-        ) in detail
-        assert "Następne sprawdzenie" in _text(detail)
-    baw = _text(_detail(_card(html, 'data-publisher="baw"')))
-    assert "Ostatnia zmiana 15.12.2026 06:00" in baw
-    rsk = _text(_detail(_card(html, 'data-publisher="rsk"')))
-    assert "Ostatnia zmiana brak zapisu zmiany" in rsk
+        ) in _links(card)
+        assert "Następne sprawdzenie" in _text(card)
+    assert "Ostatnia zmiana 15.12.2026 06:00" in _text(
+        _card(html, 'data-publisher="baw"')
+    )
+    assert "Ostatnia zmiana brak zapisu zmiany" in _text(
+        _card(html, 'data-publisher="rsk"')
+    )
     assert CATALOG_FILTERS["aotmit"] == ("nfz", "aotmit")
     assert CATALOG_FILTERS["sejm_eli"] == ("nfz", "eli")
     assert set(CATALOG_FILTERS) == {p.publisher_id for p in PUBLISHERS}
@@ -484,13 +487,164 @@ def test_the_static_detail_links_the_catalog_on_the_same_page() -> None:
     assert "data-stale-at" not in html
     assert "/zrodla/" not in html
     for publisher in PUBLISHERS:
-        detail = _detail(_card(html, f'data-publisher="{publisher.publisher_id}"'))
+        card = _card(html, f'data-publisher="{publisher.publisher_id}"')
         source, facet = CATALOG_FILTERS[publisher.publisher_id]
         assert (
             f'href="#catalog" data-catalog-source="{source}"'
             + f' data-catalog-publisher="{facet}"'
-        ) in detail
-        assert "Ostatnia zmiana" not in detail
+        ) in card
+        assert "Ostatnia zmiana" not in card
+
+
+def _graph_nodes(html: str) -> dict[str, str]:
+    return {
+        match.group(1): match.group()
+        for match in re.finditer(
+            r'<a class="graph-node" href="#[^"]+" data-node="([^"]+)".*?</a>', html
+        )
+    }
+
+
+def test_every_node_links_to_its_detail_and_shows_only_name_and_status(
+    tmp_path: Path,
+) -> None:
+    document = _projection()
+    _fail_watcher(document, "nfz")
+    html = _page(_public(tmp_path, document))
+    nodes = _graph_nodes(html)
+    expected = {node for edge in flow_edges() for node in edge}
+
+    assert set(nodes) == expected
+    for node_id, node in nodes.items():
+        anchor = re.search(r'href="#([^"]+)"', node)
+        assert anchor is not None
+        assert (
+            f'<article class="flow-node" id="{anchor.group(1)}" data-node="{node_id}"'
+            in html
+        )
+        assert "<dl" not in node
+        assert "<time" not in node
+    assert _text(nodes["publisher:aotmit"]) == (
+        "Wydawca: BIP AOTMiT , Ostatnia próba nieudana"
+    )
+    assert 'data-state="failing"' in nodes["publisher:aotmit"]
+    assert _text(nodes["watcher:nfz"]) == "Obserwator Minos: Obserwator NFZ , Błąd"
+    assert _text(nodes["watcher:rsk"]) == "Obserwator Minos: Obserwator RSK , Działa"
+    assert _text(nodes["data_update"]) == "Minos: Aktualizacja danych , 4 razy dziennie"
+    assert _text(nodes["output:grouper"]) == "Wynik: Gruper , /gruper"
+    static = _graph_nodes(render_source_flow(None, live=False))
+    assert _text(static["publisher:rsk"]) == "Wydawca: RSK , Stan niedostępny"
+    assert 'data-state="static"' in static["publisher:rsk"]
+
+
+def _edges(html: str, layout: str) -> dict[tuple[str, str], str]:
+    svg = re.search(rf'<svg class="graph-edges" data-layout="{layout}".*?</svg>', html)
+    assert svg is not None
+    return {
+        (edge.group(1), edge.group(2)): edge.group(3)
+        for edge in re.finditer(
+            r'<g class="edge" data-from="([^"]+)" data-to="([^"]+)" data-hop="\d"'
+            + r' data-state="([^"]+)">',
+            svg.group(),
+        )
+    }
+
+
+def test_every_layout_draws_each_arrow_of_the_flow_once() -> None:
+    html = render_source_flow(None, live=False)
+
+    for layout in ("wide", "tablet", "phone"):
+        edges = _edges(html, layout)
+        assert list(edges) == list(flow_edges())
+        assert set(edges.values()) == {"static"}
+
+
+def test_edges_carry_the_state_of_the_sources_they_join(tmp_path: Path) -> None:
+    document = _projection()
+    _fail_watcher(document, "nfz")
+    _node(document, "publishers", "baw").update(
+        result="changed", last_change_at="2026-12-15T05:00:10.000Z"
+    )
+    for schedule in cast(
+        list[Document], _node(document, "watchers", "rsk")["schedules"]
+    ):
+        schedule["next_due_at"] = "2026-12-15T04:00:00.000Z"
+
+    edges = _edges(_page(_public(tmp_path, document)), "wide")
+
+    assert edges["publisher:dane_gov", "watcher:nfz"] == "broken"
+    assert edges["watcher:nfz", "data_update"] == "broken"
+    assert edges["publisher:rsk", "watcher:rsk"] == "stalled"
+    assert edges["watcher:rsk", "data_update"] == "stalled"
+    assert edges["publisher:baw", "watcher:baw"] == "changed"
+    assert edges["watcher:baw", "data_update"] == "changed"
+    assert edges["data_update", "output:grouper"] == "changed"
+
+
+def test_outputs_stall_when_no_watcher_delivers(tmp_path: Path) -> None:
+    html = _page(
+        _public(tmp_path, _projection()), datetime(2026, 12, 16, 7, 1, tzinfo=UTC)
+    )
+
+    edges = _edges(html, "phone")
+
+    assert set(edges.values()) == {"stalled"}
+
+
+def _numbers(path: str) -> list[float]:
+    return [float(match.group()) for match in re.finditer(r"-?[0-9.]+", path)]
+
+
+def _at(value: float, expected: float) -> bool:
+    return abs(value - expected) < 0.01
+
+
+def test_each_edge_leaves_its_source_side_and_meets_its_target_side() -> None:
+    for layout in layouts():
+        scale = layout.view_width / 1000
+        for (source, target), path in layout.paths.items():
+            x1, y1, *_, x2, y2 = _numbers(path)
+            start, end = layout.boxes[source], layout.boxes[target]
+            where = (layout.name, source, target)
+            leaves_right = _at(x1, start.right * scale) and _at(y1, start.middle)
+            leaves_bottom = _at(y1, start.bottom) and (
+                start.left * scale < x1 < start.right * scale
+            )
+            assert leaves_right or leaves_bottom, where
+            meets_left = _at(x2, (end.left - 1) * scale) and _at(y2, end.middle)
+            meets_top = _at(y2, end.top - 1) and _at(x2, end.centre * scale)
+            assert meets_left or meets_top, where
+        assert layout.height >= max(box.bottom for box in layout.boxes.values())
+
+
+def test_the_stylesheet_places_every_watcher_row_and_span() -> None:
+    css = (ROOT / "apps/web/site.css").read_text(encoding="utf-8")
+    html = render_source_flow(None, live=False)
+
+    rows = {match.group(1) for match in re.finditer(r'<li data-row="(\d+)"', html)}
+    spans = {match.group(1) for match in re.finditer(r'data-span="(\d+)"', html)} - {
+        "1"
+    }
+
+    assert rows == {str(index + 1) for index in range(len(PUBLISHERS))}
+    for row in rows:
+        assert f'.graph-list > [data-row="{row}"] {{ grid-row-start: {row}; }}' in css
+    for span in spans:
+        assert (
+            f'.graph-list > [data-span="{span}"] {{ grid-row-end: span {span}; }}'
+            in css
+        )
+
+
+def test_a_watcher_whose_publishers_are_apart_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import minos.http.source_flow_graph as graph
+
+    reordered = (PUBLISHERS[2], PUBLISHERS[0], PUBLISHERS[3], *PUBLISHERS[4:])
+    monkeypatch.setattr(graph, "PUBLISHERS", (*reordered, PUBLISHERS[1]))
+    with pytest.raises(ValueError, match="adjacent"):
+        _ = graph.watcher_rows()
 
 
 def _section(html: str) -> str:

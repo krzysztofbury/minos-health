@@ -9,17 +9,26 @@ cannot be read is shown as unavailable, never as a stale success.
 import html
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from minos.domain.source_flow import (
+    DATA_UPDATE_NODE,
     DATA_UPDATE_ON_CALENDAR,
     DATA_UPDATE_RANDOMIZED_DELAY,
     PUBLISHERS,
+    SERVED_OUTPUTS,
     WATCHERS,
     PublisherDefinition,
+    ServedOutputDefinition,
     WatcherDefinition,
+    flow_edges,
+    output_node,
+    publisher_node,
+    watcher_node,
 )
+from minos.http.source_flow_graph import KIND_NAMES, GraphEdge, GraphNode, render_graph
 from minos.http.source_status_models import (
     PublisherStatus,
     SourceStatusProjection,
@@ -53,23 +62,29 @@ ERROR_TEXT = {
     "timeout": "Serwis nie odpowiada w wyznaczonym czasie",
     "tls": "Nie udaje się nawiązać bezpiecznego połączenia (TLS)",
 }
-OUTPUTS = (
-    (
-        "/slowniki",
+PUBLISHER_LABELS = {
+    "rsk": "RSK",
+    "baw": "BAW",
+    "nfz_gov": "nfz.gov.pl",
+    "nfz_slowniki": "CZS",
+    "aotmit": "BIP AOTMiT",
+    "sejm_eli": "API ELI",
+    "dane_gov": "dane.gov.pl, zbiór 2581",
+}
+OUTPUTS = {
+    "dictionaries": (
         "Słowniki",
         "ICD-10 PL, ICD-9 PL i ICD-11 w wyszukiwarce i przeglądarce słowników.",
     ),
-    (
-        "/gruper",
+    "grouper": (
         "Gruper",
         "Grupy JGP wyliczone z rozpoznań i procedur według zarządzeń NFZ.",
     ),
-    (
-        "/jgp",
+    "jgp_pages": (
         "Grupy JGP",
         "Charakterystyki grup, taryfy i statystyki hospitalizacji.",
     ),
-)
+}
 CATALOG_FILTERS = {
     "rsk": ("rsk", "all"),
     "baw": ("baw", "all"),
@@ -79,6 +94,18 @@ CATALOG_FILTERS = {
     "sejm_eli": ("nfz", "eli"),
     "dane_gov": ("nfz", "nfz"),
 }
+WATCHER_CATALOG_FILTERS = {
+    "rsk": ("rsk", "all"),
+    "baw": ("baw", "all"),
+    "nfz": ("nfz", "all"),
+}
+STATIC_STATUS = "Stan niedostępny"
+LEGEND = (
+    ("ok", "Działa"),
+    ("changed", "Wykryto zmianę"),
+    ("failing", "Błąd lub nieudana próba"),
+    ("unknown", "Brak danych"),
+)
 UNAVAILABLE = (
     "Bieżący stan sprawdzeń jest chwilowo niedostępny."
     + " Poniżej źródła i harmonogram sprawdzeń."
@@ -121,7 +148,7 @@ def cron_text(expression: str) -> str:
     return f"{when} o {_polish_hours(int(match[1]), 0)}"
 
 
-def data_update_text() -> str:
+def _data_update_schedule() -> tuple[list[int], int, str]:
     match = _ON_CALENDAR.fullmatch(DATA_UPDATE_ON_CALENDAR)
     delay = _DELAY.fullmatch(DATA_UPDATE_RANDOMIZED_DELAY)
     if match is None or delay is None:
@@ -130,11 +157,16 @@ def data_update_text() -> str:
     hours = [int(hour) for hour in match[1].split(",")]
     if any(hour > 23 for hour in hours) or minute > 59:
         raise ValueError("unsupported data update schedule")
+    return hours, minute, delay[1]
+
+
+def data_update_text() -> str:
+    hours, minute, delay = _data_update_schedule()
     winter = ", ".join(f"{(hour + 1) % 24:02d}:{minute:02d}" for hour in hours)
     summer = ", ".join(f"{(hour + 2) % 24:02d}:{minute:02d}" for hour in hours)
     return (
         f"{len(hours)} razy dziennie: {winter} (w czasie letnim {summer}),"
-        + f" z opóźnieniem do {delay[1]} min"
+        + f" z opóźnieniem do {delay} min"
     )
 
 
@@ -244,13 +276,24 @@ def _publisher_reason(
     return ""
 
 
-def _catalog_link(publisher_id: str, *, server: bool) -> str:
-    source, publisher = CATALOG_FILTERS[publisher_id]
+def _catalog_link(source: str, facet: str, *, server: bool) -> str:
     href = f"/zrodla/{source}" if server else "#catalog"
     return (
         f'<a class="card-link" href="{href}" data-catalog-source="{source}"'
-        + f' data-catalog-publisher="{publisher}">Pokaż w katalogu wersji</a>'
+        + f' data-catalog-publisher="{facet}">Pokaż w katalogu wersji</a>'
     )
+
+
+def _links(*links: str) -> str:
+    return '<p class="flow-links">' + "".join(links) + "</p>"
+
+
+@dataclass(frozen=True, slots=True)
+class _Part:
+    node: GraphNode
+    title: str
+    attributes: str
+    body: str
 
 
 def _publisher(
@@ -261,27 +304,20 @@ def _publisher(
     live: bool,
     server: bool,
     now: datetime,
-) -> str:
+) -> _Part:
     watcher_definition = next(
         item for item in WATCHERS if item.watcher_id == definition.watcher_id
     )
     facts = [
-        _fact(
-            "Sprawdza",
-            _e(
-                WATCHER_NAMES[definition.watcher_id]
-                + ", "
-                + _schedule_text(watcher_definition)
-            ),
-        ),
-    ]
-    details = [
         _fact("Wydawca", _e(definition.institution)),
         _fact("Minos pobiera", _e(definition.takes)),
+        _fact("Sprawdza", _e(WATCHER_NAMES[definition.watcher_id])),
+        _fact("Harmonogram", _e(_schedule_text(watcher_definition))),
     ]
     badge = ""
     reason = ""
     state = "static"
+    status_text = STATIC_STATUS
     if live:
         overdue = _overdue(watcher, now)
         result = "unknown" if status is None or overdue else status.result
@@ -289,7 +325,9 @@ def _publisher(
             status is not None and not overdue and _attempt_failed(status, watcher)
         )
         state = "failing" if attempt_failed else result
-        badge = _badge("attempt_failed" if attempt_failed else result)
+        key = "attempt_failed" if attempt_failed else result
+        badge = _badge(key)
+        status_text = BADGES[key][1]
         if status is not None:
             if status.last_checked_at is not None:
                 label = (
@@ -298,7 +336,7 @@ def _publisher(
                     else "Ostatnie sprawdzenie"
                 )
                 facts.append(_fact(label, _time(status.last_checked_at)))
-            details.append(
+            facts.append(
                 _fact(
                     "Ostatnia zmiana",
                     _e("brak zapisu zmiany")
@@ -311,22 +349,29 @@ def _publisher(
             reason = '<p class="flow-reason">Brak zapisu stanu tego źródła.</p>'
         due = _next_due(watcher)
         if due is not None and not overdue:
-            details.append(_fact("Następne sprawdzenie", _time(due)))
-    return (
-        f'<article class="flow-node" data-state="{state}" data-publisher="{_e(definition.publisher_id)}">'
-        + f"<header><h4>{_e(definition.system)}</h4>{badge}</header>"
+            facts.append(_fact("Następne sprawdzenie", _time(due)))
+    source, facet = CATALOG_FILTERS[definition.publisher_id]
+    node_id = publisher_node(definition.publisher_id)
+    return _Part(
+        GraphNode(
+            node_id,
+            "publisher",
+            PUBLISHER_LABELS[definition.publisher_id],
+            status_text,
+            state,
+            f"flow-publisher-{definition.publisher_id}",
+        ),
+        definition.system,
+        f' data-publisher="{_e(definition.publisher_id)}"',
+        badge
+        + reason
         + '<dl class="flow-facts">'
         + "".join(facts)
         + "</dl>"
-        + reason
-        + '<details class="fold flow-detail">'
-        + f'<summary>Szczegóły<span class="visually-hidden">: {_e(definition.system)}</span></summary>'
-        + '<div class="fold-body"><dl class="flow-facts">'
-        + "".join(details)
-        + "</dl>"
-        + f'<a class="card-link" href="{_e(definition.official_url)}">Oficjalny serwis</a>'
-        + _catalog_link(definition.publisher_id, server=server)
-        + "</div></details></article>"
+        + _links(
+            f'<a class="card-link" href="{_e(definition.official_url)}">Oficjalny serwis</a>',
+            _catalog_link(source, facet, server=server),
+        ),
     )
 
 
@@ -335,25 +380,19 @@ def _watcher(
     status: WatcherStatus | None,
     *,
     live: bool,
+    server: bool,
     now: datetime,
-) -> str:
-    reads = ", ".join(
-        publisher.system
-        for publisher in PUBLISHERS
-        if publisher.watcher_id == definition.watcher_id
-    )
-    facts = [
-        _fact("Czyta", _e(reads)),
-        _fact("Harmonogram", _e(_schedule_text(definition))),
-    ]
+) -> _Part:
+    facts = [_fact("Harmonogram", _e(_schedule_text(definition)))]
     badge = ""
     reason = ""
     state = "static"
+    status_text = STATIC_STATUS
     if live:
         overdue = _overdue(status, now)
-        result = "unknown" if status is None or overdue else status.result
-        state = result
-        badge = _badge(result)
+        state = "unknown" if status is None or overdue else status.result
+        badge = _badge(state)
+        status_text = BADGES[state][1]
         if status is not None and status.last_run_at is not None:
             facts.append(_fact("Ostatni przebieg", _time(status.last_run_at)))
         if overdue and status is not None:
@@ -377,18 +416,28 @@ def _watcher(
             )
         elif status is None:
             reason = '<p class="flow-reason">Brak zapisu stanu obserwatora.</p>'
-    return (
-        f'<article class="flow-node" data-state="{state}" data-watcher="{_e(definition.watcher_id)}">'
-        + f"<header><h4>{_e(WATCHER_NAMES[definition.watcher_id])}</h4>{badge}</header>"
+    source, facet = WATCHER_CATALOG_FILTERS[definition.watcher_id]
+    return _Part(
+        GraphNode(
+            watcher_node(definition.watcher_id),
+            "watcher",
+            WATCHER_NAMES[definition.watcher_id],
+            status_text,
+            state,
+            f"flow-watcher-{definition.watcher_id}",
+        ),
+        WATCHER_NAMES[definition.watcher_id],
+        f' data-watcher="{_e(definition.watcher_id)}"',
+        badge
+        + reason
         + '<dl class="flow-facts">'
         + "".join(facts)
         + "</dl>"
-        + reason
-        + "</article>"
+        + _links(_catalog_link(source, facet, server=server)),
     )
 
 
-def _data_update(release: str | None) -> str:
+def _data_update(release: str | None) -> _Part:
     facts = [
         _fact(
             "Co robi",
@@ -398,21 +447,100 @@ def _data_update(release: str | None) -> str:
     ]
     if release is not None:
         facts.append(_fact("Wydanie danych w API", f"<code>{_e(release)}</code>"))
-    return (
-        '<article class="flow-node" data-state="static" data-update>'
-        + "<header><h4>Aktualizacja danych</h4></header>"
-        + '<dl class="flow-facts">'
+    return _Part(
+        GraphNode(
+            DATA_UPDATE_NODE,
+            "update",
+            "Aktualizacja danych",
+            f"{len(_data_update_schedule()[0])} razy dziennie",
+            "static",
+            "flow-update",
+        ),
+        "Aktualizacja danych",
+        " data-update",
+        '<dl class="flow-facts">'
         + "".join(facts)
         + "</dl>"
-        + '<p class="flow-reason">Stan przebiegów aktualizacji nie jest tu publikowany.</p>'
-        + "</article>"
+        + '<p class="flow-reason is-muted">Stan przebiegów aktualizacji nie jest tu publikowany.</p>',
     )
 
 
-def _outputs() -> str:
-    return "".join(
-        f'<article class="flow-node" data-state="static"><header><h4><a href="{path}">{_e(name)}</a></h4></header><p>{_e(text)}</p></article>'
-        for path, name, text in OUTPUTS
+def _output(definition: ServedOutputDefinition) -> _Part:
+    name, text = OUTPUTS[definition.output_id]
+    return _Part(
+        GraphNode(
+            output_node(definition.output_id),
+            "output",
+            name,
+            definition.public_path,
+            "static",
+            f"flow-output-{definition.output_id}",
+        ),
+        name,
+        f' data-output="{_e(definition.output_id)}"',
+        f"<p>{_e(text)}</p>"
+        + _links(
+            f'<a class="card-link" href="{_e(definition.public_path)}">Otwórz: {_e(name)}</a>'
+        ),
+    )
+
+
+def _edge_state(
+    source: str, target: str, nodes: dict[str, GraphNode], *, live: bool
+) -> str:
+    """Broken where either end fails, stalled where it is overdue, else
+    changed or ok; a watcher's edge into the update carries its publishers'
+    changes."""
+    if not live:
+        return "static"
+    if source == DATA_UPDATE_NODE:
+        if all(
+            _edge_state(item, into, nodes, live=live) in ("broken", "stalled")
+            for item, into in flow_edges()
+            if into == DATA_UPDATE_NODE
+        ):
+            return "stalled"
+        changed = any(node.state == "changed" for node in nodes.values())
+        return "changed" if changed else "ok"
+    ends: tuple[str, ...]
+    if target == DATA_UPDATE_NODE:
+        ends = (nodes[source].state,)
+        fed = [nodes[item].state for item, into in flow_edges() if into == source]
+    else:
+        ends = (nodes[source].state, nodes[target].state)
+        fed = []
+    if "failing" in ends:
+        return "broken"
+    if "unknown" in ends:
+        return "stalled"
+    return "changed" if ends[0] == "changed" or "changed" in fed else "ok"
+
+
+def _chips(title: str, node_ids: Iterable[str], nodes: dict[str, GraphNode]) -> str:
+    chips = "".join(
+        f'<li><a class="flow-chip" href="#{_e(nodes[node_id].anchor)}"'
+        + f' data-goto="{_e(node_id)}" data-state="{_e(nodes[node_id].state)}">'
+        + '<span class="dot" aria-hidden="true"></span>'
+        + f"{_e(nodes[node_id].label)}</a></li>"
+        for node_id in node_ids
+    )
+    return f'<p>{_e(title)}</p><ul class="flow-chips">{chips}</ul>' if chips else ""
+
+
+def _article(part: _Part, nodes: dict[str, GraphNode]) -> str:
+    node = part.node
+    upstream = [source for source, target in flow_edges() if target == node.node_id]
+    downstream = [target for source, target in flow_edges() if source == node.node_id]
+    return (
+        f'<article class="flow-node" id="{_e(node.anchor)}" data-node="{_e(node.node_id)}"'
+        + f'{part.attributes} data-state="{_e(node.state)}">'
+        + f'<header><p class="flow-kind">{_e(KIND_NAMES[node.kind])}</p>'
+        + f"<h4>{_e(part.title)}</h4></header>"
+        + part.body
+        + '<div class="flow-path">'
+        + _chips("Otrzymuje dane od", upstream, nodes)
+        + _chips("Przekazuje dane do", downstream, nodes)
+        + "</div></article>"
     )
 
 
@@ -436,6 +564,29 @@ def _stale_at(statuses: Iterable[WatcherStatus], now: datetime) -> str | None:
         .isoformat(timespec="milliseconds")
         .replace("+00:00", "Z")
     )
+
+
+def _legend() -> str:
+    return (
+        '<ul class="legend" aria-label="Legenda">'
+        + "".join(
+            f'<li data-tone="{state}"><span class="dot" aria-hidden="true"></span>{_e(text)}</li>'
+            for state, text in LEGEND
+        )
+        + "</ul>"
+    )
+
+
+PANEL = (
+    '<dialog id="flow-panel" class="flow-panel" aria-labelledby="flow-panel-title">'
+    + '<div class="sheet-grab" aria-hidden="true"></div>'
+    + '<div class="panel-head"><div><p class="panel-kind"></p>'
+    + '<h3 id="flow-panel-title" tabindex="-1"></h3></div>'
+    + '<button class="panel-close" type="button" aria-label="Zamknij szczegóły">'
+    + '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" focusable="false">'
+    + '<path d="M4 4l10 10M14 4L4 14"/></svg></button></div>'
+    + '<div class="panel-body"></div></dialog>'
+)
 
 
 def render_source_flow(
@@ -478,15 +629,8 @@ def render_source_flow(
             + _time(projection.generated_at)
             + ". Pokazujemy także nieudane sprawdzenia.</p>"
         )
-    return (
-        f'<section id="przeplyw" class="shell source-flow"{refresh} aria-labelledby="flow-title">'
-        + '<h2 id="flow-title">Jak dane trafiają do Minos</h2>'
-        + '<p class="flow-lead">Minos codziennie sprawdza oficjalne serwisy wydawców, zapisuje zmiany i kilka razy dziennie aktualizuje dane w słownikach, gruperze i na stronach JGP.</p>'
-        + '<a class="card-link" href="#catalog">Przejdź do katalogu wersji</a>'
-        + notice
-        + '<ol class="flow-stages">'
-        + '<li class="flow-stage"><h3>Wydawcy</h3><div class="flow-nodes">'
-        + "".join(
+    parts = [
+        *(
             _publisher(
                 definition,
                 publishers.get(definition.publisher_id),
@@ -496,22 +640,51 @@ def render_source_flow(
                 now=moment,
             )
             for definition in PUBLISHERS
-        )
-        + "</div></li>"
-        + '<li class="flow-stage"><h3>Minos: obserwatorzy i aktualizacja danych</h3><div class="flow-nodes">'
-        + "".join(
+        ),
+        *(
             _watcher(
                 definition,
                 watchers.get(definition.watcher_id),
                 live=available,
+                server=live,
                 now=moment,
             )
             for definition in WATCHERS
+        ),
+        _data_update(release if live else None),
+        *(_output(definition) for definition in SERVED_OUTPUTS),
+    ]
+    nodes = {part.node.node_id: part.node for part in parts}
+    edges = [
+        GraphEdge(
+            source,
+            target,
+            0
+            if source.startswith("publisher:")
+            else 1
+            if target == DATA_UPDATE_NODE
+            else 2,
+            _edge_state(source, target, nodes, live=available),
         )
-        + _data_update(release if live else None)
-        + "</div></li>"
-        + '<li class="flow-stage"><h3>Co z tego korzystasz</h3><div class="flow-nodes">'
-        + _outputs()
-        + "</div></li>"
-        + "</ol></section>"
+        for source, target in flow_edges()
+    ]
+    return (
+        f'<section id="przeplyw" class="shell source-flow"{refresh} aria-labelledby="flow-title">'
+        + '<h2 id="flow-title">Jak dane trafiają do Minos</h2>'
+        + '<p class="flow-lead">Minos codziennie sprawdza oficjalne serwisy wydawców, zapisuje zmiany i kilka razy dziennie aktualizuje dane w słownikach, gruperze i na stronach JGP.</p>'
+        + notice
+        + f'<div class="graph-card" data-live="{"true" if available else "false"}">'
+        + '<div class="graph-meta">'
+        + (_legend() if available else "")
+        + '<p class="graph-hint">Wybierz element, aby zobaczyć szczegóły.</p>'
+        + '<button class="graph-motion" type="button" hidden>Zatrzymaj animację</button>'
+        + "</div>"
+        + render_graph(nodes, edges)
+        + PANEL
+        + "</div>"
+        + '<div class="flow-details"><h3>Szczegóły elementów</h3><div class="flow-nodes">'
+        + "".join(_article(part, nodes) for part in parts)
+        + "</div></div>"
+        + '<a class="card-link" href="#catalog">Przejdź do katalogu wersji</a>'
+        + "</section>"
     )
