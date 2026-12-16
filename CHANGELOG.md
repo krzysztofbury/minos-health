@@ -315,6 +315,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
   ansible-core 2.21.4 does not import on Python 3.15; `available_mib` in
   release events is host memory, not disk; Kuma is planned after a tunnel
   release, at a fresh plan path.
+- Agent docs (retro of 2026-12-16): an owner approval also covers a `main`
+  merge whose only hand-resolved conflict is in `CHANGELOG.md`, after the
+  approver checks that outside `CHANGELOG.md` it brings in only the lines of
+  the `main` commits and that the pull request's own entry is kept word for
+  word (`.agents/escalation.md`); a closing word (close, fix or resolve, in
+  any form) goes before an issue number only on the `Closes #N` line, since
+  GitHub closes every issue so named in a pull request's title, body or
+  commits at merge (`AGENTS.md`).
 
 - Search evaluation pins ICD-10 PL `015` (#407): RSK withdrew `013`, so the
   manual search-evaluation job could not fetch its pinned file. Its
