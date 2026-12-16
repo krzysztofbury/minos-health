@@ -76,3 +76,15 @@ An `Owner:` comment approves one head. It also covers the head that
 into the branch without a conflict, once CI passes on it: merge such a pull
 request with `--update` instead of answering UPDATE. A conflict or any other
 new commit needs a developer, new reviews and a new `Owner:` approval.
+
+One conflict is carried over: a `main` merge whose only hand-resolved
+conflict is in `CHANGELOG.md`, once the reviews pass and CI is green on the
+new head. Before merging it, check both of these against the approved head
+and say so in the APPROVE comment; if either fails, escalate as above:
+
+- Outside `CHANGELOG.md`, the lines the merge adds and removes are exactly
+  those of the `main` commits it brings in.
+- `CHANGELOG.md` gains only the entries of those `main` commits, and the pull
+  request's own entry is kept word for word.
+
+Review this carry-over after the next 5 merges that use it.
