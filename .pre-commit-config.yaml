@@ -91,6 +91,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^(?:apps/web/|infra/ansible/files/|scripts/build_site\.py$|src/minos/http/page_shell\.html$)
+      - id: readme-source-flow
+        name: README data-flow diagram matches the flow definition
+        entry: uv run python -m scripts.readme_source_flow check
+        language: system
+        pass_filenames: false
+        files: ^(?:README\.md$|src/minos/domain/source_flow\.py$|scripts/readme_source_flow\.py$)
       - id: license-policy
         name: dependency license policy
         entry: >-
