@@ -569,11 +569,11 @@ reviewed layout, a title that no longer names points, an unknown hospital
 level, a repeated row, formatted cell text, numbers outside plain ASCII
 notation, any DTD, and more rows than reviewed.
 
-`manifests/sources/jgp-statistics.json` pins the thirteen reports for
-September 2025 to September 2026 (800,492,673 bytes, each with its
+`manifests/sources/jgp-statistics.json` pins the fourteen reports for
+September 2025 to October 2026 (857,857,928 bytes, each with its
 `dane.gov.pl` resource ID and publication date); the manifest holds at most 36.
 The raw reports are provenance: builds read one canonical extract per report
-(about 2.2 MB, 29 MB for all thirteen), written by
+(about 2.2 MB, 31 MB for all fourteen), written by
 `scripts/extract_jgp_statistics.py` through the same parser and pinned beside
 the raw report. The Data Update processor downloads every live input on each
 run under one 600-second deadline; with the first twelve reports, raw reports
