@@ -63,6 +63,34 @@ algorithm is not covered by a successful small fixture replay.
   source monitor is not reporting and links to `status.minoshealth.pl`. When a
   watcher's own run fails, its publishers that were ok or changed read as a
   failed last attempt beside their last successful check, never as working.
+- The flow is a graph (#433): publishers, the three watchers, the data
+  update and the three outputs in columns, every arrow of
+  `minos.domain.source_flow.flow_edges()` drawn as a curved edge. The server
+  renders it whole: nodes are links in a CSS grid and the edges are one SVG per
+  layout (wide from a 48rem graph, tablet from 38rem, phone below), drawn
+  from coordinates in the same units the grid uses
+  (`minos.http.source_flow_graph`), so no script places anything. Each node
+  shows only its name and status and links to its detail below the graph;
+  with JavaScript the detail opens in a native `<dialog>` instead, docked
+  beside the graph from 64rem (non-modal) and a bottom sheet below it
+  (modal). An edge is broken (red, dashed) when either end fails, stalled
+  (dotted) when either end is overdue, and changed when its publisher
+  changed. Each publisher and watcher detail links the catalog: without
+  JavaScript to the provider catalog (`/zrodla/rsk`, `/zrodla/baw`,
+  `/zrodla/nfz`; on the static edge build, `#catalog`); with it, the link
+  selects the matching catalog source and publisher facet
+  (`#katalog=1&source=...&publisher=...`). NFZ, CZS and dane.gov.pl share the
+  NFZ facet: the catalog has no finer per-channel filter.
+- The edge serves the status file itself on one exact route,
+  `/api/v1/status/sources` (#433), copied from the provenance routes: the exact
+  query-free path only, the file's bytes as JSON, `no-store`. While the tab is
+  visible, `/sources.js` reads it every 50 seconds; when its `generated_at`
+  differs from the one the page was rendered from (the section's
+  `data-status`), it fetches `/zrodla` once and replaces only the flow section,
+  reopening an open detail and keeping focus. It also re-renders once when the next
+  watcher passes its 2-hour grace (`data-stale-at`), so an open tab never
+  keeps a stale "Działa". A hidden tab sends nothing and polls at once when
+  shown again after a full interval.
 - `/zrodla/rsk`, `/zrodla/baw` and `/zrodla/nfz` render provider catalogs.
   RSK datasets use `/zrodla/rsk/{hcd}`, BAW documents use
   `/zrodla/baw/{document_id}`. BAW lineage links keep original acts, amendments

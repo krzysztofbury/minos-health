@@ -460,3 +460,197 @@ test("BAW orders keep their own badge, distinct from NFZ publications", () => {
   assert.equal(sources.sourceTag("baw"), "BAW NFZ");
   assert.notEqual(sources.sourceTag("baw"), "NFZ");
 });
+
+test("every flow catalog link selects its source and publisher in the catalog", () => {
+  const fs = require("node:fs");
+  const html = fs.readFileSync(path.join(__dirname, "../../infra/ansible/files/sources.html"), "utf8");
+  const links = [...html.matchAll(/data-catalog-source="([a-z]+)" data-catalog-publisher="([a-z-]+)"/g)];
+  assert.equal(links.length, 10);
+  for (const [, source, publisher] of links) {
+    const hash = sources.catalogHash(source, publisher);
+    assert.deepEqual(sources.readSelection(hash), { source, publisher, format: "all", sort: "relevance", page: 1 });
+  }
+  assert.equal(sources.catalogHash("nfz", "canary"), "");
+  assert.equal(sources.catalogHash("all", "all"), "");
+});
+
+test("the status key is the projection time, or unavailable for anything else", () => {
+  assert.equal(sources.statusKey({ format_version: 1, generated_at: "2026-12-15T04:00:31.000Z" }), "2026-12-15T04:00:31.000Z");
+  for (const value of [null, [], { format_version: 2, generated_at: "2026-12-15T04:00:31.000Z" }, { format_version: 1, generated_at: "15.12.2026" }, { format_version: 1 }]) {
+    assert.equal(sources.statusKey(value), "unavailable");
+  }
+  assert.equal(sources.parseStaleAt("2026-12-16T05:00:00.000Z"), Date.parse("2026-12-16T05:00:00.000Z"));
+  assert.equal(sources.parseStaleAt(null), null);
+  assert.equal(sources.parseStaleAt("tomorrow"), null);
+});
+
+function flowClock(options) {
+  const timers = new Map();
+  let now = 0;
+  let next = 1;
+  let hidden = Boolean(options && options.hidden);
+  const keys = [];
+  const renders = [];
+  let key = (options && options.key) || "A";
+  let rendered = (options && options.rendered) || (() => ({ staleAt: null }));
+  const refresher = sources.createFlowRefresher({
+    initialKey: "A",
+    staleAt: (options && options.staleAt) ?? null,
+    fetchKey: async () => { keys.push(now); return key; },
+    refresh: async () => { renders.push(now); return rendered(); },
+    now: () => now,
+    setTimer: (callback, delay) => { const id = next++; timers.set(id, { at: now + delay, callback }); return id; },
+    clearTimer: id => { timers.delete(id); },
+    isHidden: () => hidden,
+  });
+  async function advance(ms) {
+    const end = now + ms;
+    for (;;) {
+      const due = [...timers.entries()].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      timers.delete(due[0]);
+      now = due[1].at;
+      await due[1].callback();
+    }
+    now = end;
+  }
+  return {
+    refresher, advance, keys, renders, timers,
+    set key(value) { key = value; },
+    set hidden(value) { hidden = value; },
+    set rendered(value) { rendered = value; },
+  };
+}
+
+test("a changed projection renders within a minute while the tab is visible", async () => {
+  const clock = flowClock();
+  clock.refresher.start();
+  await clock.advance(sources.STATUS_INTERVAL_MS - 1);
+  assert.deepEqual(clock.keys, []);
+  await clock.advance(1);
+  assert.equal(clock.keys.length, 1);
+  assert.deepEqual(clock.renders, []);
+  clock.key = "B";
+  await clock.advance(sources.STATUS_INTERVAL_MS);
+  assert.deepEqual(clock.renders, [2 * sources.STATUS_INTERVAL_MS]);
+  assert.ok(sources.STATUS_INTERVAL_MS < 60 * 1000);
+  await clock.advance(5 * sources.STATUS_INTERVAL_MS);
+  assert.equal(clock.renders.length, 1);
+});
+
+test("nothing polls while the tab is hidden and a returning tab polls at once", async () => {
+  const clock = flowClock({ hidden: true });
+  clock.refresher.start();
+  await clock.advance(10 * sources.STATUS_INTERVAL_MS);
+  assert.deepEqual(clock.keys, []);
+  assert.equal(clock.timers.size, 0);
+  clock.hidden = false;
+  clock.refresher.visibilityChanged();
+  await clock.advance(0);
+  assert.equal(clock.keys.length, 1);
+  clock.hidden = true;
+  clock.refresher.visibilityChanged();
+  assert.equal(clock.timers.size, 0);
+  await clock.advance(10 * sources.STATUS_INTERVAL_MS);
+  assert.equal(clock.keys.length, 1);
+  clock.hidden = false;
+  clock.refresher.visibilityChanged();
+  await clock.advance(0);
+  assert.equal(clock.keys.length, 2);
+});
+
+test("a tab shown again before the interval waits for the rest of it", async () => {
+  const clock = flowClock();
+  clock.refresher.start();
+  await clock.advance(sources.STATUS_INTERVAL_MS);
+  clock.hidden = true;
+  clock.refresher.visibilityChanged();
+  await clock.advance(10 * 1000);
+  clock.hidden = false;
+  clock.refresher.visibilityChanged();
+  await clock.advance(sources.STATUS_INTERVAL_MS - 10 * 1000 - 1);
+  assert.equal(clock.keys.length, 1);
+  await clock.advance(1);
+  assert.equal(clock.keys.length, 2);
+});
+
+test("a failed render keeps the change pending and an overdue watcher re-renders once", async () => {
+  const clock = flowClock({ rendered: () => null });
+  clock.refresher.start();
+  clock.key = "B";
+  await clock.advance(2 * sources.STATUS_INTERVAL_MS);
+  assert.equal(clock.renders.length, 2);
+  clock.rendered = () => ({ staleAt: null });
+  await clock.advance(sources.STATUS_INTERVAL_MS);
+  await clock.advance(sources.STATUS_INTERVAL_MS);
+  assert.equal(clock.renders.length, 3);
+
+  const stale = flowClock({ staleAt: 120 * 1000 });
+  stale.refresher.start();
+  await stale.advance(2 * sources.STATUS_INTERVAL_MS);
+  assert.deepEqual(stale.renders, []);
+  await stale.advance(sources.STATUS_INTERVAL_MS);
+  assert.deepEqual(stale.renders, [3 * sources.STATUS_INTERVAL_MS]);
+  await stale.advance(5 * sources.STATUS_INTERVAL_MS);
+  assert.equal(stale.renders.length, 1);
+});
+
+test("a network failure keeps polling without rendering", async () => {
+  const clock = flowClock({ key: null });
+  clock.refresher.start();
+  await clock.advance(3 * sources.STATUS_INTERVAL_MS);
+  assert.equal(clock.keys.length, 3);
+  assert.deepEqual(clock.renders, []);
+});
+
+const FLOW = [
+  { from: "publisher:rsk", to: "watcher:rsk", hop: 0, state: "ok" },
+  { from: "publisher:nfz_gov", to: "watcher:nfz", hop: 0, state: "broken" },
+  { from: "publisher:aotmit", to: "watcher:nfz", hop: 0, state: "broken" },
+  { from: "publisher:baw", to: "watcher:baw", hop: 0, state: "stalled" },
+  { from: "watcher:rsk", to: "data_update", hop: 1, state: "ok" },
+  { from: "watcher:baw", to: "data_update", hop: 1, state: "stalled" },
+  { from: "watcher:nfz", to: "data_update", hop: 1, state: "broken" },
+  { from: "data_update", to: "output:dictionaries", hop: 2, state: "ok" },
+  { from: "data_update", to: "output:grouper", hop: 2, state: "ok" },
+];
+
+test("a selected node lights its whole upstream and downstream path and nothing beside it", () => {
+  const watcher = sources.flowTrace(FLOW, "watcher:nfz");
+  assert.deepEqual([...watcher.nodes].sort(), ["data_update", "output:dictionaries", "output:grouper", "publisher:aotmit", "publisher:nfz_gov", "watcher:nfz"]);
+  assert.deepEqual([...watcher.edges].sort(), [1, 2, 6, 7, 8]);
+  const output = sources.flowTrace(FLOW, "output:grouper");
+  assert.equal(output.nodes.has("publisher:baw"), true);
+  assert.equal(output.nodes.has("output:dictionaries"), false);
+  assert.equal(output.edges.has(7), false);
+});
+
+test("the last-run pulse stops red at a failing watcher and skips overdue edges", () => {
+  const plan = sources.pulsePlan(FLOW, new Set(["watcher:nfz", "publisher:nfz_gov", "publisher:aotmit"]));
+  const byEdge = Object.fromEntries(plan.comets.map(comet => [comet.index, comet]));
+  assert.deepEqual(Object.keys(byEdge).map(Number).sort(), [0, 1, 2, 4, 7, 8]);
+  assert.equal(byEdge[1].tone, "bad");
+  assert.equal(byEdge[0].tone, "go");
+  assert.equal(byEdge[6], undefined);
+  assert.ok(byEdge[4].delay > byEdge[2].delay);
+  assert.ok(byEdge[7].delay > byEdge[4].delay);
+  const pings = Object.fromEntries(plan.pings.map(ping => [ping.node, ping]));
+  assert.equal(pings["watcher:nfz"].tone, "bad");
+  assert.equal(pings["watcher:rsk"].tone, "ok");
+  assert.equal(pings["watcher:baw"], undefined);
+});
+
+test("nothing pulses past the watchers when none of them delivers", () => {
+  const blocked = FLOW.map(edge => edge.hop === 1 ? { ...edge, state: "broken" } : edge);
+  const plan = sources.pulsePlan(blocked, new Set());
+  assert.equal(plan.comets.some(comet => comet.hop > 0), false);
+  assert.equal(plan.pings.some(ping => ping.node === "data_update"), false);
+});
+
+test("a sheet closes on a long or fast swipe down, not on a short slow one", () => {
+  assert.equal(sources.sheetDismissed(121, 2000, 400), true);
+  assert.equal(sources.sheetDismissed(119, 2000, 400), false);
+  assert.equal(sources.sheetDismissed(30, 200, 400), true);
+  assert.equal(sources.sheetDismissed(10, 50, 400), false);
+  assert.equal(sources.sheetDismissed(-40, 50, 400), false);
+});
