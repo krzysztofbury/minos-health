@@ -26,6 +26,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
   instead of keeping them green, and a missing or invalid status file
   keeps the flow and catalog with live state marked unavailable. The static
   edge build shows the same flow without live state.
+- `/zrodla` explains why the data is not in one place (#431): who publishes
+  ICD-10 PL, ICD-9 PL and the NFZ hospital orders, and where (with the legal
+  basis the orders cite), what dane.gov.pl holds and how old it is (datasets
+  27, 696 and 2581), and the Polish-address restriction measured from
+  2026-11-10 next to the 2026-12-15 probe (both TCP) that no longer saw it.
+  Every claim carries a date and an official or public evidence link; the API
+  page and the static edge build render the same section, and a test checks
+  both.
 - The README shows the data flow from each official publisher through the
   watchers and the data update to the served pages as a Mermaid diagram with
   schedules and no live state (#434, part of #427). It is generated from the

@@ -82,6 +82,7 @@ def test_initial_html_and_citation_survive_new_publications(
         assert 'href="/zrodla/rsk/00CD10"' in initial.text
         assert 'href="/zrodla/baw/43868"' in initial.text
         assert 'data-fallback-source="nfz"' in initial.text
+        assert "Dlaczego dane nie są w jednym miejscu" in initial.text
         assert "Dane tego źródła są niedostępne" in initial.text
         assert "<img src=x" not in initial.text
         assert "&lt;img src=x" in initial.text
