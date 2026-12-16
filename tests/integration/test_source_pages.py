@@ -1,5 +1,7 @@
 import hashlib
 import json
+import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -13,7 +15,14 @@ from minos.ingest.watchers.publication import (
     ImmutableGenerationPublisher,
     prepare_public_root,
 )
+from minos.ingest.watchers.publication.status import StatusProjectionWriter
 from tests.integration.test_canonical_reference import canonical_manifest
+from tests.unit.test_source_flow_page import (
+    _node,  # pyright: ignore[reportPrivateUsage]
+)
+from tests.unit.test_source_flow_page import (
+    _projection as _status_projection,  # pyright: ignore[reportPrivateUsage]
+)
 from tests.unit.test_sources_page import (
     _baw_projection,  # pyright: ignore[reportPrivateUsage]
     _projection,  # pyright: ignore[reportPrivateUsage]
@@ -174,3 +183,50 @@ def test_nojs_pagination_is_complete_and_keeps_the_observation_fence(
         assert "<h3>Dataset 024</h3>" not in first.text
         assert client.get(base + "/strona/3").status_code == 404
         assert client.get(base + "/strona/1").status_code == 404
+
+
+@pytest.mark.parametrize("state", ["ok", "failing", "missing", "symlink", "invalid"])
+def test_source_flow_answers_200_with_the_catalog_in_every_state(
+    bundle: Path, tmp_path: Path, state: str
+) -> None:
+    _ = publish(tmp_path, "RSK", rsk())
+    document = _status_projection()
+    # Why: the app reads the wall clock, so a fixed due time turns overdue later.
+    due = (datetime.now(UTC) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    for watcher in cast(list[dict[str, object]], document["watchers"]):
+        for schedule in cast(list[dict[str, object]], watcher["schedules"]):
+            schedule["next_due_at"] = due
+    if state == "failing":
+        _node(document, "publishers", "dane_gov").update(
+            result="failing",
+            failing_since="2026-12-14T04:00:00.000Z",
+            failed_runs=1,
+            reason={
+                "error_class": "http_status",
+                "http_status": 503,
+                "attempt": 2,
+                "max_attempts": 3,
+            },
+        )
+    if state != "missing":
+        StatusProjectionWriter(tmp_path).write(
+            b"{" if state == "invalid" else json.dumps(document).encode()
+        )
+    if state == "symlink":
+        target = tmp_path / "status" / "sources.json"
+        target.chmod(0o644)
+        target.unlink()
+        target.symlink_to(tmp_path / "current/api/v1/provenance/rsk.json")
+    with TestClient(create_app(bundle, public_directory=tmp_path)) as client:
+        response = client.get("/zrodla")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+    assert 'id="przeplyw"' in response.text
+    assert 'href="/zrodla/rsk/00CD10"' in response.text
+    assert 'data-publisher="dane_gov"' in response.text
+    live = state in ("ok", "failing")
+    assert ("Bieżący stan sprawdzeń jest chwilowo niedostępny" in response.text) is (
+        not live
+    )
+    assert ("Serwis odpowiada błędem HTTP 503" in response.text) is (state == "failing")
+    assert re.search(r"<code>[0-9a-f]{12}</code>", response.text) is not None

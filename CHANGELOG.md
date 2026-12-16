@@ -15,6 +15,17 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- `/zrodla` shows the data flow above the catalog, server-rendered (#432,
+  part of #427): each publisher with what Minos takes from it, its watcher and
+  schedule in Polish time, the last check, the result and, on failure, a short
+  Polish reason and since when; then the watchers and the data update, then
+  the dictionaries, grouper and JGP pages. A watcher more than 2 hours past its
+  next check reads as "no check since", every watcher past due adds a page
+  notice linking `status.minoshealth.pl`, a failed watcher run marks its
+  publishers "Ostatnia próba nieudana" beside their last successful check
+  instead of keeping them green, and a missing or invalid status file
+  keeps the flow and catalog with live state marked unavailable. The static
+  edge build shows the same flow without live state.
 - `/zrodla` explains why the data is not in one place (#431): who publishes
   ICD-10 PL, ICD-9 PL and the NFZ hospital orders, and where (with the legal
   basis the orders cite), what dane.gov.pl holds and how old it is (datasets
