@@ -673,6 +673,7 @@ def render_source_flow(
         + '<h2 id="flow-title">Jak dane trafiają do Minos</h2>'
         + '<p class="flow-lead">Minos codziennie sprawdza oficjalne serwisy wydawców, zapisuje zmiany i kilka razy dziennie aktualizuje dane w słownikach, gruperze i na stronach JGP.</p>'
         + notice
+        + '<p class="flow-jump"><a class="card-link" href="#catalog">Przejdź do katalogu wersji</a></p>'
         + f'<div class="graph-card" data-live="{"true" if available else "false"}">'
         + '<div class="graph-meta">'
         + (_legend() if available else "")
@@ -685,6 +686,5 @@ def render_source_flow(
         + '<div class="flow-details"><h3>Szczegóły elementów</h3><div class="flow-nodes">'
         + "".join(_article(part, nodes) for part in parts)
         + "</div></div>"
-        + '<a class="card-link" href="#catalog">Przejdź do katalogu wersji</a>'
         + "</section>"
     )

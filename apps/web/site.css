@@ -764,6 +764,7 @@ details[open] > summary > .chevron { transform: rotate(45deg); }
 .flow-notice.is-unavailable, .flow-notice.is-stale { padding: 0.75rem 1rem; border-radius: var(--radius); }
 .flow-notice.is-unavailable { color: var(--warn); background: var(--warn-bg); }
 .flow-notice.is-stale { color: var(--bad); background: var(--bad-bg); }
+.flow-jump { margin-block: -0.5rem 1.25rem; }
 .graph-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem 1rem; padding: 1rem 1.25rem 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
 .graph-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.25rem; color: var(--muted); font-size: 0.8125rem; }
 .graph-hint { margin: 0; }
