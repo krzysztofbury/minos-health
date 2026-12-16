@@ -173,8 +173,14 @@ def test_why_data_is_scattered_dates_and_links_every_claim(page: Path) -> None:
     assert section is not None, page
     text = section.group()
     assert "Dlaczego dane nie są w jednym miejscu" in text
+    assert "Każdy słownik ma innego wydawcę i własną stronę." in text
+    heading, grouped = text.split("A co z dane.gov.pl?")
+    assert "<h3" in heading[-80:]
     claims: list[str] = re.findall(r"<li>(.*?)</li>", text, re.S)
-    assert len(claims) >= 7
+    assert len(claims) == 7
+    assert len(re.findall(r"<li>", heading)) == 3
+    assert len(re.findall(r"<li>", grouped)) == 4
+    assert "dane.gov.pl" not in " ".join(re.findall(r"<li>(.*?)</li>", heading, re.S))
     for claim in claims:
         assert re.search(r"\b\d{2}\.\d{2}\.\d{4}\b", claim), claim
         links: list[str] = re.findall(r'href="https://([^"]+)"', claim)
@@ -188,15 +194,42 @@ def test_why_data_is_scattered_dates_and_links_every_claim(page: Path) -> None:
         "02.08.2018",
         "dane.gov.pl/pl/dataset/2581,miesieczny-raport-dot-hospitalizacji-jgp",
         "art. 102 ust. 5 pkt 21 i 25 oraz art. 146 ust. 1",
-        "dnia 10.11.2026",
-        "pomiar TCP z 10.11.2026",
-        "pomiar TCP z 15.12.2026",
-        "Pierwotne zarządzenie",
+        "pomiar z 10.11.2026",
+        "pomiar z 15.12.2026",
+        "Obecne zasady opisuje zarządzenie 46/2026/DSOZ z 30.04.2026",
     ):
         assert fact in text, fact
-    access = next(claim for claim in claims if "dnia 10.11.2026" in claim)
-    assert "15.12.2026" in access
+    access = next(claim for claim in claims if "Dostęp z zagranicy" in claim)
+    assert "10.11.2026 z portalem" in access
+    assert "15.12.2026 połączyło" in access
     assert "od 10.11.2026" not in text
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        ROOT / "src" / "minos" / "http" / "source_catalog.html",
+        STATIC_ROOT / "sources.html",
+    ],
+    ids=["api", "static-edge"],
+)
+def test_how_to_read_dates_states_one_fact_per_item(page: Path) -> None:
+    section = re.search(
+        r'<section[^>]*aria-labelledby="how-to-title".*?</section>',
+        page.read_text(),
+        re.S,
+    )
+    assert section is not None, page
+    items: list[str] = re.findall(r"<li>(.*?)</li>", section.group(), re.S)
+    assert len(items) == 5
+    joined = " ".join(items)
+    for fact in (
+        "to trzy różne daty",
+        "Data publikacji słownika</strong> nie mówi",
+        "ISAP Sejmu",
+        "nie jest zatwierdzony przez NFZ, RSK ani WHO",
+    ):
+        assert fact in joined, fact
 
 
 @pytest.mark.parametrize(

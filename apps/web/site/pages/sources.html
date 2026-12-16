@@ -52,24 +52,30 @@
 
       <section class="shell how-to" aria-labelledby="why-scattered-title">
         <h2 id="why-scattered-title">Dlaczego dane nie są w jednym miejscu</h2>
+        <p class="how-to-intro">Każdy słownik ma innego wydawcę i własną stronę. Nie ma jednego oficjalnego miejsca ze wszystkimi aktualnymi wersjami, dlatego Minos sprawdza każde źródło osobno.</p>
         <ul class="how-to-list">
-          <li><strong>ICD-10 PL</strong> jest w <a href="https://rsk3.ezdrowie.gov.pl/">Rejestrze Systemów Kodowania</a>, który prowadzi Centrum e-Zdrowia. Jako organizację RSK podaje Biuro Światowej Organizacji Zdrowia w Polsce; wersja 015 jest z 05.11.2026.</li>
-          <li><strong>ICD-9 PL</strong> publikuje Centrala NFZ w <a href="https://slowniki.nfz.gov.pl/">Centralnych Zasobach Słownikowych</a>. Wersję 5.89 NFZ ogłosił 01.09.2026 (<a href="https://www.nfz.gov.pl/aktualnosci/aktualnosci-centrali/opublikowano-nowa-wersje-slownika-icd-9-pl-cm-w-wersji-5-89,9006.html">komunikat NFZ</a>).</li>
-          <li><strong>Zarządzenia o leczeniu szpitalnym</strong>, w tym katalogi JGP, wydaje Prezes NFZ i publikuje w Bazie Aktów Własnych NFZ. Pierwotne zarządzenie 46/2026/DSOZ z 30.04.2026 podaje jako podstawę art. 102 ust. 5 pkt 21 i 25 oraz art. 146 ust. 1 ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych (<a href="https://baw.nfz.gov.pl/NFZ/document/43868/Zarzadzenie-46_2026_DSOZ">zarządzenie w BAW</a>).</li>
-          <li><strong>dane.gov.pl</strong>, krajowy portal otwartych danych, nie ma aktualnych kopii słowników ICD (stan na 15.12.2026). Plik ICD-10 w zbiorze Centrum e-Zdrowia ma datę danych 31.03.2021 (<a href="https://dane.gov.pl/pl/dataset/27,rejestr-systemow-kodowania">zbiór 27</a>).</li>
-          <li><strong>dane.gov.pl</strong>: pliki ICD-9 PL od NFZ kończą się na wersji 5.39 z 02.08.2018 (stan na 15.12.2026; <a href="https://dane.gov.pl/pl/dataset/696,icd-9-pl">zbiór 696</a>).</li>
-          <li><strong>dane.gov.pl</strong>: aktualny jest miesięczny raport NFZ o hospitalizacjach JGP, ostatnio dodany 14.12.2026 (<a href="https://dane.gov.pl/pl/dataset/2581,miesieczny-raport-dot-hospitalizacji-jgp">zbiór 2581</a>). Z tego zbioru Minos bierze statystyki JGP.</li>
-          <li><strong>Dostęp do dane.gov.pl</strong>: dnia 10.11.2026 połączyły się z portalem tylko dwa z 40 punktów pomiarowych w 25 krajach, oba w Warszawie (<a href="https://github.com/krzysztofbury/minos-health/issues/344">pomiar TCP z 10.11.2026</a>). W pomiarze TCP z 15.12.2026 połączyło się 33 z 40 punktów (<a href="https://github.com/krzysztofbury/minos-health/issues/431#issuecomment-7748322923">pomiar TCP z 15.12.2026</a>).</li>
+          <li><strong>ICD-10 PL</strong> wydaje Centrum e-Zdrowia w <a href="https://rsk3.ezdrowie.gov.pl/">Rejestrze Systemów Kodowania</a>. Jako autora słownika rejestr wskazuje Biuro WHO w Polsce. Najnowsza wersja, 015, jest z 05.11.2026.</li>
+          <li><strong>ICD-9 PL</strong> wydaje NFZ w <a href="https://slowniki.nfz.gov.pl/">Centralnych Zasobach Słownikowych</a>. Wersję 5.89 NFZ ogłosił 01.09.2026 (<a href="https://www.nfz.gov.pl/aktualnosci/aktualnosci-centrali/opublikowano-nowa-wersje-slownika-icd-9-pl-cm-w-wersji-5-89,9006.html">komunikat NFZ</a>).</li>
+          <li><strong>Zarządzenia o leczeniu szpitalnym</strong>, razem z katalogami JGP, wydaje Prezes NFZ w Bazie Aktów Własnych NFZ. Obecne zasady opisuje zarządzenie 46/2026/DSOZ z 30.04.2026, później zmieniane (<a href="https://baw.nfz.gov.pl/NFZ/document/43868/Zarzadzenie-46_2026_DSOZ">zarządzenie w BAW</a>). Podstawa prawna: art. 102 ust. 5 pkt 21 i 25 oraz art. 146 ust. 1 ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych.</li>
+        </ul>
+        <h3 class="how-to-subtitle">A co z dane.gov.pl?</h3>
+        <p class="how-to-intro">To krajowy portal otwartych danych, ale słowniki są tam nieaktualne (stan na 15.12.2026).</p>
+        <ul class="how-to-list">
+          <li><strong>ICD-10</strong>: najnowszy plik ma datę danych 31.03.2021 (<a href="https://dane.gov.pl/pl/dataset/27,rejestr-systemow-kodowania">zbiór 27</a>).</li>
+          <li><strong>ICD-9 PL</strong>: pliki kończą się na wersji 5.39 z 02.08.2018 (<a href="https://dane.gov.pl/pl/dataset/696,icd-9-pl">zbiór 696</a>).</li>
+          <li><strong>Raport JGP</strong>: aktualny jest tylko miesięczny raport NFZ o hospitalizacjach, ostatnio dodany 14.12.2026 (<a href="https://dane.gov.pl/pl/dataset/2581,miesieczny-raport-dot-hospitalizacji-jgp">zbiór 2581</a>). Z niego Minos bierze statystyki JGP.</li>
+          <li><strong>Dostęp z zagranicy</strong> nie zawsze działa. 10.11.2026 z portalem połączyły się tylko 2 z 40 punktów pomiarowych w 25 krajach, oba w Warszawie (<a href="https://github.com/krzysztofbury/minos-health/issues/344">pomiar z 10.11.2026</a>). 15.12.2026 połączyło się 33 z 40 (<a href="https://github.com/krzysztofbury/minos-health/issues/431#issuecomment-7748322923">pomiar z 15.12.2026</a>).</li>
         </ul>
       </section>
 
       <section class="shell how-to" aria-labelledby="how-to-title">
         <h2 id="how-to-title">Jak czytać daty</h2>
         <ul class="how-to-list">
-          <li><strong>„Ostatnio sprawdzono”</strong> to dzień, w którym Minos porównał katalog ze źródłem. Nie jest to data wejścia przepisów w życie.</li>
-          <li><strong>Data aktu, wejście w życie i okres świadczeń</strong> mogą się różnić. Dla konkretnej hospitalizacji sprawdź je w treści zarządzenia.</li>
-          <li><strong>Publikacje NFZ / CZS / AOTMiT</strong> obejmują ostatnie sprawdzenie, nie pełne archiwum. Brak wpisu nie oznacza wycofania. Data publikacji lub ważności słownika nie ustala okresu rozliczeń ani wersji danych używanej przez gruper.</li>
-          <li><strong>Linki</strong> prowadzą do oficjalnych serwisów RSK, NFZ, AOTMiT, Sejmu (ISAP) i dane.gov.pl. Minos nie udostępnia kopii plików. Minos nie jest zatwierdzony przez NFZ, RSK ani WHO.</li>
+          <li><strong>„Ostatnio sprawdzono”</strong> to dzień, w którym Minos porównał swój katalog ze źródłem. To nie jest data wejścia przepisów w życie.</li>
+          <li><strong>Data wydania, data wejścia w życie i okres, którego dotyczy zarządzenie</strong>, to trzy różne daty. Przy konkretnej hospitalizacji sprawdź je w treści zarządzenia.</li>
+          <li><strong>Lista publikacji NFZ, CZS i AOTMiT</strong> pokazuje to, co Minos znalazł przy ostatnim sprawdzeniu, a nie pełne archiwum. Jeśli czegoś na niej nie ma, nie znaczy to, że zostało wycofane.</li>
+          <li><strong>Data publikacji słownika</strong> nie mówi, za jaki okres się rozlicza ani której wersji używa gruper.</li>
+          <li><strong>Linki</strong> prowadzą do oficjalnych serwisów: RSK, NFZ, AOTMiT, ISAP Sejmu i dane.gov.pl. Minos nie udostępnia kopii tych plików i nie jest zatwierdzony przez NFZ, RSK ani WHO.</li>
         </ul>
       </section>
       <noscript><p class="shell noscript">Bez JavaScript korzystaj z linków do źródeł i zestawów. Oficjalne serwisy: <a href="https://rsk3.ezdrowie.gov.pl/">Rejestr Systemów Kodowania</a> i <a href="https://baw.nfz.gov.pl/">Baza Aktów Własnych NFZ</a>.</p></noscript>
