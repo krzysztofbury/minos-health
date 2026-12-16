@@ -756,6 +756,8 @@ details[open] > summary > .chevron { transform: rotate(45deg); }
 .how-to { margin-top: 2.5rem; }
 .how-to h2 { margin-bottom: 0.75rem; font-size: var(--text-lg); }
 .how-to-list { display: grid; gap: 0.6rem; max-width: 52rem; margin: 0; padding-left: 1.2rem; color: var(--ink-soft); }
+.how-to-intro { max-width: 52rem; margin: 0 0 0.75rem; color: var(--ink-soft); }
+.how-to-subtitle { margin: 1.5rem 0 0.5rem; font-size: var(--text-md); }
 .noscript { margin-top: 1rem; color: var(--muted); }
 .source-flow { margin-bottom: 2.5rem; }
 .source-flow > h2 { margin-bottom: 0.5rem; }

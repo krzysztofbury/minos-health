@@ -303,6 +303,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- `/zrodla` copy of "Dlaczego dane nie są w jednym miejscu" and "Jak czytać
+  daty" rewritten to be easier to read (#449): a one-line intro, shorter
+  sentences, one fact per item, and the dane.gov.pl facts grouped under their
+  own heading "A co z dane.gov.pl?". No fact, date or evidence link changed.
 - Tunnel origin keepalive (#327): cloudflared now closes idle connections to
   the edge after 10 seconds, before nginx's 15-second `keepalive_timeout`, so
   it never reuses a connection nginx has just closed. This is a hypothesis
