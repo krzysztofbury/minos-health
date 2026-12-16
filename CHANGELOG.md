@@ -15,6 +15,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- JGP statistics now include the NFZ monthly report for October 2026
+  (`dane.gov.pl` resource 3219357, published 2026-12-14), so the release
+  `jgp-statistics-2581-2025-09-2026-10` covers September 2025 to October 2026
+  (Refs #447). NFZ replaced no earlier month, and the reviewed conditions
+  manifest already lists every release the processor activated.
 - `/zrodla` draws the data flow as a graph (#433, part of #427): four
   columns (publishers, Minos watchers, the data update, what you use) joined
   by curved edges, with equal-size nodes that show only a name and a status.

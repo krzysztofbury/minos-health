@@ -1,5 +1,5 @@
 {
-  "release_id": "jgp-statistics-2581-2025-09-2026-09",
+  "release_id": "jgp-statistics-2581-2025-09-2026-10",
   "dataset": "https://dane.gov.pl/pl/dataset/2581",
   "publisher": "Narodowy Fundusz Zdrowia",
   "license": "CC0 1.0",
@@ -228,6 +228,23 @@
         "sha256": "84c38155f73c5396f840444f8e7fbb2790281944c30c6eedde4c380547275d22",
         "size_bytes": 2274131,
         "group_figures": 11405,
+        "section_figures": 210
+      }
+    },
+    {
+      "month": "2026-10",
+      "resource_id": 3219357,
+      "source_url": "https://api.dane.gov.pl/media/resources/20261214/raport_SZP_i_kardiologia_2026_10.xml",
+      "published_on": "2026-12-14",
+      "sha256": "016d0f08c50c0560a350c2e4c81034ac728ac8813fcb07d220e45a686d3dbba6",
+      "size_bytes": 57365255,
+      "fetched_at": "2026-12-16T11:07:17Z",
+      "group_rows": 4962,
+      "section_rows": 70,
+      "extract": {
+        "sha256": "eaa3e8c2de66d91582d8b6c3844e0b2551717ca3f56e96c1801075d5b2d5fd5e",
+        "size_bytes": 2282031,
+        "group_figures": 11443,
         "section_figures": 210
       }
     }
