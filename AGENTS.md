@@ -47,9 +47,11 @@ appends to `.agents/retro.jsonl` and proposes rule changes as pull requests.
   issue; when an owner step follows the merge (a publish, a deploy, external
   evidence), write `Refs #N` and close the issue after that step. Record
   post-deployment evidence in issue comments and fold it into the next PR.
-  GitHub reads "close", "fix" or "resolve" before `#N` anywhere in a pull
-  request body as closing it, so use those words only on the `Closes #N`
-  line; elsewhere write `Refs #N` or "the owner closes #N".
+  At merge GitHub closes every issue named after a closing word (close, fix
+  or resolve, in any form such as closes, fixed or resolves) anywhere in the
+  pull request title, body or commit messages. Use those words before `#N`
+  only on the `Closes #N` line; everywhere else name the issue with
+  `Refs #N`.
 - Never modify or discard user changes outside the agreed chunk.
 
 ## Implementation

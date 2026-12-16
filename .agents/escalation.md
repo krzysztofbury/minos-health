@@ -78,7 +78,7 @@ request with `--update` instead of answering UPDATE. A conflict or any other
 new commit needs a developer, new reviews and a new `Owner:` approval.
 
 One conflict is carried over: a `main` merge whose only hand-resolved
-conflict is in `CHANGELOG.md`, once the reviews pass and CI is green on the
+conflict is in `CHANGELOG.md`, once new reviews pass and CI is green on the
 new head. Before merging it, check both of these against the approved head
 and say so in the APPROVE comment; if either fails, escalate as above:
 
