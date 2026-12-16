@@ -21,7 +21,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   Polish reason and since when; then the watchers and the data update, then
   the dictionaries, grouper and JGP pages. A watcher more than 2 hours past its
   next check reads as "no check since", every watcher past due adds a page
-  notice linking `status.minoshealth.pl`, and a missing or invalid status file
+  notice linking `status.minoshealth.pl`, a failed watcher run marks its
+  publishers "Ostatnia próba nieudana" beside their last successful check
+  instead of keeping them green, and a missing or invalid status file
   keeps the flow and catalog with live state marked unavailable. The static
   edge build shows the same flow without live state.
 - The README shows the data flow from each official publisher through the

@@ -107,7 +107,8 @@ try {
           inside: nodes.every(node => node.getBoundingClientRect().right <= innerWidth && node.scrollWidth <= node.clientWidth),
           failing: card("dane_gov").dataset.state + "|" + card("dane_gov").textContent,
           changed: card("baw").dataset.state,
-          ok: card("rsk").dataset.state,
+          attemptFailed: card("rsk").dataset.state + "|" + card("rsk").textContent,
+          ok: card("nfz_gov").dataset.state,
           height: Math.ceil(box.height), top: Math.floor(box.top + scrollY),
         };
       })()`);
@@ -117,6 +118,8 @@ try {
       assert.equal(flow.inside, true, `flow node overflows at ${width}`);
       assert.match(flow.failing, /^failing\|.*Błąd.*Serwis odpowiada błędem HTTP 503 \(próba 3 z 3\)\. Obserwator NFZ nie kończy sprawdzeń od 14\.12\.2026 05:00/s);
       assert.equal(flow.changed, "changed");
+      assert.match(flow.attemptFailed, /^failing\|.*Ostatnia próba nieudana.*Ostatnie udane sprawdzenie/s);
+      assert.doesNotMatch(flow.attemptFailed, /Działa/);
       assert.equal(flow.ok, "ok");
       const image = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: flow.top, width, height: flow.height, scale: 1 } });
       await writeFile(path.join(output, `flow-nojs-${width}-${scheme}.png`), Buffer.from(image.data, "base64"));

@@ -60,7 +60,9 @@ algorithm is not covered by a successful small fixture replay.
   renders the flow with "live state unavailable", and the static edge build
   always does. A node whose watcher is more than 2 hours past its next due
   check reads as unknown, and when every watcher is past due the page says the
-  source monitor is not reporting and links to `status.minoshealth.pl`.
+  source monitor is not reporting and links to `status.minoshealth.pl`. When a
+  watcher's own run fails, its publishers that were ok or changed read as a
+  failed last attempt beside their last successful check, never as working.
 - `/zrodla/rsk`, `/zrodla/baw` and `/zrodla/nfz` render provider catalogs.
   RSK datasets use `/zrodla/rsk/{hcd}`, BAW documents use
   `/zrodla/baw/{document_id}`. BAW lineage links keep original acts, amendments

@@ -34,7 +34,7 @@ from tests.unit.test_sources_page import (
 
 
 def status_projection() -> dict[str, object]:
-    """A live-looking projection with dane.gov.pl failing and the rest ok."""
+    """A live-looking projection: dane.gov.pl failing, BAW changed, RSK watcher failed."""
     document = _projection()
     due = (datetime.now(UTC) + timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     for watcher in cast(list[dict[str, object]], document["watchers"]):
@@ -53,6 +53,17 @@ def status_projection() -> dict[str, object]:
     )
     _node(document, "publishers", "baw").update(
         result="changed", last_change_at="2026-12-15T05:00:10.000Z"
+    )
+    _node(document, "watchers", "rsk").update(
+        result="failing",
+        failing_since="2026-12-15T03:00:00.000Z",
+        failed_runs=1,
+        reason={
+            "error_class": None,
+            "http_status": None,
+            "attempt": None,
+            "max_attempts": None,
+        },
     )
     return document
 

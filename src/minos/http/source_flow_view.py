@@ -42,6 +42,7 @@ BADGES = {
     "changed": ("is-changed", "Wykryto zmianę"),
     "failing": ("is-failing", "Błąd"),
     "unknown": ("is-unknown", "Brak danych"),
+    "attempt_failed": ("is-failing", "Ostatnia próba nieudana"),
 }
 ERROR_TEXT = {
     "connection_failed": "Nie udaje się połączyć z serwisem",
@@ -154,6 +155,14 @@ def _fact(label: str, value: str) -> str:
     return f"<div><dt>{_e(label)}</dt><dd>{value}</dd></div>"
 
 
+def _attempt_failed(status: PublisherStatus, watcher: WatcherStatus | None) -> bool:
+    return (
+        status.result in ("ok", "changed")
+        and watcher is not None
+        and watcher.result == "failing"
+    )
+
+
 def _badge(result: str) -> str:
     style, label = BADGES[result]
     return f'<p class="flow-badge {style}">{_e(label)}</p>'
@@ -254,13 +263,19 @@ def _publisher(
     if live:
         overdue = _overdue(watcher, now)
         result = "unknown" if status is None or overdue else status.result
-        state = result
-        badge = _badge(result)
+        attempt_failed = (
+            status is not None and not overdue and _attempt_failed(status, watcher)
+        )
+        state = "failing" if attempt_failed else result
+        badge = _badge("attempt_failed" if attempt_failed else result)
         if status is not None:
             if status.last_checked_at is not None:
-                facts.append(
-                    _fact("Ostatnie sprawdzenie", _time(status.last_checked_at))
+                label = (
+                    "Ostatnie udane sprawdzenie"
+                    if attempt_failed
+                    else "Ostatnie sprawdzenie"
                 )
+                facts.append(_fact(label, _time(status.last_checked_at)))
             if status.last_change_at is not None:
                 facts.append(_fact("Ostatnia zmiana", _time(status.last_change_at)))
             reason = _publisher_reason(status, watcher, overdue)

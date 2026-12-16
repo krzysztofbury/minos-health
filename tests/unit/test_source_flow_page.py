@@ -196,11 +196,8 @@ def test_a_tolerated_publisher_incident_is_dated_from_the_incident(
     assert "Obserwator NFZ nie kończy" not in card
 
 
-def test_a_watcher_failure_stays_on_the_watcher_and_flags_its_publishers(
-    tmp_path: Path,
-) -> None:
-    document = _projection()
-    _node(document, "watchers", "rsk").update(
+def _fail_watcher(document: Document, watcher_id: str) -> None:
+    _node(document, "watchers", watcher_id).update(
         result="failing",
         failing_since="2026-12-15T03:00:00.000Z",
         failed_runs=1,
@@ -212,13 +209,86 @@ def test_a_watcher_failure_stays_on_the_watcher_and_flags_its_publishers(
         },
     )
 
+
+def test_a_watcher_failure_marks_its_publishers_as_failed_attempts(
+    tmp_path: Path,
+) -> None:
+    document = _projection()
+    _fail_watcher(document, "rsk")
+
     html = _page(_public(tmp_path, document))
     watcher = _text(_card(html, 'data-watcher="rsk"'))
     publisher = _card(html, 'data-publisher="rsk"')
 
     assert "Błąd po stronie Minos. Obserwator RSK nie kończy sprawdzeń od" in watcher
-    assert 'data-state="ok"' in publisher
-    assert "Pokazujemy ostatnie udane sprawdzenie." in _text(publisher)
+    assert 'data-state="failing"' in publisher
+    assert "Działa" not in publisher
+    assert "Ostatnia próba nieudana" in publisher
+    assert "Ostatnie udane sprawdzenie 15.12.2026 05:00" in _text(publisher)
+    assert (
+        "Obserwator RSK nie kończy sprawdzeń od 15.12.2026 04:00 (nieudane"
+        + " przebiegi: 1). Pokazujemy ostatnie udane sprawdzenie."
+    ) in _text(publisher)
+    baw = _card(html, 'data-publisher="baw"')
+    assert 'data-state="ok"' in baw
+    assert "Działa" in baw
+
+
+def test_a_watcher_failure_keeps_each_publishers_own_worse_state(
+    tmp_path: Path,
+) -> None:
+    document = _projection()
+    _fail_watcher(document, "nfz")
+    _node(document, "publishers", "nfz_slowniki").update(
+        result="changed", last_change_at="2026-12-15T04:00:10.000Z"
+    )
+    _node(document, "publishers", "dane_gov").update(
+        result="failing",
+        failing_since="2026-12-14T04:00:00.000Z",
+        reason={
+            "error_class": "timeout",
+            "http_status": None,
+            "attempt": None,
+            "max_attempts": None,
+        },
+    )
+    _node(document, "publishers", "aotmit").update(
+        result="unknown", last_checked_at=None
+    )
+
+    html = _page(_public(tmp_path, document))
+    changed = _card(html, 'data-publisher="nfz_slowniki"')
+    own_failure = _card(html, 'data-publisher="dane_gov"')
+    never_checked = _card(html, 'data-publisher="aotmit"')
+
+    assert 'data-state="failing"' in changed
+    assert "Ostatnia próba nieudana" in changed
+    assert "Wykryto zmianę" not in changed
+    assert "Ostatnia zmiana 15.12.2026 05:00" in _text(changed)
+    assert ">Błąd<" in own_failure
+    assert "Serwis nie odpowiada w wyznaczonym czasie od 14.12.2026 05:00." in _text(
+        own_failure
+    )
+    assert 'data-state="unknown"' in never_checked
+    assert "Brak danych" in never_checked
+
+
+def test_an_overdue_failed_watcher_reads_as_unknown(tmp_path: Path) -> None:
+    document = _projection()
+    _fail_watcher(document, "rsk")
+    for schedule in cast(
+        list[Document], _node(document, "watchers", "rsk")["schedules"]
+    ):
+        schedule["next_due_at"] = "2026-12-15T04:00:00.000Z"
+
+    card = _card(
+        _page(_public(tmp_path, document), datetime(2026, 12, 15, 6, 0, 1, tzinfo=UTC)),
+        'data-publisher="rsk"',
+    )
+
+    assert 'data-state="unknown"' in card
+    assert "Ostatnia próba nieudana" not in card
+    assert "Brak nowego sprawdzenia od 15.12.2026 05:00." in _text(card)
 
 
 def test_a_watcher_overdue_past_the_grace_reads_as_unknown(tmp_path: Path) -> None:
