@@ -23,6 +23,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
   Every claim carries a date and an official or public evidence link; the API
   page and the static edge build render the same section, and a test checks
   both.
+- The README shows the data flow from each official publisher through the
+  watchers and the data update to the served pages as a Mermaid diagram with
+  schedules and no live state (#434, part of #427). It is generated from the
+  flow definition (`src/minos/domain/source_flow.py`), which now also names the
+  served outputs and the arrows between nodes; a test and a pre-commit hook fail
+  when the README block differs, and
+  `uv run python -m scripts.readme_source_flow write` regenerates it.
 - The watcher publishes an allowlisted public status of every source (#430,
   part of #427). After each terminal run and on startup it replaces
   `/var/lib/minos/public/status/sources.json` atomically with, per publisher
