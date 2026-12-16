@@ -800,7 +800,10 @@ display problem, never a watcher state problem. Its `generated_at` and each
 watcher's `next_due_at` let a reader tell a stalled watcher from a quiet one. `/zrodla`
 treats a watcher more than 2 hours past its earliest `next_due_at` as stalled:
 its nodes show "no check since" instead of their last result, and when every
-watcher is stalled the page says the source monitor is not reporting (#432). Kuma HTTP monitors,
+watcher is stalled the page says the source monitor is not reporting (#432).
+The edge also serves the file byte for byte at `/api/v1/status/sources`
+(`no-store`); an open `/zrodla` tab reads it every 50 seconds while visible and
+re-renders its flow section when it changes (#433). Kuma HTTP monitors,
 watcher terminal up/down pushes, and notifications do not replace SQLite as the
 detailed authority. Monitor requests are best-effort and never block or alter
 watcher completion.

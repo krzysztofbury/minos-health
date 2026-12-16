@@ -177,7 +177,8 @@ def smoke(root: Path, output: Path, selected_bundle: Path | None) -> None:
                 "chromium",
                 f"http://minoshealth.pl:{port}",
                 str(output),
-                timeout=180,
+                str(public / "status"),
+                timeout=420,
             ),
             flush=True,
         )

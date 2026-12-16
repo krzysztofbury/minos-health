@@ -10,6 +10,7 @@ import pytest
 from minos.domain.source_flow import PUBLISHERS, WATCHERS
 from minos.domain.source_status import build_status_projection
 from minos.http.source_flow_view import (
+    CATALOG_FILTERS,
     UNAVAILABLE,
     cron_text,
     data_update_text,
@@ -438,3 +439,96 @@ def test_a_real_dane_gov_failure_reaches_the_page(tmp_path: Path) -> None:
     assert "(nieudane przebiegi: 1)" in card
     assert 'data-state="changed"' in _card(html, 'data-publisher="nfz_slowniki"')
     assert 'data-state="ok"' in _card(html, 'data-publisher="rsk"')
+
+
+def _detail(card: str) -> str:
+    match = re.search(r'<details class="fold flow-detail">.*?</details>', card)
+    assert match is not None
+    return match.group()
+
+
+def test_each_publisher_detail_opens_on_what_minos_takes_and_its_catalog(
+    tmp_path: Path,
+) -> None:
+    document = _projection()
+    _node(document, "publishers", "baw").update(
+        result="changed", last_change_at="2026-12-15T05:00:10.000Z"
+    )
+    html = _page(_public(tmp_path, document))
+
+    for publisher in PUBLISHERS:
+        detail = _detail(_card(html, f'data-publisher="{publisher.publisher_id}"'))
+        source, facet = CATALOG_FILTERS[publisher.publisher_id]
+        assert detail.startswith('<details class="fold flow-detail"><summary>')
+        assert f"Minos pobiera {publisher.takes}" in _text(detail)
+        assert f"Wydawca {publisher.institution}" in _text(detail)
+        assert f'href="{publisher.official_url}"' in detail
+        assert (
+            f'<a class="card-link" href="/zrodla/{source}" data-catalog-source="{source}"'
+            + f' data-catalog-publisher="{facet}">'
+        ) in detail
+        assert "Następne sprawdzenie" in _text(detail)
+    baw = _text(_detail(_card(html, 'data-publisher="baw"')))
+    assert "Ostatnia zmiana 15.12.2026 06:00" in baw
+    rsk = _text(_detail(_card(html, 'data-publisher="rsk"')))
+    assert "Ostatnia zmiana brak zapisu zmiany" in rsk
+    assert CATALOG_FILTERS["aotmit"] == ("nfz", "aotmit")
+    assert CATALOG_FILTERS["sejm_eli"] == ("nfz", "eli")
+    assert set(CATALOG_FILTERS) == {p.publisher_id for p in PUBLISHERS}
+
+
+def test_the_static_detail_links_the_catalog_on_the_same_page() -> None:
+    html = render_source_flow(None, live=False)
+
+    assert "data-status" not in html
+    assert "data-stale-at" not in html
+    assert "/zrodla/" not in html
+    for publisher in PUBLISHERS:
+        detail = _detail(_card(html, f'data-publisher="{publisher.publisher_id}"'))
+        source, facet = CATALOG_FILTERS[publisher.publisher_id]
+        assert (
+            f'href="#catalog" data-catalog-source="{source}"'
+            + f' data-catalog-publisher="{facet}"'
+        ) in detail
+        assert "Ostatnia zmiana" not in detail
+
+
+def _section(html: str) -> str:
+    match = re.search(r'<section id="przeplyw"[^>]*>', html)
+    assert match is not None
+    return match.group()
+
+
+def test_the_live_page_marks_the_projection_it_was_rendered_from(
+    tmp_path: Path,
+) -> None:
+    root = _public(tmp_path, _projection())
+
+    section = _section(_page(root))
+
+    assert 'data-status="2026-12-15T04:00:31.000Z"' in section
+    assert 'data-stale-at="2026-12-16T05:00:00.000Z"' in section
+
+
+@pytest.mark.parametrize("content", [None, b"{not json"], ids=["missing", "invalid"])
+def test_an_unreadable_projection_is_marked_unavailable(
+    tmp_path: Path, content: bytes | None
+) -> None:
+    section = _section(_page(_public(tmp_path, content)))
+
+    assert 'data-status="unavailable"' in section
+    assert "data-stale-at" not in section
+
+
+def test_the_stale_mark_names_the_next_watcher_to_turn_overdue(
+    tmp_path: Path,
+) -> None:
+    root = _public(tmp_path, _projection())
+
+    at_rsk_grace = _section(_page(root, datetime(2026, 12, 16, 5, 0, tzinfo=UTC)))
+    past_rsk_grace = _section(_page(root, datetime(2026, 12, 16, 5, 0, 1, tzinfo=UTC)))
+    all_overdue = _section(_page(root, datetime(2026, 12, 16, 7, 1, tzinfo=UTC)))
+
+    assert 'data-stale-at="2026-12-16T05:00:00.000Z"' in at_rsk_grace
+    assert 'data-stale-at="2026-12-16T06:00:00.000Z"' in past_rsk_grace
+    assert "data-stale-at" not in all_overdue

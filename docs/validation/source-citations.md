@@ -63,6 +63,24 @@ algorithm is not covered by a successful small fixture replay.
   source monitor is not reporting and links to `status.minoshealth.pl`. When a
   watcher's own run fails, its publishers that were ok or changed read as a
   failed last attempt beside their last successful check, never as working.
+- Each publisher node has a native disclosure, "Szczegóły" (#433): who
+  publishes, what Minos takes, the last change seen, the next check, the
+  official site and a link to the catalog below. Without JavaScript the link
+  goes to the provider catalog (`/zrodla/rsk`, `/zrodla/baw`, `/zrodla/nfz`; on
+  the static edge build, `#catalog`); with it, the link selects the matching
+  catalog source and publisher facet (`#katalog=1&source=...&publisher=...`).
+  NFZ, CZS and dane.gov.pl share the NFZ facet: the catalog has no finer
+  per-channel filter.
+- The edge serves the status file itself on one exact route,
+  `/api/v1/status/sources` (#433), copied from the provenance routes: the exact
+  query-free path only, the file's bytes as JSON, `no-store`. While the tab is
+  visible, `/sources.js` reads it every 50 seconds; when its `generated_at`
+  differs from the one the page was rendered from (the section's
+  `data-status`), it fetches `/zrodla` once and replaces only the flow section,
+  keeping open details and focus. It also re-renders once when the next
+  watcher passes its 2-hour grace (`data-stale-at`), so an open tab never
+  keeps a stale "Działa". A hidden tab sends nothing and polls at once when
+  shown again after a full interval.
 - `/zrodla/rsk`, `/zrodla/baw` and `/zrodla/nfz` render provider catalogs.
   RSK datasets use `/zrodla/rsk/{hcd}`, BAW documents use
   `/zrodla/baw/{document_id}`. BAW lineage links keep original acts, amendments

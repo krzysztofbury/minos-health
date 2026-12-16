@@ -5,6 +5,11 @@
   var RSK_PATH = "/api/v1/provenance/rsk";
   var BAW_PATH = "/api/v1/provenance/baw";
   var NFZ_PATH = "/api/v1/provenance/nfz";
+  var STATUS_PATH = "/api/v1/status/sources";
+  var FLOW_PAGE_PATH = "/zrodla";
+  var STATUS_INTERVAL_MS = 50 * 1000;
+  var MAX_STATUS_BYTES = 64 * 1024;
+  var MAX_PAGE_BYTES = 4 * 1024 * 1024;
   var MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
   var MAX_RESPONSE_CHUNKS = 65536;
   var MAX_ENTRIES = 8192;
@@ -362,6 +367,10 @@
   }
 
   async function readBoundedJson(response, maximum) {
+    var text = await readBoundedText(response, maximum);
+    try { return JSON.parse(text); } catch (_error) { fail("JSON"); }
+  }
+  async function readBoundedText(response, maximum) {
     maximum = maximum || MAX_RESPONSE_BYTES;
     var length = response.headers.get("content-length");
     if (length !== null) {
@@ -389,7 +398,7 @@
       throw error;
     }
     if (length !== null && Number(length) !== received) fail("rozmiar odpowiedzi");
-    try { return JSON.parse(parts.join("")); } catch (_error) { fail("JSON"); }
+    return parts.join("");
   }
 
   function normalizeSearch(value) {
@@ -818,6 +827,22 @@
     var params = new URLSearchParams({ katalog: "1", source: selection.source, publisher: selection.publisher, format: selection.format, sort: selection.sort, page: String(selection.query ? 1 : selection.page) });
     return "#" + params.toString();
   }
+  function catalogHash(source, publisher) {
+    var hash = selectionHash({ source: source, publisher: publisher, format: "all", sort: "relevance", page: 1 });
+    var selected = readSelection(hash);
+    return selected.source === source && selected.publisher === publisher ? hash : "";
+  }
+  function focusCatalog() { document.getElementById("catalog-title").focus(); }
+  function linkCatalog(root) {
+    root.querySelectorAll("a[data-catalog-source]").forEach(function (link) {
+      var hash = catalogHash(link.getAttribute("data-catalog-source"), link.getAttribute("data-catalog-publisher"));
+      if (!hash) return;
+      link.setAttribute("href", hash);
+      link.addEventListener("click", function (event) {
+        if (location.hash === hash) { event.preventDefault(); focusCatalog(); } else { state.focusCatalog = true; }
+      });
+    });
+  }
   function syncSelection() {
     document.querySelectorAll("[data-source]").forEach(function (button) {
       var selected = button.getAttribute("data-source") === state.source;
@@ -971,7 +996,9 @@
     window.addEventListener("hashchange", function () {
       Object.assign(state, readSelection(location.hash)); state.query = "";
       document.getElementById("source-search").value = ""; render();
+      if (state.focusCatalog) { state.focusCatalog = false; focusCatalog(); }
     });
+    linkCatalog(document);
     document.getElementById("source-search").addEventListener("input", function (event) {
       state.query = event.target.value;
       state.page = 1;
@@ -982,6 +1009,120 @@
     document.getElementById("previous-results").addEventListener("click", function () { state.page -= 1; render(); document.getElementById("catalog-title").focus(); });
     document.getElementById("retry-button").addEventListener("click", loadAll);
     loadAll();
+  }
+  function statusKey(value) {
+    return isObject(value) && value.format_version === 1 && typeof value.generated_at === "string" && TIMESTAMP_PATTERN.test(value.generated_at) ? value.generated_at : "unavailable";
+  }
+  async function fetchStatusKey() {
+    var response = await fetch(STATUS_PATH, {
+      cache: "no-store", credentials: "same-origin", headers: { Accept: "application/json" },
+      method: "GET", redirect: "error", signal: AbortSignal.timeout(15000),
+    });
+    if (response.status === 404) return "unavailable";
+    if (!response.ok) return null;
+    if (!(response.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return "unavailable";
+    try { return statusKey(await readBoundedJson(response, MAX_STATUS_BYTES)); } catch (_error) { return "unavailable"; }
+  }
+  function parseStaleAt(value) {
+    return value && TIMESTAMP_PATTERN.test(value) ? Date.parse(value) : null;
+  }
+  function createFlowRefresher(options) {
+    var lastKey = options.initialKey;
+    var staleAt = options.staleAt;
+    var timer = null;
+    var lastPoll = options.now();
+    var polling = false;
+    function stop() {
+      if (timer !== null) options.clearTimer(timer);
+      timer = null;
+    }
+    function schedule(delay) {
+      stop();
+      if (!options.isHidden()) timer = options.setTimer(poll, Math.max(0, delay));
+    }
+    async function poll() {
+      timer = null;
+      if (polling || options.isHidden()) return;
+      polling = true;
+      lastPoll = options.now();
+      try {
+        var key = await options.fetchKey();
+        var stale = staleAt !== null && options.now() >= staleAt;
+        if ((key !== null && key !== lastKey) || stale) {
+          var rendered = await options.refresh();
+          if (rendered) {
+            if (key !== null) lastKey = key;
+            staleAt = rendered.staleAt !== null && rendered.staleAt > options.now() ? rendered.staleAt : null;
+          }
+        }
+      } catch (_error) {
+        lastPoll = options.now();
+      }
+      polling = false;
+      schedule(STATUS_INTERVAL_MS);
+    }
+    return {
+      start: function () { schedule(STATUS_INTERVAL_MS); },
+      visibilityChanged: function () {
+        if (options.isHidden()) stop();
+        else if (!polling) schedule(lastPoll + STATUS_INTERVAL_MS - options.now());
+      },
+    };
+  }
+  function flowFocus(section) {
+    var active = document.activeElement;
+    if (!active || !section.contains(active)) return null;
+    var node = active.closest("[data-publisher], [data-watcher]");
+    if (!node) return null;
+    var key = node.hasAttribute("data-publisher") ? "[data-publisher=\"" + node.getAttribute("data-publisher") + "\"]" : "[data-watcher=\"" + node.getAttribute("data-watcher") + "\"]";
+    return { key: key, index: Array.from(node.querySelectorAll("summary, a")).indexOf(active) };
+  }
+  async function refreshFlow(announce) {
+    var response = await fetch(FLOW_PAGE_PATH, {
+      cache: "no-store", credentials: "same-origin", headers: { Accept: "text/html" },
+      method: "GET", redirect: "error", signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok || !(response.headers.get("content-type") || "").toLowerCase().startsWith("text/html")) return null;
+    var parsed = new DOMParser().parseFromString(await readBoundedText(response, MAX_PAGE_BYTES), "text/html");
+    var fresh = parsed.getElementById("przeplyw");
+    var current = document.getElementById("przeplyw");
+    if (!fresh || !current || !fresh.hasAttribute("data-status")) return null;
+    fresh = document.adoptNode(fresh);
+    current.querySelectorAll("[data-publisher]").forEach(function (node) {
+      var detail = node.querySelector("details");
+      var match = fresh.querySelector("[data-publisher=\"" + node.getAttribute("data-publisher") + "\"] details");
+      if (detail && match) match.open = detail.open;
+    });
+    var focus = flowFocus(current);
+    linkCatalog(fresh);
+    current.replaceWith(fresh);
+    if (focus && focus.index >= 0) {
+      var target = fresh.querySelector(focus.key);
+      var focusable = target ? target.querySelectorAll("summary, a")[focus.index] : null;
+      if (focusable) focusable.focus({ preventScroll: true });
+    }
+    var notice = fresh.querySelector(".flow-notice");
+    announce.textContent = "Zaktualizowano stan źródeł. " + (notice ? notice.textContent : "");
+    return { staleAt: parseStaleAt(fresh.getAttribute("data-stale-at")) };
+  }
+  function bindFlow() {
+    var section = document.getElementById("przeplyw");
+    if (!section || !section.hasAttribute("data-status")) return;
+    var announce = element("p", "visually-hidden");
+    announce.setAttribute("role", "status");
+    section.after(announce);
+    var refresher = createFlowRefresher({
+      initialKey: section.getAttribute("data-status"),
+      staleAt: parseStaleAt(section.getAttribute("data-stale-at")),
+      fetchKey: fetchStatusKey,
+      refresh: function () { return refreshFlow(announce); },
+      now: Date.now,
+      setTimer: function (callback, delay) { return setTimeout(callback, delay); },
+      clearTimer: clearTimeout,
+      isHidden: function () { return document.visibilityState === "hidden"; },
+    });
+    document.addEventListener("visibilitychange", refresher.visibilityChanged);
+    refresher.start();
   }
   function setQuery(query) {
     document.getElementById("source-search").value = query;
@@ -996,7 +1137,7 @@
     if (ageMs <= 72 * 60 * 60 * 1000) return { kind: "stale" };
     return { kind: "severe" };
   }
-  if (typeof document !== "undefined") bind();
+  if (typeof document !== "undefined") { bind(); bindFlow(); }
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       classifyFreshness: classifyFreshness,
@@ -1014,6 +1155,11 @@
       selectionHash: selectionHash,
       catalogSelection: catalogSelection,
       sourceTag: sourceTag,
+      catalogHash: catalogHash,
+      statusKey: statusKey,
+      parseStaleAt: parseStaleAt,
+      createFlowRefresher: createFlowRefresher,
+      STATUS_INTERVAL_MS: STATUS_INTERVAL_MS,
     };
   }
 }());

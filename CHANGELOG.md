@@ -15,6 +15,16 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- `/zrodla` opens each publisher's detail in place (#433, part of #427): a
+  native "Szczegóły" disclosure, usable by keyboard, touch and without
+  JavaScript, with who publishes, what Minos takes, the last change seen, the
+  next check, the official site and a link to the catalog below. With
+  JavaScript the link selects the matching catalog source and publisher;
+  without it, it opens the provider catalog. While the tab is visible the page
+  checks the new exact edge route `/api/v1/status/sources` (the watcher's
+  status file, `no-store`) every 50 seconds and re-renders only the flow when
+  the status changed or a watcher passed its grace; a hidden tab sends
+  nothing.
 - `/zrodla` shows the data flow above the catalog, server-rendered (#432,
   part of #427): each publisher with what Minos takes from it, its watcher and
   schedule in Polish time, the last check, the result and, on failure, a short

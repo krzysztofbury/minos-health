@@ -789,6 +789,9 @@ details[open] > summary > .chevron { transform: rotate(45deg); }
 .flow-node > .flow-reason { color: var(--ink); font-weight: 600; }
 .flow-node[data-state="failing"] > .flow-reason { color: var(--bad); }
 .flow-node .card-link { margin-top: 0.25rem; }
+.flow-detail { margin-top: 0.5rem; border-top: 1px solid var(--line); }
+.flow-detail > .fold-body { display: grid; justify-items: start; padding-bottom: 0; }
+.flow-detail .flow-facts { justify-self: stretch; margin-top: 0; }
 @container (max-width: 22rem) { .flow-facts div { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 52rem) {
   .controls { grid-template-columns: 1fr; }

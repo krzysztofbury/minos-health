@@ -12,6 +12,7 @@ from minos.ingest.watchers.publication import (
     ImmutableGenerationPublisher,
     prepare_public_root,
 )
+from minos.ingest.watchers.publication.status import StatusProjectionWriter
 
 ROOT = Path(__file__).parents[2]
 _NGINX_IMAGE = (
@@ -51,6 +52,22 @@ def test_nginx_exposes_only_the_exact_public_projection_endpoint() -> None:
     )
     assert 'add_header X-Content-Type-Options "nosniff" always;' in configuration
     assert "location = /api/v1/provenance/rsk.json" not in configuration
+
+
+def test_nginx_exposes_the_status_projection_only_on_its_exact_path() -> None:
+    configuration = (
+        ROOT / "infra" / "ansible" / "files" / "edge-nginx.conf"
+    ).read_text()
+    block = configuration.split("location = /api/v1/status/sources {", 1)[1]
+    block = block.split("\n        }\n", 1)[0]
+
+    assert 'if ($request_uri != "/api/v1/status/sources") {' in block
+    assert "root /var/lib/minos/public;" in block
+    assert "try_files /status/sources.json =404;" in block
+    assert "proxy_pass" not in block
+    assert "alias" not in block
+    cache_map = configuration.split("map $request_uri $minos_cache_route {", 1)[1]
+    assert "status" not in cache_map.split("}", 1)[0]
 
 
 def test_nginx_artifact_namespace_is_unconditionally_denied() -> None:
@@ -124,6 +141,8 @@ def test_pinned_nginx_serves_only_canonical_public_route(tmp_path: Path) -> None
         baw_digest,
         {"manifest.json": baw_manifest, "api/v1/provenance/baw.json": baw_projection},
     )
+    status = b'{"format_version":1,"generated_at":"2026-12-15T04:00:31.000Z"}'
+    StatusProjectionWriter(public_root).write(status)
     container = f"minos-public-nginx-test-{uuid4().hex}"
     try:
         started = subprocess.run(
@@ -177,7 +196,24 @@ def test_pinned_nginx_serves_only_canonical_public_route(tmp_path: Path) -> None
             '{"source":"BAW"}\nSTATUS:200'
         )
 
+        status_response = _curl(port, "/api/v1/status/sources", "minoshealth.pl")
+        assert status_response.endswith(status.decode() + "\nSTATUS:200")
+        assert "content-type: application/json" in status_response.lower()
+        assert "cache-control: no-store" in status_response.lower()
+        assert "x-content-type-options: nosniff" in status_response.lower()
+
         rejected = (
+            "/api/v1/status/sources?x=1",
+            "/api/v1/status/sources?",
+            "/api/v1/status/sources.json",
+            "/api/v1/status/sources/",
+            "/api/v1/status/source",
+            "/api/v1/status/sourcesx",
+            "/api/v1/status",
+            "/api/v1/status/",
+            "/api/v1/status/./sources",
+            "/api/v1/status/%73ources",
+            "/status/sources.json",
             "/api/v1/provenance/rsk.json",
             "/api/v1/provenance/baw.json",
             "/api/v1/provenance/baw?alias=1",

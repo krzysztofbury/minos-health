@@ -40,6 +40,7 @@ Browser
   -> edge container
      -> static web artifact
      -> /api/v1/provenance/rsk -> read-only public watcher projection
+     -> /api/v1/status/sources -> read-only public source status projection
      -> /api/*, /healthz, /readyz -> API container
 
 Status-page browser

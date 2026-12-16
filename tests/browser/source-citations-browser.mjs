@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
 import { launchChrome } from "./launch-chrome.mjs";
 
-const [, , chromium, origin, output] = process.argv;
-assert.ok(chromium && origin && output);
+const [, , chromium, origin, output, statusDirectory] = process.argv;
+assert.ok(chromium && origin && output && statusDirectory);
 const chrome = launchChrome(chromium, "source-citations-", [
   "--headless=new", "--no-sandbox", "--disable-background-networking",
   "--disable-component-update", "--disable-extensions", "--disable-gpu",
@@ -127,6 +127,33 @@ try {
     }
   }
   await send("Emulation.setEmulatedMedia", { features: [] });
+  await navigate("/zrodla", 390);
+  const detail = '[data-publisher="dane_gov"] details';
+  assert.equal(await evaluate(`document.querySelector('${detail}').open`), false);
+  assert.equal(await evaluate(`document.querySelector('${detail} a[data-catalog-source]').getAttribute("href")`), "/zrodla/nfz");
+  async function key(name, code, keyCode, text) {
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code, windowsVirtualKeyCode: keyCode, text });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code, windowsVirtualKeyCode: keyCode });
+  }
+  await evaluate(`document.querySelector('${detail} > summary').focus()`);
+  await key("Enter", "Enter", 13, "\r");
+  await wait(`document.querySelector('${detail}').open`);
+  assert.match(await evaluate(`document.querySelector('${detail}').textContent`), /Minos pobiera.*miesięczny raport JGP.*Oficjalny serwis.*Pokaż w katalogu wersji/s);
+  await screenshot("flow-detail-nojs-390.png");
+  await key(" ", "Space", 32, " ");
+  await wait(`!document.querySelector('${detail}').open`);
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  async function tap(selector) {
+    const point = await evaluate(`(() => { const node = document.querySelector('${selector}'); node.scrollIntoView({ block: "center" }); const r = node.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, height: r.height }; })()`);
+    assert.ok(point.height >= 44, `${selector} is under 44 px`);
+    await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: point.x, y: point.y }] });
+    await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  await tap(`${detail} > summary`);
+  await wait(`document.querySelector('${detail}').open`);
+  await tap(`${detail} > summary`);
+  await wait(`!document.querySelector('${detail}').open`);
+  await send("Emulation.setTouchEmulationEnabled", { enabled: false });
   await navigate("/zrodla", 320);
   await screenshot("catalog-nojs-320.png");
   await send("Emulation.setTouchEmulationEnabled", { enabled: true });
@@ -168,7 +195,65 @@ try {
   await evaluate('document.querySelector("#source-search").value = "private-canary"; document.querySelector("#source-search").dispatchEvent(new Event("input", { bubbles: true }))');
   assert.equal(requests.some(url => url.includes("private-canary")), false);
   assert.deepEqual(errors, []);
-  const receipt = { no_js: true, flow: flowChecks, widths: [1440, 390, 320], keyboard: true, touch: true, text_zoom: "200%", provider_failure_retains_ssr: true, retry_recovers: true, no_query_in_requests: true, errors };
+  await send("Fetch.disable");
+  await navigate("/zrodla", 390);
+  await wait('document.querySelector("#load-state").classList.contains("is-ready")');
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const aotmit = '[data-publisher="aotmit"] details';
+  await tap(`${aotmit} > summary`);
+  await wait(`document.querySelector('${aotmit}').open`);
+  await tap(`${aotmit} a[data-catalog-source]`);
+  await wait('location.hash === "#katalog=1&source=nfz&publisher=aotmit&format=all&sort=relevance&page=1" && document.activeElement.id === "catalog-title"');
+  assert.deepEqual(await evaluate(`({
+    tab: document.querySelector('[data-source="nfz"]').getAttribute("aria-selected"),
+    publisher: document.querySelector("#catalog-publisher").value,
+    focus: document.activeElement.id,
+    path: location.pathname,
+  })`), { tab: "true", publisher: "aotmit", focus: "catalog-title", path: "/zrodla" });
+  assert.ok(await evaluate('document.querySelectorAll("#catalog-results .source-card").length') >= 1);
+  assert.equal(await evaluate('[...document.querySelectorAll("#catalog-results .source-card")].every(card => /AOTMiT/.test(card.textContent))'), true);
+  await screenshot("flow-catalog-filter-390.png");
+  await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+
+  const statusFile = path.join(statusDirectory, "sources.json");
+  async function publishStatus(change) {
+    const document = JSON.parse(await readFile(statusFile, "utf8"));
+    change(document);
+    document.generated_at = new Date().toISOString();
+    const temporary = path.join(statusDirectory, `.sources.json-browser-${Date.now()}`);
+    await writeFile(temporary, JSON.stringify(document), { mode: 0o444 });
+    await rename(temporary, statusFile);
+  }
+  const statusRequests = () => requests.filter(url => url.endsWith("/api/v1/status/sources")).length;
+  await navigate("/zrodla", 390);
+  await evaluate("window.flowSamePage = true; document.querySelector('[data-publisher=\"dane_gov\"] details').open = true");
+  assert.equal(await evaluate('document.querySelector("[data-publisher=dane_gov]").dataset.state'), "failing");
+  const published = Date.now();
+  await publishStatus(document => Object.assign(document.publishers.find(node => node.publisher_id === "dane_gov"), { result: "ok", failing_since: null, failed_runs: null, reason: null }));
+  for (let attempt = 0; attempt < 140 && await evaluate('document.querySelector("[data-publisher=dane_gov]").dataset.state') !== "ok"; attempt += 1) await new Promise(resolve => setTimeout(resolve, 500));
+  const visibleRefreshMs = Date.now() - published;
+  assert.ok(visibleRefreshMs <= 60000, `visible refresh took ${visibleRefreshMs} ms`);
+  assert.deepEqual(await evaluate('({ same: window.flowSamePage, open: document.querySelector("[data-publisher=dane_gov] details").open })'), { same: true, open: true });
+  assert.match(await evaluate('document.querySelector("[role=status].visually-hidden").textContent'), /^Zaktualizowano stan źródeł\. Stan z /);
+  await screenshot("flow-refreshed-390.png");
+
+  const other = await send("Target.createTarget", { url: "about:blank" });
+  await wait('document.visibilityState === "hidden"');
+  const hiddenFrom = statusRequests();
+  await publishStatus(document => Object.assign(document.publishers.find(node => node.publisher_id === "nfz_gov"), { result: "changed", last_change_at: new Date().toISOString() }));
+  await new Promise(resolve => setTimeout(resolve, 65000));
+  const hiddenPolls = statusRequests() - hiddenFrom;
+  assert.equal(hiddenPolls, 0, "the hidden tab polled");
+  assert.equal(await evaluate('document.querySelector("[data-publisher=nfz_gov]").dataset.state'), "ok");
+  await send("Target.closeTarget", { targetId: other.targetId });
+  await send("Page.bringToFront");
+  await wait('document.visibilityState === "visible"');
+  const shown = Date.now();
+  for (let attempt = 0; attempt < 40 && await evaluate('document.querySelector("[data-publisher=nfz_gov]").dataset.state') !== "changed"; attempt += 1) await new Promise(resolve => setTimeout(resolve, 250));
+  const shownRefreshMs = Date.now() - shown;
+  assert.equal(await evaluate('document.querySelector("[data-publisher=nfz_gov]").dataset.state'), "changed");
+  assert.equal(await evaluate("window.flowSamePage"), true);
+  const receipt = { flow_refresh: { visible_refresh_ms: visibleRefreshMs, hidden_ms: 65000, hidden_polls: hiddenPolls, shown_refresh_ms: shownRefreshMs }, flow_detail: { keyboard: true, touch: true, no_js: true, catalog_filter: true }, no_js: true, flow: flowChecks, widths: [1440, 390, 320], keyboard: true, touch: true, text_zoom: "200%", provider_failure_retains_ssr: true, retry_recovers: true, no_query_in_requests: true, errors };
   await writeFile(path.join(output, "browser.json"), JSON.stringify(receipt, null, 2) + "\n");
   console.log(JSON.stringify(receipt));
 } finally {

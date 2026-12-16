@@ -8,6 +8,7 @@ cannot be read is shown as unavailable, never as a stale success.
 
 import html
 import re
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -69,6 +70,15 @@ OUTPUTS = (
         "Charakterystyki grup, taryfy i statystyki hospitalizacji.",
     ),
 )
+CATALOG_FILTERS = {
+    "rsk": ("rsk", "all"),
+    "baw": ("baw", "all"),
+    "nfz_gov": ("nfz", "nfz"),
+    "nfz_slowniki": ("nfz", "nfz"),
+    "aotmit": ("nfz", "aotmit"),
+    "sejm_eli": ("nfz", "eli"),
+    "dane_gov": ("nfz", "nfz"),
+}
 UNAVAILABLE = (
     "Bieżący stan sprawdzeń jest chwilowo niedostępny."
     + " Poniżej źródła i harmonogram sprawdzeń."
@@ -234,20 +244,28 @@ def _publisher_reason(
     return ""
 
 
+def _catalog_link(publisher_id: str, *, server: bool) -> str:
+    source, publisher = CATALOG_FILTERS[publisher_id]
+    href = f"/zrodla/{source}" if server else "#catalog"
+    return (
+        f'<a class="card-link" href="{href}" data-catalog-source="{source}"'
+        + f' data-catalog-publisher="{publisher}">Pokaż w katalogu wersji</a>'
+    )
+
+
 def _publisher(
     definition: PublisherDefinition,
     status: PublisherStatus | None,
     watcher: WatcherStatus | None,
     *,
     live: bool,
+    server: bool,
     now: datetime,
 ) -> str:
     watcher_definition = next(
         item for item in WATCHERS if item.watcher_id == definition.watcher_id
     )
     facts = [
-        _fact("Wydawca", _e(definition.institution)),
-        _fact("Minos pobiera", _e(definition.takes)),
         _fact(
             "Sprawdza",
             _e(
@@ -256,6 +274,10 @@ def _publisher(
                 + _schedule_text(watcher_definition)
             ),
         ),
+    ]
+    details = [
+        _fact("Wydawca", _e(definition.institution)),
+        _fact("Minos pobiera", _e(definition.takes)),
     ]
     badge = ""
     reason = ""
@@ -276,14 +298,20 @@ def _publisher(
                     else "Ostatnie sprawdzenie"
                 )
                 facts.append(_fact(label, _time(status.last_checked_at)))
-            if status.last_change_at is not None:
-                facts.append(_fact("Ostatnia zmiana", _time(status.last_change_at)))
+            details.append(
+                _fact(
+                    "Ostatnia zmiana",
+                    _e("brak zapisu zmiany")
+                    if status.last_change_at is None
+                    else _time(status.last_change_at),
+                )
+            )
             reason = _publisher_reason(status, watcher, overdue)
         else:
             reason = '<p class="flow-reason">Brak zapisu stanu tego źródła.</p>'
         due = _next_due(watcher)
         if due is not None and not overdue:
-            facts.append(_fact("Następne sprawdzenie", _time(due)))
+            details.append(_fact("Następne sprawdzenie", _time(due)))
     return (
         f'<article class="flow-node" data-state="{state}" data-publisher="{_e(definition.publisher_id)}">'
         + f"<header><h4>{_e(definition.system)}</h4>{badge}</header>"
@@ -291,8 +319,14 @@ def _publisher(
         + "".join(facts)
         + "</dl>"
         + reason
+        + '<details class="fold flow-detail">'
+        + f'<summary>Szczegóły<span class="visually-hidden">: {_e(definition.system)}</span></summary>'
+        + '<div class="fold-body"><dl class="flow-facts">'
+        + "".join(details)
+        + "</dl>"
         + f'<a class="card-link" href="{_e(definition.official_url)}">Oficjalny serwis</a>'
-        + "</article>"
+        + _catalog_link(definition.publisher_id, server=server)
+        + "</div></details></article>"
     )
 
 
@@ -382,6 +416,28 @@ def _outputs() -> str:
     )
 
 
+def _status_key(projection: SourceStatusProjection | None) -> str:
+    return "unavailable" if projection is None else projection.generated_at
+
+
+def _stale_at(statuses: Iterable[WatcherStatus], now: datetime) -> str | None:
+    """The next moment a watcher turns overdue, so an open page can re-render."""
+    moments = [
+        _parse(due) + OVERDUE_GRACE
+        for status in statuses
+        if (due := _next_due(status)) is not None
+    ]
+    future = [moment for moment in moments if moment >= now]
+    if not future:
+        return None
+    return (
+        min(future)
+        .astimezone(UTC)
+        .isoformat(timespec="milliseconds")
+        .replace("+00:00", "Z")
+    )
+
+
 def render_source_flow(
     projection: SourceStatusProjection | None,
     *,
@@ -398,6 +454,12 @@ def render_source_flow(
         {} if projection is None else {s.publisher_id: s for s in projection.publishers}
     )
     available = live and projection is not None
+    refresh = ""
+    if live:
+        refresh = f' data-status="{_e(_status_key(projection))}"'
+        stale_at = _stale_at(watchers.values(), moment)
+        if stale_at is not None:
+            refresh += f' data-stale-at="{_e(stale_at)}"'
     if projection is None or not available:
         notice = f'<p class="flow-notice is-unavailable">{_e(UNAVAILABLE)}</p>'
     elif all(
@@ -417,7 +479,7 @@ def render_source_flow(
             + ". Pokazujemy także nieudane sprawdzenia.</p>"
         )
     return (
-        '<section id="przeplyw" class="shell source-flow" aria-labelledby="flow-title">'
+        f'<section id="przeplyw" class="shell source-flow"{refresh} aria-labelledby="flow-title">'
         + '<h2 id="flow-title">Jak dane trafiają do Minos</h2>'
         + '<p class="flow-lead">Minos codziennie sprawdza oficjalne serwisy wydawców, zapisuje zmiany i kilka razy dziennie aktualizuje dane w słownikach, gruperze i na stronach JGP.</p>'
         + '<a class="card-link" href="#catalog">Przejdź do katalogu wersji</a>'
@@ -430,6 +492,7 @@ def render_source_flow(
                 publishers.get(definition.publisher_id),
                 watchers.get(definition.watcher_id),
                 live=available,
+                server=live,
                 now=moment,
             )
             for definition in PUBLISHERS
