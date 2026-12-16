@@ -3236,6 +3236,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       panel.close();
     }
     listen(panel, "close", function () {
+      if (panel.open) return;
       var node = selected ? nodes[selected] : null;
       if (node) node.setAttribute("aria-expanded", "false");
       selected = null;

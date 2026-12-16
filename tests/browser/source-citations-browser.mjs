@@ -152,7 +152,7 @@ try {
         };
       })()`);
       assert.equal(flow.beforeCatalog, true);
-      assert.equal(flow.detailsShown, true, "without JavaScript the details list is hidden");
+      assert.equal(flow.detailsShown, true, "without JavaScript the details list is not shown");
       assert.match(flow.failing, /^failing\|.*Błąd.*Serwis odpowiada błędem HTTP 503 \(próba 3 z 3\)\. Obserwator NFZ nie kończy sprawdzeń od 14\.12\.2026 05:00/s);
       assert.match(flow.failingNode, /^failing\|.*dane\.gov\.pl, zbiór 2581.*Błąd$/s);
       assert.equal(flow.changed, "changed");
@@ -299,6 +299,20 @@ try {
   await evaluate(`document.querySelector('.graph-node[data-node="output:grouper"]').click()`);
   await wait(`${panel}.open`);
   flowChecks.push(await graphCheck("js-1100-panel", "tablet"));
+  const SELECTION = `({
+    open: ${panel}.open,
+    modal: ${panel}.matches(":modal"),
+    expanded: document.querySelector('.graph-node[data-node="output:grouper"]').getAttribute("aria-expanded"),
+    tracing: document.querySelector("#przeplyw .graph").classList.contains("is-tracing"),
+    title: document.querySelector("#flow-panel-title").textContent,
+  })`;
+  const grouperTitle = await evaluate('document.querySelector("#flow-panel-title").textContent');
+  for (const [width, modal] of [[800, true], [1100, false], [800, true]]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await wait(`${panel}.matches(":modal") === ${modal}`);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.deepEqual(await evaluate(SELECTION), { open: true, modal, expanded: "true", tracing: true, title: grouperTitle }, `selection lost after resizing to ${width}`);
+  }
   await navigate("/zrodla", 820);
   await evaluate(`document.querySelector('.graph-node[data-node="watcher:rsk"]').click()`);
   await wait(`${panel}.open && ${panel}.matches(":modal")`);

@@ -1212,6 +1212,7 @@
       panel.close();
     }
     listen(panel, "close", function () {
+      if (panel.open) return;
       var node = selected ? nodes[selected] : null;
       if (node) node.setAttribute("aria-expanded", "false");
       selected = null;
