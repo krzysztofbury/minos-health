@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -189,6 +190,11 @@ def test_source_flow_answers_200_with_the_catalog_in_every_state(
 ) -> None:
     _ = publish(tmp_path, "RSK", rsk())
     document = _status_projection()
+    # Why: the app reads the wall clock, so a fixed due time turns overdue later.
+    due = (datetime.now(UTC) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    for watcher in cast(list[dict[str, object]], document["watchers"]):
+        for schedule in cast(list[dict[str, object]], watcher["schedules"]):
+            schedule["next_due_at"] = due
     if state == "failing":
         _node(document, "publishers", "dane_gov").update(
             result="failing",
