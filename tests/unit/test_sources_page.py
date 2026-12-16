@@ -137,6 +137,82 @@ def _baw_projection() -> dict[str, object]:
     }
 
 
+_OFFICIAL_HOSTS = frozenset(
+    {
+        "rsk3.ezdrowie.gov.pl",
+        "slowniki.nfz.gov.pl",
+        "www.nfz.gov.pl",
+        "baw.nfz.gov.pl",
+        "dane.gov.pl",
+        "github.com",
+    }
+)
+_REPOSITORY_PATH = "/krzysztofbury/minos-health/issues/"
+
+
+def _is_official(link: str) -> bool:
+    host, _, path = link.partition("/")
+    if host == "github.com":
+        return f"/{path}".startswith(_REPOSITORY_PATH)
+    return host in _OFFICIAL_HOSTS
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        ROOT / "src" / "minos" / "http" / "source_catalog.html",
+        STATIC_ROOT / "sources.html",
+    ],
+    ids=["api", "static-edge"],
+)
+def test_why_data_is_scattered_dates_and_links_every_claim(page: Path) -> None:
+    html = page.read_text()
+    section = re.search(
+        r'<section[^>]*aria-labelledby="why-scattered-title".*?</section>', html, re.S
+    )
+    assert section is not None, page
+    text = section.group()
+    assert "Dlaczego dane nie są w jednym miejscu" in text
+    claims: list[str] = re.findall(r"<li>(.*?)</li>", text, re.S)
+    assert len(claims) >= 7
+    for claim in claims:
+        assert re.search(r"\b\d{2}\.\d{2}\.\d{4}\b", claim), claim
+        links: list[str] = re.findall(r'href="https://([^"]+)"', claim)
+        assert links, claim
+        assert all(_is_official(link) for link in links), claim
+    for fact in (
+        "dane.gov.pl/pl/dataset/27,rejestr-systemow-kodowania",
+        "31.03.2021",
+        "dane.gov.pl/pl/dataset/696,icd-9-pl",
+        "5.39",
+        "02.08.2018",
+        "dane.gov.pl/pl/dataset/2581,miesieczny-raport-dot-hospitalizacji-jgp",
+        "art. 102 ust. 5 pkt 21 i 25 oraz art. 146 ust. 1",
+        "dnia 10.11.2026",
+        "pomiar TCP z 10.11.2026",
+        "pomiar TCP z 15.12.2026",
+        "Pierwotne zarządzenie",
+    ):
+        assert fact in text, fact
+    access = next(claim for claim in claims if "dnia 10.11.2026" in claim)
+    assert "15.12.2026" in access
+    assert "od 10.11.2026" not in text
+
+
+@pytest.mark.parametrize(
+    ("link", "official"),
+    [
+        ("dane.gov.pl/pl/dataset/27,x", True),
+        ("github.com/krzysztofbury/minos-health/issues/344", True),
+        ("dane.gov.pl.example.com/pl/dataset/27", False),
+        ("www.nfz.gov.pl.evil/x", False),
+        ("github.com/other/repo/issues/1", False),
+    ],
+)
+def test_official_link_check_compares_the_host(link: str, official: bool) -> None:
+    assert _is_official(link) is official
+
+
 def test_sources_javascript_schema_suite() -> None:
     node = shutil.which("node")
     if node is None:
