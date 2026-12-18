@@ -210,6 +210,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Security
 
+- Repaired the two container checks that failed on every branch (#453). The
+  watcher image pins Alpine `busybox`, `busybox-binsh` and `ssl_client` to
+  `1.37.0-r34`, since Alpine 3.23 no longer serves `1.37.0-r31`. The validation
+  API image pins Debian `login` and `passwd` to `1:4.13.1+dfsg1-0+deb12u1`,
+  which fixes CVE-2026-150246 (shadow-utils).
 - The production `sshd` accepts only post-quantum hybrid key exchange (#397).
   The hardening drop-in removes classic curve25519, ECDH and finite-field
   Diffie-Hellman from OpenSSH's defaults, so the host (OpenSSH 9.6) offers only
