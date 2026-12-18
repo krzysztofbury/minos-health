@@ -324,8 +324,7 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - `AGENTS.md` Operator Checks: `check_monitoring` shows no push message,
   because the public status page omits it; a watcher failure's reason is in
   the Telegram alert and in `minos watcher status`; `operations.md` no
-  longer says `check_monitoring` lists a pending statistics report (retro of
-  2026-12-18, Refs #451).
+  longer says it lists a pending statistics report (Refs #451, Refs #457).
 - `/zrodla` copy of "Dlaczego dane nie są w jednym miejscu" and "Jak czytać
   daty" rewritten to be easier to read (#449): a one-line intro, shorter
   sentences, one fact per item, and the dane.gov.pl facts grouped under their
