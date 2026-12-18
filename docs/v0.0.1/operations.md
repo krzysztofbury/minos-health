@@ -1070,8 +1070,9 @@ next run goes back up with `pending statistics <month>`, because reports arrive
 monthly and a monitor held down would hide a real failure for days. A failure
 during that one window, about six hours, sends no second alert. Kuma only notifies
 on a change, so a report arriving while the monitor is already down sends none
-either; it still shows as pending. `check_monitoring` lists it under `pending`
-without failing. Re-pin it in
+either; the heartbeat history in Kuma's signed-in UI still shows the pending
+message. `check_monitoring` cannot see it, because the public status page
+omits push messages (#457). Re-pin it in
 `manifests/sources/jgp-statistics.json` with `scripts/extract_jgp_statistics.py`
 and release; the message clears on the next run.
 
