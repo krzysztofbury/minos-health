@@ -36,8 +36,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/nonexistent OTEL_SDK_DISA
 # The pinned base predates the PCRE2, Perl, OpenSSL (CVE-2026-84782), APT
 # (CVE-2026-109518, DLA-4880-1), Linux-PAM (CVE-2025-6020), zstd
 # (CVE-2026-124851), zlib (CVE-2026-85091), util-linux (CVE-2026-53613) and
-# glibc (CVE-2026-136270) security updates. Keep the Debian fixes pinned until
-# the upstream base is refreshed. The runtime does not load Debian's libssl:
+# glibc (CVE-2026-136270) and shadow-utils (CVE-2026-150246) security updates.
+# Keep the Debian fixes pinned until the upstream base is refreshed. The runtime does not load Debian's libssl:
 # the managed Python links its own OpenSSL and SQLite, which the image scan
 # does not see (#301). APT never runs in the final image, whose apt binaries
 # are removed below, but its package record is what the scan reads.
@@ -53,7 +53,8 @@ RUN apt-get update && \
       "libmount1=2.38.1-5+deb12u4" "libsmartcols1=2.38.1-5+deb12u4" \
       "libuuid1=2.38.1-5+deb12u4" "mount=2.38.1-5+deb12u4" \
       "util-linux=2.38.1-5+deb12u4" "util-linux-extra=2.38.1-5+deb12u4" \
-      "libc-bin=2.36-9+deb12u15" "libc6=2.36-9+deb12u15" && \
+      "libc-bin=2.36-9+deb12u15" "libc6=2.36-9+deb12u15" \
+      "login=1:4.13.1+dfsg1-0+deb12u1" "passwd=1:4.13.1+dfsg1-0+deb12u1" && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=builder /opt/python /opt/python
 COPY --from=builder /build/.venv /build/.venv
