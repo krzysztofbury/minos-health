@@ -101,14 +101,32 @@ def test_listing_rejects_duplicate_id_and_oversized_body() -> None:
         _ = parse_hospital_listing(b"x" * (256 * 1024 + 1))
 
 
-def test_listing_rejects_a_populated_search_without_the_hospital_subject() -> None:
+def test_a_valid_page_without_the_hospital_subject_has_no_candidates() -> None:
     unrelated = _item(
         "104/2026/DSOZ",
         "/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/zarzadzenie-nr-1042026dsoz,7984.html",
         "zmieniające zarządzenie w rodzaju leczenie szpitalne - świadczenia kompleksowe",
+    ) + _item(
+        "117/2026/DGL",
+        "/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/zarzadzenie-nr-1172026dgl,7994.html",
+        _HOSPITAL,
     )
-    with pytest.raises(NfzListingError, match="hospital"):
-        _ = parse_hospital_listing(unrelated.encode())
+    assert parse_hospital_listing(unrelated.encode()) == ()
+
+
+def test_a_page_without_hospital_orders_still_rejects_a_broken_card() -> None:
+    unrelated = _item(
+        "117/2026/DGL",
+        "/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/zarzadzenie-nr-1172026dgl,7994.html",
+        _HOSPITAL,
+    )
+    for broken in (
+        unrelated.replace("Zarządzenie nr 117/2026/DGL", "Zarządzenie 117/2026/DGL"),
+        unrelated.replace("zarzadzenie-nr-1172026dgl", "zarzadzenie-nr-1182026dgl"),
+        unrelated.replace("23.09.2026", "31.02.2026"),
+    ):
+        with pytest.raises(NfzListingError):
+            _ = parse_hospital_listing(broken.encode())
 
 
 _LIVE_NOTICE_CARD = (
@@ -224,8 +242,41 @@ def test_listing_of_only_notice_cards_has_no_hospital_orders() -> None:
     notice = _LIVE_NOTICE_CARD.format(
         path=_NOTICE_PATH, title="Obwieszczenie Prezesa NFZ"
     )
-    with pytest.raises(NfzListingError, match="no hospital orders"):
-        _ = parse_hospital_listing(notice.encode())
+    assert parse_hospital_listing(notice.encode()) == ()
+
+
+@pytest.mark.parametrize("page", [0, -1, 6])
+def test_listing_page_outside_its_bound_is_rejected_before_any_request(
+    page: int,
+) -> None:
+    def respond(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("an out-of-bound page must not be requested")
+
+    with create_nfz_client(transport=httpx.MockTransport(respond)) as client:
+        with pytest.raises(NfzListingError, match="page"):
+            _ = fetch_hospital_listing(client, page=page)
+
+
+def test_fetch_listing_reads_the_requested_search_page() -> None:
+    html = _item(
+        "102/2026/DSOZ",
+        "/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/zarzadzenie-nr-1022026dsoz,7982.html",
+        _HOSPITAL,
+    ).encode()
+    urls: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        urls.append(str(request.url))
+        assert request.headers["accept-encoding"] == "identity"
+        return httpx.Response(200, headers={"Content-Type": "text/html"}, content=html)
+
+    with create_nfz_client(transport=httpx.MockTransport(respond)) as client:
+        _, candidates = fetch_hospital_listing(client, page=5)
+    assert urls == [
+        "https://www.nfz.gov.pl/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/"
+        + "5,strona.html?szukaj=szpitaln"
+    ]
+    assert [item.act_number for item in candidates] == ["102/2026/DSOZ"]
 
 
 def test_listing_rejects_one_act_number_with_conflicting_listing_ids() -> None:

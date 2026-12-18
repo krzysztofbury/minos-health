@@ -36,7 +36,7 @@ from minos.ingest.watchers.dane_gov.client import (
 )
 from minos.ingest.watchers.eli.client import create_eli_client
 from minos.ingest.watchers.nfz.collector import NfzSourceCollector
-from minos.ingest.watchers.nfz.discovery import create_nfz_client
+from minos.ingest.watchers.nfz.discovery import create_nfz_client, hospital_listing_url
 from minos.ingest.watchers.nfz.publication import NfzPublicProjectionPublisher
 from minos.ingest.watchers.orchestrator import WatcherOrchestrator
 from minos.ingest.watchers.protocols import (
@@ -651,6 +651,17 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
         f'<a href="https://baw.nfz.gov.pl/NFZ/document/{document_id}/'
         'Zarzadzenie-74_2026_DSOZ">Zarządzenie nr 74/2026/DSOZ</a>'
     ).encode()
+    unrelated_listing = (
+        '<div class="news row collapse"><div>'
+        '<h3 class="title"><a href="/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/'
+        'zarzadzenie-nr-1172026dgl,7994.html">Zarządzenie nr 117/2026/DGL</a></h3>'
+        '<div class="date">17.12.2026</div>'
+        '<div class="desc">zmieniające zarządzenie w sprawie określenia warunków '
+        "zawierania i realizacji umów w rodzaju leczenie szpitalne w zakresie "
+        "programy lekowe</div></div></div>"
+    ).encode()
+    hospital_page = [1]
+    listing_pages: list[int] = []
     revised_detail = False
     revised_jgp_file = False
     czs_state: dict[str, bool] = {"redirect_body": redirect_body}
@@ -721,12 +732,13 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
     def nfz_handler(request: httpx.Request) -> httpx.Response:
         assert request.url.host == "www.nfz.gov.pl"
         path = request.url.path
-        if "zarzadzenia-prezesa-nfz" in path:
-            body = (
-                listing
-                if path.endswith("1,strona.html")
-                else detail + (b"<!-- changed -->" if revised_detail else b"")
-            )
+        if "zarzadzenia-prezesa-nfz" in path and path.endswith(",strona.html"):
+            page = int(path.rsplit("/", 1)[1].removesuffix(",strona.html"))
+            assert request.url.params.get("szukaj") == "szpitaln"
+            listing_pages.append(page)
+            body = listing if page == hospital_page[0] else unrelated_listing
+        elif "zarzadzenia-prezesa-nfz" in path:
+            body = detail + (b"<!-- changed -->" if revised_detail else b"")
         elif path.startswith(news_prefix):
             body = (
                 news_cards
@@ -1000,8 +1012,38 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
         assert _query(
             database, "SELECT count(*) FROM source_changes WHERE source_id = 'nfz'"
         ) == [(8,)]
+        hospital_page[0] = 2
+        listing_pages.clear()
+        paged = store.claim_manual("nfz")
+        _ = orchestrator.run_claim(paged, paged.retry_policy)
+        assert listing_pages == [1, 2]
+        assert _query(
+            database,
+            "SELECT observation_kind, source_identity, json_extract(metadata_json, '$.page') FROM observations WHERE run_id = '"
+            + paged.identity.run_id
+            + "' AND observation_kind IN ('nfz_listing', 'nfz_order_detail') ORDER BY observed_at_ms, rowid",
+        ) == [
+            ("nfz_listing", hospital_listing_url(1), 1),
+            ("nfz_listing", hospital_listing_url(2), 2),
+            ("nfz_order_detail", url, None),
+        ]
+        assert _query(
+            database, "SELECT count(*) FROM source_changes WHERE source_id = 'nfz'"
+        ) == [(8,)]
+        assert _query(database, "SELECT count(*) FROM baw_dispatch_outbox") == [(1,)]
+
         prior_cursor = store.load_source_state("nfz").cursor
         prior_public = nfz_public.read_bytes()
+        hospital_page[0] = 0
+        listing_pages.clear()
+        missing = store.claim_manual("nfz")
+        with pytest.raises(SourceDriftWatcherError):
+            _ = orchestrator.run_claim(missing, missing.retry_policy)
+        assert listing_pages == [1, 2, 3, 4, 5]
+        assert store.load_source_state("nfz").cursor == prior_cursor
+        assert nfz_public.read_bytes() == prior_public
+
+        hospital_page[0] = 1
         czs_state["no_content"] = True
         rejected = store.claim_manual("nfz")
         with pytest.raises(SourceDriftWatcherError):

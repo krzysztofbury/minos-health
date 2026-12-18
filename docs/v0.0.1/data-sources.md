@@ -85,14 +85,21 @@ therefore require curated rows with `manual` provenance.
 Watcher discovery starts with the NFZ server-rendered listing:
 <https://www.nfz.gov.pl/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/1,strona.html?szukaj=szpitaln>.
 Match the normalized DSOZ hospital subject, then verify that subject and status
-against BAW. The search also finds unrelated DGL, DSM, and PSZ streams; those
-are notification-only unless product scope changes. The listing can also carry
-"Obwieszczenie Prezesa NFZ" cards (consolidated-text announcements, not
-orders): the parser skips a card only when that exact title sits on its
-matching `obwieszczenie-prezesa-nfz,<id>.html` link, counts it toward the
-128-card bound, requires the same valid `dd.mm.yyyy` date as an order card, and
-still fails on any other title that is not an order number or whose link
-disagrees. Projects are monitored at
+against BAW. The listing shows six cards per page, newest first, so newer
+orders of other streams can push the newest hospital order off page 1 (#451).
+The watcher reads pages 1 to 5 (`N,strona.html?szukaj=szpitaln`) in order,
+validates every card on each page it reads, and stops at the first page that
+holds a hospital order; every page it read is archived as an `nfz_listing`
+observation. A page whose cards are valid but hold no hospital order is not
+drift by itself; five such pages are, and the run fails as `source_drift`
+without advancing state. The search also finds unrelated DGL, DSM, and PSZ
+streams; those are notification-only unless product scope changes. The listing
+can also carry "Obwieszczenie Prezesa NFZ" cards (consolidated-text
+announcements, not orders): the parser skips a card only when that exact title
+sits on its matching `obwieszczenie-prezesa-nfz,<id>.html` link, counts it
+toward the 128-card bound, requires the same valid `dd.mm.yyyy` date as an
+order card, and still fails on any other title that is not an order number or
+whose link disagrees. Projects are monitored at
 <https://www.nfz.gov.pl/zarzadzenia-prezesa/projekty-zarzadzen/> and never
 treated as issued rules.
 
