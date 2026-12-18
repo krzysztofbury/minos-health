@@ -212,9 +212,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 - Repaired the two container checks that failed on every branch (#453). The
   watcher image pins Alpine `busybox`, `busybox-binsh` and `ssl_client` to
-  `1.37.0-r34`, since Alpine 3.23 no longer serves `1.37.0-r31`. The validation
-  API image pins Debian `login` and `passwd` to `1:4.13.1+dfsg1-0+deb12u1`,
-  which fixes CVE-2026-150246 (shadow-utils).
+  `1.37.0-r34`, since Alpine 3.23 no longer serves `1.37.0-r31`, and
+  `sqlite-libs` to `3.54.1-r1` (CVE-2026-119373, CVE-2026-119374,
+  CVE-2026-119379, CVE-2026-119586). The validation API image pins Debian
+  `login` and `passwd` to `1:4.13.1+dfsg1-0+deb12u1`, which fixes
+  CVE-2026-150246 (shadow-utils). The validation edge image pins `busybox`,
+  `busybox-binsh` and `ssl_client` to `1.37.0-r35` (CVE-2026-124747,
+  CVE-2026-38754).
 - The production `sshd` accepts only post-quantum hybrid key exchange (#397).
   The hardening drop-in removes classic curve25519, ECDH and finite-field
   Diffie-Hellman from OpenSSH's defaults, so the host (OpenSSH 9.6) offers only
