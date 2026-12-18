@@ -220,6 +220,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The NFZ watcher no longer fails as `source_drift` when the newest hospital
+  order is not on the first page of the NFZ listing (#451). Since NFZ
+  published order 117/2026/DGL on 2026-12-17, page 1 of the search holds only
+  other orders and 102/2026/DSOZ moved to page 2. The watcher now reads up to
+  five listing pages and stops at the first one with a hospital order; card,
+  title, URL and date validation is unchanged, and five pages without a
+  hospital order still fail the run. The open `source_drift` incidents from
+  the outage stay open for the owner's review.
+
 - The test suite no longer builds up memory across tests (#416). Each
   `PolishMorphology` allocated a native `morfeusz2` analyzer of about 9 MB
   that the library never frees; released analyzers are now reused, so a

@@ -22,10 +22,7 @@ _MAX_LISTING_BYTES = 256 * 1024
 _MAX_DETAIL_BYTES = 256 * 1024
 _MAX_LISTING_ITEMS = 128
 _MAX_FIELD_LENGTH = 512
-_LISTING_ENDPOINT = (
-    "https://www.nfz.gov.pl/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/"
-    "1,strona.html?szukaj=szpitaln"
-)
+MAX_HOSPITAL_LISTING_PAGES = 5
 _ACT_NUMBER = re.compile(
     r"Zarządzenie nr ([1-9][0-9]{0,3})/(20[0-9]{2})/([A-Z]{2,8})\Z"
 )
@@ -105,17 +102,25 @@ def create_nfz_client(*, transport: httpx.BaseTransport | None = None) -> httpx.
     )
 
 
+def hospital_listing_url(page: int) -> str:
+    if not 1 <= page <= MAX_HOSPITAL_LISTING_PAGES:
+        raise NfzListingError("NFZ hospital listing page is outside its bound")
+    return (
+        "https://www.nfz.gov.pl" + _LISTING_URL + f"{page},strona.html?szukaj=szpitaln"
+    )
+
+
 def fetch_hospital_listing(
-    client: httpx.Client,
+    client: httpx.Client, *, page: int = 1
 ) -> tuple[bytes, tuple[HospitalOrderCandidate, ...]]:
-    response, candidates = fetch_hospital_listing_evidence(client)
+    response, candidates = fetch_hospital_listing_evidence(client, page=page)
     return response.body, candidates
 
 
 def fetch_hospital_listing_evidence(
-    client: httpx.Client,
+    client: httpx.Client, *, page: int = 1
 ) -> tuple[NfzHtmlResponse, tuple[HospitalOrderCandidate, ...]]:
-    response = _fetch_html(client, _LISTING_ENDPOINT, _MAX_LISTING_BYTES)
+    response = _fetch_html(client, hospital_listing_url(page), _MAX_LISTING_BYTES)
     return response, parse_hospital_listing(response.body)
 
 
@@ -342,8 +347,6 @@ def parse_hospital_listing(body: bytes) -> tuple[HospitalOrderCandidate, ...]:
                 url="https://www.nfz.gov.pl" + path,
             )
         )
-    if not candidates:
-        raise NfzListingError("NFZ listing has no hospital orders")
     return tuple(candidates)
 
 

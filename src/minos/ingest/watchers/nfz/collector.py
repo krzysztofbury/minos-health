@@ -65,11 +65,14 @@ from minos.ingest.watchers.eli.client import (
 )
 from minos.ingest.watchers.failure import mark_step, transport_failure_details
 from minos.ingest.watchers.nfz.discovery import (
+    MAX_HOSPITAL_LISTING_PAGES,
+    HospitalOrderCandidate,
     NfzListingError,
     NfzRetryableError,
     create_nfz_client,
     fetch_hospital_listing_evidence,
     fetch_order_detail_evidence,
+    hospital_listing_url,
     verify_baw_candidate,
 )
 from minos.ingest.watchers.nfz.icd9 import fetch_companion, fetch_companion_page
@@ -92,10 +95,6 @@ from minos.ingest.watchers.rsk.client import (
     parse_rsk_catalog_basic_info,
 )
 
-_LISTING_URL = (
-    "https://www.nfz.gov.pl/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/"
-    "1,strona.html?szukaj=szpitaln"
-)
 _MAX_CANDIDATES = 8
 _MAX_KNOWN_DOCUMENTS = 1024
 _MAX_SIGNALS = 256
@@ -342,19 +341,8 @@ class NfzSourceCollector:
             self._nfz_client_factory() as nfz_client,
             self._baw_client_factory() as baw_client,
         ):
-            mark_step("nfz:listing")
-            listing, candidates = fetch_hospital_listing_evidence(nfz_client)
-            if len(candidates) > _MAX_CANDIDATES:
-                raise SourceDriftWatcherError("NFZ hospital search exceeds its bound")
-            listing_digest = self._archive(context, listing.body, "text/html", archived)
-            observations.append(
-                self._observation(
-                    context,
-                    "nfz_listing",
-                    _LISTING_URL,
-                    listing_digest,
-                    {"response_headers": cast(dict[str, JsonValue], listing.headers)},
-                )
+            candidates = self._collect_hospital_listing(
+                context, nfz_client, observations, archived
             )
             for candidate in candidates:
                 self._require_deadline(context)
@@ -1259,6 +1247,38 @@ class NfzSourceCollector:
         for key in tuple(signals):
             if key.startswith("jgp:") and int(key.split(":", 1)[1]) < latest_id:
                 del signals[key]
+
+    def _collect_hospital_listing(
+        self,
+        context: CollectionContext,
+        client: httpx.Client,
+        observations: list[ObservationDraft],
+        archived: set[str],
+    ) -> tuple[HospitalOrderCandidate, ...]:
+        for page in range(1, MAX_HOSPITAL_LISTING_PAGES + 1):
+            self._require_deadline(context)
+            mark_step("nfz:listing")
+            listing, candidates = fetch_hospital_listing_evidence(client, page=page)
+            if len(candidates) > _MAX_CANDIDATES:
+                raise SourceDriftWatcherError("NFZ hospital search exceeds its bound")
+            digest = self._archive(context, listing.body, "text/html", archived)
+            observations.append(
+                self._observation(
+                    context,
+                    "nfz_listing",
+                    hospital_listing_url(page),
+                    digest,
+                    {
+                        "page": page,
+                        "response_headers": cast(dict[str, JsonValue], listing.headers),
+                    },
+                )
+            )
+            if candidates:
+                return candidates
+        raise NfzListingError(
+            "NFZ listing has no hospital orders within its page bound"
+        )
 
     def _collect_signals(
         self,
