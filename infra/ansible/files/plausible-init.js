@@ -5,7 +5,39 @@ window.plausible.init = window.plausible.init || function (options) {
   window.plausible.o = options || {};
 };
 
-var plausiblePagePaths = ["/", "/polityka-prywatnosci", "/regulamin", "/zrodla"];
+var plausibleSite = "https://minoshealth.pl";
+var plausibleErrorPaths = ["/404", "/unavailable"];
+var plausibleRoutes = [
+  /^(\/(?:|gruper|slowniki|slowniki\/icd-(?:9|10|11)|jgp|zrodla|dla-agentow|polityka-prywatnosci|regulamin))$/,
+  /^(\/slowniki\/icd-(?:9|10|11)\/[A-Z0-9][A-Z0-9.-]{0,15})(?:\/jgp\/\d{4}-\d{2}-\d{2}(?:\/1ae?\/\d{1,2})?)?$/,
+  /^(\/jgp)(?:\/\d{4}-\d{2}-\d{2})?(\/[A-Z]{1,4}\d{2,3}[A-Z]{0,3})?$/,
+  /^(\/jgp)\/\d{4}-\d{2}-\d{2}(\/zakres|\/listy)\/[a-z0-9/]+$/,
+  /^(\/jgp\/porownaj)\/[A-Za-z0-9/-]+$/,
+  /^(\/zrodla\/(?:rsk|baw|nfz))(?:\/obserwacje\/\d+-[0-9a-f]{64})?(\/(?:[0-9A-Z]{6}|\d{1,16}))?(?:\/strona\/\d{1,3})?$/,
+];
+
+function plausiblePath() {
+  var canonical = document.querySelector('link[rel="canonical"]');
+  if (!canonical) return null;
+  var served = new URL(canonical.href).pathname;
+  if (plausibleErrorPaths.indexOf(served) !== -1) return served;
+  if (served !== window.location.pathname) return "/404";
+  for (var index = 0; index < plausibleRoutes.length; index += 1) {
+    var match = plausibleRoutes[index].exec(served);
+    if (match) return match[1] + (match[2] || "");
+  }
+  return null;
+}
+
+function plausibleReferrer(referrer) {
+  try {
+    var source = new URL(referrer);
+    var external = /^https?:$/.test(source.protocol) && source.origin !== plausibleSite;
+    return external ? source.origin + "/" : null;
+  } catch (error) {
+    return null;
+  }
+}
 
 window.plausible.init({
   autoCapturePageviews: true,
@@ -16,15 +48,13 @@ window.plausible.init({
   logging: false,
   outboundLinks: false,
   transformRequest: function (payload) {
-    if (
-      payload.n !== "pageview" ||
-      plausiblePagePaths.indexOf(window.location.pathname) === -1
-    ) {
+    var path = payload.n === "pageview" ? plausiblePath() : null;
+    if (path === null) {
       return null;
     }
 
-    payload.u = "https://minoshealth.pl" + window.location.pathname;
-    payload.r = null;
+    payload.u = plausibleSite + path;
+    payload.r = plausibleReferrer(payload.r);
     delete payload.p;
     delete payload.$;
     return payload;

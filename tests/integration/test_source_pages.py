@@ -141,7 +141,12 @@ def test_bad_provider_cannot_hide_good_source(
         assert "Dane tego źródła są niedostępne" in response.text
         assert "private-canary" not in response.text
         assert "private.invalid" not in response.text
-        assert client.get("/zrodla/baw").status_code == 503
+        broken = client.get("/zrodla/baw")
+        assert broken.status_code == 503
+        assert (
+            '<link rel="canonical" href="https://minoshealth.pl/unavailable">'
+            in broken.text
+        )
 
 
 def test_citation_reader_refuses_hash_and_revision_substitution(tmp_path: Path) -> None:

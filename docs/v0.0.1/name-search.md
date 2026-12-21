@@ -586,7 +586,8 @@ its full heading and the results sit where they were left, not 130 to 140 px
 higher. Browser scroll restoration is manual on this page, as
 the browser would restore the scroll before the results exist. The query still reaches the server
 only in POST bodies: no request URL or referrer carries the fragment, and the
-analytics transform (`plausible-init.js`) sends only the page path. The query
+analytics transform (`plausible-init.js`) sends only the page path and
+the origin of an outside referrer. The query
 does show in the address bar, the browser history and a copied link.
 
 `tests/browser/search-state-browser.mjs` checks the ward on the same locally
