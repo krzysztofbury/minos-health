@@ -1,5 +1,4 @@
-SELECT name, source_text
-FROM reference_node_attribute
-WHERE source_release_id = :release_id AND node_ordinal = :ordinal
-ORDER BY source_order
-LIMIT 17;
+SELECT attribute.node_ordinal, attribute.source_order, attribute.name, attribute.source_text
+FROM json_each(:ordinals) AS requested CROSS JOIN reference_node_attribute AS attribute
+  ON attribute.source_release_id = :release_id AND attribute.node_ordinal = requested.value
+LIMIT :row_limit;

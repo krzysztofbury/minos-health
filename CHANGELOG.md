@@ -331,6 +331,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- An ICD search loads the context, attributes and supporting sources of all its
+  results together instead of about 12 SQL statements per result (#471). Over the
+  search gold set the median falls from 162.5 to 50 statements at 10 results and
+  no longer grows with the number of results; answers and limits are unchanged.
+  Search p50 at four users and 0.25 CPU fell by about 100 ms in each of three
+  paired local runs ([API load](docs/validation/api-load.md)).
 - `AGENTS.md` Operator Checks: `check_monitoring` shows no push message,
   because the public status page omits it; a watcher failure's reason is in
   the Telegram alert and in `minos watcher status`; `operations.md` no
