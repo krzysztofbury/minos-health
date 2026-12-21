@@ -20,7 +20,7 @@
     <title>Polityka prywatności - Minos Health</title>
     <link rel="stylesheet" href="/site.css">
 
-    <script src="/plausible-init.js"></script>
+    <script defer src="/plausible-init.js"></script>
     <script async src="https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js"></script>
   </head>
   <body class="">
@@ -46,7 +46,7 @@
     </header>
     <main id="main" tabindex="-1">
       <div class="shell page-head">
-        <p class="page-meta">Dokument obowiązuje od 12.12.2026</p>
+        <p class="page-meta">Dokument obowiązuje od 21.12.2026</p>
         <h1>Polityka prywatności</h1>
         <p class="page-lead">Opisujemy tutaj, jakie dane mogą być przetwarzane podczas korzystania z minoshealth.pl. Serwis udostępnia wyszukiwarkę rozpoznań ICD-10 PL, procedur ICD-9 PL i grup JGP, przeglądanie słowników oraz grup JGP z warunkami grupowania i punktami bazowymi, Gruper dla zanonimizowanego pobytu, serwer MCP dla agentów AI, strony informacyjne i publiczny rejestr pochodzenia danych. Nie ma kont, płatności ani obsługi danych pacjentów; Gruper i serwer MCP przetwarzają wyłącznie zanonimizowane fakty kliniczne, w pamięci, bez zapisu.</p>
       </div>
@@ -102,18 +102,24 @@
           śledzi osób pomiędzy dniami, urządzeniami ani serwisami.
         </p>
         <p>
-          Plausible otrzymuje wyłącznie jedną z czterech dozwolonych,
-          kanonicznych ścieżek strony, w tym stronę Źródła,
-          bez parametrów zapytania, fragmentu adresu i strony odsyłającej.
+          Plausible działa na wszystkich stronach serwisu. Otrzymuje ścieżkę
+          otwartej strony z listy dozwolonych adresów, bez parametrów zapytania
+          i fragmentu adresu. Ścieżka strony kodu lub grupy zawiera ten
+          publiczny kod, na przykład „/slowniki/icd-10/J18.9” albo „/jgp/A01”.
+          Datę z adresu, numer strony listy i wybór porównania pomijamy, a
+          adres, pod którym nie ma strony, zapisujemy tylko jako „/404”.
+          Ze strony odsyłającej przekazujemy wyłącznie jej domenę, na przykład
+          „https://www.google.com/”, bez ścieżki i parametrów.
           Na podstawie żądania usługa rozpoznaje typ urządzenia, przeglądarkę,
           system operacyjny oraz przybliżoną lokalizację. Adres IP służy
           chwilowo do wyliczenia dziennego identyfikatora i nie jest
           przechowywany.
         </p>
         <p>
-          Nie wysyłamy do Plausible treści wyszukiwań, kodów medycznych,
-          diagnoz, danych pacjentów, identyfikatorów użytkowników ani danych
-          placówek. Obecna strona wysyła zwykłe odsłony oraz powiązane z nimi,
+          Nie wysyłamy do Plausible treści wyszukiwań, danych wpisanych w
+          Gruperze, danych pacjentów ani identyfikatorów użytkowników. Kod w
+          ścieżce mówi tylko, którą stronę słownika lub katalogu otwarto.
+          Serwis wysyła zwykłe odsłony oraz powiązane z nimi,
           zagregowane informacje o czasie zaangażowania i głębokości
           przewinięcia strony. Automatyczne zdarzenia formularzy, pobrań i
           kliknięć w linki zewnętrzne są wyłączone.
@@ -161,8 +167,9 @@
         </p>
         <p>
           Strona główna zlicza w Plausible wyłącznie odsłonę adresu „/”; treść
-          zapytań, podpowiedzi i wyników nie trafia do Plausible. Strony
-          słowników i grup JGP nie ładują Plausible. Zapamiętane filtry i oddział
+          zapytań, podpowiedzi i wyników nie trafia do Plausible. Otwarcie
+          strony kodu lub grupy z wyników jest osobną odsłoną tej strony, bez
+          frazy, która do niej doprowadziła. Zapamiętane filtry i oddział
           nie są przekazywane do Plausible ani do API; API otrzymuje tylko wybór
           źródła potrzebny do wykonania danego wyszukiwania. Oddział zawęża
           grupy JGP w przeglądarce, w otrzymanej już odpowiedzi.

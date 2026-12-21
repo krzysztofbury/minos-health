@@ -449,7 +449,8 @@ try {
     await evaluate("localStorage.clear()");
   }
   assert.deepEqual(errors, []);
-  assert.deepEqual(requests.filter(r => new URL(r).protocol !== "data:" && (new URL(r).origin !== new URL(url).origin || new URL(r).search)), []);
+  const tracker = "https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js";
+  assert.deepEqual(requests.filter(r => r !== tracker && new URL(r).protocol !== "data:" && (new URL(r).origin !== new URL(url).origin || new URL(r).search)), []);
   console.log("Grouping browser passed: one screen with defaults, name and everyday ward search by keyboard, result without a click, one request per settled edit, still points, stale answers refused, second ward, modifiers, products, incomplete report, clear, remembered ward and privacy.");
 } finally {
   if (socket) socket.close();

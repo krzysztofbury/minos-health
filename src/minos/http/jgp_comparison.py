@@ -20,7 +20,7 @@ from minos.http.jgp_pages import (
     SHELL,
     _jgp_page,  # pyright: ignore[reportPrivateUsage]
 )
-from minos.http.pages import not_found_page
+from minos.http.pages import error_path, not_found_page
 from minos.http.reference import CapacityError, ReferencePool
 from minos.store.artifact import dataset_identity
 from minos.store.jgp_comparison import catalog_versions, compare_catalog_dates
@@ -53,7 +53,7 @@ def register_comparison_pages(app: FastAPI, *, cache_control: str) -> None:
         page = _jgp_page(
             title="Porównanie niedostępne - Minos",
             description="Nie można odtworzyć wybranego porównania.",
-            path="/jgp",
+            path=error_path(status),
             content=f'<div class="shell page-head"><h1>Porównanie niedostępne</h1><p>{message}</p><a href="/jgp">Wróć do katalogu JGP</a></div>',
         )
         return HTMLResponse(

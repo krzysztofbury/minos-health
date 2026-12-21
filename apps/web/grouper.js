@@ -1,4 +1,4 @@
-/* One-screen stateless encounter builder. No URL state, storage writes, analytics or input logging. */
+/* One-screen stateless encounter builder. No URL state, storage writes or input logging; typed facts never reach analytics. */
 (function () {
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;

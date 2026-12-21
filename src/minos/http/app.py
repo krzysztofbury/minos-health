@@ -423,6 +423,11 @@ def render_code(
             )
         elif service_date is not None:
             raise NoRulesetForDate("bundle has no characteristics")
+    dated_path: str | None = None
+    if service_date is not None:
+        dated_path = f"/slowniki/{slug}/{code}/jgp/{service_date}"
+        if membership_catalog is not None:
+            dated_path += f"/{membership_catalog}/{membership_page}"
     return 200, code_page(
         dictionary,
         node,
@@ -431,7 +436,7 @@ def render_code(
         tree.hierarchy.supporting,
         ranks,
         jgp,
-        f"/slowniki/{slug}/{code}/jgp/{service_date}" if service_date else None,
+        dated_path,
         map_section,
         truncated,
         blocks,

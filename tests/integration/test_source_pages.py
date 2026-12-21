@@ -106,7 +106,11 @@ def test_initial_html_and_citation_survive_new_publications(
         assert client.get("/zrodla/baw/43868").status_code == 200
         assert 'href="/zrodla/baw/43943"' in client.get("/zrodla/baw/43868").text
         assert client.get("/zrodla/rsk/00CD10?q=private-canary").status_code == 400
-        assert client.get("/zrodla/rsk/UNKNOWN").status_code == 404
+        unknown = client.get("/zrodla/rsk/UNKNOWN")
+        assert unknown.status_code == 404
+        assert (
+            '<link rel="canonical" href="https://minoshealth.pl/404">' in unknown.text
+        )
         assert client.get("/zrodla/rsk/obserwacje/123-" + "a" * 64).status_code == 404
         assert client.get("/zrodla/rsk/00CD10/strona/999").status_code == 404
 
@@ -141,7 +145,12 @@ def test_bad_provider_cannot_hide_good_source(
         assert "Dane tego źródła są niedostępne" in response.text
         assert "private-canary" not in response.text
         assert "private.invalid" not in response.text
-        assert client.get("/zrodla/baw").status_code == 503
+        broken = client.get("/zrodla/baw")
+        assert broken.status_code == 503
+        assert (
+            '<link rel="canonical" href="https://minoshealth.pl/unavailable">'
+            in broken.text
+        )
 
 
 def test_citation_reader_refuses_hash_and_revision_substitution(tmp_path: Path) -> None:

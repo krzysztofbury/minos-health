@@ -112,7 +112,7 @@
     "src/minos/http/jgp_condition_pages.py": 13,
     "src/minos/http/jgp_pages.py": 10,
     "src/minos/http/mcp.py": 23,
-    "src/minos/http/pages.py": 8,
+    "src/minos/http/pages.py": 7,
     "src/minos/http/reference.py": 11,
     "src/minos/ingest/acceptance.py": 5,
     "src/minos/ingest/archive_build.py": 8,

@@ -6,11 +6,25 @@ import subprocess
 from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import override
+from typing import cast, override
 
 import pytest
 
-from scripts.build_site import PAGES, SITEMAP_PATHS, Mode, render_page, render_site
+from scripts.build_site import (
+    HUB_PAGES,
+    PAGES,
+    SITEMAP_PATHS,
+    Mode,
+    render_page,
+    render_page_shell,
+    render_site,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+ANALYTICS_SCRIPTS = [
+    "/plausible-init.js",
+    "https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js",
+]
 
 
 class Metadata(HTMLParser):
@@ -139,13 +153,43 @@ def test_the_edge_404_is_the_designed_page_with_a_served_script() -> None:
     assert "location = /not-found.js {" in _routes()
 
 
-def test_the_not_found_search_keeps_the_query_in_the_fragment() -> None:
+def test_every_page_template_loads_analytics_once_in_the_head() -> None:
+    pages = {
+        f"{mode} {name}": content.decode()
+        for mode in ("maintenance", "validation")
+        for name, content in render_site(mode).items()
+        if name.endswith(".html")
+    }
+    pages |= {page.path: render_page(page, "validation") for page in HUB_PAGES}
+    pages |= {
+        shell.name: shell.read_text(encoding="utf-8")
+        for shell in (ROOT / "src/minos/http").glob("page_shell*.html")
+    }
+    pages["generated shell"] = render_page_shell()
+    assert {"page_shell.html", "page_shell_jgp.html", "page_shell_sources.html"} < set(
+        pages
+    )
+    for name, page in pages.items():
+        head = page.split("</head>")[0]
+        loaded = [
+            source
+            for source in cast(
+                list[str], re.findall(r'<script[^>]* src="([^"]+)"', page)
+            )
+            if "plausible" in source
+        ]
+        assert loaded == ANALYTICS_SCRIPTS, name
+        assert all(source in head for source in ANALYTICS_SCRIPTS), name
+
+
+@pytest.mark.parametrize("suite", ["not-found", "plausible"])
+def test_page_script_suite(suite: str) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node is required for the page script suite")
     completed = subprocess.run(
-        [node, "--test", "tests/js/not-found.test.mjs"],
-        cwd=Path(__file__).resolve().parents[2],
+        [node, "--test", f"tests/js/{suite}.test.mjs"],
+        cwd=ROOT,
         check=False,
         capture_output=True,
         text=True,

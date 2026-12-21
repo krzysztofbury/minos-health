@@ -42,6 +42,15 @@ def assert_designed_not_found(response: Response) -> None:
     assert "noindex" in page
 
 
+def recorded_path(page: str) -> str:
+    """The path analytics trusts: an error page must not echo a typed address."""
+    canonical = re.search(
+        r'<link rel="canonical" href="https://minoshealth.pl([^"]*)">', page
+    )
+    assert canonical is not None
+    return canonical.group(1)
+
+
 def structured_data(page: str) -> list[dict[str, object]]:
     blocks: list[str] = re.findall(
         r'<script type="application/ld\+json">(.*?)</script>', page
@@ -167,6 +176,7 @@ def test_a_shedding_api_answers_in_the_visitors_format_and_keeps_monitoring(
     assert page.headers["retry-after"] == "1"
     assert '<script src="/retry.js" defer></script>' in page.text
     assert 'href="/slowniki/icd-10/E11.0"' in page.text
+    assert recorded_path(page.text) == "/unavailable"
 
     api = client.get("/api/v1/releases")
     assert (api.status_code, api.json()["error"]["code"]) == (429, "busy")
@@ -257,6 +267,7 @@ def test_only_a_passing_failure_retries_by_itself(
 ) -> None:
     page = recovery_page("icd-10", "E11.0", reason, "/x")
     assert ("/retry.js" in page) is retries
+    assert recorded_path(page) == "/unavailable"
 
 
 @pytest.mark.parametrize(
@@ -266,7 +277,9 @@ def test_only_a_passing_failure_retries_by_itself(
 def test_a_jgp_page_retries_only_a_passing_failure(
     reason: str, *, retries: bool
 ) -> None:
-    assert ("/retry.js" in error_page(504, reason, None, None)) is retries
+    page = error_page(504, reason, None, None)
+    assert ("/retry.js" in page) is retries
+    assert recorded_path(page) == "/unavailable"
 
 
 def test_uvicorn_stays_a_backstop_above_the_guard() -> None:

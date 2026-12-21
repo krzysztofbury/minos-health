@@ -8,17 +8,18 @@ to #42.
 
 ## Method
 
-`tests/browser/site-audit-browser.mjs` loads one representative route per family:
-home, dictionaries, an ICD-10 code with a dated JGP view, ICD-9 tree and code, a
-dated JGP catalog and group, the source catalog, RSK/BAW/NFZ source pages, the
-grouper, the legal pages and an expected 404. Each route is checked with
-JavaScript off at 1440, 390 and 320 px, again at 390 px with every computed font
-size doubled (text-only 200% zoom), and with JavaScript on at 1440 and 390 px.
-That is 102 checks. Each requires the expected status, a `<main>` and an `<h1>`,
+`tests/browser/site-audit-browser.mjs` loads one representative route per
+family: home, dictionaries, an ICD-10 code with a dated JGP view, ICD-9 tree and
+code, ICD-11, the undated and dated JGP catalog and group, the agent page, the
+source catalog, RSK/BAW/NFZ source pages, the grouper, the legal pages and an
+expected 404. Each route is checked with JavaScript off at 1440, 390 and 320 px,
+again at 390 px with every computed font size doubled (text-only 200% zoom), and
+with JavaScript on at 1440 and 390 px. That was 102 checks; #459 added four
+routes, making 126. Each requires the expected status, a `<main>` and an `<h1>`,
 no horizontal overflow, no text clipped past the viewport outside a deliberate
-scroll container, no console error and no script from outside the site and
-Plausible. Pages load one at a time with no typed queries, so the sweep is safe
-against production:
+scroll container, no console error, both Plausible tags in the head (#459) and
+no script from outside the site and Plausible. Pages load one at a time with no
+typed queries, so the sweep is safe against production:
 
 ```sh
 node tests/browser/site-audit-browser.mjs /usr/bin/chromium https://minoshealth.pl <output>
