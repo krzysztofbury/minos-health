@@ -184,15 +184,18 @@ def test_each_hit_keeps_its_own_evidence_when_hits_share_ancestors() -> None:
     assert hits["C5"].matched_text == "Badanie w uwadze"
 
 
-def _graph(ancestors: int, edges: Edges) -> tuple[list[ReferenceNode], Edges]:
-    """One hit under this many ancestors, then four hits under one other node."""
+def _graph(
+    ancestors: int, edges: Edges, others: int = 4
+) -> tuple[list[ReferenceNode], Edges]:
+    """One hit under this many ancestors, then other hits under one other node."""
     hit, other = ancestors + 1, ancestors + 2
+    last = other + others if others else hit
     texts = {ordinal: "Węzeł" for ordinal in (*range(1, hit), other)}
     nodes = [
         _concept(ordinal, f"{texts.get(ordinal, 'Badanie')} {ordinal}")
-        for ordinal in range(1, other + 5)
+        for ordinal in range(1, last + 1)
     ]
-    return nodes, [*edges, *((other, other + step) for step in range(1, 5))]
+    return nodes, [*edges, *((other, other + step) for step in range(1, others + 1))]
 
 
 def _dense(count: int) -> Edges:
@@ -206,11 +209,12 @@ def _chain(ancestors: int) -> Edges:
 
 
 @pytest.mark.parametrize(
-    "allowed,refused,edges,message",
+    "allowed,refused,results,edges,message",
     [
         pytest.param(
             _graph(64, _chain(64)),
             _graph(65, _chain(65)),
+            5,
             64,
             "graph limits",
             id="depth",
@@ -218,6 +222,7 @@ def _chain(ancestors: int) -> Edges:
         pytest.param(
             _graph(64, [*_chain(64), (30, 66)]),
             _graph(65, [*_chain(65), (30, 67)]),
+            5,
             64,
             "graph limits",
             id="depth with other hits halfway up",
@@ -225,6 +230,7 @@ def _chain(ancestors: int) -> Edges:
         pytest.param(
             _graph(256, [(node, 257) for node in range(1, 257)]),
             _graph(257, [(node, 258) for node in range(1, 258)]),
+            5,
             256,
             "graph limits",
             id="ancestors",
@@ -232,31 +238,42 @@ def _chain(ancestors: int) -> Edges:
         pytest.param(
             _graph(46, _dense(1024)),
             _graph(46, _dense(1025)),
+            5,
             1024,
             "edge limit",
             id="edges",
         ),
+        pytest.param(
+            _graph(46, _dense(1024), others=0),
+            _graph(46, _dense(1025), others=0),
+            1,
+            1024,
+            "edge limit",
+            id="edges of a hit alone",
+        ),
     ],
 )
-def test_one_oversized_context_is_refused_among_small_ones(
+def test_one_oversized_context_is_refused(
     allowed: tuple[list[ReferenceNode], Edges],
     refused: tuple[list[ReferenceNode], Edges],
+    results: int,
     edges: int,
     message: str,
 ) -> None:
     with _database({RELEASE: allowed}) as connection:
         hits = _search(connection)
-        assert len(hits) == 5
+        assert len(hits) == results
         assert max(len(hit.context_edges) for hit in hits) == edges
     with _database({RELEASE: refused}) as connection:
         with pytest.raises(QueryLimitError, match=message):
             _ = _search(connection)
 
 
-def test_one_hit_past_the_attribute_limit_is_refused_among_small_ones() -> None:
+@pytest.mark.parametrize("results", [1, 5])
+def test_one_hit_past_the_attribute_limit_is_refused(results: int) -> None:
     full = tuple((f"n{order}", "x") for order in range(16))
     nodes = [_concept(1, "Badanie 1", full)]
-    nodes += [_concept(ordinal, f"Badanie {ordinal}") for ordinal in range(2, 6)]
+    nodes += [_concept(n, f"Badanie {n}") for n in range(2, results + 1)]
     with _database({RELEASE: (nodes, [])}) as connection:
         assert max(len(hit.source_attributes) for hit in _search(connection)) == 16
         _ = connection.execute(
@@ -267,20 +284,20 @@ def test_one_hit_past_the_attribute_limit_is_refused_among_small_ones() -> None:
             _ = _search(connection)
 
 
+@pytest.mark.parametrize("results", [1, 5])
 @pytest.mark.parametrize("sources", [16, 17])
-def test_one_hit_past_the_supporting_limit_is_refused_among_small_ones(
-    sources: int,
+def test_one_hit_past_the_supporting_limit_is_refused(
+    sources: int, results: int
 ) -> None:
-    nodes = [_concept(ordinal, f"Badanie {ordinal}") for ordinal in range(1, 6)]
+    nodes = [_concept(n, f"Badanie {n}") for n in range(1, results + 1)]
     support: dict[str, tuple[Sequence[ReferenceNode], Edges]] = {
         f"support-{number:02}": (nodes[:1], []) for number in range(sources)
     }
     with _database({RELEASE: (nodes, []), **support}) as connection:
         if sources == 16:
             hits = _search(connection)
-            assert sorted(len(hit.supporting_contexts) for hit in hits) == [0] * 4 + [
-                16
-            ]
+            counts = sorted(len(hit.supporting_contexts) for hit in hits)
+            assert counts == [0] * (results - 1) + [16]
         else:
             with pytest.raises(QueryLimitError, match="source limit"):
                 _ = _search(connection)
