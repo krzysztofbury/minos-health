@@ -88,7 +88,8 @@ measurements below retain their original context.
   sixteen tokens; output: at most 20 results and the shared 512 Ki-character budget.
 - SQL retrieval keeps the two-million-VM-step ceiling. Its time limit is 2.4 s, so a
   cold read answers instead of failing; a page that still times out retries itself.
-- API: non-root UID 10004, read-only root/data, no capabilities or outbound
+- API: non-root UID 10004, read-only root/data (only the daily
+  MCP usage directory is writable, #463), no capabilities or outbound
   network, one CPU, 512 MiB memory and 64 MiB temporary storage.
 - Local-only load acceptance: 48 requests at concurrency four, no unexpected
   errors, warm API p95 below 500 ms. A local concurrency-eight burst must return

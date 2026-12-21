@@ -294,6 +294,15 @@ def test_update_changes_only_validation_services_and_is_resumable(
             "read_only": True,
         }
     )
+    usage = root / "usage"
+    cast(list[dict[str, object]], api["volumes"]).append(
+        {
+            "type": "bind",
+            "source": str(usage),
+            "target": "/var/lib/minos/usage",
+            "bind": {"create_host_path": False},
+        }
+    )
     api["networks"] = {"reference-blue": {"aliases": ["reference-api"]}}
     services["reference-api-blue"] = api
     services["edge"]["networks"] = {"edge": None, "reference-blue": None}
@@ -306,8 +315,10 @@ def test_update_changes_only_validation_services_and_is_resumable(
 
     assert host("prepare", params)["bundle_installed"] is True
     _ = host("stage", {**params, "archive_sha256": "0" * 64})  # resumed: bundle exists
+    assert not usage.exists()
     activated = host("activate", params)
     assert activated["status"] == "activated"
+    assert stat.S_IMODE(usage.stat().st_mode) == 0o700
     # Returned to the workstation (#332); this host's 5 s deadline leaves no room.
     assert activated["search_warm"] == "no_time"
     assert (root / "compose.yaml").read_bytes() == (stage / "compose.json").read_bytes()
@@ -564,6 +575,54 @@ def test_source_pages_mount_only_the_exact_public_metadata_boundary(
         _ = swap_identities(
             live, PREVIOUS, deployment("2" * 64), tmp_path / "reference"
         )
+
+
+def test_every_colour_mounts_the_same_usage_directory_once(tmp_path: Path) -> None:
+    reference = tmp_path / "reference"
+    blue = swap_identities(
+        compose(tmp_path, OLD_API, OLD_EDGE, OLD_DB),
+        PREVIOUS,
+        deployment(OLDER_DB),
+        reference,
+    )
+    live = {"api_image": NEW_API, "edge_image": NEW_EDGE, "database_sha256": OLDER_DB}
+    green = swap_identities(blue, live, deployment(OLD_DB), reference)
+
+    def mounts(rendered: dict[str, object], service: str) -> list[dict[str, object]]:
+        services = cast(dict[str, dict[str, object]], rendered["services"])
+        return [
+            volume
+            for volume in cast(list[dict[str, object]], services[service]["volumes"])
+            if volume["target"] == "/var/lib/minos/usage"
+        ]
+
+    first = mounts(blue, "reference-api-blue")
+    assert [mount["source"] for mount in first] == [str(tmp_path / "usage")]
+    assert mounts(green, "reference-api-green") == first
+
+    first[0]["source"] = "/var/lib/minos/watcher/control"
+    with pytest.raises(HostError, match="usage bind differs"):
+        _ = swap_identities(blue, live, deployment(OLD_DB), reference)
+
+
+def test_activation_keeps_recorded_usage_and_refuses_a_redirected_path(
+    site: tuple[Path, Path, Path],
+) -> None:
+    root, _, base = site
+    host = host_for(site)
+    params = staged(site, host)
+    before = (root / "compose.yaml").read_bytes()
+    usage = root / "usage"
+    usage.symlink_to(base, target_is_directory=True)
+    with pytest.raises(DeployError, match="usage path is not a directory"):
+        _ = host("activate", params)
+    assert (root / "compose.yaml").read_bytes() == before
+
+    usage.unlink()
+    usage.mkdir()
+    _ = (usage / "mcp-usage.sqlite3").write_bytes(b"counts")
+    assert host("activate", params)["status"] == "activated"
+    assert (usage / "mcp-usage.sqlite3").read_bytes() == b"counts"
 
 
 def test_bundle_archive_is_byte_reproducible(tmp_path: Path) -> None:

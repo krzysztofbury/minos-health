@@ -46,7 +46,7 @@
     </header>
     <main id="main" tabindex="-1">
       <div class="shell page-head">
-        <p class="page-meta">Dokument obowiązuje od 21.12.2026</p>
+        <p class="page-meta">Dokument obowiązuje od 22.12.2026</p>
         <h1>Polityka prywatności</h1>
         <p class="page-lead">Opisujemy tutaj, jakie dane mogą być przetwarzane podczas korzystania z minoshealth.pl. Serwis udostępnia wyszukiwarkę rozpoznań ICD-10 PL, procedur ICD-9 PL i grup JGP, przeglądanie słowników oraz grup JGP z warunkami grupowania i punktami bazowymi, Gruper dla zanonimizowanego pobytu, serwer MCP dla agentów AI, strony informacyjne i publiczny rejestr pochodzenia danych. Nie ma kont, płatności ani obsługi danych pacjentów; Gruper i serwer MCP przetwarzają wyłącznie zanonimizowane fakty kliniczne, w pamięci, bez zapisu.</p>
       </div>
@@ -187,7 +187,9 @@
           <a href="/dla-agentow">Dla agentów AI</a>) udostępnia agentom AI te
           same funkcje tylko do odczytu. Argumenty narzędzi przetwarzamy w
           pamięci i nie zapisujemy ich; logi aplikacji zawierają wyłącznie
-          trasę, status i czas odpowiedzi. Aby ograniczyć liczbę zapytań na
+          trasę, status i czas odpowiedzi. Zapisujemy też dzienne liczby
+          sesji oraz wywołań i błędów każdego narzędzia, bez argumentów,
+          adresów IP i danych o kliencie. Aby ograniczyć liczbę zapytań na
           klienta, serwer WWW przechowuje adres IP klienta przekazany przez
           Cloudflare w pamięci przez okres limitu (około minuty). Treść
           wysyłana przez agenta przechodzi też przez dostawcę modelu, z którego

@@ -15,6 +15,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- The API counts MCP sessions and tool calls per day and tool name, with errors
+  (#463). Arguments, answers, addresses and client names are not stored. The
+  counts live in one file on the host that survives restarts and colour
+  switches; `minos mcp-usage` reads them, and no public page shows them.
 - Every public page loads Plausible, not only the homepage, the sources page
   and the legal pages (Refs #459). Code and group pages are recorded under
   their own path; dates, list positions and page numbers are dropped, so

@@ -3,7 +3,8 @@
 Every tool answers through the same HTTP API the website uses, called in
 process, so validation, capacity (`busy`), bounds and data stay identical to
 the pages. Tools only read; nothing a caller sends is stored, and request logs
-name the route and status, never the arguments. Errors are closed codes
+name the route and status, never the arguments. Calls are counted per day by
+registered tool name, without arguments or a caller (#463). Errors are closed codes
 without input echo, a result above the byte bound is `LIMIT` instead of a
 silent cut, and generated schema titles are dropped to keep the catalog small
 (practices from librus-mcp's MCP_CONTRACT.md).
@@ -29,6 +30,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import FastAPI
+from mcp.server.context import CallNext, HandlerResult, ServerRequestContext
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -43,8 +45,10 @@ from mcp.types import (
 from mcp.types import Tool as MCPTool
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
+from minos.http.mcp_usage import UsageCounter
 from minos.http.reference import CapacityError, ReferencePool
 from minos.ingest.encounter import EncounterInput
+from minos.store.mcp_usage import UNKNOWN_TOOL
 from minos.store.tree import Hierarchy, find_code
 
 MCP_PATH: Final = "/mcp"
@@ -360,6 +364,9 @@ def _failure(status: int, payload: object) -> ToolFailure:
 
 
 class MinosServer(MCPServer[None]):
+    usage: UsageCounter | None = None
+    counted_tools: frozenset[str] = frozenset()
+
     @override
     async def list_tools(self) -> list[MCPTool]:
         return [
@@ -378,6 +385,23 @@ class MinosServer(MCPServer[None]):
         name: str,
         arguments: dict[str, Any],  # pyright: ignore[reportExplicitAny] - SDK signature
         context: Context[None, Any] | None = None,  # pyright: ignore[reportExplicitAny] - SDK signature
+    ) -> CallToolResult | InputRequiredResult:
+        failed = True
+        try:
+            result = await self._answer(name, arguments, context)
+            failed = isinstance(result, CallToolResult) and result.is_error is True
+            return result
+        finally:
+            if self.usage is not None:
+                # Why: the name is caller text until it matches a registered tool.
+                counted = name if name in self.counted_tools else UNKNOWN_TOOL
+                self.usage.call(counted, failed=failed)
+
+    async def _answer(
+        self,
+        name: str,
+        arguments: dict[str, Any],  # pyright: ignore[reportExplicitAny] - SDK signature
+        context: Context[None, Any] | None,  # pyright: ignore[reportExplicitAny] - SDK signature
     ) -> CallToolResult | InputRequiredResult:
         try:
             result = await super().call_tool(name, arguments, context)
@@ -1250,7 +1274,7 @@ def about() -> str:
 
 
 def create_mcp(
-    app: FastAPI, public: Path
+    app: FastAPI, public: Path, usage: UsageCounter
 ) -> tuple[MinosServer, Callable[[], Awaitable[None]]]:
     """The MCP server and the closer of its in-process API client."""
     api = _Api(app)
@@ -1280,6 +1304,7 @@ def create_mcp(
         idempotent_hint=True,
         open_world_hint=False,
     )
+    registered: set[str] = set()
     for handler, title in (
         (tools.get_service_info, "Service and releases"),
         (tools.search_codes, "Search codes"),
@@ -1295,6 +1320,22 @@ def create_mcp(
         (tools.get_source_status, "Source status"),
     ):
         _ = server.tool(title=title, annotations=read)(handler)
+        registered.add(handler.__name__)
+
+    server.usage = usage
+    server.counted_tools = frozenset(registered)
+
+    async def count_session(
+        ctx: ServerRequestContext[Any, Any],  # pyright: ignore[reportExplicitAny] - SDK signature
+        call_next: CallNext,
+    ) -> HandlerResult:
+        result = await call_next(ctx)
+        # Why: a client opens with one of these, by protocol version; neither is required.
+        if ctx.method in ("initialize", "server/discover"):
+            usage.session()
+        return result
+
+    server.middleware.append(count_session)
 
     async def releases() -> str:
         """The live dictionary releases and grouping availability."""

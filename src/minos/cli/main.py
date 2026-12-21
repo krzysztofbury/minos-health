@@ -9,6 +9,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from minos.cli.mcp_usage import add_usage_arguments, execute_mcp_usage
 from minos.cli.reference import SafeArgumentParser, add_reference_commands
 from minos.cli.watcher_status import (
     WatcherRuntimeError,
@@ -50,6 +51,11 @@ def build_parser() -> ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command")
     add_reference_commands(commands, allow_s3_archive=True)
+    add_usage_arguments(
+        commands.add_parser(
+            "mcp-usage", help="Read the daily MCP session and tool call counts."
+        )
+    )
     watcher = commands.add_parser("watcher", help="Operate the source watcher.")
     watcher_commands = watcher.add_subparsers(dest="watcher_command", required=True)
     preflight = watcher_commands.add_parser(
@@ -235,6 +241,10 @@ def main(
         code = execute_reference(raw_arguments)
         if code:
             parser.exit(code)
+        return
+    if top_level_command == "mcp-usage":
+        if execute_mcp_usage(raw_arguments):
+            parser.exit(1, "minos: MCP usage counts are unavailable\n")
         return
     if top_level_command == "processor":
         from minos.cli.processor import execute_finalize, execute_processor
