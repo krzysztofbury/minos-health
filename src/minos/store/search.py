@@ -12,12 +12,10 @@ from rapidfuzz.process import extract
 from minos.domain.morphology import MORPHOLOGY_VERSION, PolishMorphology
 from minos.domain.reference import (
     ArtifactError,
-    NodeKind,
     QueryLimitError,
 )
 from minos.domain.search import (
     SEARCH_VERSION,
-    ContextNode,
     Correction,
     MatchType,
     SearchHit,
@@ -25,14 +23,12 @@ from minos.domain.search import (
     SearchRequest,
     SearchResult,
     SpellingSuggestion,
-    SupportingContext,
     fold_polish,
     prefix_upper_bound,
     text_tokens,
     use_token_prefix,
 )
 from minos.store.bundle_cache import BundleCache
-from minos.store.hierarchy_walk import walk_hierarchy
 from minos.store.name_dictionary import (
     NameMatches,
     prepare_dictionaries,
@@ -44,6 +40,7 @@ from minos.store.query_budget import (
     remaining_operations,
 )
 from minos.store.reference_build import reference_sql
+from minos.store.search_hydration import MAX_OUTPUT_CHARACTERS, load_hits
 from minos.store.search_jgp import membership_counts
 from minos.store.search_synonyms import contradicting_wordings, synonym_requests
 from minos.store.word_index import contradicts, qualifier
@@ -114,14 +111,13 @@ def search_reference(
         selected = _demote_contradictions(connection, request, selected)
         hits: list[SearchHit] = []
         characters = 0
-        for ordinal, document, match_type in selected[: request.limit]:
+        for loaded in load_hits(connection, release, selected[: request.limit]):
             budget.check()
-            hit = _hydrate_hit(connection, release, ordinal, document, match_type)
             hit = replace(
-                hit,
-                jgp_group_count=counts.get(hit.code or "", 0),
+                loaded,
+                jgp_group_count=counts.get(loaded.code or "", 0),
                 jgp_service_date=day,
-                synonym_source_wording=rewrites.get(ordinal),
+                synonym_source_wording=rewrites.get(loaded.node_ordinal),
             )
             characters += len(hit.matched_text) + sum(
                 len(node.label) for node in hit.context_nodes
@@ -137,7 +133,7 @@ def search_reference(
                 for context in hit.supporting_contexts
                 for node in context.nodes
             )
-            if characters > 512 * 1024:
+            if characters > MAX_OUTPUT_CHARACTERS:
                 raise QueryLimitError("search output exceeds character limit")
             hits.append(hit)
         suggestions = _spelling(connection, request, budget) if not selected else ()
@@ -529,131 +525,6 @@ def _folded_ranges(request: SearchRequest, analyzer: PolishMorphology) -> str:
                 }
             )
     return json.dumps(ranges)
-
-
-def _hydrate_hit(
-    connection: sqlite3.Connection,
-    release: str,
-    ordinal: int,
-    document: int,
-    match_type: MatchType,
-) -> SearchHit:
-    matched = cast(
-        tuple[int, str, str, str] | None,
-        connection.execute(
-            reference_sql("queries/search_document.sql"),
-            {"release_id": release, "document_id": document},
-        ).fetchone(),
-    )
-    if matched is None:
-        raise ArtifactError("search evidence is unresolved")
-    nodes, edges = _context(connection, release, matched[0])
-    target = next((node for node in nodes if node.ordinal == ordinal), None)
-    if target is None:
-        raise ArtifactError("search attribution is outside source context")
-    attributes = _source_attributes(connection, release, ordinal)
-    matched_attributes = (
-        attributes
-        if matched[0] == ordinal
-        else _source_attributes(connection, release, matched[0])
-    )
-    return SearchHit(
-        ordinal,
-        target.code,
-        target.source_code,
-        target.label,
-        target.kind,
-        match_type,
-        matched[0],
-        matched[3],
-        matched[2],
-        matched[1],
-        nodes,
-        edges,
-        attributes,
-        matched_attributes,
-        _supporting_contexts(connection, release, target.code),
-    )
-
-
-def _supporting_contexts(
-    connection: sqlite3.Connection, release: str, code: str | None
-) -> tuple[SupportingContext, ...]:
-    if code is None:
-        return ()
-    rows = cast(
-        list[tuple[str, int]],
-        connection.execute(
-            """SELECT concept.source_release_id, concept.node_ordinal
-            FROM concept JOIN json_each(coalesce(
-                (SELECT value FROM build_metadata WHERE key='supporting_sources'), '{}')) AS policy
-            ON policy.key=concept.source_release_id
-            WHERE policy.value=? AND concept.lookup_code=?
-            ORDER BY concept.source_release_id LIMIT 17""",
-            (release, code),
-        ).fetchall(),
-    )
-    if len(rows) > 16:
-        raise QueryLimitError("supporting context exceeds source limit")
-    contexts: list[SupportingContext] = []
-    for source, ordinal in rows:
-        nodes, edges = _context(connection, source, ordinal)
-        contexts.append(SupportingContext(source, ordinal, nodes, edges))
-    return tuple(contexts)
-
-
-def _source_attributes(
-    connection: sqlite3.Connection, release: str, ordinal: int
-) -> tuple[tuple[str, str], ...]:
-    attributes = cast(
-        list[tuple[str, str]],
-        connection.execute(
-            reference_sql("queries/search_source_attributes.sql"),
-            {"release_id": release, "ordinal": ordinal},
-        ).fetchall(),
-    )
-    if len(attributes) > 16:
-        raise QueryLimitError("search source attributes exceed limit")
-    return tuple(attributes)
-
-
-def _context(
-    connection: sqlite3.Connection, release: str, ordinal: int
-) -> tuple[tuple[ContextNode, ...], tuple[tuple[int, int], ...]]:
-    ancestors = walk_hierarchy(
-        connection,
-        release_id=release,
-        ordinal=ordinal,
-        direction="ancestors",
-        relation_type="contains",
-        max_depth=64,
-        row_limit=257,
-    )
-    if len(ancestors) > 256 or any(row[1] > 64 for row in ancestors):
-        raise QueryLimitError("search context exceeds graph limits")
-    parameters = {
-        "release_id": release,
-        "ordinals": json.dumps([ordinal, *(row[0] for row in ancestors)]),
-    }
-    rows = cast(
-        list[tuple[int, str | None, str, str, str]],
-        connection.execute(
-            reference_sql("queries/search_context_nodes.sql"), parameters
-        ).fetchall(),
-    )
-    nodes = tuple(
-        ContextNode(row[0], row[1], row[2], row[3], cast(NodeKind, row[4]))
-        for row in rows
-    )
-    edges = cast(
-        list[tuple[int, int]],
-        connection.execute(
-            reference_sql("queries/search_context_edges.sql"), parameters
-        ).fetchall(),
-    )
-    if len(edges) > 1024:
-        raise QueryLimitError("search context exceeds edge limit")
-    return nodes, tuple(edges)
 
 
 def _spelling(

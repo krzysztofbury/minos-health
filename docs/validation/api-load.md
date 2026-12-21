@@ -200,6 +200,50 @@ MCP `BUSY` included, then the two runs' p95 of served requests:
 
 Local evidence only, on code before the host run. Reports are attached to #296.
 
+## Search Details In One Batch (#471)
+
+A search used to load the context, attributes and supporting sources of its
+results one result at a time, about 12 SQL statements each. It now reads them
+for all results together, one hierarchy level per statement, so the count
+depends on the depth of the dictionary and not on the number of results.
+
+In process, the 44 searches of `tests/evaluation/search-gold-v1.json` on
+`bundle-a2a3ee1`, SQLite 3.53.1, three alternating runs of each version pinned
+to one core of a workstation that other jobs were also using:
+
+| Results | Version | Statements, median and max | p50, three runs | p95, three runs |
+| --- | --- | ---: | ---: | ---: |
+| 10 | before | 162.5, 196 | 5.7, 5.6, 8.6 ms | 10.9, 10.6, 15.3 ms |
+| 10 | after | 50, 75 | 4.4, 4.8, 4.8 ms | 7.9, 8.7, 8.5 ms |
+| 20 | before | 286, 339 | 6.8, 6.5, 6.6 ms | 10.5, 10.7, 10.3 ms |
+| 20 | after | 50, 75 | 5.3, 5.3, 5.3 ms | 9.7, 10.0, 8.9 ms |
+
+`local --api-cpus 0.25`, both images at the same time on separate copies of the
+bundle, three rounds, search route only:
+
+| Users | Version | p50, three rounds | p95, three rounds | `busy`, all rounds |
+| --- | --- | ---: | ---: | ---: |
+| 1 | before | 9, 7, 18 ms | 103, 101, 188 ms | 0 of 72 |
+| 1 | after | 8, 7, 14 ms | 108, 98, 118 ms | 0 of 72 |
+| 4 | before | 200, 207, 295 ms | 313, 403, 493 ms | 0 of 261 |
+| 4 | after | 101, 110, 195 ms | 207, 298, 400 ms | 0 of 261 |
+| 8 | before | 397, 509, 495 ms | 607, 802, 778 ms | 0 of 261 |
+| 8 | after | 208, 303, 397 ms | 403, 599, 682 ms | 0 of 261 |
+| 16 | before | 702, 707, 699 ms | 906, 1,092, 896 ms | 72 of 261 |
+| 16 | after | 594, 717, 595 ms | 708, 1,200, 795 ms | 35 of 261 |
+
+- No 5xx, transport failure or OOM kill in any run; `/readyz` ready after each;
+  anon memory 355 to 357 MiB with both versions.
+- One user shows no clear difference: the 0.25 CPU quota pauses the API for up
+  to 100 ms at a time, which hides a millisecond.
+- The Gruper refused more cases at four users, 15 of 102 against 5, MCP
+  included. It admits two cases a second, and faster searches make the same
+  clients send cases sooner: refusals followed the offered rate in all six runs,
+  from none below 2 a second to 9 at 3.1. Both versions miss the 5% objective, as
+  in earlier runs.
+
+Local evidence only; no host run.
+
 ## Host Run And Crawlers (#296)
 
 Release `4f2c7a1`, 12 waiters, public path, 2026-10-31, warm caches. 0% loss and
