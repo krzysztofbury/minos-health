@@ -15,6 +15,7 @@ from minos.http.pages import (
     _page,  # pyright: ignore[reportPrivateUsage]
     _shell,  # pyright: ignore[reportPrivateUsage]
     display_date,
+    error_path,
 )
 from minos.http.reference import ReferencePool
 from minos.http.source_flow_view import render_source_flow
@@ -444,7 +445,7 @@ def register_source_pages(app: FastAPI, public_directory: Path) -> None:
             _page(
                 title=title + " - Minos Health",
                 description=title,
-                path="/zrodla",
+                path=error_path(status),
                 content='<div class="shell page-head"><h1>'
                 + _e(title)
                 + "</h1>"

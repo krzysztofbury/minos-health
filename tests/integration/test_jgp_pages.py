@@ -84,7 +84,7 @@ def test_an_undated_group_missing_today_is_an_uncached_error(
     response = client.get("/jgp/PZD02")
     assert response.status_code == 404
     assert response.headers["Cache-Control"] == "no-store"
-    assert robots_and_canonical(response.text)[0] == "noindex, follow"
+    assert robots_and_canonical(response.text) == ("noindex, follow", "/404")
 
 
 def test_missing_time_zone_data_is_explicit(

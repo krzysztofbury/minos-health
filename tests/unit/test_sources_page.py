@@ -278,13 +278,6 @@ def test_sources_page_uses_only_reviewed_dom_and_network_boundaries() -> None:
     assert 'var BAW_PATH = "/api/v1/provenance/baw";' in javascript
     assert "/api/v1/artifacts" not in javascript
     assert "amazonaws" not in javascript.lower()
-    plausible = (STATIC_ROOT / "plausible-init.js").read_text()
-    assert (
-        'var plausiblePagePaths = ["/", "/polityka-prywatnosci", '
-        '"/regulamin", "/zrodla"];'
-    ) in plausible
-    assert "/api/" not in plausible
-    assert "/artifacts" not in plausible
     assert "<style" not in html
     assert "<script>" not in html
     assert 'src="/sources.js"' in html

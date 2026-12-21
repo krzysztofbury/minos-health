@@ -37,6 +37,7 @@ from tests.integration.test_jgp_api import (
     original_release,
 )
 from tests.integration.test_jgp_api import dataset as fixture_dataset
+from tests.integration.test_reference_pages import recorded_path
 
 
 @pytest.fixture(scope="module")
@@ -154,6 +155,7 @@ def test_unavailable_selection_never_falls_back(
     assert response.status_code == status
     assert response.headers["cache-control"] == "no-store"
     assert 'class="compare-change"' not in response.text
+    assert recorded_path(response.text) == ("/404" if status == 404 else "/unavailable")
 
 
 def test_entry_link_and_privacy_safe_read_only_contract(

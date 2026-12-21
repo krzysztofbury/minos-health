@@ -1594,9 +1594,9 @@ discarded. Structured events use route templates, request IDs, status classes,
 timings, result counts, and dataset versions. Any future query analytics
 require a separate privacy design and accepted decision.
 
-The public site loads Plausible directly, not through a tag manager, for
-sanitized pageviews and the tracker's related aggregate engagement duration and
-scroll-depth measurements. The accepted configuration uses no cookies, local
+The public site loads Plausible directly, not through a tag manager, on every
+public page (#459) for sanitized pageviews and the tracker's related aggregate
+engagement duration and scroll-depth measurements. The accepted configuration uses no cookies, local
 storage, persistent identifiers, advertising, user IDs, medical values, or
 custom event properties. No URL sent to a server may carry a medical query.
 The home search keeps its state in the URL fragment (#403, owner decision of
@@ -1606,6 +1606,23 @@ query reaching a server; the query is then in the address bar, the browser
 history and every copy of the link. Automatic
 form, download, and outbound-link tracking remain disabled; any custom event
 requires a documented property allowlist and privacy review.
+
+`plausible-init.js` records the canonical path the server wrote into the page,
+never the typed address, and only when it matches the public route allowlist:
+
+- A public code or group page keeps its own path (`/slowniki/icd-10/J18.9`,
+  `/jgp/A01`). The code names the page that was opened, not a query.
+- Dates, observation identities, list positions and page numbers are dropped,
+  so `/jgp/2026-07-01/A01` counts as `/jgp/A01` and a dated code page as its
+  code page. Scope, list and comparison pages count as `/jgp/zakres`,
+  `/jgp/listy` and `/jgp/porownaj`.
+- An address without a page counts as `/404` and a failed read as
+  `/unavailable`. Error pages carry these as their canonical path and never
+  echo the requested one.
+- A path outside the allowlist sends nothing, so a new page family needs a
+  route there; `tests/js/plausible.test.mjs` and the site audit list them.
+- The referrer is cut to its origin, which tells search engines and linking
+  sites apart without their paths or queries.
 
 Loguru emits allowlisted structured events to stdout for collection by the
 active platform. It is not the incident model or an external error tracker.

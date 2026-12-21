@@ -16,7 +16,8 @@ const host = new URL(origin).host;
 const PAGES = [
   ["/", 200], ["/slowniki", 200], ["/slowniki/icd-10", 200],
   ["/slowniki/icd-10/A00", 200], ["/slowniki/icd-10/A00/jgp/2026-07-01", 200],
-  ["/slowniki/icd-9", 200], ["/slowniki/icd-9/G47", 200],
+  ["/slowniki/icd-9", 200], ["/slowniki/icd-9/G47", 200], ["/slowniki/icd-11", 200],
+  ["/jgp", 200], ["/jgp/A01", 200], ["/dla-agentow", 200],
   ["/jgp/2026-07-01", 200], ["/jgp/2026-07-01/A01", 200],
   ["/zrodla", 200], ["/zrodla/rsk/00CD10", 200], ["/zrodla/baw/43718", 200],
   ["/zrodla/nfz", 200], ["/gruper", 200],
@@ -25,6 +26,7 @@ const PAGES = [
 ];
 // Text the visitor must never see: Cloudflare email obfuscation output.
 const FORBIDDEN_TEXT = ["[email protected]", "[email protected]"];
+const ANALYTICS_SCRIPTS = ["/plausible-init.js", "https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js"];
 const ALLOWED_SCRIPT_HOSTS = new Set([host, "plausible.io"]);
 
 await mkdir(output, { recursive: true });
@@ -110,6 +112,7 @@ try {
       main: Boolean(document.querySelector("main")),
       h1: document.querySelector("h1")?.textContent.trim().slice(0, 80) || "",
       text: document.body.innerText,
+      analytics: [...document.querySelectorAll("head script[src*=plausible]")].map(node => node.getAttribute("src")),
       // Content past the viewport that an overflow:hidden ancestor clips
       // escapes the scrollWidth check; deliberate scroll containers are fine.
       clipped: [...document.querySelectorAll("main *")].filter(node => {
@@ -126,6 +129,7 @@ try {
     if (documentStatus !== expected) problems.push(`status ${documentStatus}, expected ${expected}`);
     if (!state.main) problems.push("no <main>");
     if (!state.h1) problems.push("no <h1>");
+    if (state.analytics.join() !== ANALYTICS_SCRIPTS.join()) problems.push(`analytics tags ${JSON.stringify(state.analytics)}`);
     if (state.overflow > 0) problems.push(`horizontal overflow ${state.overflow}px`);
     for (const node of state.clipped) problems.push(`clipped ${node}`);
     for (const text of FORBIDDEN_TEXT) if (state.text.includes(text)) problems.push(`visible text ${JSON.stringify(text)}`);

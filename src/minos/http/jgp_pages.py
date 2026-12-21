@@ -27,6 +27,7 @@ from minos.http.pages import (
     _e,  # pyright: ignore[reportPrivateUsage]
     _page,  # pyright: ignore[reportPrivateUsage]
     display_date,
+    error_path,
     fold,
     not_found_page,
     plural_pl,
@@ -832,7 +833,7 @@ def error_page(
     return _jgp_page(
         title=f"{title} - Grupy JGP - Minos Health",
         description=lead,
-        path="/jgp",
+        path=error_path(status),
         content=content,
         head=RETRY_HEAD if code in RETRIED else "",
     )

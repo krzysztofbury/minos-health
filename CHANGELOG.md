@@ -15,6 +15,16 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- Every public page loads Plausible, not only the homepage, the sources page
+  and the legal pages (Refs #459). Code and group pages are recorded under
+  their own path; dates, list positions and page numbers are dropped, so
+  `/jgp/2026-07-01/A01` counts as `/jgp/A01`. An address without a page counts
+  as `/404` and a failed read as `/unavailable`, never as the typed address.
+  The referrer is no longer erased but cut to its origin, so search engines
+  show up as sources. Error pages name `/404` or `/unavailable` as their
+  canonical path, and a further page of a code's groups names its own address.
+  The privacy policy and `/gruper` describe the wider coverage, and tests
+  and the site audit fail when a page ships without the tag.
 - JGP statistics now include the NFZ monthly report for October 2026
   (`dane.gov.pl` resource 3219357, published 2026-12-14), so the release
   `jgp-statistics-2581-2025-09-2026-10` covers September 2025 to October 2026

@@ -180,7 +180,6 @@ def _page(
         "title": html.escape(title),
         "description": html.escape(description[:300]),
         "robots": robots,
-        # A shed page echoes any path, not only a validated one.
         "path": html.escape(path),
         "head_extra": head,
         "content": content,
@@ -603,6 +602,15 @@ SECTIONS: Final = (
 )
 
 
+NOT_FOUND_PATH: Final = "/404"
+UNAVAILABLE_PATH: Final = "/unavailable"
+
+
+def error_path(status: int) -> str:
+    # Why: analytics records the canonical path, so an error names no typed address.
+    return NOT_FOUND_PATH if status == 404 else UNAVAILABLE_PATH
+
+
 def not_found_content(
     heading: str = "Nie ma takiej strony", lead: str = NOT_FOUND_LEAD
 ) -> str:
@@ -645,7 +653,7 @@ def not_found_page(
     *,
     title: str = "Nie znaleziono strony - Minos Health",
     description: str = "Nie ma takiej strony w serwisie Minos Health.",
-    path: str = "/404",
+    path: str = NOT_FOUND_PATH,
     robots: str = "noindex, nofollow",
     template: str = "page_shell.html",
 ) -> str:
@@ -691,7 +699,7 @@ def busy_page(retry_path: str) -> str:
     return _page(
         title="Chwila cierpliwości - Minos Health",
         description="Serwis jest chwilowo zajęty.",
-        path=retry_path,
+        path=UNAVAILABLE_PATH,
         content=content,
         head=RETRY_HEAD,
         robots="noindex, follow",
@@ -718,7 +726,7 @@ def recovery_page(slug: str, code: str, reason: str, retry_path: str) -> str:
     return _page(
         title=f"Ponów odczyt - {dictionary.name} - Minos Health",
         description=message,
-        path=retry_path,
+        path=UNAVAILABLE_PATH,
         content=content,
         head=RETRY_HEAD if reason in RETRIED else "",
         robots="noindex, follow",

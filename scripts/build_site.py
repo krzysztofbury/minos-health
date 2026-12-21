@@ -28,7 +28,7 @@ SOURCES_PAGE_SHELL = ROOT / "src/minos/http/page_shell_sources.html"
 SOURCES_CONTENT = ROOT / "src/minos/http/source_catalog.html"
 type Mode = Literal["maintenance", "validation"]
 PLAUSIBLE = (
-    '    <script src="/plausible-init.js"></script>\n'
+    '    <script defer src="/plausible-init.js"></script>\n'
     + '    <script async src="https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js"></script>\n'
 )
 FONT_PRELOAD = (
@@ -102,7 +102,6 @@ class Page:
     robots: str
     nav: str | None
     modes: tuple[Mode, ...]
-    analytics: bool = True
     script: str | None = None
     body_class: str = ""
     head_extra: str = ""
@@ -200,7 +199,6 @@ PAGES = (
         "noindex, nofollow",
         "/gruper",
         ("validation",),
-        analytics=False,
         script="/grouper.js",
         body_class="page-grouper",
     ),
@@ -252,7 +250,6 @@ PAGES = (
         "index, follow",
         "/slowniki",
         ("validation",),
-        analytics=False,
     ),
     Page(
         "sources.html",
@@ -290,7 +287,6 @@ PAGES = (
         "index, follow",
         None,
         ("validation",),
-        analytics=False,
         script="/copy.js",
         body_class="page-agents",
         computed=lambda: _mcp_values(),
@@ -314,7 +310,6 @@ PAGES = (
         "noindex, nofollow",
         None,
         ("validation",),
-        analytics=False,
         script="/not-found.js",
         values={"not_found": not_found_content()},
     ),
@@ -327,7 +322,6 @@ PAGES = (
         "noindex, nofollow",
         None,
         ("validation",),
-        analytics=False,
     ),
 )
 
@@ -408,7 +402,7 @@ def render_page(page: Page, mode: Mode) -> str:
     )
     if page.source in ("privacy.html", "terms.html"):
         content = _legal_contents(content)
-    scripts = PLAUSIBLE if page.analytics else ""
+    scripts = PLAUSIBLE
     if page.script:
         if page.script in ("/search.js", "/dictionary.js", "/grouper.js"):
             scripts += '    <script defer src="/request.js"></script>\n'
@@ -452,7 +446,6 @@ HUB_PAGES = (
         "index, follow",
         "/slowniki",
         ("validation",),
-        analytics=False,
         script="/dictionary.js",
         body_class="page-dictionary",
         values={
@@ -476,7 +469,6 @@ HUB_PAGES = (
         "index, follow",
         "/slowniki",
         ("validation",),
-        analytics=False,
         script="/dictionary.js",
         body_class="page-dictionary",
         values={
@@ -501,7 +493,6 @@ HUB_PAGES = (
         "index, follow",
         "/slowniki",
         ("validation",),
-        analytics=False,
         script="/dictionary.js",
         body_class="page-dictionary",
         values={
@@ -688,7 +679,6 @@ def render_page_shell(nav: str = "/slowniki", body_class: str = "page-code") -> 
         "index, follow",
         nav,
         ("validation",),
-        analytics=False,
         body_class=body_class,
         head_extra="{{head_extra}}",
     )
@@ -701,7 +691,7 @@ def render_page_shell(nav: str = "/slowniki", body_class: str = "page-code") -> 
             "robots": "{{robots}}",
             "path": "{{path}}",
             "preload": FONT_PRELOAD,
-            "scripts": "",
+            "scripts": PLAUSIBLE,
             "body_class": page.body_class,
             "head_extra": "{{head_extra}}",
             "social_image": SOCIAL_IMAGE,
