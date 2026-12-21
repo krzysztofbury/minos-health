@@ -29,7 +29,10 @@ from tests.fixtures.jgp_catalog import catalog_workbook, default_sheets, stage_c
 from tests.fixtures.jgp_conditions import manifest as source_manifest
 from tests.fixtures.jgp_conditions import workbook
 from tests.integration.test_jgp_conditions_reference import conditions_manifest
-from tests.integration.test_reference_pages import assert_designed_not_found
+from tests.integration.test_reference_pages import (
+    assert_designed_not_found,
+    recorded_path,
+)
 
 if TYPE_CHECKING:
     from openpyxl.worksheet.worksheet import Worksheet
@@ -448,9 +451,14 @@ def test_reverse_pages_keep_one_group_each_and_dated_catalog_links(
         assert len(codes[0]) == 100 and codes[1] == ["X099", "X100"]
         assert len(set(codes[0] + codes[1])) == 102
     with TestClient(create_app(bundle)) as client:
-        first = client.get("/slowniki/icd-10/E11.0/jgp/2026-07-01")
-        assert 'href="/slowniki/icd-10/E11.0/jgp/2026-07-01/1a/2"' in first.text
-        second = client.get("/slowniki/icd-10/E11.0/jgp/2026-07-01/1a/2")
+        dated = "/slowniki/icd-10/E11.0/jgp/2026-07-01"
+        first = client.get(dated)
+        assert f'href="{dated}/1a/2"' in first.text
+        assert recorded_path(first.text) == dated
+        # Why: analytics counts a page that names another address as /404.
+        for address in (f"{dated}/1a/1", f"{dated}/1a/2", f"{dated}/1ae/1"):
+            assert recorded_path(client.get(address).text) == address
+        second = client.get(f"{dated}/1a/2")
         assert second.status_code == 200
         assert 'href="/jgp/2026-07-01/X100"' in second.text
         assert 'href="/jgp/2026-07-01/A01"' not in second.text

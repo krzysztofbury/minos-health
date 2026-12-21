@@ -22,7 +22,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   as `/404` and a failed read as `/unavailable`, never as the typed address.
   The referrer is no longer erased but cut to its origin, so search engines
   show up as sources. Error pages name `/404` or `/unavailable` as their
-  canonical path. The privacy policy describes the wider coverage, and tests
+  canonical path, and a further page of a code's groups names its own address.
+  The privacy policy and `/gruper` describe the wider coverage, and tests
   and the site audit fail when a page ships without the tag.
 - JGP statistics now include the NFZ monthly report for October 2026
   (`dane.gov.pl` resource 3219357, published 2026-12-14), so the release
