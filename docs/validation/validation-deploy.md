@@ -69,7 +69,7 @@ All paths are under `/opt/minos`, root-owned except `usage/`.
 | `reference/<database-sha256>/` | `manifest.json`, `minos.db`, `review.txt` | dir `0755`, files `0444` |
 | `validation-stage/<revision>/` | `bundle.tar.gz`, `deployment.json`, `compose.json`, `image-pull.log`, `ob`, `oa`, `compose-operations.log`, `activated-at.txt`, optional `activation-receipt.json` | dir `0700` |
 | `validation-rollback/<revision>/compose.yaml` | the live Compose file captured before that revision was activated | `0600` |
-| `usage/` | daily MCP usage counts (#463), created by activation, owned by UID 10004, mounted read-write into the API; never pruned | dir `0700` |
+| `usage/` | daily MCP usage counts (#463), created by activation, which also resets its owner (UID 10004) and mode every time; mounted read-write into the API; never pruned | dir `0700` |
 | `.validation-deploy.lock` | exclusive lock held by every mutating tool command | `0600` |
 
 `deployment.json` uses the `Deployment` model of

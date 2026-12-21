@@ -625,6 +625,39 @@ def test_activation_keeps_recorded_usage_and_refuses_a_redirected_path(
     assert (usage / "mcp-usage.sqlite3").read_bytes() == b"counts"
 
 
+def test_a_retry_repairs_usage_ownership_after_a_failed_activation(
+    site: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, _, base = site
+    params = staged(site, host_for(site))
+    before = (root / "compose.yaml").read_bytes()
+    monkeypatch.setenv("PATH", f"{base / 'bin'}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(base / "docker-state.json"))
+    monkeypatch.setattr(
+        validation_host, "memory_available_mib", lambda: FIXTURE_MEMORY_MIB
+    )
+    owners: list[tuple[Path, int, int]] = []
+
+    def chown(path: Path, uid: int, gid: int) -> None:
+        owners.append((path, uid, gid))
+        if len(owners) == 1:
+            raise PermissionError("chown refused")
+
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setattr(os, "chown", chown)
+    layout = validation_host.Layout(root, "minos")
+    usage = root / "usage"
+
+    with pytest.raises(PermissionError, match="chown refused"):
+        _ = validation_host.activate(layout, params)
+    assert (root / "compose.yaml").read_bytes() == before
+
+    usage.chmod(0o755)
+    assert validation_host.activate(layout, params)["status"] == "activated"
+    assert owners == [(usage, 10004, 10004)] * 2
+    assert stat.S_IMODE(usage.stat().st_mode) == 0o700
+
+
 def test_bundle_archive_is_byte_reproducible(tmp_path: Path) -> None:
     bundle = tmp_path / "bundle"
     bundle.mkdir()

@@ -1303,15 +1303,20 @@ def stage_data(layout: Layout, params: dict[str, object]) -> dict[str, object]:
 
 
 def prepare_usage(layout: Layout) -> None:
-    """The one directory the API may write; it outlives every colour."""
+    """The one directory the API may write; it outlives every colour.
+
+    Owner and mode are set on every activation, so a retry repairs a directory
+    that an interrupted run or an operator left unwritable for the API.
+    """
     if not layout.usage.exists() and not layout.usage.is_symlink():
         layout.usage.mkdir(mode=0o700)
-        if os.geteuid() == 0:
-            os.chown(layout.usage, USAGE_OWNER, USAGE_OWNER)
     require(
         layout.usage.is_dir() and not layout.usage.is_symlink(),
         "usage path is not a directory",
     )
+    if os.geteuid() == 0:
+        os.chown(layout.usage, USAGE_OWNER, USAGE_OWNER)
+    layout.usage.chmod(0o700)
 
 
 def activate(layout: Layout, params: dict[str, object]) -> dict[str, object]:

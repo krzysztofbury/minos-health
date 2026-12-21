@@ -489,14 +489,14 @@ docker exec "$(docker ps --quiet \
 
 The file is `/opt/minos/usage/mcp-usage.sqlite3`, the only path the API can
 write besides its `/tmp`. Activation creates the directory (mode `0700`, UID
-10004) and mounts it into every colour, so counts survive restarts and colour
-switches. The API writes every 30 seconds and at a normal stop; a killed process
-loses at most the calls since its last write. A failed write logs
-`mcp_usage_write_failed`, keeps the counts for the next attempt and never fails
-a call. There is no backup: losing the host loses the history. The command
-exits 1 when the file is missing, which is also the state before the first
-write after the first release with this counter. A rollback to a release before
-it stops counting and keeps the file.
+10004), or repairs its owner and mode, and mounts it into every colour, so
+counts survive restarts and colour switches. The API writes every 30 seconds
+and at a normal stop; a killed process loses at most the calls since its last
+write. A failed write logs `mcp_usage_write_failed`, keeps the counts for the
+next attempt and never fails a call. There is no backup: losing the host loses
+the history. The command exits 1 when the file is missing, which is also the
+state before the first write after the first release with this counter. A
+rollback to a release before it stops counting and keeps the file.
 
 Without the counter, Cloudflare gives a rough answer: in the dashboard, open
 Security Analytics for the zone and filter the path to equal `/mcp`. Cloudflare
