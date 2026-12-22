@@ -26,6 +26,7 @@ from scripts.deploy_validation import (
     bundle_archive,
     parse_host_answer,
 )
+from scripts.processor_host import MIN_FREE_BYTES
 from scripts.validation_host import HostError, swap_identities
 from tests.fixtures.fake_docker import service_config
 
@@ -466,6 +467,234 @@ def test_prune_drops_bundles_outside_the_retained_chain(
     (root / "reference" / f".{stale}.partial").mkdir()
     dry = host_for(site)("prune", {"keep": 1})
     assert dry["bundles"] == [f".{stale}.partial", stale]
+
+
+STAGE_RECORDS = ("previous.json", "candidate.json", "prepared.json")
+
+
+def _add_images(
+    site: tuple[Path, Path, Path], images: dict[str, dict[str, object]]
+) -> None:
+    state = docker_state(site)
+    cast(dict[str, dict[str, object]], state["images"]).update(images)
+    _ = (site[2] / "docker-state.json").write_text(json.dumps(state))
+
+
+def _service_stage(
+    site: tuple[Path, Path, Path],
+    stage: str,
+    digit: str,
+    staged_at: int,
+    names: tuple[str, ...] = STAGE_RECORDS,
+) -> dict[str, str]:
+    """One service stage naming its own API, edge, service image and bundle."""
+    root, _, _ = site
+    images = {
+        "api": API + digit * 63 + "0",
+        "edge": EDGE + digit * 63 + "1",
+        "service": "docker.io/example/service@sha256:" + digit * 63 + "2",
+    }
+    database = digit * 63 + "3"
+    (root / "reference" / database).mkdir()
+    _add_images(
+        site,
+        {
+            f"{name}-{digit}": {"references": [image], "size": 1, "revision": ""}
+            for name, image in images.items()
+        },
+    )
+    document = compose(root, images["api"], images["edge"], database)
+    services = cast(dict[str, dict[str, object]], document["services"])
+    services["watcher"]["image"] = images["service"]
+    for name in names:
+        path = root / stage / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _ = path.write_text("{}" if name == "prepared.json" else json.dumps(document))
+        os.utime(path, (staged_at, staged_at))
+    return {**images, "bundle": database}
+
+
+@pytest.mark.parametrize(
+    ("group", "names"),
+    [
+        ("watcher-stage", STAGE_RECORDS),
+        ("tunnel-stage", STAGE_RECORDS),
+        ("kuma-stage", STAGE_RECORDS),
+        ("catalog-deploy", ("run/compose.yaml",)),
+    ],
+)
+def test_prune_keeps_only_the_service_image_of_an_older_stage(
+    site: tuple[Path, Path, Path], group: str, names: tuple[str, ...]
+) -> None:
+    root, _, _ = site
+    older = _service_stage(site, f"{group}/z", "a", 1_000, names)
+    newest = _service_stage(site, f"{group}/a", "b", 2_000, names)
+
+    applied = host_for(site)("prune", {"keep": 1, "apply": True})
+
+    stale = {API + "0" * 64, STALE_WATCHER}
+    assert set(cast(list[str], applied["images"])) - stale == {
+        older["api"],
+        older["edge"],
+    }
+    assert applied["bundles"] == [older["bundle"]]
+    assert applied["older_stages"] == [f"{group}/z"]
+    assert {path.name for path in (root / "reference").iterdir()} == {
+        OLD_DB,
+        OLDER_DB,
+        newest["bundle"],
+    }
+
+
+def test_prune_judges_the_newest_stage_of_each_service_separately(
+    site: tuple[Path, Path, Path],
+) -> None:
+    kept = [
+        _service_stage(site, f"{group}/only", digit, staged_at)
+        for group, digit, staged_at in (
+            ("watcher-stage", "a", 1_000),
+            ("tunnel-stage", "b", 2_000),
+            ("kuma-stage", "9", 3_000),
+        )
+    ]
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    assert (dry["bundles"], dry["older_stages"]) == ([], [])
+    images = cast(list[str], dry["images"])
+    assert not {value for record in kept for value in record.values()} & set(images)
+
+
+def test_prune_prefers_a_complete_stage_over_a_newer_interrupted_one(
+    site: tuple[Path, Path, Path],
+) -> None:
+    complete = _service_stage(site, "watcher-stage/complete", "a", 1_000)
+    interrupted = _service_stage(
+        site, "watcher-stage/interrupted", "b", 2_000, STAGE_RECORDS[:2]
+    )
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    assert dry["bundles"] == [interrupted["bundle"]]
+    assert complete["api"] not in cast(list[str], dry["images"])
+
+
+def test_prune_keeps_live_and_chain_identities_an_older_stage_also_names(
+    site: tuple[Path, Path, Path],
+) -> None:
+    root, _, _ = site
+    older = root / "watcher-stage" / "z"
+    older.mkdir(parents=True)
+    for name, source in (
+        ("previous.json", root / "validation-rollback" / OLD_REVISION / "compose.yaml"),
+        ("candidate.json", root / "compose.yaml"),
+        ("prepared.json", root / "compose.yaml"),
+    ):
+        _ = (older / name).write_bytes(source.read_bytes())
+        os.utime(older / name, (1_000, 1_000))
+    _ = _service_stage(site, "watcher-stage/a", "b", 2_000)
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    assert dry["older_stages"] == ["watcher-stage/z"]
+    assert dry["bundles"] == []
+    assert set(cast(list[str], dry["images"])) == {API + "0" * 64, STALE_WATCHER}
+
+
+def test_prune_dry_run_bounds_what_it_frees(site: tuple[Path, Path, Path]) -> None:
+    root, _, _ = site
+    stale = root / "reference" / ("9" * 64)
+    stale.mkdir()
+    _ = (stale / "minos.db").write_bytes(b"x" * 1000)
+    _ = (stale / "manifest.json").write_bytes(b"x" * 24)
+    unpacked = root / "validation-stage" / OLDER_DB / "bundle"
+    unpacked.mkdir(parents=True)
+    _ = (unpacked / "minos.db").write_bytes(b"x" * 50)
+    archive = len(b"stale staged archive")
+    _add_images(
+        site,
+        {
+            "stale-api": {"references": [API + "0" * 64], "size": 5_000_000,
+                          "unique": "1.5MB", "revision": ""},
+            "stale-watcher": {"references": [STALE_WATCHER], "size": 4_000,
+                              "unique": "N/A", "revision": ""},
+            "live-api": {"references": [OLD_API], "size": 300, "unique": "7GB",
+                         "revision": OLD_REVISION},
+        },
+    )  # fmt: skip
+    host = host_for(site)
+
+    dry = host("prune", {"keep": 1})
+    applied = host("prune", {"keep": 1, "apply": True})
+
+    files = 1024 + 50 + archive
+    assert (dry["bundle_bytes"], dry["archive_bytes"]) == (1024, 50 + archive)
+    assert dry["freed_bytes_min"] == 1_500_000 + files
+    assert dry["freed_bytes_max"] == 5_004_000 + files
+    assert applied["bundles"] == dry["bundles"]
+    assert applied["images"] == dry["images"]
+    assert type(applied["free_bytes_before"]) is int
+    assert type(applied["free_bytes_after"]) is int
+
+
+@pytest.mark.parametrize(
+    ("new_bundle", "spare", "warned"),
+    [(True, 0, False), (True, -1, True), (False, 0, False), (False, -1, True)],
+)
+def test_plan_warns_when_the_release_would_stop_the_processor(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    new_bundle: bool,
+    spare: int,
+    warned: bool,
+) -> None:
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    for name in ("manifest.json", "minos.db", "review.txt"):
+        _ = (bundle / name).write_bytes(b"x" * 100)
+    needed = deploy_validation.RELEASE_IMAGE_BYTES + (300 if new_bundle else 0)
+    free = MIN_FREE_BYTES + needed + spare
+    live = {**PREVIOUS, "database_sha256": OLDER_DB if new_bundle else OLD_DB}
+    release = Release(
+        api_image=NEW_API,
+        edge_image=NEW_EDGE,
+        source_revision=NEW_REVISION,
+        run_id=1,
+        run_attempt=1,
+    )
+    state: dict[str, object] = {"live": live, "live_revision": OLD_REVISION, "live_sources": [],
+             "compose_sha256": "0" * 64, "available_mib": 900,
+             "free_bytes": free}  # fmt: skip
+
+    def answer(result: object) -> Callable[..., object]:
+        return lambda *_arguments: result
+
+    monkeypatch.setattr(deploy_validation, "WORK_ROOT", tmp_path / "work")
+    monkeypatch.setattr(deploy_validation, "resolve_release", answer(release))
+    monkeypatch.setattr(
+        deploy_validation, "verify_bundle", answer((OLD_DB, "0" * 64, None))
+    )
+    monkeypatch.setattr(deploy_validation, "require_live_sources", answer(None))
+    monkeypatch.setattr(deploy_validation, "jgp_sample", answer(None))
+    monkeypatch.setattr(deploy_validation, "conditions_sample", answer(None))
+    monkeypatch.setattr(deploy_validation.Host, "__init__", answer(None))
+    monkeypatch.setattr(deploy_validation.Host, "call", answer(state))
+    arguments = deploy_validation.Arguments()
+    arguments.revision, arguments.run_id, arguments.bundle = NEW_REVISION, 1, bundle
+
+    _ = deploy_validation.plan(arguments)
+
+    events = [
+        cast(dict[str, object], json.loads(line))
+        for line in capsys.readouterr().out.splitlines()
+    ]
+    assert events[0]["event"] == "planned"
+    assert events[0]["free_bytes_after_release"] == MIN_FREE_BYTES + spare
+    warnings = [event for event in events if event["event"] == "disk_warning"]
+    assert len(warnings) == warned
+    if warned:
+        assert warnings[0]["processor_min_free_bytes"] == MIN_FREE_BYTES
 
 
 def test_mutating_commands_are_exclusive(site: tuple[Path, Path, Path]) -> None:
