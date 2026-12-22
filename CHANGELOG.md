@@ -239,6 +239,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Code pages are less alike and easier for crawlers to reach (Refs #464). ICD-11
+  chapters list codes under nested blocks (20,229 codes had no link path from
+  the hub, now 3,853 extension codes), every code links the codes beside it, and
+  WHO map codes missing from the Polish ICD-10 no longer link to a 404. Source
+  terms shared by catalogs 1a and 1ae appear once, and each description names
+  the code's own groups, inclusions, child codes or place. ICD-9 near-copies fall
+  from 45% to 23% and ICD-10 from 41% to 32%, measured by the new
+  `scripts/measure_code_pages.py`; see
+  [search indexing](docs/validation/search-indexing.md).
 - The NFZ watcher no longer fails as `source_drift` when the newest hospital
   order is not on the first page of the NFZ listing (#451). Since NFZ
   published order 117/2026/DGL on 2026-12-17, page 1 of the search holds only

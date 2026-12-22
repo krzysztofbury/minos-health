@@ -257,3 +257,34 @@ def ranking_export() -> bytes:
         + "".join(parts)
         + "</elements></linearization></icd11>"
     ).encode()
+
+
+def nested_export() -> bytes:
+    """Chapter 01 holds a block in a block with two categories; chapter 02 is a leaf."""
+
+    def element(
+        identity: str, parent: str, code: str, kind: str, title: str, *children: str
+    ) -> str:
+        return (
+            f"<element><parent>{BASE}{parent}</parent><code>{code}</code><id>{BASE}/{identity}</id>"
+            + f"<classKind>{kind}</classKind><title><value>{title}</value><language>pl</language></title>"
+            + "".join(f"<child>{BASE}/{child}</child>" for child in children)
+            + "</element>"
+        )
+
+    parts = [
+        f"<element><id>{BASE}</id><child>{BASE}/c1</child><child>{BASE}/c2</child></element>",
+        element("c1", "", "01", "chapter", "Rozdział", "outer"),
+        element("outer", "/c1", "", "block", "Blok zewnętrzny", "inner"),
+        element("inner", "/outer", "", "block", "Blok wewnętrzny", "k1", "k2"),
+        element("k1", "/inner", "1A00", "category", "Pierwsza kategoria"),
+        element("k2", "/inner", "1A01", "category", "Druga kategoria"),
+        element("c2", "", "02", "chapter", "Drugi rozdział"),
+    ]
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<icd11>'
+        + f"<releaseId>{RELEASE}</releaseId><releaseDate>2026-01-17</releaseDate>"
+        + "<linearization><code>mms</code><elements>"
+        + "".join(parts)
+        + "</elements></linearization></icd11>"
+    ).encode()

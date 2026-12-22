@@ -16,6 +16,7 @@ MAX_CHILDREN: Final = 400
 # Every ICD-11 index term is shown (NE61 has 484); ND text is not trimmed (#53).
 MAX_NOTES: Final = 500
 MAX_UNPLACED: Final = 400
+MAX_BLOCK_CODES: Final = 1200
 MAX_DEPTH: Final = 8
 MAX_OWNER_DEPTH: Final = 64
 MAX_PATH_NODES: Final = 32
@@ -148,6 +149,88 @@ def tree_node(
         answer = _listing(connection, hierarchy, row, children)
         budget.check()
         return answer
+
+
+def block_members(
+    connection: sqlite3.Connection, hierarchy: Hierarchy, blocks: list[int]
+) -> tuple[dict[int, list[dict[str, object]]], bool]:
+    """What each uncoded block lists, nested blocks included, level by level.
+
+    An untitled container is no level of its own: its rows join its block's.
+
+    The flag says the listing stopped at a bound before the last level.
+    """
+    members: dict[int, list[dict[str, object]]] = {}
+    listed_under = {block: block for block in blocks}
+    frontier = blocks
+    coded = 0
+    with query_budget(connection) as budget:
+        for _depth in range(MAX_DEPTH):
+            if not frontier:
+                return members, False
+            rows = _children(connection, hierarchy.hierarchy_release_id, frontier)
+            budget.check()
+            codes = [_code(row[5], row[3]) for row in rows if _listed(row[2], row[4])]
+            canonical = _canonical(
+                connection, hierarchy, [code for code in codes if code]
+            )
+            following: list[int] = []
+            for parent, ordinal, kind, source_code, text, lookup_code in rows:
+                block = listed_under[parent]
+                if _anonymous(kind, text):
+                    listed_under[ordinal] = block
+                    following.append(ordinal)
+                    continue
+                if not _listed(kind, text):
+                    continue
+                code = _code(lookup_code, source_code)
+                if code is None:
+                    listed_under[ordinal] = ordinal
+                    following.append(ordinal)
+                elif coded == MAX_BLOCK_CODES:
+                    return members, True
+                else:
+                    coded += 1
+                members.setdefault(block, []).append(
+                    {
+                        "ordinal": ordinal,
+                        "code": code,
+                        "label": canonical.get(code or "", (0, text))[1],
+                    }
+                )
+            if len(rows) == MAX_CHILDREN * 4:
+                return members, True
+            frontier = following
+    return members, bool(frontier)
+
+
+def neighbours(
+    connection: sqlite3.Connection, hierarchy: Hierarchy, parent: int, ordinal: int
+) -> list[dict[str, object]]:
+    """The coded siblings just before and just after a node, in source order."""
+    with query_budget(connection) as budget:
+        rows = _flatten(
+            connection,
+            hierarchy,
+            _children(connection, hierarchy.hierarchy_release_id, [parent]),
+        )
+        budget.check()
+        coded = [
+            (row[1], code, row[4])
+            for row in rows
+            if (code := _code(row[5], row[3])) is not None
+        ]
+        position = next(
+            (index for index, row in enumerate(coded) if row[0] == ordinal), None
+        )
+        if position is None:
+            return []
+        near = [*coded[max(0, position - 1) : position], *coded[position + 1 :][:1]]
+        canonical = _canonical(connection, hierarchy, [code for _, code, _ in near])
+    return [
+        {"code": code, "label": canonical.get(code, (0, text))[1]}
+        for _, code, text in near
+    ]
 
 
 def _children(
@@ -452,6 +535,17 @@ def find_code(
         ).fetchone(),
     )
     return row[0] if row else None
+
+
+def known_codes(
+    connection: sqlite3.Connection, hierarchy: Hierarchy, codes: list[str]
+) -> frozenset[str]:
+    """The given codes that have a page in this hierarchy."""
+    return frozenset(
+        code
+        for code in set(codes)
+        if find_code(connection, hierarchy, code) is not None
+    )
 
 
 def all_codes(connection: sqlite3.Connection, hierarchy: Hierarchy) -> list[str]:

@@ -330,3 +330,26 @@ def test_api_routes_keep_their_json_404(client: TestClient) -> None:
         answer = client.get(path)
         assert answer.status_code == 404
         assert answer.json()["error"]["code"] == "not_found"
+
+
+def described(label: str, notes: list[dict[str, str]]) -> str:
+    page = code_page(
+        DICTIONARIES["icd-10"],
+        {"code": "A01", "label": label, "attributes": [], "notes": notes, "path": []},
+        [{"ordinal": n, "code": f"A01.{n}", "label": "x"} for n in range(4)],
+        "013",
+        supporting=False,
+    )
+    found = re.search(r'<meta name="description" content="([^"]*)">', page)
+    assert found is not None
+    return found[1]
+
+
+def test_a_description_leaves_out_a_fact_that_does_not_fit() -> None:
+    note = {"kind": "includes", "code": "", "text": "dur " * 60}
+
+    short = described("Dur brzuszny", [note])
+    assert "Obejmuje: dur dur" in short
+    assert short.endswith("Kody podrzędne: A01.0, A01.1, A01.2 i dalsze.")
+    assert len(short) <= 200
+    assert described("n" * 190, [note]) == f"Kod ICD-10 A01: {'n' * 190}."
