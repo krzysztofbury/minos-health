@@ -614,6 +614,7 @@ def create_app(
                         "pool_ms": pool_ms,
                         "trees_ms": round((time.monotonic() - started) * 1000)
                         - pool_ms,
+                        "conditions_check": pool.conditions_check or "none",
                     }
                 )
             )

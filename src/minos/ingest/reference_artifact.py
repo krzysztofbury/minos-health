@@ -206,6 +206,13 @@ def _build_database(
                 database.parent,
             )
         counts = finalize_reference(connection)
+        if schema_version_for(manifest) >= 5:
+            from minos.store.conditions_receipt import record_conditions_receipt
+            from minos.store.jgp_conditions_build import validate_conditions_bindings
+
+            # Why: importers check each release before the later rows exist.
+            validate_conditions_bindings(connection, manifest)
+            record_conditions_receipt(connection, manifest)
         _ = connection.execute("COMMIT")
         return counts, options
     finally:

@@ -19,7 +19,7 @@ from minos.store.jgp_comparison import catalog_versions
 from minos.store.jgp_search import GroupIndex, build_group_index
 from minos.store.name_search import offered_wards, prepare
 from minos.store.query_budget import DEFAULT_SECONDS, query_budget
-from minos.store.reference import open_reference_bundle
+from minos.store.reference import conditions_check, open_reference_bundle
 
 LOGGER = logging.getLogger("minos.http.comparison")
 # With the four leases this equals the 24 requests the API admits. /readyz, MCP
@@ -67,6 +67,7 @@ class ReferencePool:
                 # exclusive lease keeps concurrent requests independent.
                 self._leases.append(Lease(connection, PolishMorphology(), cache))
                 self.manifest = manifest
+            self.conditions_check = conditions_check(self.manifest)
             self.group_index: GroupIndex = {}
             if self.manifest.dataset.catalogs:
                 self.group_index = build_group_index(

@@ -286,9 +286,12 @@ writable. It joins `minos_monitoring` for Kuma and a separate
 4 GiB free disk, kills a run after 4 hours and empties the work directory
 on every exit. A run holds the deployment lock throughout, so a deploy started
 during a long judgment fails fast. Each finished stage of a judgment (`fetch`,
-`propose`, `first_build`, `second_build`, `compare` and, when acceptance runs,
-`accept`) writes one journal line with the system, the stage and its seconds,
-so the stage after the last line is the one a killed run was in.
+`propose`, `first_build`, `second_build`, `full_check`, `compare` and, when
+acceptance runs, `accept`) writes one journal line with the system, the stage
+and its seconds, so the stage after the last line is the one a killed run was in.
+`full_check` opens the finished first build with the full JGP conditions check,
+whatever its receipt says (#477); a failure is
+`rejected <system> build/candidate_check_failed`, stored like any other verdict.
 
 One run:
 
@@ -379,6 +382,16 @@ projection as UID 10005, loaded `/app/policy`, pushed `failed: fetch`
 (no egress), then `idle` for the live generation, and left the work directory
 empty. The watcher image refused the same candidate in 6 seconds for lack of
 the workbook reader.
+
+Full check evidence (#477, 2026-12-22, workstation, API images from the trees,
+processor limits, network off). A stand-in generation 95 against the live
+860 MiB bundle was `would_activate`. At 0.5 CPU, one run each, `full_check` took
+11.3 seconds in 183 MiB of anonymous memory, and the check inside each build
+about as much; the judgment took 1,066 seconds against 1,034 before. Acceptance
+runs its child beside the processor and is the peak: 491 to 492 MiB of the
+512 MiB limit before, 475 to 478 MiB now, two runs each, no OOM. The second check
+alone had raised it to 501 MiB, so the processor now returns the heap that the
+builds freed (about 20 MiB that glibc kept) before acceptance starts.
 
 First production runs (2026-10-21, after the c0e564b API release and
 `processor.yml`): the first stopped on Python 3.12 syntax in the runner (fixed

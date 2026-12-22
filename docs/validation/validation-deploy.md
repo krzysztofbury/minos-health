@@ -92,8 +92,9 @@ Run from the repository root with the materialized inventory described in
    changing it: service health, available memory (at least 300 MiB), free
    disk, and the current `reference-api` and `edge` images and bundle path.
 2. **Build the bundle** locally into a new directory and record its database
-   SHA-256. Open it with `open_reference_bundle` and query one known exact code
-   for every newly exposed feature.
+   SHA-256. Open it with `open_reference_bundle(..., full_conditions_check=True)`,
+   which ignores the build's conditions receipt (#477; `plan` does the same), and
+   query one known exact code for every newly exposed feature.
 3. **Upload.** Create `validation-stage/<revision>` (it must not exist), copy a
    deterministic `tar --owner=0 --group=0 --sort=name` archive of the three
    bundle files, and compare the archive SHA-256 on both sides.
@@ -349,7 +350,9 @@ replaced file is hashed again and refused. Evidence lookup is indexed in one pas
 with identical interpretation output (fingerprinted on all five real sheets).
 Every validation still runs. Under the production limits locally, readiness fell
 from about 12 to about 8.5 seconds. The API now logs fixed-field `api_startup`
-timings (`pool_ms`, `trees_ms`).
+timings (`pool_ms`, `trees_ms`). Since #477 it also logs `conditions_check`:
+`receipt` when the start trusted the build's check of the JGP conditions, `full`
+when it ran the check itself, `none` for a bundle without conditions tables.
 
 On the host, release `f9a0a72` (2026-10-13) reached `api_startup` 87 seconds
 after container start (pool 59.4 s, trees 6.1 s) against about 203 before, and

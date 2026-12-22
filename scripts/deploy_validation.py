@@ -29,6 +29,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from minos.domain.jgp_ruleset import today_in_poland
+from minos.domain.reference import ArtifactError
 from minos.store.artifact import dataset_identity
 from minos.store.komunikat import page_rank_sample
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
@@ -268,10 +269,16 @@ def file_sha256(path: Path) -> str:
 def verify_bundle(
     bundle: Path, day: date | None = None
 ) -> tuple[str, str, tuple[str, int] | None]:
-    """Check the database digest and pick the rank today's ICD-9 page must show."""
+    """Check the whole bundle and pick the rank today's ICD-9 page must show."""
     manifest = read_artifact_manifest(bundle)
     if file_sha256(bundle / "minos.db") != manifest.database_sha256:
         raise DeployError("bundle database does not match its manifest")
+    # Why: the API trusts the build's conditions receipt; nothing later repeats this.
+    try:
+        with open_reference_bundle(bundle, full_conditions_check=True):
+            pass
+    except ArtifactError as error:
+        raise DeployError(f"bundle fails its full check: {error}") from None
     sample: tuple[str, int] | None = None
     if manifest.dataset.komunikaty:
         shown_on = day or today_in_poland()

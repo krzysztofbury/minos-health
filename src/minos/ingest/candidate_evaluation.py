@@ -25,6 +25,7 @@ from minos.store.artifact import (
     ArtifactManifest,
     dataset_identity,
 )
+from minos.store.reference import open_reference_bundle
 
 # Tables whose rows a new terminology release adds to. Every other table holds
 # catalogs, conditions or dictionaries and must keep its live row count.
@@ -128,6 +129,8 @@ def evaluate_candidate(
     shutil.rmtree(work / "second")
     if first.database_sha256 != second.database_sha256:
         raise CandidateRejected("build", "build_is_not_deterministic")
+    with stage("full_check"):
+        _require_valid_file(work / "first")
     database = work / "first" / DATABASE_NAME
     with (
         stage("compare"),
@@ -208,6 +211,19 @@ def _build(
         return build_reference_artifact(manifest, archive_root, output)
     except ArtifactError, SourceError:
         raise CandidateRejected("build", "candidate_build_failed") from None
+
+
+def _require_valid_file(bundle: Path) -> None:
+    """Check the finished file in full, whatever its conditions receipt says.
+
+    The API trusts that receipt, so nothing after this repeats the check before
+    an unattended activation (#477).
+    """
+    try:
+        with open_reference_bundle(bundle, full_conditions_check=True):
+            pass
+    except ArtifactError, SourceError:
+        raise CandidateRejected("build", "candidate_check_failed") from None
 
 
 def _read_only(path: Path) -> sqlite3.Connection:
