@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
 import { launchChrome } from "./launch-chrome.mjs";
+import { stylesheetsApplied } from "./stylesheets-applied.mjs";
 
 const [, , executable, url, output] = process.argv;
 assert.ok(executable && url && output);
@@ -172,7 +173,7 @@ try {
 
     await visit("/jgp/2026-07-10", "document.querySelector('.jgp-row')");
     await evaluate("document.querySelector('.jgp-row[href=\"/jgp/2026-07-10/PZD02\"]').click()");
-    await wait("location.pathname === '/jgp/2026-07-10/PZD02' && document.querySelector('.jgp-values') && document.fonts.status === 'loaded'");
+    await wait(`location.pathname === '/jgp/2026-07-10/PZD02' && document.querySelector('.jgp-values') && document.fonts.status === 'loaded' && ${stylesheetsApplied}`);
     const table = await evaluate("document.querySelector('.jgp-values').textContent");
     assert.ok(table.includes("Wartość punktowa - hospitalizacja planowa"));
     assert.ok(table.includes("12 871,72 pkt"));

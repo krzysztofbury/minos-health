@@ -296,6 +296,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- A healthy release no longer fails `deploy_validation verify` because
+  `/site.css` arrives late (Refs #493). The rank browser check waited for the
+  page content and the font status, neither of which waits for the stylesheet;
+  it now waits for the stylesheet too and still fails when the file is missing.
+  The same wait is added to the JGP, JGP conditions and search recovery checks,
+  which could measure overflow and take screenshots on an unstyled page.
 - Code pages are less alike and easier for crawlers to reach (Refs #464). ICD-11
   chapters list codes under nested blocks (20,229 codes had no link path from
   the hub, now 3,853 extension codes), every code links the codes beside it, and
