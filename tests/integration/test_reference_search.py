@@ -879,13 +879,14 @@ def test_cli_build_consumes_pinned_json_and_search_rejects_missing_or_changed_da
 
 
 def test_the_read_deadline_answers_before_the_edge_gives_up() -> None:
+    from minos.http.reference import LEASE_WAIT_SECONDS, MAX_LEASE_WAIT_SECONDS
     from minos.store.query_budget import DEFAULT_SECONDS
 
     edge = (ROOT / "scripts/build_validation_edge.py").read_text()
     timeouts = cast(list[str], re.findall(r"proxy_read_timeout (\d+)s", edge))
     shortest = min(int(value) for value in timeouts)
-    lease_wait = 0.5
-    assert DEFAULT_SECONDS + lease_wait < shortest
+    assert DEFAULT_SECONDS + LEASE_WAIT_SECONDS < shortest
+    assert MAX_LEASE_WAIT_SECONDS < LEASE_WAIT_SECONDS + DEFAULT_SECONDS
 
 
 def test_the_budget_check_reports_the_broadest_terms_it_measured(

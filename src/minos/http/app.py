@@ -92,7 +92,7 @@ from minos.store.tree import (
 LOGGER = logging.getLogger("minos.http")
 # Above this the API answers "busy" itself, in the visitor's format. uvicorn's
 # --limit-concurrency stays above it as a backstop: its answer is bare text.
-MAX_IN_FLIGHT = 16
+MAX_IN_FLIGHT = 24
 
 
 def sheds(path: str) -> bool:

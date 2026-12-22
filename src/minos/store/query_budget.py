@@ -9,11 +9,7 @@ from typing import final
 
 from minos.domain.reference import ArtifactError, QueryLimitError, QueryTimeoutError
 
-# A slow read is an answer, not a failure: a cold page on the host's disk can take
-# over a second once and milliseconds afterwards. The operation limit stops runaway
-# work; this only stops a stall. It is also the whole request's limit, set where the
-# lease is borrowed, so with the 0.5 s lease wait a lease is free again before the
-# edge gives up at 3 s.
+# Why: cold reads pass 1 s; a lease wait over 0.5 s comes off this (edge cuts at 3 s).
 DEFAULT_SECONDS = 2.4
 DEFAULT_OPERATIONS = 2_000_000
 

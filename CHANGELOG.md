@@ -374,6 +374,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- JGP group pages no longer answer 429 when an agent opens many at once (#467).
+  In production, 27 of the 30 page 429s in 46 hours fell in one minute, when a
+  client opened 10 to 21 pages within 0.2 s: each cold page read 4.4 MB, and a
+  page still queued after 0.5 s was refused. A page now reads 0.5 MB, because the
+  bundle's date calendar and MODTAR release details are read once and a group's
+  codes are found by key. A queued request waits up to 1.5 s within the same
+  2.9 s total, and the API admits 24 requests at once instead of 16. Answers are
+  unchanged ([API load](docs/validation/api-load.md)).
 - An ICD search loads the context, attributes and supporting sources of all its
   results together instead of about 12 SQL statements per result (#471). Over the
   search gold set the median falls from 162.5 to 50 statements at 10 results and
