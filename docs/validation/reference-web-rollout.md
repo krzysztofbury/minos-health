@@ -75,9 +75,11 @@ measurements below retain their original context.
 
 - Four startup-verified, exclusively borrowed read-only SQLite connections.
   Database digest must equal the selected deployment identity; file identity
-  changes fail closed. Up to 12 requests wait 0.5 s for an occupied SQL
-  connection; beyond that the API answers `busy` at once.
-- The API answers `busy` itself above 16 requests in flight: a branded HTML page
+  changes fail closed. Up to 20 requests wait for an occupied SQL connection;
+  beyond that the API answers `busy` at once. A lookup or page waits up to 1.5 s,
+  and what it waits beyond 0.5 s comes off its 2.4 s read limit, so it still
+  answers within 2.9 s. The Gruper, with its own budget, waits 0.5 s (#467).
+- The API answers `busy` itself above 24 requests in flight: a branded HTML page
   or JSON for `/api/`. Health checks, dictionary sitemaps and hubs (precomputed
   at startup) and the outer `/mcp` call are not counted, since MCP tools count
   through the API routes they call. The JGP sitemap reads the catalog once a day

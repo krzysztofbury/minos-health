@@ -12,7 +12,7 @@ from httpx2 import Response
 
 from minos.http.app import MAX_IN_FLIGHT, create_app, render_code
 from minos.http.jgp_pages import error_page
-from minos.http.pages import DICTIONARIES, code_page, recovery_page
+from minos.http.pages import DICTIONARIES, JgpPanel, code_page, recovery_page
 from minos.ingest.reference_artifact import build_reference_artifact
 from tests.integration.test_canonical_reference import canonical_manifest
 
@@ -330,3 +330,94 @@ def test_api_routes_keep_their_json_404(client: TestClient) -> None:
         answer = client.get(path)
         assert answer.status_code == 404
         assert answer.json()["error"]["code"] == "not_found"
+
+
+def described(
+    label: str,
+    notes: list[dict[str, str]],
+    attributes: list[dict[str, str]] | None = None,
+    summaries: tuple[str, ...] = (),
+) -> str:
+    page = code_page(
+        DICTIONARIES["icd-10"],
+        {
+            "code": "A01",
+            "label": label,
+            "attributes": attributes or [],
+            "notes": notes,
+            "path": [],
+        },
+        [{"ordinal": n, "code": f"A01.{n}", "label": "x"} for n in range(4)],
+        "013",
+        supporting=False,
+        jgp=JgpPanel("", "", "", "", "", "", bool(summaries), summaries),
+    )
+    found = re.search(r'<meta name="description" content="([^"]*)">', page)
+    assert found is not None
+    return found[1]
+
+
+CHILD_CODES = "Kody podrzędne: A01.0, A01.1, A01.2 i dalsze."
+
+
+@pytest.mark.parametrize(
+    ("kind", "text", "sentence"),
+    [
+        ("includes", "dur " * 60, f"Obejmuje: {' '.join(['dur'] * 19)}..."),
+        ("includes", f"{'x' * 70} itp. dalszy ciąg", f"Obejmuje: {'x' * 70} itp..."),
+        ("includes", "Dur rzekomy itp.", "Obejmuje: Dur rzekomy itp."),
+        ("includes", "Dur rzekomy;", "Obejmuje: Dur rzekomy."),
+        ("term", f"https://example.test/{'x' * 80} dalej", ""),
+        ("term", "   ", ""),
+    ],
+)
+def test_a_description_note_is_whole_visibly_cut_or_left_out(
+    kind: str, text: str, sentence: str
+) -> None:
+    found = described("Dur brzuszny", [{"kind": kind, "code": "", "text": text}])
+
+    expected = ["Kod ICD-10 A01: Dur brzuszny.", sentence, CHILD_CODES]
+    assert found == " ".join(part for part in expected if part)
+
+
+def test_a_description_names_inclusions_kept_as_a_source_attribute() -> None:
+    attribute = {"name": "Obejmuje", "key": "wlaczenia", "value": "Dur rzekomy"}
+
+    found = described("Dur brzuszny", [], [attribute])
+
+    assert (
+        found == f"Kod ICD-10 A01: Dur brzuszny. Obejmuje: Dur rzekomy. {CHILD_CODES}"
+    )
+
+
+def test_a_description_leaves_out_a_fact_that_does_not_fit() -> None:
+    name = "n" * 190
+    note = {"kind": "includes", "code": "", "text": "Dur rzekomy"}
+
+    assert described(name, [note]) == f"Kod ICD-10 A01: {name}."
+
+
+@pytest.mark.parametrize(
+    ("length", "kept"),
+    [
+        (100, "2 grupy JGP (A01, A02), hospitalizacja 6 543 pkt bazowych."),
+        (150, "2 grupy JGP (A01, A02)."),
+    ],
+)
+def test_a_description_keeps_the_groups_when_the_points_do_not_fit(
+    length: int, kept: str
+) -> None:
+    name = "n" * length
+    short = "2 grupy JGP (A01, A02)"
+
+    found = described(
+        name, [], summaries=(f"{short}, hospitalizacja 6 543 pkt bazowych", short)
+    )
+
+    assert found.startswith(f"Kod ICD-10 A01: {name}. {kept}")
+
+
+def test_a_description_adds_no_second_period_after_a_name() -> None:
+    found = described("Dur, paradur itd.", [])
+
+    assert found == f"Kod ICD-10 A01: Dur, paradur itd. {CHILD_CODES}"
