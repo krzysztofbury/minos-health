@@ -185,7 +185,7 @@ ICD9_NOTE = (
     + " NFZ (CZS). CZS nie podaje hierarchii, dlatego układ działów pochodzi ze"
     + " skoroszytu ICD-9 PL tej samej wersji opublikowanego przez NFZ i jest"
     + " powiązany z CZS wyłącznie po dokładnym kodzie.</p>"
-    + "<p>Źródła nie podają licencji; Minos udostępnia je niekomercyjnie do"
+    + "<p>Źródła nie podają licencji; Minos udostępnia je do"
     + " celów referencyjnych. Żaden wydawca nie popiera Minos.</p>"
 )
 
@@ -576,7 +576,7 @@ CODE_SITEMAPS = (
 )
 LLMS = """# Minos Health
 
-> Bezpłatna, niekomercyjna wyszukiwarka oficjalnych polskich słowników medycznych: rozpoznania ICD-10, procedury ICD-9 PL, wersja przedostateczna ICD-11 i grupy JGP z warunkami i punktami bazowymi. Do tego Gruper JGP, katalog źródeł oraz serwer MCP i API JSON dla agentów, bez klucza. Treść referencyjna, nie porada medyczna ani decyzja rozliczeniowa NFZ.
+> Bezpłatna wyszukiwarka oficjalnych polskich słowników medycznych: rozpoznania ICD-10, procedury ICD-9 PL, wersja przedostateczna ICD-11 i grupy JGP z warunkami i punktami bazowymi. Do tego Gruper JGP, katalog źródeł oraz serwer MCP i API JSON dla agentów, bez klucza. Treść referencyjna, nie porada medyczna ani decyzja rozliczeniowa NFZ.
 
 Agent z obsługą MCP powinien łączyć się z `https://minoshealth.pl/mcp` (Streamable HTTP, tylko POST, tylko odczyt, bez klucza) zamiast czytać strony HTML. Bez MCP skorzystaj z API albo ze stron o stałych adresach.
 
@@ -595,7 +595,7 @@ Agent z obsługą MCP powinien łączyć się z `https://minoshealth.pl/mcp` (St
 - Nie wysyłaj danych pacjentów. Gruper przyjmuje tylko zanonimizowane fakty o pobycie, m.in. wiek, daty, kody i oddziały.
 - Punkty grupy JGP to punkty bazowe z katalogu, nie złotówki. Tylko Gruper dolicza modyfikatory. Miesięczne rozliczenia to osobne dane NFZ o punktach rozliczonych. Żaden wynik nie przesądza o rozliczeniu.
 - ICD-11 PL to wersja przedostateczna: nie obowiązuje i nie służy do rozliczeń NFZ.
-- Licencje: ICD-10 PL CC BY-NC-SA 3.0 IGO, tłumaczenie nie pochodzi od WHO; ICD-11 PL CC BY-ND 4.0; mapy WHO ICD-10/ICD-11 CC BY-ND 3.0 IGO; ICD-9 PL i materiały NFZ bez wskazanej licencji. Wykorzystanie niekomercyjne, z podaniem źródła. Żaden wydawca nie popiera Minos.
+- Licencje: ICD-10 PL CC BY-NC-SA 3.0 IGO, tłumaczenie nie pochodzi od WHO; ICD-11 PL CC BY-ND 4.0; mapy WHO ICD-10/ICD-11 CC BY-ND 3.0 IGO; ICD-9 PL i materiały NFZ bez wskazanej licencji. Przy wykorzystaniu podaj źródło i przestrzegaj jego licencji. Żaden wydawca nie popiera Minos.
 
 ## Dla agentów
 

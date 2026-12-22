@@ -73,6 +73,20 @@ def test_social_metadata_matches_the_served_site_artifact(mode: Mode) -> None:
         assert len(image) < 500 * 1024
 
 
+def test_no_public_page_calls_minos_or_its_use_noncommercial() -> None:
+    pages = {
+        f"{mode}/{name}": content.decode()
+        for mode in ("maintenance", "validation")
+        for name, content in render_site(mode).items()
+        if name.endswith((".html", ".txt"))
+    }
+    pages |= {page.path: render_page(page, "validation") for page in HUB_PAGES}
+    wording = re.compile(r"niekomerc|non.?commercial", re.IGNORECASE)
+
+    assert {"validation/llms.txt", "maintenance/terms.html"} <= set(pages)
+    assert sorted(name for name, page in pages.items() if wording.search(page)) == []
+
+
 def test_home_metadata_covers_reference_jgp_without_claiming_a_grouper() -> None:
     page = render_site("validation")["index.html"].decode()
     metadata = Metadata(page).values

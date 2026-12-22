@@ -13,6 +13,17 @@ These entries include public validation deployments, not a versioned product
 release. No version tags or GitHub Releases have been published; the complete
 signed-release and deployment-acceptance gates remain #41/#27.
 
+### Changed
+
+- Public text no longer calls Minos or its use non-commercial (Refs #485):
+  `/llms.txt`, `/regulamin` (now effective 22.12.2026), `/dla-agentow`, the
+  ICD-9 dictionary note, the MCP `minos://about` resource and `SPEC.md`.
+  `/llms.txt` now asks for the source to be named and its licence followed.
+  Source licences, attribution, the reference-only disclaimer and the rule
+  that RSK ICD-10 must not back a paid feature are unchanged. Licence strings
+  and notices from the bundle manifests still say "noncommercial" where pages,
+  the API and MCP answers show them; changing them needs a new bundle.
+
 ### Added
 
 - The operations guide records where the public MCP server is listed beyond the
