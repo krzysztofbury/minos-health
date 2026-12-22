@@ -106,7 +106,7 @@
     "src/minos/grouper/tariff.py": 6,
     "src/minos/grouper/trace.py": 1,
     "src/minos/grouper/warmup.py": 7,
-    "src/minos/http/app.py": 45,
+    "src/minos/http/app.py": 44,
     "src/minos/http/grouping.py": 9,
     "src/minos/http/jgp.py": 9,
     "src/minos/http/jgp_condition_pages.py": 13,

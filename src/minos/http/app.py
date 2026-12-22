@@ -80,15 +80,16 @@ from minos.store.search import search_reference
 from minos.store.tree import (
     Hierarchy,
     all_codes,
+    block_members,
     find_code,
+    known_codes,
+    neighbours,
     resolve_hierarchy,
     tree_node,
     tree_roots,
 )
 
 LOGGER = logging.getLogger("minos.http")
-# ICD-11 chapter 01 has 23 blocks; each block is one more bounded tree query.
-MAX_PAGE_BLOCKS = 64
 # Above this the API answers "busy" itself, in the visitor's format. uvicorn's
 # --limit-concurrency stays above it as a backstop: its answer is bare text.
 MAX_IN_FLIGHT = 24
@@ -325,32 +326,56 @@ def render_code(
             children: list[dict[str, object]] = []
             truncated = False
             blocks: dict[int, list[dict[str, object]]] = {}
+            cut_blocks: frozenset[int] = frozenset()
+            siblings: list[dict[str, object]] = []
         else:
             answer = tree_node(lease.connection, tree.hierarchy, ordinal)
             node = cast(dict[str, object], answer["node"])
             children = cast(list[dict[str, object]], answer["children"])
-            truncated = answer.get("truncated") is True
             # ICD-11 blocks carry no code, so a code page lists their members
             # under the block title instead of linking to a page that cannot exist.
-            blocks = {
-                cast(int, child["ordinal"]): cast(
-                    list[dict[str, object]],
-                    tree_node(
-                        lease.connection, tree.hierarchy, cast(int, child["ordinal"])
-                    )["children"],
-                )
-                for child in children[:MAX_PAGE_BLOCKS]
-                if child["code"] is None and child["kind"] == "container"
-            }
-        maps = pool.manifest.dataset.icd11_maps
-        map_section = (
-            icd11_map_section(
-                dictionary.system,
-                map_rows(lease.connection, maps, dictionary.system, code),
+            blocks, cut_blocks = block_members(
+                lease.connection,
+                tree.hierarchy,
+                [
+                    cast(int, child["ordinal"])
+                    for child in children
+                    if child["code"] is None and child["kind"] == "container"
+                ],
             )
-            if maps is not None and ordinal is not None
-            else ""
-        )
+            truncated = answer.get("truncated") is True or bool(cut_blocks)
+            above = cast(list[dict[str, object]], node["path"])
+            siblings = (
+                neighbours(
+                    lease.connection,
+                    tree.hierarchy,
+                    cast(int, above[-1]["ordinal"]),
+                    ordinal,
+                )
+                if above
+                else []
+            )
+        maps = pool.manifest.dataset.icd11_maps
+        map_section = ""
+        if maps is not None and ordinal is not None:
+            rows = map_rows(lease.connection, maps, dictionary.system, code)
+            target, field = (
+                ("icd11-pl", "icd11_code")
+                if dictionary.system == "icd10-pl"
+                else ("icd10-pl", "icd10_code")
+            )
+            # Why: the WHO tables name codes the Polish releases lack.
+            target_tree = tree_in_force(pool, trees, target, service_date)
+            linked = (
+                known_codes(
+                    lease.connection,
+                    target_tree.hierarchy,
+                    [cast(str, row[field]) for row in rows if row[field] is not None],
+                )
+                if target_tree is not None
+                else frozenset[str]()
+            )
+            map_section = icd11_map_section(dictionary.system, rows, linked)
         # Supporting-only workbook nodes have no canonical concept to rank.
         ranks = (
             procedure_rank_evidence(
@@ -440,6 +465,8 @@ def render_code(
         map_section,
         truncated,
         blocks,
+        siblings,
+        cut_blocks,
     )
 
 
