@@ -2,7 +2,7 @@
   "board": {"owner": "krzysztofbury", "number": 1},
   "repos": ["krzysztofbury/minos-health"],
   "runner": "~/.local/bin/agent-run",
-  "max_parallel": 2,
+  "max_parallel": 3,
   "bombadil_channel": "minos-cos",
   "status_page": "https://status.minoshealth.pl/status/minos-health"
 }
