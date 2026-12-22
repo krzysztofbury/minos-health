@@ -146,6 +146,9 @@ class DatasetManifest(BaseModel):
     jgp_statistics: JgpStatistics | None = Field(
         default=None, exclude_if=absent_context
     )
+    name_index: Literal["stored"] | None = Field(
+        default=None, exclude_if=absent_context
+    )
 
     def rank_list(self, icd9_release_id: str) -> KomunikatManifest | None:
         """The komunikat whose rank list is reviewed against this ICD-9 release."""
@@ -260,6 +263,8 @@ class DatasetManifest(BaseModel):
             if self.icd11_maps is None:
                 raise ValueError("JGP statistics extend an ICD-11 map dataset")
             all_ids.append(self.jgp_statistics.release_id)
+        if self.name_index is not None and self.jgp_statistics is None:
+            raise ValueError("stored name indexes extend a JGP statistics dataset")
         if len(set(all_ids)) != len(all_ids):
             raise ValueError("duplicate catalog release identity")
         for characteristic in self.characteristics:

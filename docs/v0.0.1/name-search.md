@@ -6,7 +6,8 @@ carrying their catalog base points on the service date. One engine serves the
 ICD-10, ICD-9 and ICD-11 dictionary search and the JGP search:
 `src/minos/store/word_index.py` ranks names by words,
 `src/minos/store/name_vocabulary.py` reads the pinned word tables,
-`src/minos/store/name_dictionary.py` builds the per-release dictionaries and
+`src/minos/store/name_dictionary.py` readies the per-release dictionaries,
+`src/minos/store/name_index.py` stores their word indexes in the bundle and
 `src/minos/store/name_search.py` turns ranked names into groups. All of it is
 deterministic. There is no model, embedding, network call or per-procedure
 rule; a local language model tried offline for vocabulary was not kept
@@ -641,10 +642,36 @@ offline search" job runs it with the defaults
 ## Index, Budget And Bounds
 
 The word indexes, catalog name indexes, list memberships and settlement counts
-are built once from the verified bundle before readiness and kept per pool
-(`prepare`). No schema change or migration is needed. A request never builds
-one. The CLI and the evaluators build the indexes of the searched system for
-each run.
+are ready before the API is and are kept per pool (`prepare`). A request never
+builds one.
+
+From reference schema 13 the bundle build makes the word index of every
+searchable dictionary and every JGP catalog once and stores it in the
+`name_index` table (#476). The dataset manifest turns this on with
+`"name_index": "stored"`, on top of a schema 12 dataset. A row holds plain
+values: words and lemmas as newline-separated UTF-8, and posting runs, document
+norms, document ids and owners as little-endian 32-bit integers and 64-bit
+floats. The inverse document frequencies, folded words, numbers and
+"with"/"without" marks follow from those in milliseconds, so they are not
+stored. Loading checks the version, the sizes (the bounds below), the run
+lengths, that every position is in range, that words are sorted and unique, that
+norms are positive, and that document ids and owners belong to the release. An
+index that fails, or that is missing, stops startup: nothing is rebuilt in its
+place. The build reads every row back through the same checks, so a bad index
+fails the build first. List memberships and settlement counts are still built
+from their rows at startup.
+
+**Changing an index.** `NAME_INDEX_VERSION` in `name_index.py` goes up with any
+change to the stored bytes (tokenising, titles, weights, norms or layout). An
+image reads only its own version, so such a change ships with a rebuilt bundle.
+`test_changed_index_bytes_need_a_new_index_version` guards what its fixed
+fixture exercises: it fails when that fixture's bytes change under the same
+version. A rule the fixture does not exercise can change unnoticed, so whoever
+changes one raises the version and adds the case to the fixture.
+
+A bundle up to schema 12 has no stored index, so the API builds them from its
+rows before readiness, as before. The CLI and the evaluators ready the indexes
+of the searched system on each run.
 
 Every step of a request runs under the request's one query budget (2.4 s,
 2,000,000 SQLite operations), and the Python ranking checks it every 256
@@ -689,6 +716,20 @@ workstation, the API's four-lease pool:
 | Anonymous memory after start | 181.5 MiB | 231.5 to 233.4 MiB (+50 to 52) |
 | Fixture names, per query | | median 7.0 ms, p95 11.1 ms, max 19 ms |
 | Cold CLI search, ICD-11 | 3.4 s | 4.9 s (dictionaries built per call) |
+
+Stored word indexes (#476), the live dataset (`1f5c095b...`, schema 12) and the
+same dataset built as schema 13 (`1ee68c42...`), one quiet workstation, warm
+cache, four starts each; host figures follow with the release (#478):
+
+| | Schema 12 | Schema 13 |
+| --- | --- | --- |
+| Pool start | 5.65 to 5.67 s | 4.00 to 4.02 s |
+| Of which name indexes and lists (`name_index_preload`) | 2.51 to 2.54 s | 0.84 to 0.85 s |
+| Anonymous memory after start | 218.6 MiB | 209.3 MiB |
+| Peak resident memory | 259.3 to 260.2 MiB | 244.1 to 244.2 MiB |
+| Database | 860.0 MiB | 870.6 MiB (+10.7) |
+
+About 0.6 s of what is left of the preload builds the list memberships.
 
 Broad queries before this round's stage and ranking changes (the 16 most
 common words in ICD titles), four threads, five requests each:
@@ -944,10 +985,10 @@ piersi" by its words before the expansion reaches C50.
 
 - Words under four letters never match alone; negation reaches only the next
   word; the preposition "z" is read as "with" even where it means "from".
-- The CLI builds its dictionaries on every call (about 1.4 s for ICD-11); there
-  is no on-disk cache. The per-pool cache holds 64 entries, about two per
-  release, so a bundle of more than about 30 releases would rebuild inside
-  requests.
+- On a bundle up to schema 12 the CLI builds its dictionaries on every call
+  (about 1.4 s for ICD-11); schema 13 stores them. The per-pool cache holds 64
+  entries, about two per release, so a bundle of more than about 30 releases
+  would rebuild inside requests.
 - A broad query costs far more than on `main`: four concurrent broad ICD-11
   queries take about 250 ms at p95, accepted against a 300 ms target (above).
   The API load check must still pass before a release.

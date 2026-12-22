@@ -33,6 +33,7 @@ _TERMINOLOGY_TABLES = frozenset(
     {
         "concept",
         "concept_description",
+        "name_index",
         "reference_node",
         "reference_node_attribute",
         "reference_relation",

@@ -54,7 +54,7 @@ def test_a_table_that_differs_from_its_pinned_digest_is_refused(
 
 
 def test_an_unknown_compound_is_searched_by_its_pieces_and_reported() -> None:
-    index = WordIndex([("wycięcie migdałków podniebiennych", 1.0)], {})
+    index = WordIndex.build([("wycięcie migdałków podniebiennych", 1.0)], {})
     query = name_query(("tonsilektomia",), PolishMorphology(), (index,))
     assert [slot.token for slot in query.slots] == ["tonsilektomia"] * 2
     assert query.expansions == (
@@ -68,7 +68,7 @@ def test_an_unknown_compound_is_searched_by_its_pieces_and_reported() -> None:
 
 
 def test_a_term_an_index_spells_is_widened_in_place_and_kept() -> None:
-    index = WordIndex([("usunięcie torbieli", 1.0)], {})
+    index = WordIndex.build([("usunięcie torbieli", 1.0)], {})
     query = name_query(("usunięcie", "torbieli"), PolishMorphology(), (index,))
     assert len(query.slots) == 2
     first = query.expansions[0]

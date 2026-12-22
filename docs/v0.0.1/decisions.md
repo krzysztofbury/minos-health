@@ -1197,6 +1197,41 @@ conditions. How conditions are interpreted does not change.
   versions, which the lockfile pins. Someone who opens a bundle from an untrusted
   source relies on its receipt; signed bundles remain #41.
 
+### Word Indexes Stored In The Bundle (#476, 2026-12-22)
+
+The owner approved the plan of #472 (2026-12-22). The bundle build makes the
+word index of each searchable dictionary and JGP catalog once and stores it in
+`minos.db` as reference schema 13; the API loads it instead of tokenising every
+name at each start. Ranking, matching and answers do not change.
+
+- **Inside the database, not beside it.** The table is covered by the database
+  SHA-256 that startup already verifies, and the deploy tools keep their three
+  bundle files. An extra file would need its own digest and tool changes, a
+  cache on the host would add mutable state, and building in the background
+  would let a request pay for the build.
+- **Plain values.** Flat integers, floats and UTF-8 text in a fixed byte order,
+  bounded and checked on load; never pickle or another executable format. Only
+  what tokenising yields is stored. What follows from it in milliseconds is
+  computed on load, so stored values cannot disagree with it.
+- **Refused, never rebuilt.** On schema 13 an index that is missing, malformed,
+  out of bounds or of another version stops startup. A silent rebuild would hide
+  a broken build and bring the cost back unnoticed.
+- **Its own version.** `NAME_INDEX_VERSION` goes up with any change to the
+  stored bytes. Such a change needs a rebuilt bundle released with the image; a
+  code release alone no longer changes how names are indexed. A test with a fixed
+  fixture fails when that fixture's bytes change under the same version. It
+  guards only what the fixture exercises, so it does not replace raising the
+  version by hand.
+- **Opt-in by the dataset manifest** (`"name_index": "stored"`), as every schema
+  before it, so automatic candidates copy it from the live manifest. Bundles up
+  to schema 12 still open and build their indexes at startup.
+- **Rollback.** An image from before this change refuses a schema 13 bundle, so
+  the two are released, and rolled back, together: the retained Compose file
+  names both the previous image and the previous bundle.
+
+Startup work that is not a word index, such as the list memberships, stays at
+startup. The conditions check is decided separately (#477).
+
 ### Ingestion Model
 
 Watchers-first. A dedicated watcher container on Mikr.us uses APScheduler and a

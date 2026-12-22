@@ -57,7 +57,7 @@ def day(codes: tuple[str, ...], under_18: frozenset[str]) -> Day:
     return Day(
         "2026-10-04",
         "46/2026/DSOZ",
-        Catalog(WordIndex([], {}), groups),
+        Catalog(WordIndex.build([], {}), groups),
         {group.code: group for group in groups},
         frozenset(codes),
         {},

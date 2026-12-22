@@ -1,8 +1,9 @@
 """Free-text names to dictionary codes, JGP groups and base points (#403).
 
-Every index here comes from one verified bundle and is built once per pool,
-before readiness, into its BundleCache. A request analyses only its own words;
-no query is cached or logged.
+Every index here comes from one verified bundle and enters the pool's
+BundleCache once, before readiness; from schema 13 the word indexes are stored
+in the bundle. A request analyses only its own words; no query is cached or
+logged.
 """
 
 import json
@@ -38,6 +39,7 @@ from minos.store.name_dictionary import (
     rank_query,
     spelling_answer,
 )
+from minos.store.name_index import load_index, stores_name_indexes
 from minos.store.query_budget import QueryBudget, query_budget
 from minos.store.search_jgp import conditions_on
 from minos.store.word_index import WordIndex
@@ -108,6 +110,18 @@ class GroupLists:
 def _catalog(
     connection: sqlite3.Connection, release: str, analyzer: PolishMorphology
 ) -> Catalog:
+    groups = catalog_groups(connection, release)
+    if not stores_name_indexes(connection):
+        return Catalog(catalog_names(groups, analyzer), groups)
+    names = WordIndex(load_index(connection, "catalog", release, "pl").columns)
+    if names.size != len(groups):
+        raise ArtifactError("stored name index has mismatched lengths")
+    return Catalog(names, groups)
+
+
+def catalog_groups(
+    connection: sqlite3.Connection, release: str
+) -> tuple[CatalogGroup, ...]:
     rows = cast(
         list[tuple[str, str, str, str, str | None, int, int | None, int]],
         connection.execute(
@@ -128,7 +142,7 @@ def _catalog(
     if len(rows) > 20_000:
         raise ArtifactError("name index exceeds group bound")
     marks = _scope_marks(connection, release)
-    groups = tuple(
+    return tuple(
         CatalogGroup(
             code,
             name,
@@ -141,13 +155,18 @@ def _catalog(
         )
         for code, name, catalog, start, end, procedural, amount, row in rows
     )
+
+
+def catalog_names(
+    groups: Sequence[CatalogGroup], analyzer: PolishMorphology
+) -> WordIndex:
     texts = [normalize_description(group.name) for group in groups]
     lemmas: dict[str, tuple[str, ...]] = {}
     for text in texts:
         for token in text_tokens(text):
             if token not in lemmas and len(token) <= 64:
                 lemmas[token] = analyzer.variants(token)
-    return Catalog(WordIndex([(text, 1.0) for text in texts], lemmas), groups)
+    return WordIndex.build([(text, 1.0) for text in texts], lemmas)
 
 
 def _scope_marks(
@@ -469,7 +488,7 @@ def offered_wards(
 def prepare(
     connection: sqlite3.Connection, cache: BundleCache, analyzer: PolishMorphology
 ) -> None:
-    """Build every name index of the bundle's searchable releases up front."""
+    """Ready every name index of the bundle's searchable releases up front."""
     prepare_dictionaries(connection, cache)
     _ = _settled_for(connection, cache)
     if not has_table(connection, "group_definition"):
