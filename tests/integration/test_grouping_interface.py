@@ -227,7 +227,7 @@ def test_warmup_status_reaches_the_configured_api_logger(
         if record.name == "minos.http.startup"
     ]
     assert len(startup) == 1
-    assert set(startup[0]) == {"event", "pool_ms", "trees_ms"}
+    assert set(startup[0]) == {"event", "pool_ms", "trees_ms", "conditions_check"}
 
 
 def _case_variants() -> dict[str, dict[str, object]]:

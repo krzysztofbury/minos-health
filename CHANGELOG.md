@@ -24,6 +24,17 @@ signed-release and deployment-acceptance gates remain #41/#27.
   identical. Startup refuses a schema 13 bundle whose index is missing, altered
   or of another version; bundles up to schema 12 work as before, and an older
   image refuses schema 13.
+- An API start no longer re-interprets every JGP conditions release when the
+  bundle proves that the same code already did (Refs #477, #472). The build runs
+  the full check on the finished rows and records a receipt that names the
+  dataset and the checking code. Without a matching receipt the start runs the
+  full check, as before, and refuses a bundle that fails it. On the live dataset
+  the pool starts in 4.0 s instead of 6.2 s on a workstation; memory, bundle size
+  and every stored condition are unchanged. `deploy_validation plan` and the data
+  processor now check each finished bundle in full and ignore the receipt, so the
+  processor rejects a candidate with wrong conditions (`build/candidate_check_failed`)
+  instead of retrying it. The `api_startup` log says which check was used in
+  `conditions_check`. No schema change: older images open new bundles.
 - Public text no longer calls Minos or its use non-commercial (Refs #485):
   `/llms.txt`, `/regulamin` (now effective 22.12.2026), `/dla-agentow`, the
   ICD-9 dictionary note, the MCP `minos://about` resource and `SPEC.md`.

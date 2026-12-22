@@ -1159,6 +1159,44 @@ procedure page said no rank list was selected.
   alerts rather than refusing the candidate, because the dictionary update is
   correct and wanted, and only the owner can confirm which rank list applies.
 
+### The Conditions Check Runs Once Per Bundle (#477, 2026-12-22)
+
+The owner approved the plan of #472 (2026-12-22). Every API process rebuilt all
+JGP conditions from their stored evidence to prove that the two agree, about two
+of the six seconds of a workstation start. The proof is about immutable bytes, so
+it now runs once per bundle, and an API start relies on it under strict
+conditions. How conditions are interpreted does not change.
+
+- **What the check proves.** Consistency, not origin: it reads evidence and
+  conditions from the same database. Origin rests on the database SHA-256, which
+  the host compares at install and the API compares with the deployment's
+  expected value. What only the startup check caught was version skew: a newer
+  image opening conditions an older interpreter wrote.
+- **A receipt that names the checking code.** After its last row the build runs
+  the full check and writes one `build_metadata` row with the dataset digest and
+  a digest of the Minos modules that decide the check's result. A start skips the
+  check only when the database SHA-256 matches and the receipt names the same
+  dataset and the running code's digest. In every other case it runs the full
+  check, as before, and refuses the bundle if that fails.
+- **A pinned digest, not a version to remember.** The digest is a constant,
+  because the standalone CLI ships no source files. Tests recompute it, fail
+  while it is stale, and fail when the check reaches a module nobody classified.
+- **One forced check before going live.** `deploy_validation plan` and the
+  processor check the finished file in full and ignore the receipt. The processor
+  used to rely on the API start inside acceptance, whose failure meant "try
+  again"; a failed check now rejects the candidate under `build`.
+- **Rejected:** keeping the check in every process (the largest single startup
+  cost, repeating one proof), trusting the build without a receipt (loses the
+  version-skew check and the only full check of an unattended candidate), and a
+  hand-kept rules version (a forgotten bump would serve old conditions silently).
+- **No schema change.** Older images ignore the row and check in full; older
+  bundles have no row and are checked in full. A release that changes the
+  deciding code starts at the old speed until the next bundle is built, and
+  `conditions_check` in the `api_startup` log shows it.
+- **Accepted limits.** The digest covers Minos code, not Python or library
+  versions, which the lockfile pins. Someone who opens a bundle from an untrusted
+  source relies on its receipt; signed bundles remain #41.
+
 ### Word Indexes Stored In The Bundle (#476, 2026-12-22)
 
 The owner approved the plan of #472 (2026-12-22). The bundle build makes the

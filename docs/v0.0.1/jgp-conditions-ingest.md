@@ -28,18 +28,20 @@ The [reviewed taxonomy](jgp-conditions.md) and
   node keeps its payload as evidence but is itself unsupported, with reason
   `ancestor_interpretation_unsupported`. Selecting `proposed` rows therefore
   never yields part of a requirement whose whole is not interpreted. Validation
-  enforces this in both directions at build and on every reopen. A group is a
+  enforces this in both directions in the full check below. A group is a
   candidate for later executable review only when every reference root is
   `proposed`: currently 455 of 629 groups in 1a (72%) and 98 of 121 in 1ae
   (81%); the original 46/2026 sheet has 518 of 702 (74%).
 - The existing `minos data build` publishes schema 6 when characteristics are
   selected (schema 5 before the #32/#46 consumers added their indexes). Earlier source manifests keep their schema version. Ingestion
   remains offline, transactional and deterministic; failure publishes no bundle.
-- Bundle opening rechecks manifest bindings, dictionaries, counts, provenance,
+- The full check covers manifest bindings, dictionaries, counts, provenance,
   payload types, graph order/arity/depth, source occurrences and exact catalog
   correspondence. It also reconstructs extraction and interpretation from stored
   source cells, rejecting a payload/source disagreement even after an attacker
-  recomputes the database checksum. This is structural validation, not a
+  recomputes the database checksum. The build, `deploy_validation plan` and the
+  processor always run it; other opens skip it on a matching receipt (#477,
+  below). This is structural validation, not a
   replacement for trusted artifact provenance or commercial legal review.
 - The store resolves service and knowledge dates without a latest fallback.
   Knowledge uses reviewed publication dates; verified recapture time remains
@@ -162,9 +164,14 @@ database SHA-256:
 15ae400b6c1608a9d10aba2f1626c1b64bcc8cbd2e476cddb9d517bc4acea218
 ```
 
-Reconstruction runs once per process for each verified database digest and
-dataset; the API's four-connection pool reuses it. Application startup on the
-schema-5 bundle plus four page/API requests took 4.7 s (18.6 s when every
+Since #477 the build reconstructs the finished rows and records a receipt, and a
+process that opens the bundle trusts it when it names the same dataset and the
+same checking code ([decision](decisions.md#the-conditions-check-runs-once-per-bundle-477-2026-12-22)).
+Otherwise reconstruction runs once per process for each verified database digest
+and dataset; the API's four-connection pool reuses it. When a module that decides
+the result changes, `tests/integration/test_conditions_receipt.py` fails until
+`CONDITIONS_VALIDATOR_SHA256` is updated. Before the receipt, application startup
+on the schema-5 bundle plus four page/API requests took 4.7 s (18.6 s when every
 connection reconstructed all releases); the production schema-4 bundle is
 unaffected at 0.4 s. The real offline search CLI returned the exact E11 result against
 that schema-5 bundle.

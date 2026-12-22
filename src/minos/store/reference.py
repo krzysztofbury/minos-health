@@ -30,6 +30,7 @@ from minos.store.artifact import (
     REVIEW_SUMMARY_NAME,
     ArtifactManifest,
     canonical_json,
+    dataset_identity,
     file_identity,
 )
 from minos.store.hierarchy_walk import walk_hierarchy
@@ -41,9 +42,11 @@ from minos.store.reference_build import (
     tables_for,
 )
 
-# (database SHA-256, dataset SHA-256) pairs whose conditions this process has
-# already reconstructed and verified; bounded by the bundles a process opens.
-_VALIDATED_CONDITIONS: set[tuple[str, str]] = set()
+type ConditionsCheck = Literal["receipt", "full"]
+
+# How this process checked the conditions of each (database SHA-256, dataset
+# SHA-256) pair; bounded by the bundles a process opens.
+_VALIDATED_CONDITIONS: dict[tuple[str, str], ConditionsCheck] = {}
 _VALIDATED_MODIFIERS: set[tuple[str, str]] = set()
 _VALIDATED_MODIFIER_BINDINGS: set[tuple[str, str]] = set()
 _VALIDATED_SEARCH_SYNONYMS: set[tuple[str, str]] = set()
@@ -115,13 +118,27 @@ def open_reference_connection(bundle: Path) -> Generator[sqlite3.Connection]:
         yield connection
 
 
+def _conditions_key(manifest: ArtifactManifest) -> tuple[str, str]:
+    return manifest.database_sha256, dataset_identity(manifest.dataset)
+
+
+def conditions_check(manifest: ArtifactManifest) -> ConditionsCheck | None:
+    """How this process checked an opened bundle's conditions, if it has any."""
+    return _VALIDATED_CONDITIONS.get(_conditions_key(manifest))
+
+
 @contextmanager
 def open_reference_bundle(
     bundle: Path,
     *,
     check_same_thread: bool = True,
+    full_conditions_check: bool = False,
 ) -> Generator[tuple[sqlite3.Connection, ArtifactManifest]]:
-    """Keep output provenance bound to the same manifest used for verification."""
+    """Keep output provenance bound to the same manifest used for verification.
+
+    ``full_conditions_check`` ignores the build's conditions receipt. Every
+    bundle needs one such open of its finished file before it goes live.
+    """
     manifest = read_artifact_manifest(bundle)
     database = bundle / DATABASE_NAME
     try:
@@ -149,23 +166,24 @@ def open_reference_bundle(
 
                 validate_catalog_bindings(connection, manifest.dataset)
             if manifest.schema_version >= 5:
-                from minos.store.jgp_conditions_build import (
-                    validate_conditions_bindings,
-                )
-
                 # Re-interpreting every release takes seconds. The database
                 # is immutable and its digest was verified above, so one
                 # successful check per process covers every later connection
                 # (a pool opens several) for this exact database and dataset.
-                key = (
-                    manifest.database_sha256,
-                    hashlib.sha256(
-                        manifest.dataset.model_dump_json().encode()
-                    ).hexdigest(),
-                )
-                if key not in _VALIDATED_CONDITIONS:
+                key = _conditions_key(manifest)
+                known = _VALIDATED_CONDITIONS.get(key)
+                if known is None and not full_conditions_check:
+                    from minos.store.conditions_receipt import has_conditions_receipt
+
+                    if has_conditions_receipt(connection, manifest.dataset):
+                        known = _VALIDATED_CONDITIONS[key] = "receipt"
+                if known is None or (full_conditions_check and known != "full"):
+                    from minos.store.jgp_conditions_build import (
+                        validate_conditions_bindings,
+                    )
+
                     validate_conditions_bindings(connection, manifest.dataset)
-                    _VALIDATED_CONDITIONS.add(key)
+                    _VALIDATED_CONDITIONS[key] = "full"
             if manifest.schema_version >= 6:
                 from minos.store.jgp_modifiers_build import validate_modifiers_bindings
 
