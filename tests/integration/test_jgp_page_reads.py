@@ -1,0 +1,106 @@
+"""A group page reads what its group needs, not constants of the bundle (#467).
+
+An agent opens a dozen pages at once on a host whose memory cannot hold the
+database, so what a page reads decides how long the others wait.
+"""
+
+import re
+import sqlite3
+from datetime import date
+from pathlib import Path
+from time import sleep
+from typing import cast
+
+import pytest
+from fastapi.testclient import TestClient
+
+from minos.http.app import create_app
+from minos.http.reference import ReferencePool
+from minos.ingest.reference_artifact import build_reference_artifact
+from minos.store.bundle_cache import BundleCache
+from minos.store.jgp_condition_reference import group_conditions
+from minos.store.jgp_ruleset import catalog_calendar, resolve_ruleset
+from minos.store.reference import open_reference_bundle
+from tests.integration.test_jgp_condition_consumers import consumer_bundle
+from tests.integration.test_jgp_modifier_binding import binding_dataset
+
+
+@pytest.fixture(scope="module")
+def bound_bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    root = tmp_path_factory.mktemp("bound")
+    _ = build_reference_artifact(binding_dataset(root), root, root / "bundle")
+    return root / "bundle"
+
+
+def test_a_second_group_page_reads_no_bundle_constant_again(bound_bundle: Path) -> None:
+    read: list[str] = []
+    app = create_app(bound_bundle, pool_capacity=1)
+    with TestClient(app) as client:
+        # Why: the start-up warm-up shares the only lease, and its search reads for itself.
+        while not cast(bool, app.state.search_warm):
+            sleep(0.01)
+        first = client.get("/jgp/2026-10-01/A01")
+        assert first.status_code == 200
+        with cast(ReferencePool, app.state.pool).borrow() as lease:
+            lease.connection.set_trace_callback(read.append)
+        assert client.get("/jgp/2026-10-01/A01").text == first.text
+        assert "Zobacz od 01.01.2027" in client.get("/jgp/2026-10-01/H21").text
+    statements = " ".join(read)
+    assert "FROM group_definition" in statements
+    # Why: the MODTAR manifest and overlay run to a megabyte; the calendar scans every row.
+    for constant in (
+        r"FROM modifier_release\b",
+        r"FROM modifier_binding\b",
+        r"\bUNION\b",
+    ):
+        assert re.search(constant, statements) is None, constant
+
+
+@pytest.mark.parametrize(
+    ("day", "known_on"),
+    [
+        (date(2026, 10, 1), None),
+        (date(2026, 7, 1), date(2026, 8, 19)),
+        (date(2026, 7, 1), date(2026, 8, 20)),
+        (date(2027, 1, 1), None),
+    ],
+)
+def test_a_warm_cache_answers_each_date_like_the_database(
+    bound_bundle: Path, day: date, known_on: date | None
+) -> None:
+    """2026-08-20 is the first day the binding is known; 2027 is outside its windows."""
+    with open_reference_bundle(bound_bundle) as (connection, _):
+        cache = BundleCache()
+        _ = resolve_ruleset(connection, date(2026, 10, 1), None, cache)
+        expected = resolve_ruleset(connection, day, known_on)
+        assert resolve_ruleset(connection, day, known_on, cache) == expected
+        bound = known_on != date(2026, 8, 19) and day.year == 2026
+        assert cast(dict[str, object], expected["modifiers"])["binding"] == (
+            "reviewed" if bound else "unbound"
+        )
+
+
+def test_a_caller_cannot_change_the_cached_calendar(bound_bundle: Path) -> None:
+    with open_reference_bundle(bound_bundle) as (connection, _):
+        cache = BundleCache()
+        catalog_calendar(connection, cache).clear()
+        assert catalog_calendar(connection, cache) == catalog_calendar(connection) != []
+
+
+def test_a_groups_codes_are_looked_up_by_key(tmp_path: Path) -> None:
+    listed: list[str] = []
+    with open_reference_bundle(consumer_bundle(tmp_path)) as (connection, _):
+        connection.set_trace_callback(listed.append)
+        answer = group_conditions(connection, "1a", "A01", date(2026, 7, 1))
+        connection.set_trace_callback(None)
+        (statement,) = (item for item in listed if "characteristics_code" in item)
+        plan = [
+            cast(str, row[3])
+            for row in cast(
+                list[sqlite3.Row],
+                connection.execute("EXPLAIN QUERY PLAN " + statement).fetchall(),
+            )
+        ]
+    codes = cast(list[dict[str, object]], answer["codes"])
+    assert codes == sorted(codes, key=lambda item: (item["system"], item["code"]))
+    assert any("system=? AND code=?" in step for step in plan), plan
