@@ -119,24 +119,25 @@ def pair(
     return Pair(live, candidate, change)
 
 
-def _refusal(pair: Pair, served: sqlite3.Connection) -> str | None:
-    with closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built:
-        try:
-            require_unchanged_history(built, served, pair.change)
-        except CandidateRejected as refused:
-            assert refused.criterion == "history"
-            return refused.code
+def _refusal(
+    built: sqlite3.Connection, served: sqlite3.Connection, change: Transition
+) -> str | None:
+    try:
+        require_unchanged_history(built, served, change)
+    except CandidateRejected as refused:
+        assert refused.criterion == "history"
+        return refused.code
     return None
 
 
-def _changes(
-    live: sqlite3.Connection, releases: tuple[str, ...]
-) -> Iterator[tuple[str, str, str]]:
-    """Each column changed, and one row gone, per table and live release."""
+def _last_rows(
+    connection: sqlite3.Connection, releases: tuple[str, ...]
+) -> Iterator[tuple[str, str, list[tuple[str, str, int]], str]]:
+    """Per table and live release, its columns and a filter for its last row by key."""
     layout: dict[str, list[tuple[str, str, int]]] = {}
     columns_of = cast(
         list[tuple[str, str, str, int]],
-        live.execute(
+        connection.execute(
             """SELECT m.name, c.name, c.type, c.pk FROM sqlite_schema m
             JOIN pragma_table_info(m.name) c WHERE m.type='table'
             AND m.name NOT LIKE '%_fts%' AND m.name NOT LIKE 'sqlite_%'
@@ -145,7 +146,6 @@ def _changes(
     )
     for table, name, kind, pk in columns_of:
         layout.setdefault(table, []).append((name, kind, pk))
-    _ = live.execute("PRAGMA ignore_check_constraints = ON")
     for table, columns in layout.items():
         key = ",".join(name for name, _, pk in columns if pk)
         order = key.replace(",", " DESC,") + " DESC"
@@ -154,28 +154,44 @@ def _changes(
         for release in releases if owner in names else ("",):
             where = f"{owner} = ?" if release else "? = ''"
             last = f"({key}) = (SELECT {key} FROM {table} WHERE {where} ORDER BY {order} LIMIT 1)"
-            statements = {"(row)": f"DELETE FROM {table} WHERE {last}"} | {
-                name: f"UPDATE {table} SET {name} = {_CHANGE[kind].format(name)} WHERE {last}"
-                for name, kind, _ in columns
-            }
-            for name, statement in statements.items():
-                if live.execute(statement, (release,)).rowcount:
-                    yield table, name, release
-                live.rollback()
+            yield table, release, columns, last
+
+
+def _changes(
+    live: sqlite3.Connection, releases: tuple[str, ...]
+) -> Iterator[tuple[str, str, str]]:
+    """Each column changed, and one row gone, per table and live release."""
+    _ = live.execute("PRAGMA ignore_check_constraints = ON")
+    for table, release, columns, last in _last_rows(live, releases):
+        statements = {"(row)": f"DELETE FROM {table} WHERE {last}"} | {
+            name: f"UPDATE {table} SET {name} = {_CHANGE[kind].format(name)} WHERE {last}"
+            for name, kind, _ in columns
+        }
+        for name, statement in statements.items():
+            if live.execute(statement, (release,)).rowcount:
+                yield table, name, release
+            live.rollback()
 
 
 def test_adding_a_release_leaves_the_history_unchanged(pair: Pair) -> None:
-    with closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live:
-        assert _refusal(pair, live) is None
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        assert _refusal(built, live, pair.change) is None
 
 
 def test_one_changed_value_or_missing_row_in_any_live_table_is_refused(
     pair: Pair, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(candidate_history, "_BATCH_ROWS", 1)
-    with closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live:
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
         refusals = {
-            change: _refusal(pair, live) for change in _changes(live, pair.change.live)
+            change: _refusal(built, live, pair.change)
+            for change in _changes(live, pair.change.live)
         }
 
     tested = {table for table, _, _ in refusals}
@@ -189,13 +205,42 @@ def test_one_changed_value_or_missing_row_in_any_live_table_is_refused(
     }
 
 
+def test_a_live_row_missing_from_the_candidate_is_refused(
+    pair: Pair, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(candidate_history, "_BATCH_ROWS", 1)
+    refusals: dict[tuple[str, str], str | None] = {}
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        for table, release, _, last in _last_rows(built, pair.change.live):
+            # Why: an image upgrade may drop build_metadata keys; its roles are tested apart.
+            if table == "build_metadata":
+                continue
+            if built.execute(f"DELETE FROM {table} WHERE {last}", (release,)).rowcount:
+                refusals[table, release] = _refusal(built, live, pair.change)
+            built.rollback()
+
+    tested = {table for table, _ in refusals}
+    assert {*tables_for(13), "schema_migration"} - tested == {"modifier_candidate"}
+    assert {("source_release", item) for item in pair.change.live} <= refusals.keys()
+    for table in ("search_token", "name_index"):
+        assert (table, pair.change.closed) in refusals
+    assert [drop for drop, code in refusals.items() if code is None] == []
+
+
 def test_a_live_supporting_workbook_keeps_its_role(pair: Pair) -> None:
-    with closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live:
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
         changed = live.execute(
             """UPDATE build_metadata SET value = json_set(value, '$.lost', 'owner')
             WHERE key = 'supporting_sources'"""
         ).rowcount
-        assert (changed, _refusal(pair, live)) == (1, "live_release_rows_changed")
+        refusal = _refusal(built, live, pair.change)
+        assert (changed, refusal) == (1, "live_release_rows_changed")
 
 
 @pytest.mark.parametrize("live_end", ["release", "target"])
