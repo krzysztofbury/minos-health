@@ -471,6 +471,41 @@ def test_prune_drops_bundles_outside_the_retained_chain(
     assert dry["bundles"] == [f".{stale}.partial", stale]
 
 
+@pytest.mark.parametrize("record", ["candidate/compose.yaml", "edge.compose.yml"])
+def test_prune_keeps_what_only_a_maintenance_compose_file_names(
+    site: tuple[Path, Path, Path], record: str
+) -> None:
+    root, _, _ = site
+    named, stale = "9" * 64, "7" * 64
+    for database in (named, stale):
+        (root / "reference" / database).mkdir()
+    path = root / record
+    path.parent.mkdir(exist_ok=True)
+    _ = path.write_text(json.dumps(compose(root, API + "0" * 64, OLD_EDGE, named)))
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    assert dry["images"] == [STALE_WATCHER]
+    assert dry["bundles"] == [stale]
+
+
+def test_prune_keeps_an_image_only_a_container_uses(
+    site: tuple[Path, Path, Path],
+) -> None:
+    state = docker_state(site)
+    cast(dict[str, dict[str, object]], state["containers"])["unmanaged-0"] = {
+        "service": "unmanaged",
+        "image": "stale-api",
+        "restarts": 0,
+        "health": "exited",
+    }
+    _ = (site[2] / "docker-state.json").write_text(json.dumps(state))
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    assert dry["images"] == [STALE_WATCHER]
+
+
 STAGE_RECORDS = ("previous.json", "candidate.json", "prepared.json")
 
 
@@ -520,6 +555,8 @@ def _service_stage(
         path.parent.mkdir(parents=True, exist_ok=True)
         _ = path.write_text("{}" if name == "prepared.json" else json.dumps(document))
         os.utime(path, (staged_at, staged_at))
+    # Why: only the records date a stage, so the directory times run backwards.
+    os.utime(root / stage, (10_000 - staged_at, 10_000 - staged_at))
     return {**images, "bundle": database}
 
 
