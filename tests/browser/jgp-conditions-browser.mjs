@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
 import { launchChrome } from "./launch-chrome.mjs";
+import { stylesheetsApplied } from "./stylesheets-applied.mjs";
 import path from "node:path";
 
 const [, , executable, url, output] = process.argv;
@@ -49,7 +50,7 @@ try {
   };
   const navigate = async (route, selector) => {
     await send("Page.navigate", { url: new URL(route, url).href });
-    await wait(`location.pathname === ${JSON.stringify(route)} && document.querySelector(${JSON.stringify(selector)}) && document.fonts.status === 'loaded'`);
+    await wait(`location.pathname === ${JSON.stringify(route)} && document.querySelector(${JSON.stringify(selector)}) && document.fonts.status === 'loaded' && ${stylesheetsApplied}`);
   };
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
   for (const [name, width, height] of [["desktop", 1440, 1000], ["mobile", 390, 844]]) {
@@ -66,7 +67,7 @@ try {
     assert.equal(await evaluate("document.querySelectorAll('.code-list li').length"), 3);
     assert.equal(await evaluate("Boolean(document.querySelector('a[href*=\"G60.4\"]'))"), false);
     await evaluate("document.querySelector('a[href*=\"/E11.0/jgp/\"]').click()");
-    await wait("location.pathname === '/slowniki/icd-10/E11.0/jgp/2026-07-10' && document.querySelector('.jgp-memberships')");
+    await wait(`location.pathname === '/slowniki/icd-10/E11.0/jgp/2026-07-10' && document.querySelector('.jgp-memberships') && ${stylesheetsApplied}`);
     assert.ok(await evaluate("document.querySelector('.answer-sentence').textContent.includes('występuje w')"));
     assert.equal(await evaluate("getComputedStyle(document.querySelector('.answer-rail')).overflowY"), "visible");
     assert.ok(await evaluate("document.querySelector('.site-header .brand') && document.querySelector('.site-footer')"));

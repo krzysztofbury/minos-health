@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
 import { launchChrome } from "./launch-chrome.mjs";
+import { stylesheetsApplied } from "./stylesheets-applied.mjs";
 import path from "node:path";
 
 const [, , executable, url, output] = process.argv;
@@ -115,7 +116,7 @@ try {
     const frame = (await send('Page.getFrameTree')).frameTree.frame.id;
     const errorHTML = await readFile(path.join(output, 'detail-timeout.html'), 'utf8');
     await send('Page.setDocumentContent', { frameId: frame, html: errorHTML });
-    await wait("document.querySelector('h1').textContent.includes('Nie udało się wczytać')");
+    await wait(`document.querySelector('h1').textContent.includes('Nie udało się wczytać') && ${stylesheetsApplied}`);
     await snapshot(`${name}-detail-timeout`);
     await evaluate("document.querySelector('.not-found-actions a').click()");
     await wait("document.querySelector('.jgp-memberships')");
