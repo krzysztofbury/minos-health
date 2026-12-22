@@ -1,11 +1,12 @@
 # pyright: reportMissingTypeStubs=false
 import base64
+import ctypes
 import hashlib
 import io
 import json
 import re
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import date
 from pathlib import Path
 from typing import Literal, cast, final
@@ -716,6 +717,41 @@ def test_freed_build_memory_is_returned_before_acceptance_starts(
     code, _ = run(capsys)
 
     assert (code, steps) == (0, ["trim", "accept"])
+
+
+def test_freed_memory_is_returned_by_trimming_this_processs_heap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pads: list[int] = []
+
+    @final
+    class CLibrary:
+        def malloc_trim(self, pad: int) -> None:
+            pads.append(pad)
+
+    libraries: dict[str | None, CLibrary] = {None: CLibrary()}
+    monkeypatch.setattr(ctypes, "CDLL", libraries.__getitem__)
+
+    processor._return_freed_memory()  # pyright: ignore[reportPrivateUsage]
+
+    assert pads == [0]
+
+
+def _library_without_malloc_trim(_name: str | None) -> object:
+    return object()
+
+
+def _unloadable_library(_name: str | None) -> object:
+    raise OSError
+
+
+@pytest.mark.parametrize("load", [_library_without_malloc_trim, _unloadable_library])
+def test_a_c_library_without_heap_trimming_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, load: Callable[[str | None], object]
+) -> None:
+    monkeypatch.setattr(ctypes, "CDLL", load)
+
+    processor._return_freed_memory()  # pyright: ignore[reportPrivateUsage]
 
 
 def test_wrong_conditions_behind_a_valid_receipt_reject_the_candidate_once(
