@@ -84,36 +84,70 @@ def test_a_warm_cache_answers_each_date_like_the_database(
         )
 
 
-def test_releases_sharing_a_cache_each_keep_their_own_modifiers() -> None:
+def write_two_bindings(
+    connection: sqlite3.Connection, windows: dict[str, tuple[str, str]]
+) -> None:
     """The fixture bundle binds one release only, so two are written by hand."""
-    day = date(2026, 7, 1)
-    with closing(sqlite3.connect(":memory:")) as connection:
-        _ = connection.executescript(
-            "".join(reference_sql("migrations/" + name) for name in migrations_for(7))
+    _ = connection.executescript(
+        "".join(reference_sql("migrations/" + name) for name in migrations_for(7))
+    )
+    for catalog, release, generation in (
+        ("catalog-a", "modtar-a", 1),
+        ("catalog-b", "modtar-b", 2),
+    ):
+        manifest = json.dumps({"display": {"label": release}})
+        _ = connection.execute(
+            "INSERT INTO modifier_release VALUES (?,?,'{}',2026,?,'SZP',?)",
+            (release, manifest, generation, "0" * 64),
         )
-        for catalog, release, generation in (
-            ("catalog-a", "modtar-a", 1),
-            ("catalog-b", "modtar-b", 2),
-        ):
-            manifest = json.dumps({"display": {"label": release}})
-            _ = connection.execute(
-                "INSERT INTO modifier_release VALUES (?,?,'{}',2026,?,'SZP',?)",
-                (release, manifest, generation, "0" * 64),
-            )
-            _ = connection.execute(
-                """INSERT INTO modifier_binding
-                VALUES (?,?,?,'{}','2026-01-01','2026-01-01',?,?)""",
-                (catalog, release, str(generation) * 64, catalog, catalog),
-            )
-            _ = connection.execute(
-                """INSERT INTO modifier_binding_window
-                VALUES (?,'2026-01-01','2026-12-31')""",
-                (catalog,),
-            )
+        _ = connection.execute(
+            """INSERT INTO modifier_binding
+            VALUES (?,?,?,'{}','2026-01-01','2026-01-01',?,?)""",
+            (catalog, release, str(generation) * 64, catalog, catalog),
+        )
+        _ = connection.execute(
+            "INSERT INTO modifier_binding_window VALUES (?,?,?)",
+            (catalog, *windows[catalog]),
+        )
+
+
+def test_releases_sharing_a_cache_each_keep_their_own_modifiers() -> None:
+    day = date(2026, 7, 1)
+    year = ("2026-01-01", "2026-12-31")
+    with closing(sqlite3.connect(":memory:")) as connection:
+        write_two_bindings(connection, {"catalog-a": year, "catalog-b": year})
         cache = BundleCache()
         for catalog in ("catalog-a", "catalog-b", "catalog-a"):
             expected = modifier_binding(connection, catalog, day, day)
             assert modifier_binding(connection, catalog, day, day, cache) == expected
+
+
+@pytest.mark.parametrize(
+    ("catalog", "day", "release"),
+    [
+        ("catalog-a", date(2026, 3, 31), None),
+        ("catalog-a", date(2026, 4, 1), "modtar-a"),
+        ("catalog-a", date(2026, 9, 30), "modtar-a"),
+        ("catalog-a", date(2026, 10, 1), None),
+        ("catalog-b", date(2026, 12, 31), "modtar-b"),
+        ("catalog-b", date(2027, 1, 1), None),
+    ],
+)
+def test_a_binding_covers_only_its_own_window_within_its_year(
+    catalog: str, day: date, release: str | None
+) -> None:
+    """The second window covers both edges of the first and runs past its MODTAR year."""
+    with closing(sqlite3.connect(":memory:")) as connection:
+        write_two_bindings(
+            connection,
+            {
+                "catalog-a": ("2026-04-01", "2026-09-30"),
+                "catalog-b": ("2026-01-01", "2027-01-31"),
+            },
+        )
+        for cache in (None, BundleCache()):
+            bound = modifier_binding(connection, catalog, day, date(2027, 6, 1), cache)
+            assert (None if bound is None else bound["release_id"]) == release
 
 
 def test_a_caller_cannot_change_the_cached_calendar(bound_bundle: Path) -> None:
