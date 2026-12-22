@@ -16,7 +16,7 @@ from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 
 from minos.cli.processor import execute_processor
 from minos.domain.jgp_ruleset import TimeZoneUnavailable
-from minos.ingest import processor
+from minos.ingest import candidate_evaluation, processor
 from minos.ingest.archive_build import ArchiveObject, R2BlobReader, source_files
 from minos.ingest.jgp_statistics_manifest import JgpStatistics
 from minos.ingest.processor import BlobReader
@@ -38,10 +38,13 @@ from minos.ingest.watchers.rsk.public_models import (
 )
 from minos.ingest.watchers.uptime_kuma import UptimeKumaClient, UptimeKumaTargets
 from minos.store.artifact import ARTIFACT_MANIFEST_NAME, ArtifactManifest
+from minos.store.reference import read_artifact_manifest
 from tests.integration import test_icd9_candidate as icd9
 from tests.integration import test_icd10_candidate as icd10
+from tests.integration.test_conditions_receipt import WRONG_CONDITIONS, reseal
 from tests.integration.test_icd11_reference import icd11_bundle
 from tests.integration.test_jgp_api import lineage_bundle
+from tests.integration.test_jgp_conditions_reference import conditions_manifest
 from tests.integration.test_komunikat_reference import later_release_manifest
 from tests.unit.test_sources_page import (
     _baw_projection,  # pyright: ignore[reportPrivateUsage]
@@ -244,7 +247,7 @@ def test_new_generation_is_judged_once_and_reported_every_run(
     }
     assert first == second == (0, summary)
     assert run.pushes == [("up", f"would_activate {release_id} +0 -0 ~0")] * 2
-    names = ["fetch", "propose", "first_build", "second_build", "compare"]
+    names = ["fetch", "propose", "first_build", "second_build", "full_check", "compare"]
     assert stages == [("icd9-pl", name) for name in names]
     assert run.stages == []
     assert reads == len(set(run.r2.reads)) > 1
@@ -690,6 +693,43 @@ def test_accepted_bundle_is_handed_over_with_its_request(
         hashlib.sha256((bundle / "minos.db").read_bytes()).hexdigest()
         == (request["database_sha256"])
     )
+
+
+def test_wrong_conditions_behind_a_valid_receipt_reject_the_candidate_once(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bundle = tmp_path / "live"
+    _ = build_reference_artifact(conditions_manifest(tmp_path), tmp_path, bundle)
+    czs = icd9._generation()  # pyright: ignore[reportPrivateUsage]
+    _ = icd9._archive(tmp_path, czs)  # pyright: ignore[reportPrivateUsage]
+    run = _Run(tmp_path, bundle, acceptance=_acceptance(tmp_path))
+    _nfz(run.public, czs)
+
+    def build(
+        manifest: DatasetManifest, archive_root: Path, output: Path
+    ) -> ArtifactManifest:
+        _ = build_reference_artifact(manifest, archive_root, output)
+        reseal(output, WRONG_CONDITIONS)
+        return read_artifact_manifest(output)
+
+    monkeypatch.setattr(candidate_evaluation, "build_reference_artifact", build)
+    first = run(capsys)
+    run.r2.reads.clear()
+    second = run(capsys)
+
+    verdict = {
+        "system": "icd9-pl",
+        "decision": "rejected",
+        "criterion": "build",
+        "code": "candidate_check_failed",
+    }
+    assert first == second == (0, {"version": 1, "verdicts": [verdict]})
+    message = "rejected icd9-pl build/candidate_check_failed"
+    assert run.pushes == [("down", message)] * 2
+    assert run.r2.reads == []
+    assert list(run.accepted.iterdir()) == []
 
 
 def test_a_lost_search_gold_case_refuses_the_candidate(

@@ -286,9 +286,12 @@ writable. It joins `minos_monitoring` for Kuma and a separate
 4 GiB free disk, kills a run after 4 hours and empties the work directory
 on every exit. A run holds the deployment lock throughout, so a deploy started
 during a long judgment fails fast. Each finished stage of a judgment (`fetch`,
-`propose`, `first_build`, `second_build`, `compare` and, when acceptance runs,
-`accept`) writes one journal line with the system, the stage and its seconds,
-so the stage after the last line is the one a killed run was in.
+`propose`, `first_build`, `second_build`, `full_check`, `compare` and, when
+acceptance runs, `accept`) writes one journal line with the system, the stage
+and its seconds, so the stage after the last line is the one a killed run was in.
+`full_check` opens the finished first build with the full JGP conditions check,
+whatever its receipt says (#477); a failure is
+`rejected <system> build/candidate_check_failed`, stored like any other verdict.
 
 One run:
 
