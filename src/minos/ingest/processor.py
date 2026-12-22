@@ -40,6 +40,7 @@ from minos.ingest.candidate_evaluation import (
     evaluate_candidate,
     rejected,
 )
+from minos.ingest.capacity import CapacityWarning, Resource, capacity_warnings
 from minos.ingest.icd9_candidate import CzsIcd9Policy, NewWorkbook, propose_icd9_release
 from minos.ingest.icd10_candidate import (
     CandidateRejected,
@@ -74,8 +75,8 @@ MAX_POLICY_BYTES = 64 * 1024
 MAX_VERDICTS = 8
 # Part of every verdict key: bump it when a judgement rule changes, so stored
 # verdicts from older rules are judged again (2: unchanged RSK re-exports;
-# 3: RSK3 export format, #351; 4: changed titles, #361; 5: full file check, #477).
-RULES_VERSION = 5
+# 3: RSK3 format, #351; 4: changed titles, #361; 5: file check, #477; 6: contents, #497).
+RULES_VERSION = 6
 _GENERATION = re.compile(r"generations/[1-9][0-9]*-([0-9a-f]{64})")
 # A JGP catalog is built from an original act (BAW AutomaticType 1) or a
 # consolidated text (3), as CatalogManifest admits; types 4 and 5 repeat
@@ -317,6 +318,38 @@ def mark_statistics_alerted(paths: ProcessorPaths, report: PendingReport) -> Non
 
 def _alert_path(paths: ProcessorPaths) -> Path:
     return paths.state.with_name("statistics-alert.json")
+
+
+def manual_capacity(paths: ProcessorPaths) -> tuple[CapacityWarning, ...]:
+    """Limits the live bundle is close to; empty once a release leaves room (#497)."""
+    return capacity_warnings(_read_live(paths.live_bundle))
+
+
+class _ToldCapacity(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+    resources: frozenset[Resource]
+
+
+def capacity_alerted(paths: ProcessorPaths) -> frozenset[Resource]:
+    """Limits the owner was already told about; unreadable means tell them again."""
+    try:
+        return _ToldCapacity.model_validate_json(
+            _read_bounded(_capacity_path(paths), MAX_STATE_BYTES)
+        ).resources
+    except ValidationError, OSError:
+        return frozenset()
+
+
+def mark_capacity_alerted(
+    paths: ProcessorPaths, resources: frozenset[Resource]
+) -> None:
+    """Replace the set, so a limit that was solved alerts again if it returns."""
+    told = _ToldCapacity(resources=resources)
+    _write_private(_capacity_path(paths), told.model_dump_json().encode())
+
+
+def _capacity_path(paths: ProcessorPaths) -> Path:
+    return paths.state.with_name("capacity-alert.json")
 
 
 def manual_icd11(paths: ProcessorPaths) -> str | None:

@@ -1148,6 +1148,23 @@ omits push messages (#457). Re-pin it in
 `manifests/sources/jgp-statistics.json` with `scripts/extract_jgp_statistics.py`
 and release; the message clears on the next run.
 
+`manual size <used> of 1024 MiB`, `manual sources <used> of 16` and
+`manual catalogs <used> of 8` mean the live bundle is close to a limit (#497):
+its database takes 70% of the size limit or more, or the next ICD-9 update or
+JGP act would not fit the manifest. Updates still work; at the limit itself every
+new candidate fails to build. Each limit alerts once, then stays visible as
+`pending ...` with the monitor up, and like `manual statistics` it sends no
+second alert if the monitor was already down. It clears on the first run after a
+live bundle leaves room. Raising a limit or dropping a release is an owner
+decision: each loaded release also takes API memory.
+
+`rejected <system> history/live_release_rows_changed` or
+`history/non_terminology_rows_changed` means the candidate would change, drop or
+add a row in something the live bundle already serves. Nothing is activated.
+The usual cause to rule out first is an image whose importers changed since the
+live bundle was built: release a bundle built from that image after comparing the
+two, and the next run judges the update against it.
+
 ## Mutable Product Data Gate
 
 The watcher control database is operational metadata, not product or user data.

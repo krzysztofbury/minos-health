@@ -15,6 +15,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- An unattended data update is refused when it would change any content the live
+  bundle serves (Refs #497). The history check now compares the rows of every
+  table; before, it compared contents for five terminology tables, conditions
+  and catalogs only by row count, and search tables not at all. Stored verdicts
+  are judged again once. The `data-update` monitor also warns the owner once, and
+  then keeps showing it, when the live bundle takes 70% of its 1 GiB size limit
+  or when the next update would not fit the manifest's 16 sources or 8 JGP
+  catalogs. At 871 MiB the size warning is sent on the first run after the
+  release. No limit, answer or bundle format changes.
 - `deploy_validation prune` no longer keeps the API image, edge image and bundle
   of every old watcher, tunnel and Kuma stage (Refs #498), which had left 8
   bundles on the host. It keeps the live release, the rollback chain, all that

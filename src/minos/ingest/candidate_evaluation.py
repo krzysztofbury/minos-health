@@ -5,7 +5,6 @@ build, bounds the terminology change, and checks that everything the live
 bundle answers for earlier periods is unchanged in the candidate.
 """
 
-import hashlib
 import shutil
 import sqlite3
 from collections.abc import Callable
@@ -16,6 +15,7 @@ from typing import ClassVar, Literal, Protocol, cast
 from pydantic import BaseModel, ConfigDict
 
 from minos.domain.reference import ArtifactError, SourceError
+from minos.ingest.candidate_history import Transition, require_unchanged_history
 from minos.ingest.icd10_candidate import CandidateRejected, Criterion
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest
@@ -26,38 +26,6 @@ from minos.store.artifact import (
     dataset_identity,
 )
 from minos.store.reference import open_reference_bundle
-
-# Tables whose rows a new terminology release adds to. Every other table holds
-# catalogs, conditions or dictionaries and must keep its live row count.
-_TERMINOLOGY_TABLES = frozenset(
-    {
-        "concept",
-        "concept_description",
-        "name_index",
-        "reference_node",
-        "reference_node_attribute",
-        "reference_relation",
-        "search_document",
-        "search_owner",
-        "search_token",
-        "search_word",
-        "search_word_folded",
-        "search_word_lemma",
-        "source_release",
-    }
-)
-_RELEASE_ROWS = (
-    """SELECT ordinal,source_code,source_text,kind FROM reference_node
-    WHERE source_release_id=? ORDER BY ordinal""",
-    """SELECT node_ordinal,source_order,name,source_text FROM reference_node_attribute
-    WHERE source_release_id=? ORDER BY node_ordinal,source_order""",
-    """SELECT parent_ordinal,child_ordinal,relation_type FROM reference_relation
-    WHERE source_release_id=? ORDER BY parent_ordinal,child_ordinal,relation_type""",
-    """SELECT node_ordinal,lookup_code FROM concept
-    WHERE source_release_id=? ORDER BY node_ordinal""",
-    """SELECT node_ordinal,language,description_type,source_text FROM concept_description
-    WHERE source_release_id=? ORDER BY node_ordinal,language,description_type""",
-)
 
 
 class RegressionBounds(Protocol):
@@ -121,7 +89,8 @@ def evaluate_candidate(
     live = ArtifactManifest.model_validate_json(
         (live_bundle / ARTIFACT_MANIFEST_NAME).read_bytes()
     )
-    previous_id, release_id = _release_pair(live.dataset, candidate, terminology)
+    transition = _transition(live.dataset, candidate, terminology)
+    previous_id, release_id = transition.closed, transition.successor
     with stage("first_build"):
         first = _build(candidate, archive_root, work / "first")
     with stage("second_build"):
@@ -138,7 +107,7 @@ def evaluate_candidate(
         closing(_read_only(database)) as built,
         closing(_read_only(live_bundle / DATABASE_NAME)) as served,
     ):
-        _require_unchanged_history(built, served, live, first)
+        require_unchanged_history(built, served, transition)
         previous_codes = _codes(built, previous_id)
         codes = _codes(built, release_id)
         removed = previous_codes.keys() - codes.keys()
@@ -173,10 +142,10 @@ def evaluate_candidate(
     )
 
 
-def _release_pair(
+def _transition(
     live: DatasetManifest, candidate: DatasetManifest, terminology: tuple[str, str]
-) -> tuple[str, str]:
-    live_ids = {source.release_id for source in live.sources}
+) -> Transition:
+    live_ids = tuple(source.release_id for source in live.sources)
     added = [
         source for source in candidate.sources if source.release_id not in live_ids
     ]
@@ -202,7 +171,12 @@ def _release_pair(
     ]
     if len(closed) != 1:
         raise CandidateRejected("history", "previous_release_is_not_closed")
-    return closed[0].release_id, new[0].release_id
+    return Transition(
+        live=live_ids,
+        closed=closed[0].release_id,
+        successor=new[0].release_id,
+        added=tuple(source.release_id for source in added),
+    )
 
 
 def _build(
@@ -229,35 +203,6 @@ def _require_valid_file(bundle: Path) -> None:
 
 def _read_only(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
-
-
-def _require_unchanged_history(
-    built: sqlite3.Connection,
-    served: sqlite3.Connection,
-    live: ArtifactManifest,
-    candidate: ArtifactManifest,
-) -> None:
-    for table, count in live.row_counts.items():
-        if (
-            table not in _TERMINOLOGY_TABLES
-            and candidate.row_counts.get(table) != count
-        ):
-            raise CandidateRejected("history", "non_terminology_rows_changed")
-    for release in (source.release_id for source in live.dataset.sources):
-        if _release_digest(built, release) != _release_digest(served, release):
-            raise CandidateRejected("history", "live_release_rows_changed")
-
-
-def _release_digest(connection: sqlite3.Connection, release_id: str) -> str:
-    digest = hashlib.sha256()
-    for query in _RELEASE_ROWS:
-        cursor = connection.execute(query, (release_id,))
-        while rows := cast(list[tuple[object, ...]], cursor.fetchmany(4096)):
-            for row in rows:
-                digest.update(repr(row).encode())
-                digest.update(b"\n")
-        digest.update(b"\x00")
-    return digest.hexdigest()
 
 
 def _codes(connection: sqlite3.Connection, release_id: str) -> dict[str, str]:

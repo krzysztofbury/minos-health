@@ -1828,6 +1828,17 @@ that RSK content must not become a dependency of paid features stays in the
 notices. Only wording changes; it is public after a bundle built from these
 manifests is released. A test refuses the word in any manifest string.
 
+### History Check And Capacity Warnings (#497, 2026-12-22)
+
+First step of the owner-approved storage plan in #497, on the current bundle
+format. An unattended update may not change any content the live bundle serves,
+in any table; equal row counts are not proof. The data update monitor warns the
+owner once, and then keeps showing it, when the live bundle takes 70% of the
+1 GiB size limit, or when the next ICD-9 update or JGP act would exceed the
+manifest's 16 sources or 8 JGP catalogs. The owner decided to warn about the
+count limits and not to raise them, because each loaded release takes API memory.
+No release that the live bundle serves is removed without the owner's decision.
+
 ## Open Gates
 
 - Trademark counsel review of Minos; fallback decision if negative.

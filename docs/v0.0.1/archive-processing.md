@@ -156,9 +156,36 @@ The command prints one JSON report with no paths or source text and exits 0
 for `would_activate`, 9 for a refusal that names its criterion (`bytes`,
 `parse`, `build`, `regression`, `history`, `licence`) and code, and 3 for a
 data or input error. Evaluation builds the candidate twice and requires equal
-database SHA-256s, keeps only the first bundle, requires every live release's
-rows to be byte-identical and every catalog, condition and dictionary table to
-keep its live row count, then counts added, removed and redescribed codes.
+database SHA-256s, keeps only the first bundle, compares its history with the
+live bundle, then counts added, removed and redescribed codes.
+
+The history check (#497, `src/minos/ingest/candidate_history.py`) compares
+contents, not row counts, for every ordinary table of the live database, search
+tables and stored name indexes included. It reads the table list from the
+database, so a new table is covered at once. Every live row must be in the
+candidate unchanged and no row may join a live release
+(`live_release_rows_changed`, or `non_terminology_rows_changed` for catalogs,
+conditions, statistics and dictionaries). Only what an added release has to
+change is allowed for:
+
+- ids that number rows across the whole bundle shift, so each release's are
+  counted from its first row;
+- the previous release's `valid_to` must be the new release's start;
+- a synonym pinned to the previous release loses that pin and nothing else;
+- `build_metadata` says how a bundle was built, so only its live supporting
+  sources are compared.
+
+The two full-text indexes are not read: each build checks them against the rows
+this check compares. Until #497, contents were compared for five terminology
+tables only, conditions and catalogs by row count, and search tables not at all.
+
+Evidence (2026-12-22, workstation): two stand-ins built once each beside the
+870.6 MiB schema 13 bundle, an ICD-9 generation 95 (942.6 MiB) and an ICD-10
+`016` (961.3 MiB), each with one changed title, pass the check. One changed row
+in `search_jgp_member`, `characteristics_evidence`, `group_base_value` or an
+ICD-11 `search_token` is refused. At the processor's 0.5 CPU and 512 MiB the
+check takes 15.4 seconds with an 80 MiB peak RSS, against 4.3 seconds and 53 MiB
+before, one run each. It has not been timed on the host.
 
 Real-data evidence (2026-10-20, workstation): against the live bundle
 (`1fbca86f`, schema 10) with a stand-in `014` derived from `013` by one changed
@@ -194,8 +221,9 @@ Process memory hardly depends on history. The page cache fills the rest of the
 cgroup and is reclaimed (memory.events `max`: 1,136 and 4,336); every probe
 returned 200. The host disk is slower than this workstation, so a cold
 activation near 1 GiB is still to be timed against the 300-second transition
-before Phase C. Retained bundles are never pruned, and a manifest holds at
-most 16 sources; both need a plan before history accumulates unattended.
+before Phase C. A manifest holds at most 16 sources. Since #497 the processor
+warns before the size or that count is reached; storing less per release is the
+rest of that issue.
 
 Release selection follows the owner's rule (2026-10-21): the latest release
 unless the question carries a date, and then the release in force that day.
@@ -361,6 +389,15 @@ One run:
    within about six hours, raises it. Nothing is stored: it clears on the first
    run after such a release. It is silent while the live bundle has no rank
    list.
+10. Reports a limit the live bundle is close to (#497). It pushes `data-update`
+   down once with `manual size <used> of 1024 MiB` when the database takes 70% of
+   `MAX_DATABASE_BYTES` (717 MiB) or more, `manual sources <used> of 16` when the
+   next ICD-9 update, which adds two sources, would not fit the manifest, and
+   `manual catalogs <used> of 8` when the next JGP act would not. Later runs stay
+   up with `pending ...` and the current figure until a live bundle leaves room.
+   The limits told so far sit in `capacity-alert.json` beside the verdicts,
+   written only after the push succeeds; a solved limit leaves the file, so it
+   alerts again if it returns.
 
 Judging activates nothing; [phase C](#data-only-activation-141-phase-c) does,
 for allowlisted classes. Every live input must be in R2: release bundles are built
