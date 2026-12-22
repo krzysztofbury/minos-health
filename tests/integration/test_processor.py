@@ -695,6 +695,29 @@ def test_accepted_bundle_is_handed_over_with_its_request(
     )
 
 
+def test_freed_build_memory_is_returned_before_acceptance_starts(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    czs = icd9._generation()  # pyright: ignore[reportPrivateUsage]
+    run = _icd9_run(tmp_path, czs, _acceptance(tmp_path))
+    steps: list[str] = []
+
+    def trim() -> None:
+        steps.append("trim")
+
+    def accept(*_paths: object, **_options: object) -> None:
+        steps.append("accept")
+
+    monkeypatch.setattr(processor, "_return_freed_memory", trim)
+    monkeypatch.setattr(processor, "accept_candidate", accept)
+
+    code, _ = run(capsys)
+
+    assert (code, steps) == (0, ["trim", "accept"])
+
+
 def test_wrong_conditions_behind_a_valid_receipt_reject_the_candidate_once(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],

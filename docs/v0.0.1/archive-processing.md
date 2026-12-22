@@ -383,6 +383,16 @@ projection as UID 10005, loaded `/app/policy`, pushed `failed: fetch`
 empty. The watcher image refused the same candidate in 6 seconds for lack of
 the workbook reader.
 
+Full check evidence (#477, 2026-12-22, workstation, API images from the trees,
+processor limits, network off). A stand-in generation 95 against the live
+860 MiB bundle was `would_activate`. At 0.5 CPU, one run each, `full_check` took
+11.3 seconds in 183 MiB of anonymous memory, and the check inside each build
+about as much; the judgment took 1,066 seconds against 1,034 before. Acceptance
+runs its child beside the processor and is the peak: 491 to 492 MiB of the
+512 MiB limit before, 475 to 478 MiB now, two runs each, no OOM. The second check
+alone had raised it to 501 MiB, so the processor now returns the heap that the
+builds freed (about 20 MiB that glibc kept) before acceptance starts.
+
 First production runs (2026-10-21, after the c0e564b API release and
 `processor.yml`): the first stopped on Python 3.12 syntax in the runner (fixed
 in #206). The second reported `failed: fetch`: 17 of the 23 needed blobs were
