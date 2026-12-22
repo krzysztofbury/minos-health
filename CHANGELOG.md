@@ -15,6 +15,17 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- `/llms.txt` follows the llmstxt.org format and describes the site as it is
+  today (Refs #465). It has a one-paragraph summary, page address patterns,
+  rules, and four sections that hold only links. It now names the Gruper, the
+  dictionaries hub, ICD-11 search, the API documents and the legal pages, and
+  points agents to the MCP server first. It gives the API search request with
+  every search system, and `docs/api.md` now documents the same systems instead
+  of calling the API ICD-9 only. `scripts/check_llms_txt.py` fails on
+  a missing file, a format error or a link that does not answer 200; CI runs it
+  against the real edge and API images, and it runs against production after a
+  release. `llms-full.txt` was considered and rejected
+  ([site audit](docs/validation/site-audit.md#llmstxt-465)).
 - Every public page loads Plausible, not only the homepage, the sources page
   and the legal pages (Refs #459). Code and group pages are recorded under
   their own path; dates, list positions and page numbers are dropped, so
