@@ -15,6 +15,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- The operations guide records where the public MCP server is listed beyond the
+  official MCP Registry, how each directory gets its entry and which ones need
+  an owner step (Refs #466). The registry entry 1.1.0, the live tool catalog
+  and `/dla-agentow` were checked against each other on 2026-12-22 and match.
 - `/llms.txt` follows the llmstxt.org format and describes the site as it is
   today (Refs #465). It has a one-paragraph summary, page address patterns,
   rules, and four sections that hold only links. It now names the Gruper, the
