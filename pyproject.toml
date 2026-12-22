@@ -57,7 +57,7 @@ requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.uv]
-required-version = "==0.13.12"
+required-version = ">=0.13.7"
 
 [tool.hatch.build.targets.sdist]
 only-include = [

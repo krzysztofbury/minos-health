@@ -15,6 +15,21 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- The operations guide records where the public MCP server is listed beyond the
+  official MCP Registry, how each directory gets its entry and which ones need
+  an owner step (Refs #466). The registry entry 1.1.0, the live tool catalog
+  and `/dla-agentow` were checked against each other on 2026-12-22 and match.
+- `/llms.txt` follows the llmstxt.org format and describes the site as it is
+  today (Refs #465). It has a one-paragraph summary, page address patterns,
+  rules, and four sections that hold only links. It now names the Gruper, the
+  dictionaries hub, ICD-11 search, the API documents and the legal pages, and
+  points agents to the MCP server first. It gives the API search request with
+  every search system, and `docs/api.md` now documents the same systems instead
+  of calling the API ICD-9 only. `scripts/check_llms_txt.py` fails on
+  a missing file, a format error or a link that does not answer 200; CI runs it
+  against the real edge and API images, and it runs against production after a
+  release. `llms-full.txt` was considered and rejected
+  ([site audit](docs/validation/site-audit.md#llmstxt-465)).
 - Every public page loads Plausible, not only the homepage, the sources page
   and the legal pages (Refs #459). Code and group pages are recorded under
   their own path; dates, list positions and page numbers are dropped, so
@@ -239,6 +254,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Dependabot can propose Python updates again (Refs #468). Its updater runs an
+  older uv than the exact `required-version` allowed, so every grouped run
+  since 2026-12-08 failed. `required-version` is now the floor `>=0.13.7`; CI,
+  the images and local checks stay on uv 0.13.12, which a test enforces, and
+  `CONTRIBUTING.md` says how to check a uv bump against Dependabot.
 - The NFZ watcher no longer fails as `source_drift` when the newest hospital
   order is not on the first page of the NFZ listing (#451). Since NFZ
   published order 117/2026/DGL on 2026-12-17, page 1 of the search holds only
