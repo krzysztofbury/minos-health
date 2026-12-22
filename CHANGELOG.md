@@ -239,6 +239,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Dependabot can propose Python updates again (Refs #468). Its updater runs an
+  older uv than the exact `required-version` allowed, so every grouped run
+  since 2026-12-08 failed. `required-version` is now the floor `>=0.13.7`; CI,
+  the images and local checks stay on uv 0.13.12, which a test enforces, and
+  `CONTRIBUTING.md` says how to check a uv bump against Dependabot.
 - The NFZ watcher no longer fails as `source_drift` when the newest hospital
   order is not on the first page of the NFZ listing (#451). Since NFZ
   published order 117/2026/DGL on 2026-12-17, page 1 of the search holds only
