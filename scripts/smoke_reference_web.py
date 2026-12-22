@@ -309,6 +309,7 @@ def require_development_sqlite(image: str) -> None:
 def main(arguments: Arguments) -> None:
     require_development_sqlite(arguments.api_image)
     sys.path.insert(0, str(ROOT))
+    from scripts.check_llms_txt import check as check_llms_txt
     from scripts.check_reference_web import check, get_json
     from scripts.render_validation_compose import api_service
 
@@ -471,6 +472,7 @@ def main(arguments: Arguments) -> None:
         assert "<loc>https://minoshealth.pl/jgp</loc>" in fetch_text(
             base, "/sitemap-jgp.xml"
         )
+        assert check_llms_txt(base) == []
         assert get_page(base, "/jgp/2026-07-10/zakres/1000")[0] == 404
         assert len(get_page(base, group_route)[1]) == 1  # was doubled before #26
         if cast(dict[str, object], manifest["dataset"]).get("characteristics"):

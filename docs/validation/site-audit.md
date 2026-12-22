@@ -123,6 +123,31 @@ ICD-9 URLs, so all three child sitemaps were read. The Pages report was still
 processing, which is normal for a new property. Indexing proceeds on Google's
 side; no site change is pending.
 
+## llms.txt (#465)
+
+`/llms.txt` is the constant `LLMS` in `scripts/build_site.py`. It follows
+<https://llmstxt.org> (v2.1, read on 2026-12-22): an H1, a summary blockquote,
+details under H3 headings, then H2 sections that hold only link entries, one
+per line. Page addresses that need a code are templates in the details.
+
+```sh
+uv run python -m scripts.check_llms_txt
+```
+
+The command reads the public file, checks its format and requires a direct 200
+from every link, so a redirect fails too. `scripts/smoke_reference_web.py` runs
+the same check in CI against the edge and API images with synthetic data. There
+it reads only `minoshealth.pl` links, from the local edge; a unit test checks
+that linked repository documents exist. Run the command after each release.
+
+`llms-full.txt` was rejected on 2026-12-22. It is not part of the llmstxt.org
+format, whose file stays small and leaves detail behind links. Here the detail
+is over 22,000 code pages plus the JGP groups: far more than a model can read at
+once, out of date whenever a dictionary or the JGP catalog changes, and a bulk
+copy of sources with their own licence terms. An agent gets one code or group at
+a time, with its release and source, from MCP, the API or its page. Reconsider
+it if the site gains long guides that are useful to read whole.
+
 ## Open
 
 - Field performance: the keyless PageSpeed Insights quota was exhausted, and the

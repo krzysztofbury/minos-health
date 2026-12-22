@@ -207,8 +207,11 @@ Additional runtime cuts applied across the workflows:
   and `ci.yml` drops duplicate standalone pytest and asset checks already run by
   `pre-commit`.
 - `~/.cache/pre-commit` is cached across runs keyed on `.pre-commit-config.yaml`.
-- `uv` is pinned once at `==0.13.12` via `[tool.uv].required-version` (checked
-  against all workflows and Dockerfiles by `tests/unit/test_ci_security.py`),
+- `uv` is pinned at `0.13.12` in every workflow and Dockerfile, and
+  `tests/unit/test_ci_security.py` checks that they agree and that the uv
+  running the tests is that version. `[tool.uv].required-version` is only a
+  floor that Dependabot's older uv meets (#468, "Updating uv" in
+  `CONTRIBUTING.md`),
   and `setup-uv` caching is enabled in `reference-validation.yml` and
   `search-acceptance.yml`.
 - `aquasecurity/trivy-action` stores its cache in `${{ runner.temp }}/trivy-cache`

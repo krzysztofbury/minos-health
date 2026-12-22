@@ -364,6 +364,44 @@ def test_resources_and_prompts_are_listed(reference: TestClient) -> None:
     assert "Nothing a caller sends is stored" in cast(str, about[0]["text"])
 
 
+def test_the_server_never_calls_minos_noncommercial(reference: TestClient) -> None:
+    client = {"name": "test", "version": "1"}
+    hello = _rpc(
+        reference,
+        "initialize",
+        {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": client},
+    )
+    about = _rpc(reference, "resources/read", {"uri": "minos://about"})
+    listings = {
+        name: _rpc(reference, name)
+        for name in (
+            "tools/list",
+            "resources/list",
+            "resources/templates/list",
+            "prompts/list",
+        )
+    }
+    prompts = [
+        _rpc(
+            reference,
+            "prompts/get",
+            {
+                "name": prompt["name"],
+                "arguments": {
+                    argument["name"]: "A01"
+                    for argument in cast(list[Json], prompt.get("arguments", []))
+                },
+            },
+        )
+        for prompt in cast(list[Json], listings["prompts/list"]["prompts"])
+    ]
+    served = [hello, about, *listings.values(), *prompts]
+    wording = re.compile(r"niekomerc|non.?commercial", re.IGNORECASE)
+
+    assert prompts
+    assert wording.search(json.dumps(served, ensure_ascii=False)) is None
+
+
 def test_icd9_codes_resolve_in_the_hierarchy_the_tree_browses(
     reference: TestClient,
 ) -> None:

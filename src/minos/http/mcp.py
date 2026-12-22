@@ -729,7 +729,7 @@ def _source_items(source: str, document: Json) -> list[Json]:
 
 ABOUT: Final = f"""# Minos Health for agents
 
-Minos Health ({SITE}) is a free, non-commercial reference for Polish hospital
+Minos Health ({SITE}) is a free reference for Polish hospital
 coding: ICD-10 PL diagnoses (Rejestr Systemów Kodowania), ICD-9 PL procedures
 (NFZ Centralne Zasoby Słownikowe), the JGP catalog and its grouping conditions
 from NFZ orders, the pre-released ICD-11 PL with the WHO ICD-10/ICD-11 tables,
@@ -740,7 +740,7 @@ and a grouper (Gruper) for the supported JGP SZP rules.
 - Read-only. Nothing a caller sends is stored; logs keep the route, status
   and duration only. Send anonymised clinical facts, never names or PESEL.
 - {NOTICE}
-- Licences: ICD-10 PL CC BY-NC-SA 3.0 IGO (non-commercial); ICD-11 PL CC BY-ND
+- Licences: ICD-10 PL CC BY-NC-SA 3.0 IGO; ICD-11 PL CC BY-ND
   4.0 and WHO ICD-11 CC BY-ND 3.0 IGO (codes, titles and WHO URIs verbatim);
   NFZ materials as published. Each result names its release and source.
 - Limits: results up to 256 KiB (`LIMIT` above), a per-client request rate,
