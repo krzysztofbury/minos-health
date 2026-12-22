@@ -22,10 +22,14 @@ from minos.store.query_budget import DEFAULT_SECONDS, query_budget
 from minos.store.reference import conditions_check, open_reference_bundle
 
 LOGGER = logging.getLogger("minos.http.comparison")
-# With the four leases this equals the 16 requests the API admits. /readyz, MCP
+# With the four leases this equals the 24 requests the API admits. /readyz, MCP
 # tree lookups and start-up warm-up use the pool outside that count, so a
 # saturated pool can still refuse. Measured in docs/validation/api-load.md.
-MAX_WAITERS = 12
+MAX_WAITERS = 20
+# Why: a request may take its read deadline plus this wait, 2.9 s of the 3 s the edge allows.
+LEASE_WAIT_SECONDS = 0.5
+# Why: agents open a dozen pages at once, and a lease that frees after 0.6 s still answers in time (#467).
+MAX_LEASE_WAIT_SECONDS = 1.5
 _NO_OPERATION_LIMIT = 1_000_000_000_000
 
 
@@ -123,11 +127,16 @@ class ReferencePool:
         holds a lease long after the edge gave up. Only the deadline applies here:
         the stages keep their operation limits. Warm-up and the Gruper keep their
         own longer budgets and pass None.
+
+        A deadline also buys a longer wait for a lease: what the wait takes beyond
+        LEASE_WAIT_SECONDS comes off the deadline, so the total stays the same.
         """
         # Checksums are verified at startup. Runtime artifacts must be mounted
         # read-only; identity changes still fail closed before each lookup.
         if self._file_identity() != self._identity:
             raise ArtifactError("reference artifact changed after startup")
+        began = time.monotonic()
+        patience = LEASE_WAIT_SECONDS if seconds is None else MAX_LEASE_WAIT_SECONDS
         with self._lock:
             if not self._leases:
                 if self._waiting >= MAX_WAITERS:
@@ -135,7 +144,8 @@ class ReferencePool:
                 self._waiting += 1
                 try:
                     if not self._lock.wait_for(
-                        lambda: bool(self._leases) or self._closed, timeout=0.5
+                        lambda: bool(self._leases) or self._closed,
+                        timeout=patience,
                     ):
                         raise CapacityError
                 finally:
@@ -147,8 +157,11 @@ class ReferencePool:
             if seconds is None:
                 yield lease
             else:
+                overdue = max(0.0, time.monotonic() - began - LEASE_WAIT_SECONDS)
                 with query_budget(
-                    lease.connection, seconds=seconds, operations=_NO_OPERATION_LIMIT
+                    lease.connection,
+                    seconds=seconds - overdue,
+                    operations=_NO_OPERATION_LIMIT,
                 ):
                     yield lease
         finally:

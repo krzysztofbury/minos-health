@@ -276,6 +276,18 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- Code pages are less alike and easier for crawlers to reach (Refs #464). ICD-11
+  chapters list codes under nested blocks (20,229 codes had no link path from
+  the hub, now 3,853 extension codes), every code links the codes beside it, and
+  WHO map codes missing from the Polish ICD-10 no longer link to a 404. Source
+  terms shared by catalogs 1a and 1ae appear once, and each description names
+  the code's own groups, inclusions, child codes or place where they fit, with a
+  long note cut at a word and ending in `...`. Code links in these lists take
+  keyboard focus, and a block that misses codes past the 1,200 limit says so
+  under its title. ICD-9 near-copies fall
+  from 45% to 23% and ICD-10 from 41% to 32%, measured by the new
+  `scripts/measure_code_pages.py`; see
+  [search indexing](docs/validation/search-indexing.md).
 - Dependabot can propose Python updates again (Refs #468). Its updater runs an
   older uv than the exact `required-version` allowed, so every grouped run
   since 2026-12-08 failed. `required-version` is now the floor `>=0.13.7`; CI,
@@ -373,6 +385,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- JGP group pages no longer answer 429 when an agent opens many at once (#467).
+  In production, 27 of the 30 page 429s in 46 hours fell in one minute, when a
+  client opened 10 to 21 pages within 0.2 s: each cold page read 4.4 MB, and a
+  page still queued after 0.5 s was refused. A page now reads 0.5 MB, because the
+  bundle's date calendar and MODTAR release details are read once and a group's
+  codes are found by key. A queued request waits up to 1.5 s within the same
+  2.9 s total, and the API admits 24 requests at once instead of 16. Answers are
+  unchanged ([API load](docs/validation/api-load.md)).
 - An ICD search loads the context, attributes and supporting sources of all its
   results together instead of about 12 SQL statements per result (#471). Over the
   search gold set the median falls from 162.5 to 50 statements at 10 results and

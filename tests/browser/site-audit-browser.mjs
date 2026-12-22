@@ -124,6 +124,14 @@ try {
         }
         return true;
       }).slice(0, 3).map(node => node.tagName.toLowerCase() + (node.className ? "." + String(node.className).split(" ")[0] : "") + " " + JSON.stringify(node.textContent.trim().slice(0, 40))),
+      // Why: closed folds are skipped; their links are out of the tab order by design.
+      unfocusable: [...document.querySelectorAll("main a[href]")].filter(node => {
+        if (![node, ...node.querySelectorAll("*")].some(part => part.checkVisibility())) return false;
+        node.focus({ preventScroll: true });
+        const focused = document.activeElement === node;
+        node.blur();
+        return !focused;
+      }).map(node => node.getAttribute("href")),
     }))()`);
     const problems = [];
     if (documentStatus !== expected) problems.push(`status ${documentStatus}, expected ${expected}`);
@@ -132,6 +140,7 @@ try {
     if (state.analytics.join() !== ANALYTICS_SCRIPTS.join()) problems.push(`analytics tags ${JSON.stringify(state.analytics)}`);
     if (state.overflow > 0) problems.push(`horizontal overflow ${state.overflow}px`);
     for (const node of state.clipped) problems.push(`clipped ${node}`);
+    if (state.unfocusable.length) problems.push(`${state.unfocusable.length} links cannot take keyboard focus, first ${state.unfocusable[0]}`);
     for (const text of FORBIDDEN_TEXT) if (state.text.includes(text)) problems.push(`visible text ${JSON.stringify(text)}`);
     for (const url of scripts) {
       const parsed = new URL(url);

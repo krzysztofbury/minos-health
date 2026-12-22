@@ -13,7 +13,7 @@ from minos.domain import jgp_conditions as c
 from minos.domain.jgp_ruleset import NoRulesetForDate
 from minos.domain.search import SearchInputError
 from minos.http.app import create_app
-from minos.http.jgp_condition_pages import code_link
+from minos.http.jgp_condition_pages import code_link, membership_panel
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.bundle_cache import BundleCache
@@ -800,3 +800,57 @@ def test_cached_memberships_equal_the_sql_answer_for_every_listed_code(
         assert any(total > 0 for total in totals)
         if variant.get("many_groups"):
             assert max(totals) > 100  # the second page holds groups
+
+
+def test_a_code_page_states_shared_source_terms_once(tmp_path: Path) -> None:
+    with TestClient(create_app(consumer_bundle(tmp_path))) as client:
+        page = client.get("/slowniki/icd-10/E11.0/jgp/2026-07-01").text
+
+    assert "<summary>Źródła: katalogi 1a i 1ae</summary>" in page
+    assert page.count("SHA-256 skoroszytu") == 1
+    assert "Charakterystyka 1a." in page and "Charakterystyka 1ae." in page
+
+
+def test_catalogs_with_different_terms_keep_their_own() -> None:
+    def answer(catalog: str, digest: str) -> dict[str, object]:
+        return {
+            "status": "covered",
+            "groups": [],
+            "total": 0,
+            "page": 1,
+            "source": {
+                "catalog": catalog,
+                "act_number": "1/2026/DSOZ",
+                "worksheet": f"Charakterystyka {catalog}",
+                "source_url": "https://example.test/file",
+                "release_id": "release",
+                "sha256": digest,
+                "publisher": "NFZ",
+                "license": "terms",
+                "notices": [],
+                "service_date_after_knowledge": False,
+            },
+        }
+
+    panel = membership_panel(
+        [answer("1a", "a" * 64), answer("1ae", "b" * 64)],
+        slug="icd-9",
+        code="00.1",
+        day="2026-07-01",
+        date_bar="",
+        shared="",
+    )
+
+    assert "Źródła: katalog 1a<" in panel.sources
+    assert "Źródła: katalog 1ae<" in panel.sources
+    assert "a" * 64 in panel.sources and "b" * 64 in panel.sources
+
+
+def test_a_code_description_names_the_groups_of_that_code(tmp_path: Path) -> None:
+    with TestClient(create_app(consumer_bundle(tmp_path))) as client:
+        page = client.get("/slowniki/icd-10/E11.0/jgp/2026-07-01").text
+
+    found = re.search(r'<meta name="description" content="([^"]*)">', page)
+    assert found is not None
+    assert found[1].startswith("Kod ICD-10 E11.0: Wariant zerowy. 1 grupa JGP (A01)")
+    assert "Uwagi źródła, kody podrzędne" not in found[1]
