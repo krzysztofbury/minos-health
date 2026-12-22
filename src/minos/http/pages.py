@@ -225,19 +225,30 @@ def _block(
     dictionary: Dictionary,
     child: dict[str, object],
     blocks: dict[int, list[dict[str, object]]],
+    cut_blocks: frozenset[int],
 ) -> str:
     """A coded child, or an uncoded ICD-11 block titled over its own children.
+
+    A block in `cut_blocks` misses entries and says so under its title.
 
     `block_members` bounds the nesting depth.
     """
     code, label = cast(str | None, child["code"]), cast(str, child["label"])
-    members = blocks.get(cast(int, child["ordinal"]))
-    if code or members is None:
+    ordinal = cast(int, child["ordinal"])
+    members, cut = blocks.get(ordinal, []), ordinal in cut_blocks
+    if code or not (members or cut):
         return _item(dictionary, code, label)
-    nested = "".join(_block(dictionary, item, blocks) for item in members)
+    notice = (
+        '<p class="detail-source">Lista skrócona. Użyj wyszukiwania,'
+        + " aby znaleźć pozostałe kody.</p>"
+        if cut
+        else ""
+    )
+    nested = "".join(_block(dictionary, item, blocks, cut_blocks) for item in members)
+    listing = f'<ul class="code-list">{nested}</ul>' if members else ""
     return (
         f'<li class="code-block"><span class="result-label">{_e(label)}</span>'
-        + f'<ul class="code-list">{nested}</ul></li>'
+        + f"{notice}{listing}</li>"
     )
 
 
@@ -434,6 +445,7 @@ def code_page(
     children_truncated: bool = False,
     blocks: dict[int, list[dict[str, object]]] | None = None,
     siblings: list[dict[str, object]] | None = None,
+    cut_blocks: frozenset[int] | None = None,
 ) -> str:
     """The answer first; everything else one click away, nothing removed."""
     code = cast(str, node["code"])
@@ -511,7 +523,10 @@ def code_page(
             )
         )
     if children:
-        items = "".join(_block(dictionary, child, blocks or {}) for child in children)
+        items = "".join(
+            _block(dictionary, child, blocks or {}, cut_blocks or frozenset())
+            for child in children
+        )
         more = (
             '<p class="detail-source">Pokazano pierwsze pozycje. Użyj wyszukiwania,'
             + " aby znaleźć pozostałe.</p>"

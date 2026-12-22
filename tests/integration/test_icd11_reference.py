@@ -13,6 +13,7 @@ from minos.http.app import create_app
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.reference import open_reference_connection, read_artifact_manifest
+from minos.store.tree import Hierarchy, block_members
 from tests.fixtures import icd11
 from tests.fixtures.grouping_interface import stage_dictionaries, stage_product_catalogs
 from tests.fixtures.komunikat import stage_komunikat
@@ -279,6 +280,80 @@ def test_a_page_says_when_its_block_listing_is_cut(
     assert 'href="/slowniki/icd-11/1A00"' in page
     assert ('href="/slowniki/icd-11/1A03"' not in page) is cut
     assert ("Pokazano pierwsze pozycje" in page) is cut
+
+
+def _cut_blocks(page: str) -> list[str]:
+    """Titles of the blocks whose own line says that codes are missing."""
+    return re.findall(
+        r'<li class="code-block"><span class="result-label">([^<]+)</span>'
+        + r'<p class="detail-source">Lista skrócona\.',
+        page,
+    )
+
+
+@pytest.mark.parametrize(
+    ("limits", "cut", "linked"),
+    [
+        ({"MAX_BLOCK_CODES": 5}, [], 5),
+        ({"MAX_BLOCK_CODES": 4}, ["Blok D"], 4),
+        ({"MAX_BLOCK_CODES": 3}, ["Blok B", "Blok D"], 3),
+        ({"MAX_BLOCK_CODES": 2}, ["Blok B", "Blok D"], 2),
+        ({"MAX_BLOCK_CODES": 1}, ["Blok A", "Blok B", "Blok D"], 1),
+        ({"MAX_DEPTH": 1}, ["Blok D"], 4),
+    ],
+)
+def test_every_block_that_misses_codes_says_so(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    limits: dict[str, int],
+    cut: list[str],
+    linked: int,
+) -> None:
+    bundle, _release_id = _icd11_only(
+        tmp_path, icd11.uneven_blocks_export(), nodes=12, concepts=7
+    )
+
+    with TestClient(create_app(bundle)) as uneven:
+        for name, value in limits.items():
+            monkeypatch.setattr(f"minos.store.tree.{name}", value)
+        page = uneven.get("/slowniki/icd-11/01").text
+
+    assert _cut_blocks(page) == cut
+    assert len(set(re.findall(r'href="/slowniki/icd-11/(1A\d\d)"', page))) == linked
+    assert ("Pokazano pierwsze pozycje" in page) is bool(cut)
+    assert '<li><span class="result-label">Blok E</span></li>' in page
+
+
+def test_blocks_past_the_row_limit_say_that_codes_are_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle, release_id = _icd11_only(
+        tmp_path, icd11.uneven_blocks_export(), nodes=12, concepts=7
+    )
+    monkeypatch.setattr("minos.store.tree.MAX_CHILDREN", 1)
+    with sqlite3.connect(bundle / "minos.db") as connection:
+        ordinals = dict(
+            cast(
+                list[tuple[str, int]],
+                connection.execute(
+                    "SELECT source_text, ordinal FROM reference_node WHERE kind='container'"
+                ).fetchall(),
+            )
+        )
+        members, cut = block_members(
+            connection,
+            Hierarchy(release_id, release_id),
+            [ordinals[f"Blok {name}"] for name in "ABCE"],
+        )
+
+    listed = {
+        title: [item["code"] for item in members.get(ordinal, [])]
+        for title, ordinal in ordinals.items()
+    }
+    # Why: four rows are read at a time, and the fourth only proves there are more.
+    assert listed["Blok A"] == ["1A00", "1A01"]
+    assert listed["Blok B"] == ["1A02"]
+    assert cut == {ordinals["Blok B"], ordinals["Blok C"]}
 
 
 def _beside(client: TestClient, code: str) -> list[str]:

@@ -650,8 +650,9 @@ details[open] > summary > .chevron { transform: rotate(45deg); }
 .code-list li { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.6rem; align-items: baseline; padding: 0.45rem 0; }
 .code-list li.code-block, .code-list li:not(:has(.code-chip)) { display: block; }
 .code-block > .result-label { font-weight: 700; }
+.code-block > .detail-source { margin-top: 0.15rem; padding-top: 0; border-top: 0; }
 .code-block > .code-list { margin: 0.35rem 0 0 1rem; }
-.code-link { display: contents; color: var(--ink); text-decoration: none; }
+.code-link { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; color: var(--ink); text-decoration: none; }
 @media (min-width: 60rem) {
   /* The date may outgrow the sentence; the main column must not wait for it. */
   .answer-page { grid-template-columns: minmax(0, 1fr) 19rem; grid-template-rows: auto auto 1fr; grid-template-areas: "lead date" "main date" "main rail"; align-items: start; }

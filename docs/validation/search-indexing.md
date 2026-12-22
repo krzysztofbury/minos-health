@@ -44,8 +44,12 @@ its five-word runs with one of the ten pages on either side of it.
 - Links: an ICD-11 chapter listed one level of uncoded blocks, so codes under a
   deeper block had no link. Chapters now list nested blocks, up to 1,200 codes a
   page. Only chapter X exceeds that; its 3,853 unreached codes are extension
-  codes, which WHO does not allow alone. Each page also links the codes just
-  before and after it.
+  codes, which WHO does not allow alone. There, each of the 169 blocks that miss
+  entries says so under its title; a block that is empty in the source does not.
+  Each page also links the codes just before and after it.
+- Keyboard: links in these lists had no box of their own (`display: contents`),
+  so Tab skipped them. They now take focus, and
+  `tests/browser/site-audit-browser.mjs` checks this on every audited page.
 - Missing pages: the WHO map names ICD-10 codes the Polish release lacks. They
   stay as text without a link.
 - Descriptions ended in one fixed sentence. They now name the code's JGP groups
@@ -60,8 +64,10 @@ its five-word runs with one of the ten pages on either side of it.
 The added links cost little: on a workstation the median render rose from 3.0 to
 3.3 ms (ICD-10), 2.6 to 2.8 ms (ICD-9) and 1.1 to 1.2 ms (ICD-11). The two
 largest ICD-11 chapters rose most: X from 7 to 34 ms and 18 to 252 kB of HTML,
-26 from 2 to 26 ms and 7 to 230 kB, both before compression. Not measured on the
-production host.
+26 from 2 to 26 ms and 7 to 230 kB, both before compression. The marks on cut
+blocks and the block titles past the limit then took X from 255 to 275 kB (31 kB
+compressed, as before) and, in a separate run, from 14.8 to 16.5 ms. Not measured
+on the production host.
 
 Whether duplication is why Google leaves these pages out stays a hypothesis.
 The next capture tests it.

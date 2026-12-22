@@ -153,23 +153,30 @@ def tree_node(
 
 def block_members(
     connection: sqlite3.Connection, hierarchy: Hierarchy, blocks: list[int]
-) -> tuple[dict[int, list[dict[str, object]]], bool]:
+) -> tuple[dict[int, list[dict[str, object]]], frozenset[int]]:
     """What each uncoded block lists, nested blocks included, level by level.
 
     An untitled container is no level of its own: its rows join its block's.
 
-    The flag says the listing stopped at a bound before the last level.
+    The second value names every block that misses entries of its own. Past
+    `MAX_BLOCK_CODES` only block titles are listed.
     """
     members: dict[int, list[dict[str, object]]] = {}
+    cut: set[int] = set()
+    unread: list[int] = []
     listed_under = {block: block for block in blocks}
     frontier = blocks
     coded = 0
     with query_budget(connection) as budget:
         for _depth in range(MAX_DEPTH):
             if not frontier:
-                return members, False
+                break
             rows = _children(connection, hierarchy.hierarchy_release_id, frontier)
             budget.check()
+            if len(rows) == MAX_CHILDREN * 4:
+                # Why: ordinals are in document order, so nodes from here on miss rows.
+                first = rows.pop()[0]
+                unread.extend(node for node in frontier if node >= first)
             codes = [_code(row[5], row[3]) for row in rows if _listed(row[2], row[4])]
             canonical = _canonical(
                 connection, hierarchy, [code for code in codes if code]
@@ -188,7 +195,8 @@ def block_members(
                     listed_under[ordinal] = ordinal
                     following.append(ordinal)
                 elif coded == MAX_BLOCK_CODES:
-                    return members, True
+                    cut.add(block)
+                    continue
                 else:
                     coded += 1
                 members.setdefault(block, []).append(
@@ -198,10 +206,14 @@ def block_members(
                         "label": canonical.get(code or "", (0, text))[1],
                     }
                 )
-            if len(rows) == MAX_CHILDREN * 4:
-                return members, True
             frontier = following
-    return members, bool(frontier)
+        # Why: a block without entries of its own is complete, not cut.
+        owners = _owners(
+            connection, hierarchy.hierarchy_release_id, [*unread, *frontier]
+        )
+        budget.check()
+        cut.update(listed_under[node] for node in owners)
+    return members, frozenset(cut)
 
 
 def neighbours(
@@ -271,7 +283,7 @@ def _listing(
     children: list[Row],
 ) -> dict[str, object]:
     release = hierarchy.hierarchy_release_id
-    parents_with_children = _owners(connection, release, children)
+    parents_with_children = _owners(connection, release, [row[1] for row in children])
     codes = [_code(row[5], row[3]) for row in children]
     if node is not None:
         codes.append(_code(node[4], node[2]))
@@ -328,16 +340,16 @@ def _listing(
 
 
 def _owners(
-    connection: sqlite3.Connection, release_id: str, children: list[Row]
+    connection: sqlite3.Connection, release_id: str, children: list[int]
 ) -> set[int]:
-    """Listed children that own structural nodes, directly or through containers.
+    """The given nodes that own structural nodes, directly or through containers.
 
     Level by level for the reason in store/hierarchy_walk.py (#294), and without
     a row cap, which would drop the last owners of a long ICD-11 listing.
     """
     owners: set[int] = set()
     # Each node still to read, with the children it could prove as owners.
-    pending = {row[1]: {row[1]} for row in children}
+    pending = {ordinal: {ordinal} for ordinal in children}
     for _depth in range(MAX_OWNER_DEPTH):
         if not pending:
             break

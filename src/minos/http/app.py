@@ -326,6 +326,7 @@ def render_code(
             children: list[dict[str, object]] = []
             truncated = False
             blocks: dict[int, list[dict[str, object]]] = {}
+            cut_blocks: frozenset[int] = frozenset()
             siblings: list[dict[str, object]] = []
         else:
             answer = tree_node(lease.connection, tree.hierarchy, ordinal)
@@ -333,7 +334,7 @@ def render_code(
             children = cast(list[dict[str, object]], answer["children"])
             # ICD-11 blocks carry no code, so a code page lists their members
             # under the block title instead of linking to a page that cannot exist.
-            blocks, blocks_truncated = block_members(
+            blocks, cut_blocks = block_members(
                 lease.connection,
                 tree.hierarchy,
                 [
@@ -342,7 +343,7 @@ def render_code(
                     if child["code"] is None and child["kind"] == "container"
                 ],
             )
-            truncated = answer.get("truncated") is True or blocks_truncated
+            truncated = answer.get("truncated") is True or bool(cut_blocks)
             above = cast(list[dict[str, object]], node["path"])
             siblings = (
                 neighbours(
@@ -465,6 +466,7 @@ def render_code(
         truncated,
         blocks,
         siblings,
+        cut_blocks,
     )
 
 

@@ -259,32 +259,7 @@ def ranking_export() -> bytes:
     ).encode()
 
 
-def nested_export() -> bytes:
-    """Chapter 01 holds a block in a block with four categories; chapter 02 is a leaf."""
-
-    def element(
-        identity: str, parent: str, code: str, kind: str, title: str, *children: str
-    ) -> str:
-        return (
-            f"<element><parent>{BASE}{parent}</parent><code>{code}</code><id>{BASE}/{identity}</id>"
-            + f"<classKind>{kind}</classKind><title><value>{title}</value><language>pl</language></title>"
-            + "".join(f"<child>{BASE}/{child}</child>" for child in children)
-            + "</element>"
-        )
-
-    parts = [
-        f"<element><id>{BASE}</id><child>{BASE}/c1</child><child>{BASE}/c2</child></element>",
-        element("c1", "", "01", "chapter", "Rozdział", "outer"),
-        element("outer", "/c1", "", "block", "Blok zewnętrzny", "inner"),
-        element(
-            "inner", "/outer", "", "block", "Blok wewnętrzny", "k1", "k2", "k3", "k4"
-        ),
-        element("k1", "/inner", "1A00", "category", "Pierwsza kategoria"),
-        element("k2", "/inner", "1A01", "category", "Druga kategoria"),
-        element("k3", "/inner", "1A02", "category", "Trzecia kategoria"),
-        element("k4", "/inner", "1A03", "category", "Czwarta kategoria"),
-        element("c2", "", "02", "chapter", "Drugi rozdział"),
-    ]
+def _document(*parts: str) -> bytes:
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n<icd11>'
         + f"<releaseId>{RELEASE}</releaseId><releaseDate>2026-01-17</releaseDate>"
@@ -292,3 +267,50 @@ def nested_export() -> bytes:
         + "".join(parts)
         + "</elements></linearization></icd11>"
     ).encode()
+
+
+def _element(
+    identity: str, parent: str, code: str, kind: str, title: str, *children: str
+) -> str:
+    return (
+        f"<element><parent>{BASE}{parent}</parent><code>{code}</code><id>{BASE}/{identity}</id>"
+        + f"<classKind>{kind}</classKind><title><value>{title}</value><language>pl</language></title>"
+        + "".join(f"<child>{BASE}/{child}</child>" for child in children)
+        + "</element>"
+    )
+
+
+def nested_export() -> bytes:
+    """Chapter 01 holds a block in a block with four categories; chapter 02 is a leaf."""
+    return _document(
+        f"<element><id>{BASE}</id><child>{BASE}/c1</child><child>{BASE}/c2</child></element>",
+        _element("c1", "", "01", "chapter", "Rozdział", "outer"),
+        _element("outer", "/c1", "", "block", "Blok zewnętrzny", "inner"),
+        _element(
+            "inner", "/outer", "", "block", "Blok wewnętrzny", "k1", "k2", "k3", "k4"
+        ),
+        _element("k1", "/inner", "1A00", "category", "Pierwsza kategoria"),
+        _element("k2", "/inner", "1A01", "category", "Druga kategoria"),
+        _element("k3", "/inner", "1A02", "category", "Trzecia kategoria"),
+        _element("k4", "/inner", "1A03", "category", "Czwarta kategoria"),
+        _element("c2", "", "02", "chapter", "Drugi rozdział"),
+    )
+
+
+def uneven_blocks_export() -> bytes:
+    """Chapter 01 with four blocks: two codes, two codes, a block with one code, none."""
+    return _document(
+        f"<element><id>{BASE}</id><child>{BASE}/c1</child><child>{BASE}/c2</child></element>",
+        _element("c1", "", "01", "chapter", "Rozdział", "b1", "b2", "b3", "b4"),
+        _element("b1", "/c1", "", "block", "Blok A", "k1", "k2"),
+        _element("k1", "/b1", "1A00", "category", "Kategoria pierwsza"),
+        _element("k2", "/b1", "1A01", "category", "Kategoria druga"),
+        _element("b2", "/c1", "", "block", "Blok B", "k3", "k4"),
+        _element("k3", "/b2", "1A02", "category", "Kategoria trzecia"),
+        _element("k4", "/b2", "1A03", "category", "Kategoria czwarta"),
+        _element("b3", "/c1", "", "block", "Blok C", "b5"),
+        _element("b5", "/b3", "", "block", "Blok D", "k5"),
+        _element("k5", "/b5", "1A04", "category", "Kategoria piąta"),
+        _element("b4", "/c1", "", "block", "Blok E"),
+        _element("c2", "", "02", "chapter", "Drugi rozdział"),
+    )
