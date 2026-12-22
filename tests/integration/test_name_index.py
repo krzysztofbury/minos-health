@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from minos.domain.morphology import PolishMorphology
 from minos.domain.reference import ArtifactError
-from minos.domain.search import SearchRequest, prepare_query
+from minos.domain.search import SearchRequest, fold_polish, prepare_query
 from minos.http.app import create_app
 from minos.http.reference import ReferencePool
 from minos.ingest.reference_artifact import build_reference_artifact
@@ -406,7 +406,7 @@ def test_startup_refuses_a_missing_index_or_another_version(
 
 
 # Why: a change of these bytes needs a new NAME_INDEX_VERSION beside the new digest (#476).
-GOLDEN = (1, "e00796eb226b2db62b8a228be7129def9df2f6cd3fc8f51bf7815ad1bcdd44e0")
+GOLDEN = (1, "887c0ec536f9e5e8e9bfcbcae6e2fc75438b42c21538902b12b038ea4f54c07c")
 _RELEASE = "fixture-release"
 _CATALOG = "fixture-catalog"
 
@@ -414,6 +414,51 @@ _CATALOG = "fixture-catalog"
 def _columns(connection: sqlite3.Connection, table: str) -> list[str]:
     rows = connection.execute("SELECT name FROM pragma_table_info(?)", (table,))
     return [name for (name,) in cast(list[tuple[str]], rows.fetchall())]
+
+
+_CONCEPTS = (
+    (1, "E10", None),
+    (2, "E10.9", 1),
+    (3, "E10.90", 2),
+    (4, "E10.901", 3),
+    (5, "E10.9012", 4),
+    (6, "F10", None),
+    (7, "F10.1", 6),
+    (8, "F10.10", 7),
+    (9, "I10", None),
+    (10, "I10.0", 9),
+    (11, "Z99", 9),
+    (12, "I", None),
+    (13, "I10.9", 9),
+    (14, "G61", None),
+)
+_LONG_WORD = "ź" * 64
+# Why: the deepest concept comes first; a parent-first order hides the title depth (#476).
+_DOCUMENTS: tuple[tuple[str, str, tuple[int, ...]], ...] = (
+    ("preferred", "u sportowca", (5,)),
+    ("preferred", "od dzieciństwa", (4,)),
+    ("preferred", "leczona dietą", (3,)),
+    ("preferred", "bez powikłań", (2,)),
+    ("preferred", "cukrzyca insulinozależna", (1,)),
+    ("context", "żółć i kwasica ketonowa", (1, 3)),
+    ("preferred", "zatrucie alkoholem", (6,)),
+    ("preferred", "ostre", (7,)),
+    ("preferred", "alkoholem metylowym", (8,)),
+    ("preferred", "nadciśnienie tętnicze", (9,)),
+    ("preferred", "nadciśnienie złośliwe", (10,)),
+    ("preferred", "dializa", (11,)),
+    ("preferred", "choroba układu krążenia", (12,)),
+    ("preferred", "nieokreślone", (13,)),
+    ("alternate", "postać utajona", (4,)),
+    ("preferred", "postać młodzieńcza", (4,)),
+    ("preferred", "postać mieszana", (3, 4)),
+    (
+        "preferred",
+        "zespół guillaina-barrego 2.5 mg/l 1,5 mg down's witamina_b12 "
+        + f"{'s' * 40} {_LONG_WORD} {'r' * 65}",
+        (14,),
+    ),
+)
 
 
 def _fixture_database() -> sqlite3.Connection:
@@ -428,29 +473,35 @@ def _fixture_database() -> sqlite3.Connection:
         f"INSERT INTO source_release VALUES ({','.join('?' * columns)})",
         (_RELEASE, "icd10-pl", *("1" * (columns - 2))),
     )
-    titles = {
-        1: ("E10", "cukrzyca insulinozależna"),
-        2: ("E10.9", "bez powikłań"),
-        3: ("E11", "cukrzyca typu 2 z powikłaniami"),
-    }
-    for ordinal, (code, _title) in titles.items():
+    for ordinal, code, parent in _CONCEPTS:
         _ = connection.execute(
             "INSERT INTO concept VALUES (?,?,?)", (_RELEASE, ordinal, code)
         )
+        if parent is not None:
+            _ = connection.execute(
+                "INSERT INTO reference_relation VALUES (?,?,?,'contains')",
+                (_RELEASE, parent, ordinal),
+            )
     _ = connection.execute(
-        "INSERT INTO reference_relation VALUES (?,1,2,'contains')", (_RELEASE,)
+        "INSERT INTO reference_relation VALUES (?,12,13,'contains')", (_RELEASE,)
     )
     documents = [
-        *(
-            (ordinal, "preferred", text, (ordinal,))
-            for ordinal, (_, text) in titles.items()
-        ),
-        (4, "context", "żółć i kwasica ketonowa", (1, 3)),
+        *(("pl", *document) for document in _DOCUMENTS),
+        ("en", "preferred", "diabetes mellitus", (1,)),
     ]
-    for identity, kind, text, owners in documents:
+    for identity, (language, kind, text, owners) in enumerate(documents, 1):
         _ = connection.execute(
-            "INSERT INTO search_document VALUES (?,?,?,'pl',?,NULL,NULL,?,?,?)",
-            (identity, _RELEASE, owners[0], kind, text, text, text),
+            "INSERT INTO search_document VALUES (?,?,?,?,?,NULL,NULL,?,?,?)",
+            (
+                identity,
+                _RELEASE,
+                owners[0],
+                language,
+                kind,
+                text,
+                text,
+                fold_polish(text),
+            ),
         )
         for owner in owners:
             _ = connection.execute(
@@ -458,6 +509,7 @@ def _fixture_database() -> sqlite3.Connection:
             )
     for lemma, word in (
         ("cukrzyca", "cukrzyca"),
+        ("cukrzyk", "cukrzyca"),
         ("powikłanie", "powikłań"),
         ("powikłanie", "powikłaniami"),
     ):
@@ -474,10 +526,14 @@ def _store_fixture(connection: sqlite3.Connection) -> str:
         f"INSERT INTO catalog_release VALUES ({','.join('?' * len(release))})",
         [_CATALOG if name == "id" else "1" for name in release],
     )
-    for row, name in ((6, "Zapalenie płuc < 18 r.ż."), (7, "Duże zabiegi")):
+    for catalog, row, name in (
+        ("1b", 6, f"Zabiegi 2.5-krotne {_LONG_WORD}"),
+        ("1a", 7, "Duże zabiegi"),
+        ("1a", 6, "Zapalenie płuc < 18 r.ż."),
+    ):
         values: dict[str, object] = {
             "release_id": _CATALOG,
-            "catalog": "1a",
+            "catalog": catalog,
             "source_row": row,
             "code": f"D{row}",
             "name": name,
@@ -520,12 +576,9 @@ def test_a_document_two_concepts_own_reaches_both_from_a_stored_index() -> None:
     with closing(_fixture_database()) as connection:
         _ = _store_fixture(connection)
         dictionary = dictionary_for(connection, BundleCache(), _RELEASE, "pl")
-    assert list(dictionary.documents) == [1, 2, 3, 4]
-    assert [dictionary.owners_of(position) for position in range(4)] == [
-        (1,),
-        (2,),
-        (3,),
-        (1, 3),
+    assert list(dictionary.documents) == list(range(1, len(_DOCUMENTS) + 1))
+    assert [dictionary.owners_of(position) for position in range(len(_DOCUMENTS))] == [
+        owners for _kind, _text, owners in _DOCUMENTS
     ]
 
 

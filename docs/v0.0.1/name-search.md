@@ -662,9 +662,12 @@ fails the build first. List memberships and settlement counts are still built
 from their rows at startup.
 
 **Changing an index.** `NAME_INDEX_VERSION` in `name_index.py` goes up with any
-change to the stored bytes (tokenising, titles, weights, norms or layout);
-`test_changed_index_bytes_need_a_new_index_version` fails until it does. An
+change to the stored bytes (tokenising, titles, weights, norms or layout). An
 image reads only its own version, so such a change ships with a rebuilt bundle.
+`test_changed_index_bytes_need_a_new_index_version` guards what its fixed
+fixture exercises: it fails when that fixture's bytes change under the same
+version. A rule the fixture does not exercise can change unnoticed, so whoever
+changes one raises the version and adds the case to the fixture.
 
 A bundle up to schema 12 has no stored index, so the API builds them from its
 rows before readiness, as before. The CLI and the evaluators ready the indexes

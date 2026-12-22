@@ -1179,9 +1179,11 @@ name at each start. Ranking, matching and answers do not change.
   out of bounds or of another version stops startup. A silent rebuild would hide
   a broken build and bring the cost back unnoticed.
 - **Its own version.** `NAME_INDEX_VERSION` goes up with any change to the
-  stored bytes, and a test with a fixed fixture fails until it does. Such a
-  change needs a rebuilt bundle released with the image; a code release alone no
-  longer changes how names are indexed.
+  stored bytes. Such a change needs a rebuilt bundle released with the image; a
+  code release alone no longer changes how names are indexed. A test with a fixed
+  fixture fails when that fixture's bytes change under the same version. It
+  guards only what the fixture exercises, so it does not replace raising the
+  version by hand.
 - **Opt-in by the dataset manifest** (`"name_index": "stored"`), as every schema
   before it, so automatic candidates copy it from the live manifest. Bundles up
   to schema 12 still open and build their indexes at startup.
