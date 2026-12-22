@@ -1722,8 +1722,8 @@ the word. This changes wording only: source licences, their names and links
 (including `CC BY-NC-SA 3.0 IGO` on RSK ICD-10 PL) stay, reference search stays
 free, and RSK content still must not back a paid feature. Earlier dated entries
 and the manifest notices are unchanged, so an active bundle still shows
-"noncommercial" in the source terms on code and group pages, in
-`/api/v1/releases` and in MCP answers.
+"noncommercial" in the source terms on ICD-9 and ICD-10 code pages, JGP group
+and list pages, in the API and in MCP answers.
 
 ## Open Gates
 
