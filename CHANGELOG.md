@@ -41,9 +41,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
   ICD-9 dictionary note, the MCP `minos://about` resource and `SPEC.md`.
   `/llms.txt` now asks for the source to be named and its licence followed.
   Source licences, attribution, the reference-only disclaimer and the rule
-  that RSK ICD-10 must not back a paid feature are unchanged. Licence strings
-  and notices from the bundle manifests still say "noncommercial" where pages,
-  the API and MCP answers show them; changing them needs a new bundle.
+  that RSK ICD-10 must not back a paid feature are unchanged. The licence
+  strings and notices of the bundle manifests follow in #490.
+- The licence strings and notices in the source manifests and in both automatic
+  activation policies no longer say "noncommercial" (Refs #490). They reach
+  code, JGP group and list pages, the API and MCP answers through the bundle, so
+  the change is public only after a new bundle is released. The licence name
+  `CC BY-NC-SA 3.0 IGO`, attribution, source links, the missing NFZ licence and
+  the rule on RSK content and paid features stay; no source pin, code or rule
+  changes. A test keeps the word out of the manifests.
 
 ### Added
 

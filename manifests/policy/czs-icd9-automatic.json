@@ -14,7 +14,7 @@
     "Same-version workbook hierarchy is separately attributed supporting evidence joined only by exact lookup code. Workbook-only codes and conflicting workbook titles do not extend or override the canonical catalog.",
     "This generation governs from its earliest changed procedure date, never later than its publication day; earlier service dates keep the previous generation.",
     "No publisher endorses Minos. Reference only, not medical advice or a binding NFZ settlement decision. Support complete coding of documented care, never coding beyond documentation.",
-    "The owner authorized noncommercial public reference search on 2026-10-01 and automatic activation of CZS ICD-9 PL generations on 2026-10-20 (#141). Official raw download links point upstream; the Minos private archive is not exposed. This is not commercial redistribution clearance."
+    "The owner authorized free public reference search on 2026-10-01 and automatic activation of CZS ICD-9 PL generations on 2026-10-20 (#141). Official raw download links point upstream; the Minos private archive is not exposed. This is not commercial redistribution clearance."
   ],
   "workbook_notices": [
     "Source: NFZ ICD-9 PL {version} companion workbook, supporting hierarchy only, not a separately selectable catalog.",
@@ -23,7 +23,7 @@
     "The workbook supplies explicit column levels and containment, not procedure status, applicability dates, synonyms or billability. Canonical CZS titles and status/date evidence always remain authoritative.",
     "Raw code/title cells, conflicting title/code-form evidence, inclusion/exclusion text and notes remain in this immutable source graph. Workbook-only codes and workbook annotations are not canonical search matches. No leading zeros or absent parents are invented.",
     "No publisher endorses Minos. Reference only, not medical advice or a binding NFZ settlement decision.",
-    "The owner authorized noncommercial public reference search on 2026-10-01. Official raw download links point upstream; the Minos private archive is not exposed. This is not commercial redistribution clearance."
+    "The owner authorized free public reference search on 2026-10-01. Official raw download links point upstream; the Minos private archive is not exposed. This is not commercial redistribution clearance."
   ],
   "max_backdating_days": 366,
   "max_removed_code_ratio": 0.01,

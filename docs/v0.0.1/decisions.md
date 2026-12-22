@@ -1815,6 +1815,19 @@ and the manifest notices are unchanged, so an active bundle still shows
 "noncommercial" in the source terms on ICD-9 and ICD-10 code pages, JGP group
 and list pages, in the API and in MCP answers.
 
+### Source Notes Drop "Noncommercial" (#490, 2026-12-22)
+
+Follow-up to #485: the `license` and `notices` strings in `manifests/policy/`
+and `manifests/sources/` no longer call Minos, its search or the owner's
+authorization noncommercial. The record of the 2026-10-01 authorization now says
+"free public reference search", as the owner stated that day that search stays
+free. Notes on NFZ materials still say that the publisher states no licence and
+that Minos makes no legal clearance determination. The conditions note names
+`CC BY-NC-SA 3.0 IGO` instead of calling the RSK terms noncommercial. The rule
+that RSK content must not become a dependency of paid features stays in the
+notices. Only wording changes; it is public after a bundle built from these
+manifests is released. A test refuses the word in any manifest string.
+
 ## Open Gates
 
 - Trademark counsel review of Minos; fallback decision if negative.
