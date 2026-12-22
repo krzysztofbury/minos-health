@@ -494,7 +494,8 @@ mcp-publisher login dns --domain minoshealth.pl --private-key "$(op document get
 mcp-publisher publish server.json
 mcp-publisher logout
 curl -fsS 'https://registry.modelcontextprotocol.io/v0.1/servers?search=pl.minoshealth' \
-  | jq '.servers[].server | {name, version, remotes}'
+  | jq '.servers[] | (.server | {name, version, remotes})
+      + {isLatest: ._meta."io.modelcontextprotocol.registry/official".isLatest}'
 ```
 
 The key is a command argument for the length of the login, visible to local
@@ -513,9 +514,9 @@ and commit it with the change.
 ### MCP Directories (#466)
 
 Checked on 2026-12-22. The official registry feeds some directories by itself;
-the rest need an owner step. Submit the values of `server.json` (name, title,
-description, URL, icon) unchanged, with `https://minoshealth.pl/dla-agentow` as
-the documentation link.
+for the others the table says what an owner can do. Submit the values of
+`server.json` (name, title, description, URL, icon) unchanged, with
+`https://minoshealth.pl/dla-agentow` as the documentation link.
 
 | Directory | State on 2026-12-22 | How the listing is kept |
 | --- | --- | --- |
@@ -524,12 +525,12 @@ the documentation link.
 | [PulseMCP](https://www.pulsemcp.com/submit) | Not listed; submissions paused | Says it will pick up registry entries once it reopens. |
 | [GitHub MCP Registry](https://github.com/mcp) | Not listed | Curated by hand. Ask once in [discussion 1257](https://github.com/github/github-mcp-server/discussions/1257); later versions should then sync from the registry. |
 | [mcpservers.org](https://mcpservers.org/submit) | No listing seen; search by hand before submitting | Free form with a contact email, reviewed within two weeks. |
-| [Smithery](https://smithery.ai/new) | No listing seen; search by hand before submitting | Sign in and submit the endpoint URL. Its gateway relays client traffic, so a user's calls also pass through Smithery. |
+| [Smithery](https://smithery.ai/servers) | Not listed | A curated, non-proxied directory since its proxy and accounts [shut down](https://smithery.ai/future) on 2026-10-31. No self-service submission found. |
 | [mcp.so](https://mcp.so/submit) | Not listed | The submit form offers paid packages only, from 69 USD. |
 
 Recheck after publishing a new listing version: the registry query above shows
-it as latest, and the Glama page shows the same description and the tools of the
-live `tools/list`.
+the new version with `isLatest: true`, and the Glama page shows the same
+description and the tools of the live `tools/list`.
 
 ## Logging
 
