@@ -118,6 +118,18 @@ def test_with_never_finds_without_and_numbers_never_change() -> None:
     assert [hit.position for hit in numbered.hits] == [1]
 
 
+@pytest.mark.parametrize("typed", ["z", "bez"])
+def test_a_name_holding_with_and_without_is_found_by_either(typed: str) -> None:
+    result = ranked(("zabieg z implantem bez powikłań",), "zabieg", typed)
+    assert [(hit.position, hit.matched) for hit in result.hits] == [(0, 2)]
+
+
+@pytest.mark.parametrize("typed", ["2", "3"])
+def test_a_name_holding_two_numbers_is_found_by_either(typed: str) -> None:
+    result = ranked(("zabieg 2 i 3",), "zabieg", typed)
+    assert [(hit.position, hit.matched) for hit in result.hits] == [(0, 2)]
+
+
 def test_literal_words_alone_never_make_a_partial_match() -> None:
     assert ranked(("bez", "nie"), "bez").hits == ()
 

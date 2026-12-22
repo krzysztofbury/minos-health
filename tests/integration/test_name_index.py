@@ -27,7 +27,12 @@ from minos.store.jgp_search import build_group_index
 from minos.store.name_dictionary import dictionary_for
 from minos.store.name_index import NAME_INDEX_VERSION, store_index
 from minos.store.name_index_build import build_name_indexes
-from minos.store.name_search import answer_name, prepare
+from minos.store.name_search import (
+    answer_name,
+    catalog_groups,
+    catalog_names,
+    prepare,
+)
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from minos.store.reference_build import migrations_for, reference_sql
 from minos.store.search import search_reference
@@ -169,7 +174,11 @@ def _altered(source: Path, target: Path, *statements: tuple[str, object]) -> Pat
             changed = connection.execute(sql, () if value is None else (value,))
             assert changed.rowcount == 1
         connection.commit()
-    checksum, size = file_identity(database)
+    return _resealed(source, target)
+
+
+def _resealed(source: Path, target: Path) -> Path:
+    checksum, size = file_identity(target / "minos.db")
     manifest = read_artifact_manifest(source).model_copy(
         update={"database_sha256": checksum, "database_size_bytes": size}
     )
@@ -378,6 +387,27 @@ def test_startup_refuses_altered_document_rows(
         _ = ReferencePool(bundle)
 
 
+def test_startup_refuses_a_catalog_index_of_one_name_fewer(
+    built: dict[str, Path], tmp_path: Path
+) -> None:
+    bundle = tmp_path / "altered"
+    _ = shutil.copytree(built["stored"], bundle)
+    with closing(sqlite3.connect(bundle / "minos.db")) as connection:
+        (release,) = cast(
+            tuple[str],
+            connection.execute(
+                f"SELECT release_id FROM name_index WHERE {CATALOG}"
+            ).fetchone(),
+        )
+        groups = catalog_groups(connection, release)
+        shorter = catalog_names(groups[:-1], PolishMorphology()).columns
+        _ = connection.execute("DELETE FROM name_index WHERE release_id=?", (release,))
+        store_index(connection, "catalog", release, shorter)
+        connection.commit()
+    with pytest.raises(ArtifactError, match="mismatched lengths"):
+        _ = ReferencePool(_resealed(built["stored"], bundle))
+
+
 @pytest.mark.parametrize("where", [DICTIONARY, CATALOG], ids=["dictionary", "catalog"])
 @pytest.mark.parametrize(
     ("sql", "value", "message"),
@@ -406,7 +436,7 @@ def test_startup_refuses_a_missing_index_or_another_version(
 
 
 # Why: a change of these bytes needs a new NAME_INDEX_VERSION beside the new digest (#476).
-GOLDEN = (1, "887c0ec536f9e5e8e9bfcbcae6e2fc75438b42c21538902b12b038ea4f54c07c")
+GOLDEN = (1, "89de93968a69c871d06f096437c6e90c5f50b076307f935c0515cd8c6d8c9b4f")
 _RELEASE = "fixture-release"
 _CATALOG = "fixture-catalog"
 
@@ -440,7 +470,7 @@ _DOCUMENTS: tuple[tuple[str, str, tuple[int, ...]], ...] = (
     ("preferred", "leczona dietą", (3,)),
     ("preferred", "bez powikłań", (2,)),
     ("preferred", "cukrzyca insulinozależna", (1,)),
-    ("context", "żółć i kwasica ketonowa", (1, 3)),
+    ("context", "żółć i kwasica ketonowa", (1, 2, 3)),
     ("preferred", "zatrucie alkoholem", (6,)),
     ("preferred", "ostre", (7,)),
     ("preferred", "alkoholem metylowym", (8,)),
@@ -572,7 +602,7 @@ def test_the_build_refuses_an_index_that_startup_would(
         store_index(connection, "catalog", _CATALOG, columns)
 
 
-def test_a_document_two_concepts_own_reaches_both_from_a_stored_index() -> None:
+def test_a_shared_document_reaches_all_its_concepts_from_a_stored_index() -> None:
     with closing(_fixture_database()) as connection:
         _ = _store_fixture(connection)
         dictionary = dictionary_for(connection, BundleCache(), _RELEASE, "pl")
