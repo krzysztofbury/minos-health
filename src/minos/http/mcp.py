@@ -738,7 +738,9 @@ and a grouper (Gruper) for the supported JGP SZP rules.
 - Endpoint: {SITE}{MCP_PATH} (Streamable HTTP, stateless, no key)
 - Documentation: {SITE}{DOCS_PATH}
 - Read-only. Nothing a caller sends is stored; logs keep the route, status
-  and duration only. Send anonymised clinical facts, never names or PESEL.
+  and duration only. Minos stores daily counts of sessions and of each tool's
+  calls and errors, without arguments, IP addresses or client data. Send
+  anonymised clinical facts, never names or PESEL.
 - {NOTICE}
 - Licences: ICD-10 PL CC BY-NC-SA 3.0 IGO; ICD-11 PL CC BY-ND
   4.0 and WHO ICD-11 CC BY-ND 3.0 IGO (codes, titles and WHO URIs verbatim);

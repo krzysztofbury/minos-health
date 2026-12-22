@@ -12,9 +12,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 from minos.cli.main import main
+from minos.http import app as http_app
 from minos.http import mcp_usage
-from minos.http.app import create_app
-from minos.store.mcp_usage import UsageCount, UsageKey, add_usage, read_usage
+from minos.http.app import application, create_app
+from minos.http.mcp import MinosServer
+from minos.store.mcp_usage import (
+    USAGE_DATABASE,
+    UsageCount,
+    UsageKey,
+    add_usage,
+    read_usage,
+)
+from minos.store.reference import read_artifact_manifest
+from scripts.validation_host import USAGE_TARGET
 from tests.integration.test_icd11_reference import icd11_bundle
 
 type Json = dict[str, object]
@@ -40,8 +50,8 @@ def _post(client: TestClient, method: str, params: Json) -> Json:
     return cast(Json, response.json())
 
 
-def _call(client: TestClient, name: str, arguments: Json) -> None:
-    _ = _post(client, "tools/call", {"name": name, "arguments": arguments})
+def _call(client: TestClient, name: str, arguments: Json) -> Json:
+    return _post(client, "tools/call", {"name": name, "arguments": arguments})
 
 
 def _initialize(client: TestClient) -> None:
@@ -75,17 +85,17 @@ def test_calls_are_counted_per_day_and_tool_across_restarts(
     with TestClient(create_app(bundle, usage_database=database)) as client:
         _initialize(client)
         _ = _post(client, "tools/list", {})
-        _call(client, "get_service_info", {})
-        _call(client, "get_code", {"system": "icd10-pl", "code": "ZZZ.9"})
+        _ = _call(client, "get_service_info", {})
+        _ = _call(client, "get_code", {"system": "icd10-pl", "code": "ZZZ.9"})
         today = date(2026, 12, 22)
-        _call(client, "get_service_info", {})
+        _ = _call(client, "get_service_info", {})
     # Why: both colours of a switch write the same file while they overlap.
     with (
         TestClient(create_app(bundle, usage_database=database)) as old,
         TestClient(create_app(bundle, usage_database=database)) as new,
     ):
-        _call(old, "get_service_info", {})
-        _call(new, "get_service_info", {})
+        _ = _call(old, "get_service_info", {})
+        _ = _call(new, "get_service_info", {})
 
     assert _report(database, capsys) == [
         {
@@ -117,10 +127,10 @@ def test_nothing_a_caller_sends_reaches_the_file(
     database = tmp_path / "usage.sqlite3"
     with TestClient(create_app(bundle, usage_database=database)) as client:
         _initialize(client)
-        _call(client, "search_codes", {"query": _SECRET})
-        _call(client, "search_codes", {_SECRET: _SECRET})
-        _call(client, _SECRET, {})
-        _call(client, _SECRET + "-2", {})
+        _ = _call(client, "search_codes", {"query": _SECRET})
+        _ = _call(client, "search_codes", {_SECRET: _SECRET})
+        _ = _call(client, _SECRET, {})
+        _ = _call(client, _SECRET + "-2", {})
 
     assert _SECRET.encode() not in database.read_bytes()
     tools = cast(list[Json], _report(database, capsys)[0]["tools"])
@@ -189,9 +199,7 @@ def test_an_unwritable_file_never_fails_a_call_and_counts_are_kept(
         caplog.at_level(logging.WARNING, logger="minos.http"),
         TestClient(create_app(bundle, usage_database=database)) as client,
     ):
-        answer = _post(
-            client, "tools/call", {"name": "get_service_info", "arguments": {}}
-        )
+        answer = _call(client, "get_service_info", {})
         assert cast(Json, answer["result"])["isError"] is False
         for _ in range(500):
             if failed in caplog.text:
@@ -230,13 +238,62 @@ def test_a_call_during_the_last_periodic_write_is_kept(
     assert [(row.calls, row.errors) for row in read_usage(database, 1)] == [(2, 1)]
 
 
-def test_an_app_without_a_usage_file_serves_and_counts_nothing(
-    bundle: Path, tmp_path: Path
-) -> None:
-    with TestClient(create_app(bundle)) as client:
-        _call(client, "get_service_info", {})
+def test_a_call_cut_off_before_its_answer_is_an_error(tmp_path: Path) -> None:
+    database = tmp_path / "usage.sqlite3"
+    server = MinosServer("cut-off")
+    counter = mcp_usage.UsageCounter(database)
+    server.usage = counter
+    server.counted_tools = frozenset({"wait"})
 
-    assert list(tmp_path.iterdir()) == []
+    async def serve() -> None:
+        started = asyncio.Event()
+
+        async def wait() -> str:
+            started.set()
+            _ = await asyncio.Event().wait()
+            return "never"
+
+        server.add_tool(wait)
+        async with counter.running():
+            call = asyncio.create_task(server.call_tool("wait", {}))
+            async with asyncio.timeout(10):
+                _ = await started.wait()
+            _ = call.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                _ = await call
+
+    asyncio.run(serve())
+
+    assert [(row.name, row.calls, row.errors) for row in read_usage(database, 1)] == [
+        ("wait", 1, 1)
+    ]
+
+
+def test_the_production_app_counts_into_the_mounted_directory(
+    bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "usage.sqlite3"
+    monkeypatch.setattr(http_app, "USAGE_DATABASE", database)
+    monkeypatch.setattr(http_app.LOGGER, "handlers", [logging.NullHandler()])
+    monkeypatch.setenv("MINOS_REFERENCE_BUNDLE", str(bundle))
+    monkeypatch.setenv(
+        "MINOS_REFERENCE_DATABASE_SHA256",
+        read_artifact_manifest(bundle).database_sha256,
+    )
+    with TestClient(application()) as client:
+        _ = _call(client, "get_service_info", {})
+
+    assert [(row.name, row.calls) for row in read_usage(database, 1)] == [
+        ("get_service_info", 1)
+    ]
+    assert USAGE_DATABASE.parent == Path(USAGE_TARGET)
+
+
+def test_an_app_without_a_usage_file_still_answers_calls(bundle: Path) -> None:
+    with TestClient(create_app(bundle)) as client:
+        answer = _call(client, "get_service_info", {})
+
+    assert cast(Json, answer["result"])["isError"] is False
 
 
 def test_the_report_is_readable_text_by_default(
@@ -249,7 +306,7 @@ def test_the_report_is_readable_text_by_default(
     monkeypatch.setattr(mcp_usage, "today_in_poland", lambda: date(2026, 12, 21))
     with TestClient(create_app(bundle, usage_database=database)) as client:
         _initialize(client)
-        _call(client, "get_service_info", {})
+        _ = _call(client, "get_service_info", {})
 
     main(["mcp-usage", "--database", str(database)])
 
