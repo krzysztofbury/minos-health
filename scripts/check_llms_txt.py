@@ -20,8 +20,10 @@ from typing import IO, cast, final, override
 
 SITE = "https://minoshealth.pl"
 MAX_FILE_BYTES = 64 * 1024
-LINK = re.compile(r"\[([^\]]+)\]\(([^()\s]*)\)")
-ENTRY = re.compile(r"- \[[^\]]+\]\([^()\s]+\)(: \S.*)?")
+# Why: an address may hold one level of parentheses, as Wikipedia's do.
+URL_PART = r"(?:[^()\s]|\([^()\s]*\))"
+LINK = re.compile(rf"\[[^\]]+\]\(({URL_PART}*)\)|<(https?://[^<>\s]+)>")
+ENTRY = re.compile(rf"- \[[^\]]+\]\({URL_PART}+\)(: \S.*)?")
 type Fetch = Callable[[str], tuple[int, str, bytes]]
 
 
@@ -55,7 +57,8 @@ def format_problems(text: str) -> list[str]:
 
 
 def links(text: str) -> list[str]:
-    return [match.group(2) for match in LINK.finditer(text)]
+    """Addresses of Markdown links and <autolinks>, in order."""
+    return [match.group(match.lastindex or 0) for match in LINK.finditer(text)]
 
 
 @final

@@ -19,7 +19,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   today (Refs #465). It has a one-paragraph summary, page address patterns,
   rules, and four sections that hold only links. It now names the Gruper, the
   dictionaries hub, ICD-11 search, the API documents and the legal pages, and
-  points agents to the MCP server first. `scripts/check_llms_txt.py` fails on
+  points agents to the MCP server first. It gives the API search request with
+  every search system, and `docs/api.md` now documents the same systems instead
+  of calling the API ICD-9 only. `scripts/check_llms_txt.py` fails on
   a missing file, a format error or a link that does not answer 200; CI runs it
   against the real edge and API images, and it runs against production after a
   release. `llms-full.txt` was considered and rejected

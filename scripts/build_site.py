@@ -580,6 +580,10 @@ LLMS = """# Minos Health
 
 Agent z obsługą MCP powinien łączyć się z `https://minoshealth.pl/mcp` (Streamable HTTP, tylko POST, tylko odczyt, bez klucza) zamiast czytać strony HTML. Bez MCP skorzystaj z API albo ze stron o stałych adresach.
 
+### Wyszukiwanie przez API
+
+`POST /api/v1/search` z nagłówkiem `Content-Type: application/json` i treścią `{"system":"icd10-pl","service_date":"RRRR-MM-DD","query":"cukrzyca","limit":10}`. `system` to `"icd10-pl"`, `"icd9-pl"`, `"icd11-pl"` albo `"jgp"`. Zamiast `service_date` można podać `release_id` z `/api/v1/releases`. Dla `"jgp"` pomiń oba: szukanie obejmuje dzisiejszy katalog. `limit` od 1 do 20.
+
 ### Adresy stron
 
 - Kod ICD: `https://minoshealth.pl/slowniki/{icd-10|icd-9|icd-11}/{KOD}`, np. [E11.0](https://minoshealth.pl/slowniki/icd-10/E11.0). Strona podaje nazwę, miejsce w hierarchii, kody podrzędne, uwagi i źródło, a dla ICD-10 i ICD-9 także grupy JGP.
@@ -588,8 +592,8 @@ Agent z obsługą MCP powinien łączyć się z `https://minoshealth.pl/mcp` (St
 
 ### Zasady
 
-- Nie wysyłaj danych pacjentów. Gruper przyjmuje wyłącznie zanonimizowane fakty: wiek, daty, kody i oddziały.
-- Wartości JGP to punkty bazowe z katalogu, nie złotówki. Tylko Gruper dolicza modyfikatory. Żaden wynik nie przesądza o rozliczeniu.
+- Nie wysyłaj danych pacjentów. Gruper przyjmuje tylko zanonimizowane fakty o pobycie, m.in. wiek, daty, kody i oddziały.
+- Punkty grupy JGP to punkty bazowe z katalogu, nie złotówki. Tylko Gruper dolicza modyfikatory. Miesięczne rozliczenia to osobne dane NFZ o punktach rozliczonych. Żaden wynik nie przesądza o rozliczeniu.
 - ICD-11 PL to wersja przedostateczna: nie obowiązuje i nie służy do rozliczeń NFZ.
 - Licencje: ICD-10 PL CC BY-NC-SA 3.0 IGO, tłumaczenie nie pochodzi od WHO; ICD-11 PL CC BY-ND 4.0; mapy WHO ICD-10/ICD-11 CC BY-ND 3.0 IGO; ICD-9 PL i materiały NFZ bez wskazanej licencji. Wykorzystanie niekomercyjne, z podaniem źródła. Żaden wydawca nie popiera Minos.
 

@@ -1,11 +1,23 @@
 import re
+import threading
+from collections.abc import Generator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import cast, final, get_args, override
 
 import pytest
 
+from minos.http.mcp import SearchSystem
 from minos.http.mcp_docs import ENDPOINT
 from scripts.build_site import SITEMAP_PATHS, render_site
-from scripts.check_llms_txt import SITE, Fetch, check, format_problems, links
+from scripts.check_llms_txt import (
+    MAX_FILE_BYTES,
+    SITE,
+    Fetch,
+    check,
+    format_problems,
+    links,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = "https://raw.githubusercontent.com/krzysztofbury/minos-health/main/"
@@ -41,6 +53,15 @@ def test_served_file_links_every_public_section_and_the_mcp_endpoint() -> None:
     expected = {SITE + path for path in (*SITEMAP_PATHS, "/jgp", "/gruper")}
     assert expected - set(links(text)) == set()
     assert f"`{ENDPOINT}`" in text
+
+
+def test_an_agent_without_mcp_learns_every_search_system() -> None:
+    api = (ROOT / "docs/api.md").read_text()
+    search = api.split("## Search and existing reference routes")[1].split("\n## ")[0]
+    systems = cast(tuple[str, ...], get_args(cast(object, SearchSystem.__value__)))
+    for text in (served(), search):
+        assert [name for name in systems if f'"{name}"' not in text] == []
+    assert systems
 
 
 def test_repository_documents_linked_from_the_file_exist() -> None:
@@ -146,3 +167,65 @@ def test_an_unreachable_link_is_reported_and_the_rest_still_checked() -> None:
         f"{SITE}/jgp/A01: TimeoutError",
         f"{SITE}/ answers 404",
     ]
+
+
+def test_autolinks_and_addresses_with_parentheses_are_links_too() -> None:
+    wiki = "https://pl.wikipedia.org/wiki/ICD_(klasyfikacja)"
+    text = f"See <{SITE}/jgp> and [wiki]({wiki}) (also [home]({SITE}/))."
+    assert links(text) == [f"{SITE}/jgp", wiki, f"{SITE}/"]
+    assert format_problems(VALID + f"- [Wiki]({wiki}): notes\n") == []
+
+
+@pytest.fixture
+def edge() -> Generator[tuple[str, dict[str, bytes]]]:
+    """A loopback edge: listed paths answer 200, /moved redirects to one that does."""
+    files = {"/there": b"ok"}
+
+    @final
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.headers["Host"] != "minoshealth.pl":
+                self.send_error(421)
+            elif self.path == "/moved":
+                self.send_response(301)
+                self.send_header("Location", "/there")
+                self.end_headers()
+            elif self.path in files:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/markdown; charset=utf-8")
+                self.end_headers()
+                _ = self.wfile.write(files[self.path])
+            else:
+                self.send_error(404)
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}", files
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_a_redirecting_link_fails_over_real_http(
+    edge: tuple[str, dict[str, bytes]],
+) -> None:
+    origin, files = edge
+    files["/llms.txt"] = f"# N\n\n> S\n\n## L\n\n- [Moved]({SITE}/moved)\n".encode()
+    assert check(origin) == [f"{SITE}/moved answers 301"]
+
+
+def test_a_file_over_the_size_limit_fails_over_real_http(
+    edge: tuple[str, dict[str, bytes]],
+) -> None:
+    origin, files = edge
+    text = f"# N\n\n> S\n\n## L\n\n- [There]({SITE}/there): ".encode()
+    files["/llms.txt"] = text.ljust(MAX_FILE_BYTES, b"x")
+    assert check(origin) == []
+    files["/llms.txt"] += b"x"
+    assert check(origin) == [f"/llms.txt is larger than {MAX_FILE_BYTES} bytes"]
