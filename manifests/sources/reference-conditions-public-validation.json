@@ -3,6 +3,7 @@
   "transform_version": "jgp-reference-statistics-v7",
   "lockfile_sha256": "2343f00e7db876cc5c6920c2e87126b10ef9f7383c8295b6b559d3690133c203",
   "search_profile": "polish-folded-1",
+  "name_index": "stored",
   "search_synonyms": [
     {
       "id": "inguinal-phrase",

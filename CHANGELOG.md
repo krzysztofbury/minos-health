@@ -17,13 +17,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 - A bundle can carry its name-search word indexes, so the API loads them
   instead of tokenising every name at each start (Refs #476, #472). The dataset
-  manifest turns this on with `"name_index": "stored"` (reference schema 13);
-  no reviewed manifest does yet, that comes with the release (#478). On the live
-  dataset the pool starts in 4.0 s instead of 5.7 s on a workstation, uses about
-  9 MiB less anonymous memory and the database grows by 10.7 MiB. Answers are
-  identical. Startup refuses a schema 13 bundle whose index is missing, altered
-  or of another version; bundles up to schema 12 work as before, and an older
-  image refuses schema 13.
+  manifest turns this on with `"name_index": "stored"` (reference schema 13).
+  The reviewed production manifest now does (Refs #478), so the next bundle is
+  schema 13; it goes live with a release of its own. On the live dataset the
+  pool starts in 4.0 s instead of 5.7 s on a workstation, uses about 9 MiB less
+  anonymous memory and the database grows by 10.7 MiB. Answers are identical.
+  Startup refuses a schema 13 bundle whose index is missing, altered or of
+  another version; bundles up to schema 12 work as before, and an older image
+  refuses schema 13.
 - An API start no longer re-interprets every JGP conditions release when the
   bundle proves that the same code already did (Refs #477, #472). The build runs
   the full check on the finished rows and records a receipt that names the

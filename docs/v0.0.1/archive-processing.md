@@ -387,11 +387,22 @@ Full check evidence (#477, 2026-12-22, workstation, API images from the trees,
 processor limits, network off). A stand-in generation 95 against the live
 860 MiB bundle was `would_activate`. At 0.5 CPU, one run each, `full_check` took
 11.3 seconds in 183 MiB of anonymous memory, and the check inside each build
-about as much; the judgment took 1,066 seconds against 1,034 before. Acceptance
-runs its child beside the processor and is the peak: 491 to 492 MiB of the
-512 MiB limit before, 475 to 478 MiB now, two runs each, no OOM. The second check
-alone had raised it to 501 MiB, so the processor now returns the heap that the
-builds freed (about 20 MiB that glibc kept) before acceptance starts.
+about as much; the judgment took 1,066 seconds against 1,034 before. The memory
+peaks below were measured at 2 CPUs, not 0.5. Acceptance runs its child beside
+the processor and is the peak: 491 to 492 MiB of the 512 MiB limit before, 475
+to 478 MiB now, two runs each, no OOM. The second check alone had raised it to
+501 MiB, so the processor now returns the heap that the builds freed (about
+20 MiB that glibc kept) before acceptance starts.
+
+Schema 13 evidence (#478, 2026-12-22, same setup, on a workstation busy with
+other work). The reviewed production manifest builds an 870.6 MiB schema 13
+bundle. As the live bundle, a stand-in generation 95 with one changed title was
+`would_activate` at 0.5 CPU in 1,143 seconds and at 2 CPUs in 664, one run each,
+with the same candidate database digest. Anonymous memory peaked at 226 MiB in
+the builds and at 477 and 479 MiB in acceptance, no OOM. The candidate kept
+schema 13 and its database was 942.6 MiB, so one ICD-9 generation adds about
+72 MiB. By that figure the 1 GiB bound leaves room for two such updates after
+this bundle, not three.
 
 First production runs (2026-10-21, after the c0e564b API release and
 `processor.yml`): the first stopped on Python 3.12 syntax in the runner (fixed
