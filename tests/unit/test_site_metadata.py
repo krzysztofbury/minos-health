@@ -87,6 +87,27 @@ def test_no_public_page_calls_minos_or_its_use_noncommercial() -> None:
     assert sorted(name for name, page in pages.items() if wording.search(page)) == []
 
 
+@pytest.mark.parametrize("mode", ["maintenance", "validation"])
+def test_the_privacy_policy_gives_mcp_counts_their_own_retention(mode: Mode) -> None:
+    page = " ".join(render_site(mode)["privacy-policy.html"].decode().split())
+    retention = page.split("9. Okres przechowywania</h2>")[1].split("</section>")[0]
+
+    assert "Zagregowane statystyki Plausible przechowujemy" in retention
+    assert (
+        "Dzienne liczby sesji i wywołań serwera MCP przechowujemy na serwerze Minos"
+        " bez ustalonego terminu usunięcia; nie zawierają danych osobowych."
+    ) in retention
+
+
+def test_the_agents_page_states_the_counts_as_the_only_thing_kept_beside_logs() -> None:
+    page = " ".join(render_site("validation")["agents.html"].decode().split())
+
+    assert (
+        "Poza logami zapisujemy tylko dzienne liczby sesji oraz wywołań i błędów"
+        " każdego narzędzia, bez argumentów, adresów IP i danych o kliencie."
+    ) in page
+
+
 def test_home_metadata_covers_reference_jgp_without_claiming_a_grouper() -> None:
     page = render_site("validation")["index.html"].decode()
     metadata = Metadata(page).values
