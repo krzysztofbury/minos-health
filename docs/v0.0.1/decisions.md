@@ -1223,8 +1223,9 @@ name at each start. Ranking, matching and answers do not change.
   guards only what the fixture exercises, so it does not replace raising the
   version by hand.
 - **Opt-in by the dataset manifest** (`"name_index": "stored"`), as every schema
-  before it, so automatic candidates copy it from the live manifest. Bundles up
-  to schema 12 still open and build their indexes at startup.
+  before it, so automatic candidates copy it from the live manifest. The
+  reviewed production manifest sets it since #478. Bundles up to schema 12 still
+  open and build their indexes at startup.
 - **Rollback.** An image from before this change refuses a schema 13 bundle, so
   the two are released, and rolled back, together: the retained Compose file
   names both the previous image and the previous bundle.
