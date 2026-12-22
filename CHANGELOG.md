@@ -15,6 +15,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- The operations guide records where the public MCP server is listed beyond the
+  official MCP Registry, how each directory gets its entry and which ones need
+  an owner step (Refs #466). The registry entry 1.1.0, the live tool catalog
+  and `/dla-agentow` were checked against each other on 2026-12-22 and match.
 - Every public page loads Plausible, not only the homepage, the sources page
   and the legal pages (Refs #459). Code and group pages are recorded under
   their own path; dates, list positions and page numbers are dropped, so
