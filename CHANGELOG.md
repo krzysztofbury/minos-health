@@ -15,6 +15,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- `deploy_validation prune` no longer keeps the API image, edge image and bundle
+  of every old watcher, tunnel and Kuma stage (Refs #498), which had left 8
+  bundles on the host. It keeps the live release, the rollback chain, all that
+  the newest stage of each service names, and older stages' own service images.
+  The dry run reports how much is freed, as a range because images share layers.
+  `plan` prints a `disk_warning` when the release would leave less free disk
+  than the data processor needs. The processor uses the new cleanup once its
+  host copy is installed again.
 - A bundle can carry its name-search word indexes, so the API loads them
   instead of tokenising every name at each start (Refs #476, #472). The dataset
   manifest turns this on with `"name_index": "stored"` (reference schema 13).

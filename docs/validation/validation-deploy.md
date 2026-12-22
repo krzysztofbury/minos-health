@@ -243,7 +243,12 @@ event longer than 2,000 characters prints its scalar fields with the log path
 and the names of the omitted fields (#272). Every other event, such as
 `inspected`, `planned` or a receipt, prints in full. Run the command
 without `| tail` or `grep`, so the approved command and its output stay
-complete. `available_mib` in these events is the host's available memory
+complete. `plan` estimates `free_bytes_after_release`: free disk minus 520 MB of
+images and, unless the bundle is already live, the bundle files, before any
+cleanup. Below the data processor's 4 GiB minimum (`MIN_FREE_BYTES` in
+`scripts/processor_host.py`) it also prints a `disk_warning` event; run `prune`
+first, or the automatic data updates stop until the disk is cleaned.
+`available_mib` in these events is the host's available memory
 (`MemAvailable`), not disk; free disk is `free_bytes` in `inspected`.
 
 ### Commands
@@ -251,7 +256,7 @@ complete. `available_mib` in these events is the host's available memory
 | Command | Checks and effect | Host change |
 | --- | --- | --- |
 | `inspect` | live identities, live revision, Compose SHA-256, memory, disk, container health | none |
-| `plan` | revision is remote `main`; publish run is a successful `workflow_dispatch` of that commit on `main`; artifact matches; bundle opens and its database matches its manifest; for rank bundles samples a ranked code of the ICD-9 release in force that Polish day, the release its page shows, and refuses a bundle whose release in force has no rank list (#408); records the live Compose SHA-256; writes `test-output/validation-deploy/<revision>/plan.json` | none |
+| `plan` | revision is remote `main`; publish run is a successful `workflow_dispatch` of that commit on `main`; artifact matches; bundle opens and its database matches its manifest; for rank bundles samples a ranked code of the ICD-9 release in force that Polish day, the release its page shows, and refuses a bundle whose release in force has no rank list (#408); records the live Compose SHA-256; warns when the release would leave less free disk than the data processor needs (#498); writes `test-output/validation-deploy/<revision>/plan.json` | none |
 | `stage` | live Compose unchanged since `plan`; deterministic archive upload (skipped if the bundle is installed); checksum; atomic install as root `0755`/`0444`; `deployment.json`; rollback copy; identity swap that asserts all previous identities; pulls both digests and requires `linux/amd64` plus the source revision label | new files only |
 | `activate` | Compose unchanged since `plan`; at least 300 MiB plus the API memory limit available; operational snapshot; installs the staged file; starts the new API colour beside the live one, then edge, under one 300-second real-health deadline, then retires the old colour under a separate 60-second bound; on failure restores the rollback file with one separately bounded attempt; requires unchanged watcher, tunnel and Kuma container IDs and restart counts and healthy validation services; rerunning on an active release reports `already_active` | live Compose |
 | `verify` | public `/readyz` serves the planned dataset identity; for rank bundles the sampled code's page shows the expected rank and, with `--chromium`, the desktop and mobile rank acceptance runs; writes `activation-receipt.json` on the host (with the host's own activation time) and locally | receipt only |
@@ -534,7 +539,7 @@ uv run python -m scripts.deploy_tunnel activate --plan test-output/tunnel/<relea
   configuration (`tunnel ingress validate`). Its write-once records stay in
   `tunnel-stage/<SHA-256 of image, compose and both configurations>/`, so a new
   plan after any Compose or configuration change starts fresh, and `prune`
-  keeps their images. Receipts and printed results carry configuration
+  keeps their cloudflared images. Receipts and printed results carry configuration
   hashes, never contents.
 - `activate` installs the staged configuration with the live file's owner,
   group and mode and writes the staged Compose, which differs only in the
@@ -634,7 +639,7 @@ uv run python -m scripts.deploy_kuma activate --plan test-output/kuma/<version>/
   `node` and reports the planned version in `/app/package.json`. It also needs
   free disk for one more copy of the data, plus 300 MiB, on both the data and
   the stage filesystem. Records stay in
-  `kuma-stage/<digest>-<compose SHA-256>/`, and `prune` keeps their images.
+  `kuma-stage/<digest>-<compose SHA-256>/`, and `prune` keeps their Kuma images.
 - `activate` stops Kuma, copies the stopped data directory with `cp -a` to
   `kuma-stage/.../data`, rewrites the marker with the planned image, writes
   the staged Compose and recreates only Kuma (`--no-deps --wait`, 180
@@ -676,12 +681,26 @@ release activates and rolls back with the data intact.
 - every image or bundle whose digest appears in the live `compose.yaml`;
 - the rollback chain: `validation-rollback/<live revision>`, then the rollback
   file of the release it restores, up to `--keep` steps (1 to 5);
-- everything referenced by Compose files owned by other procedures:
-  `rollback/`, `candidate/`, `catalog-deploy/*/*/`, `watcher-stage/*/`,
-  `tunnel-stage/*/` and `*.compose.yml` (watcher, tunnel, maintenance edge,
-  Kuma bootstrap);
+- everything referenced by the maintenance Compose files `rollback/`,
+  `candidate/` and `*.compose.yml` (maintenance edge, Kuma bootstrap);
+- everything referenced by the newest stage of each separate service, judged
+  within each of `watcher-stage/`, `tunnel-stage/`, `kuma-stage/` and
+  `catalog-deploy/`. Newest is the latest record time; a stage without
+  `prepared.json` never outranks a complete one;
+- from older stages of those services, only the images that are not the
+  reference API or the validation edge, such as the watcher, cloudflared or
+  Kuma image (#498). A service rollback runs only while the live Compose is
+  that stage's own previous or candidate file, and a service release never
+  changes the API, the edge or the bundle, so it needs only the live ones;
 - every image used by any container, running or stopped, and every image
   without a registry digest.
+
+The dry run lists every image, bundle and archive that would go, and the
+`older_stages` that no longer keep an API image, edge image or bundle.
+`bundle_bytes` and `archive_bytes` are exact file sizes. Images share layers, so
+the total is a range: `freed_bytes_min` counts only layers no other image uses,
+`freed_bytes_max` adds up full image sizes. With `--apply` the event instead
+carries the measured `free_bytes_before` and `free_bytes_after`.
 
 All other images are removed, which covers stale watcher images as well as old
 validation releases. Unreferenced bundles, interrupted `.partial` installs and

@@ -95,20 +95,22 @@ DIAGNOSTIC_TIMEOUT_S = 10
 ERROR_CLASS = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}")
 MEMORY_EVENTS = ("max", "oom", "oom_kill")
 MAX_COMMAND_OUTPUT = 256 * 1024
-# Compose files owned by the watcher and maintenance procedures; their images
-# and bundles are never pruned by validation updates.
+# Why: maintenance procedures own these files, so prune keeps all they name.
 FOREIGN_COMPOSE_GLOBS = (
     "rollback/compose.yaml",
     "candidate/compose.yaml",
-    "catalog-deploy/*/*/compose.yaml",
-    "watcher-stage/*/previous.json",
-    "watcher-stage/*/candidate.json",
-    "tunnel-stage/*/previous.json",
-    "tunnel-stage/*/candidate.json",
-    "kuma-stage/*/previous.json",
-    "kuma-stage/*/candidate.json",
     "*.compose.yml",
 )
+SERVICE_STAGE_GLOBS = {
+    "catalog-deploy": ("*/compose.yaml",),
+    "watcher-stage": ("previous.json", "candidate.json"),
+    "tunnel-stage": ("previous.json", "candidate.json"),
+    "kuma-stage": ("previous.json", "candidate.json"),
+}
+STAGE_COMPLETE = "prepared.json"
+IMAGE_REFERENCE = re.compile(r"[a-z0-9][^\s\"'@]*@sha256:[a-f0-9]{64}")
+DOCKER_SIZE = re.compile(r"([0-9]+(?:\.[0-9]+)?)(B|kB|MB|GB|TB)")
+DOCKER_UNITS = {"B": 1, "kB": 10**3, "MB": 10**6, "GB": 10**9, "TB": 10**12}
 
 
 class HostError(Exception):
@@ -1483,6 +1485,65 @@ def _images_in_use() -> set[str]:
     )
 
 
+def _unique_image_bytes(identifiers: set[str]) -> int:
+    """Bytes no other image shares; removing these images frees at least this."""
+    usage = cast(
+        list[dict[str, str]],
+        json.loads(
+            run(
+                ["docker", "system", "df", "-v", "--format", "{{json .Images}}"],
+                DOCKER_TIMEOUT_S,
+            )
+        ),
+    )
+    total = 0
+    for image in usage:
+        size = DOCKER_SIZE.fullmatch(image["UniqueSize"])
+        if image["ID"] in identifiers and size is not None:
+            total += int(float(size[1]) * DOCKER_UNITS[size[2]])
+    return total
+
+
+def _file_bytes(path: Path) -> int:
+    if path.is_dir():
+        return sum(
+            entry.lstat().st_size for entry in path.rglob("*") if not entry.is_dir()
+        )
+    return path.lstat().st_size
+
+
+def _service_stages(layout: Layout) -> tuple[list[Path], list[Path]]:
+    """Compose records of each service's newest stage, then of its older ones.
+
+    A service rollback runs only while the live Compose is that stage's own
+    record, and a service stage never changes the API, the edge or the bundle.
+    Those are then the live ones, which are kept anyway. An interrupted stage
+    cannot be activated, so it never outranks a complete one.
+    """
+    newest: list[Path] = []
+    older: list[Path] = []
+    for group, names in SERVICE_STAGE_GLOBS.items():
+        stages: list[tuple[tuple[bool, int], list[Path]]] = []
+        for directory in sorted((layout.root / group).glob("*")):
+            records = [path for name in names for path in sorted(directory.glob(name))]
+            if records:
+                staged_at = max(path.stat().st_mtime_ns for path in records)
+                complete = (directory / STAGE_COMPLETE).is_file()
+                stages.append(((complete, staged_at), records))
+        latest = max((rank for rank, _ in stages), default=None)
+        for rank, records in stages:
+            (newest if rank == latest else older).extend(records)
+    return newest, older
+
+
+def _service_image_digests(content: str) -> set[str]:
+    return {
+        reference.rsplit(":", 1)[1]
+        for reference in cast(list[str], IMAGE_REFERENCE.findall(content))
+        if not API_IMAGE.fullmatch(reference) and not EDGE_IMAGE.fullmatch(reference)
+    }
+
+
 def prune(layout: Layout, params: dict[str, object]) -> dict[str, object]:
     keep = params["keep"]
     # bool is an int subclass; reject it explicitly.
@@ -1491,10 +1552,14 @@ def prune(layout: Layout, params: dict[str, object]) -> dict[str, object]:
     retained = [layout.compose, *_rollback_chain(layout, keep)]
     for pattern in FOREIGN_COMPOSE_GLOBS:
         retained.extend(sorted(layout.root.glob(pattern)))
+    newest, older = _service_stages(layout)
+    retained.extend(newest)
     referenced: set[str] = set()
     for path in retained:
         # Image digests and bundle database digests are both 64 hex digits.
         referenced.update(DIGEST.findall(path.read_text()))
+    for path in older:
+        referenced.update(_service_image_digests(path.read_text()))
     in_use = _images_in_use()
     images = [
         (identifier, references, size)
@@ -1514,15 +1579,30 @@ def prune(layout: Layout, params: dict[str, object]) -> dict[str, object]:
     archives = sorted(layout.root.glob("validation-stage/*/bundle.tar.gz")) + sorted(
         path for path in layout.root.glob("validation-stage/*/bundle") if path.is_dir()
     )
+    image_bytes = sum(size for _, _, size in images)
+    bundle_bytes = sum(_file_bytes(path) for path in bundles)
+    archive_bytes = sum(_file_bytes(path) for path in archives)
     result: dict[str, object] = {
         "retained_compose": [str(path.relative_to(layout.root)) for path in retained],
+        "older_stages": sorted(
+            {"/".join(path.relative_to(layout.root).parts[:2]) for path in older}
+        ),
         "images": [references[0] for _, references, _ in images],
-        "image_bytes": sum(size for _, _, size in images),
+        "image_bytes": image_bytes,
         "bundles": [path.name for path in bundles],
+        "bundle_bytes": bundle_bytes,
         "archives": [str(path.relative_to(layout.root)) for path in archives],
+        "archive_bytes": archive_bytes,
         "applied": False,
     }
-    if params.get("apply") is True:
+    if params.get("apply") is not True:
+        # Why: images share layers, so their sizes only bound what is freed.
+        files = bundle_bytes + archive_bytes
+        unique = _unique_image_bytes({identifier for identifier, _, _ in images})
+        result["freed_bytes_min"] = unique + files
+        result["freed_bytes_max"] = image_bytes + files
+    else:
+        result["free_bytes_before"] = shutil.disk_usage(layout.root).free
         for _, references, _ in images:
             _ = run(["docker", "image", "rm", *references], DOCKER_TIMEOUT_S)
         for path in bundles:
@@ -1532,6 +1612,7 @@ def prune(layout: Layout, params: dict[str, object]) -> dict[str, object]:
                 shutil.rmtree(path)
             else:
                 path.unlink()
+        result["free_bytes_after"] = shutil.disk_usage(layout.root).free
         result["applied"] = True
     return result
 

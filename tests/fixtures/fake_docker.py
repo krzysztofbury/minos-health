@@ -249,6 +249,15 @@ def main(arguments: list[str]) -> int:
                     ]
                 )
             ]
+        case ["system", "df", "-v", "--format", "{{json .Images}}"]:
+            output = [
+                json.dumps(
+                    [
+                        {"ID": key, "UniqueSize": value.get("unique", "0B")}
+                        for key, value in images.items()
+                    ]
+                )
+            ]
         case ["image", "rm", *references]:
             identifier = image_id(state, references[0])
             if any(value["image"] == identifier for value in containers.values()):

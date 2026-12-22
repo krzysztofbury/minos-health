@@ -72,7 +72,7 @@
     "scripts/smoke_watcher_deploy.py": 3,
     "scripts/tunnel_host.py": 13,
     "scripts/validate_icd10_reference.py": 2,
-    "scripts/validation_host.py": 38,
+    "scripts/validation_host.py": 36,
     "scripts/validation_images.py": 1,
     "scripts/watcher_host.py": 16,
     "src/minos/cli/archive_build.py": 2,
