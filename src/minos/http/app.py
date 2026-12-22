@@ -52,6 +52,7 @@ from minos.http.jgp import (
 from minos.http.jgp_comparison import COMPARISON_ROUTE, register_comparison_pages
 from minos.http.jgp_condition_pages import membership_panel, shared_procedure_section
 from minos.http.jgp_pages import date_bar, error_page
+from minos.http.mcp_usage import UsageCounter
 from minos.http.pages import (
     CODE_PATTERN,
     DICTIONARIES,
@@ -75,6 +76,7 @@ from minos.store.jgp_condition_reference import (
     code_memberships,
 )
 from minos.store.komunikat import procedure_rank_evidence
+from minos.store.mcp_usage import USAGE_DATABASE
 from minos.store.name_search import answer_name
 from minos.store.search import search_reference
 from minos.store.tree import (
@@ -567,6 +569,7 @@ def create_app(
     expected_database_sha256: str | None = None,
     required_search_profile: str | None = None,
     public_directory: Path | None = None,
+    usage_database: Path | None = None,
     pool_capacity: int = 4,
 ) -> FastAPI:
     @asynccontextmanager
@@ -653,7 +656,7 @@ def create_app(
             raise
         try:
             # Stateless MCP still needs its session manager's task group.
-            async with mcp_sessions.run():
+            async with usage.running(), mcp_sessions.run():
                 yield
             await close_mcp()
         finally:
@@ -1144,7 +1147,8 @@ def create_app(
     register_source_pages(app, public)
     from minos.http.mcp import create_mcp, mount_mcp
 
-    mcp_server, close_mcp = create_mcp(app, public)
+    usage = UsageCounter(usage_database)
+    mcp_server, close_mcp = create_mcp(app, public, usage)
     mcp_sessions = mount_mcp(app, mcp_server)
     return app
 
@@ -1160,4 +1164,5 @@ def application() -> FastAPI:
         Path(os.environ.get("MINOS_REFERENCE_BUNDLE", "/app/data")),
         expected_database_sha256=os.environ.get("MINOS_REFERENCE_DATABASE_SHA256", ""),
         required_search_profile="polish-folded-1",
+        usage_database=USAGE_DATABASE if USAGE_DATABASE.parent.is_dir() else None,
     )

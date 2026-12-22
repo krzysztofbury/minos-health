@@ -59,6 +59,9 @@ REVISION = re.compile(r"[a-f0-9]{40}")
 # (#141 phase C) keeps the live images and stages under its database digest.
 STAGE_KEY = re.compile(r"[a-f0-9]{40}|data-[a-f0-9]{64}")
 DIGEST = re.compile(r"[a-f0-9]{64}")
+# Why: the API image's user; it writes daily MCP usage counts here (#463).
+USAGE_TARGET = "/var/lib/minos/usage"
+USAGE_OWNER = 10004
 PROJECT = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 MAX_PARAMS_BYTES = 16 * 1024
 MAX_COMPOSE_BYTES = 1024 * 1024
@@ -169,6 +172,10 @@ def write_once(path: Path, content: bytes) -> None:
     write_private(path, content)
 
 
+def usage_directory(reference_root: Path) -> Path:
+    return reference_root.parent / "usage"
+
+
 @final
 class Layout:
     def __init__(self, root: Path, project: str) -> None:
@@ -176,6 +183,7 @@ class Layout:
         self.project = project
         self.compose = root / "compose.yaml"
         self.reference = root / "reference"
+        self.usage = usage_directory(self.reference)
 
     def stage(self, revision: str) -> Path:
         return self.root / "validation-stage" / revision
@@ -328,6 +336,16 @@ def swap_identities(
     require(not mounted or mounted == public, "API public metadata bind differs")
     if not mounted:
         volumes.append(copy.deepcopy(public[0]))
+    usage: dict[str, object] = {
+        "type": "bind",
+        "source": str(usage_directory(reference_root)),
+        "target": USAGE_TARGET,
+        "bind": {"create_host_path": False},
+    }
+    counted = [volume for volume in volumes if volume.get("target") == USAGE_TARGET]
+    require(not counted or counted == [usage], "API usage bind differs")
+    if not counted:
+        volumes.append(usage)
     recolour(result, live_api)
     return result
 
@@ -1284,6 +1302,23 @@ def stage_data(layout: Layout, params: dict[str, object]) -> dict[str, object]:
     }
 
 
+def prepare_usage(layout: Layout) -> None:
+    """The one directory the API may write; it outlives every colour.
+
+    Owner and mode are set on every activation, so a retry repairs a directory
+    that an interrupted run or an operator left unwritable for the API.
+    """
+    if not layout.usage.exists() and not layout.usage.is_symlink():
+        layout.usage.mkdir(mode=0o700)
+    require(
+        layout.usage.is_dir() and not layout.usage.is_symlink(),
+        "usage path is not a directory",
+    )
+    if os.geteuid() == 0:
+        os.chown(layout.usage, USAGE_OWNER, USAGE_OWNER)
+    layout.usage.chmod(0o700)
+
+
 def activate(layout: Layout, params: dict[str, object]) -> dict[str, object]:
     deployment = validate_deployment(params["deployment"])
     revision = stage_key(params, deployment)
@@ -1316,6 +1351,7 @@ def activate(layout: Layout, params: dict[str, object]) -> dict[str, object]:
     )
     before = operational(layout)
     require(bool(before), "operational services are not running")
+    prepare_usage(layout)
     write_private(directory / "ob", canonical(before))
     write_private(layout.compose, staged)
     log = directory / "compose-operations.log"
