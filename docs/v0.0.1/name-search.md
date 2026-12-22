@@ -720,13 +720,13 @@ cache, four starts each; host figures follow with the release (#478):
 
 | | Schema 12 | Schema 13 |
 | --- | --- | --- |
-| Pool start | 5.96 to 6.02 s | 4.20 to 4.28 s |
-| Of which name indexes and lists (`name_index_preload`) | 2.67 to 2.72 s | 0.90 to 0.95 s |
-| Anonymous memory after start | 217.6 to 218.6 MiB | 209.3 MiB |
-| Peak resident memory | 259.2 to 260.4 MiB | 244.0 to 244.1 MiB |
+| Pool start | 5.65 to 5.67 s | 4.00 to 4.02 s |
+| Of which name indexes and lists (`name_index_preload`) | 2.51 to 2.54 s | 0.84 to 0.85 s |
+| Anonymous memory after start | 218.6 MiB | 209.3 MiB |
+| Peak resident memory | 259.3 to 260.2 MiB | 244.1 to 244.2 MiB |
 | Database | 860.0 MiB | 870.6 MiB (+10.7) |
 
-About 0.65 s of what is left of the preload builds the list memberships.
+About 0.6 s of what is left of the preload builds the list memberships.
 
 Broad queries before this round's stage and ranking changes (the 16 most
 common words in ICD titles), four threads, five requests each:

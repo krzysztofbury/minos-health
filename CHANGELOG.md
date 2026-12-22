@@ -19,7 +19,7 @@ signed-release and deployment-acceptance gates remain #41/#27.
   instead of tokenising every name at each start (Refs #476, #472). The dataset
   manifest turns this on with `"name_index": "stored"` (reference schema 13);
   no reviewed manifest does yet, that comes with the release (#478). On the live
-  dataset the pool starts in 4.2 s instead of 6.0 s on a workstation, uses about
+  dataset the pool starts in 4.0 s instead of 5.7 s on a workstation, uses about
   9 MiB less anonymous memory and the database grows by 10.7 MiB. Answers are
   identical. Startup refuses a schema 13 bundle whose index is missing, altered
   or of another version; bundles up to schema 12 work as before, and an older
