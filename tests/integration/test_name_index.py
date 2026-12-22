@@ -199,6 +199,10 @@ def _far(content: bytes) -> bytes:
     return content[:-4] + _integers(1_000_000)
 
 
+def _last_norm(value: float) -> Callable[[bytes], bytes]:
+    return lambda content: content[:-8] + array("d", (value,)).tobytes()
+
+
 type Edit = Callable[[bytes], bytes]
 CATALOG = "kind='catalog'"
 DICTIONARY = (
@@ -211,6 +215,9 @@ ALTERED: list[tuple[str, Edit, str]] = [
     ("postings", lambda value: value[:-4], "mismatched lengths"),
     ("postings", _far, "out of range"),
     ("postings", _negative, "out of range"),
+    ("postings", lambda value: value + value[-4:], "mismatched lengths"),
+    ("posting_starts", _negative, "mismatched lengths"),
+    ("lemma_starts", _negative, "mismatched lengths"),
     ("posting_starts", lambda value: value[4:], "mismatched lengths"),
     ("posting_starts", lambda _value: b"", "mismatched lengths"),
     (
@@ -225,11 +232,10 @@ ALTERED: list[tuple[str, Edit, str]] = [
         lambda value: array("d", (float("nan"),)).tobytes() + value[8:],
         "invalid norm",
     ),
-    (
-        "norms",
-        lambda value: value[:-8] + array("d", (0.0,)).tobytes(),
-        "invalid norm",
-    ),
+    ("norms", _last_norm(0.0), "invalid norm"),
+    ("norms", _last_norm(-1.0), "invalid norm"),
+    ("norms", _last_norm(float("inf")), "invalid norm"),
+    ("norms", _last_norm(float("nan")), "invalid norm"),
     ("words", _swap_first_words, "not sorted"),
     ("words", _repeat_first_word, "not sorted"),
     ("words", lambda value: b"\n" + value, "not sorted"),
@@ -279,6 +285,62 @@ def test_startup_refuses_an_altered_index_with_matching_checksums(
         _ = ReferencePool(bundle)
 
 
+@pytest.mark.parametrize("where", [DICTIONARY, CATALOG], ids=["dictionary", "catalog"])
+@pytest.mark.parametrize("column", ["postings", "lemma_words"])
+def test_startup_refuses_a_position_one_past_the_last(
+    built: dict[str, Path], tmp_path: Path, where: str, column: str
+) -> None:
+    with closing(sqlite3.connect(built["stored"] / "minos.db")) as connection:
+        release, content, norms, words = cast(
+            tuple[str, bytes, bytes, bytes],
+            connection.execute(
+                f"""SELECT release_id, {column}, norms, words FROM name_index
+                WHERE {where} LIMIT 1"""
+            ).fetchone(),
+        )
+    count = len(norms) // 8 if column == "postings" else len(words.split(b"\n"))
+    bundle = _altered(
+        built["stored"],
+        tmp_path / "altered",
+        (
+            f"UPDATE name_index SET {column}=? WHERE release_id='{release}'",
+            content[:-4] + _integers(count),
+        ),
+    )
+    with pytest.raises(ArtifactError, match="out of range"):
+        _ = ReferencePool(bundle)
+
+
+@pytest.mark.parametrize(("end", "step"), [(0, -1), (-1, 1)], ids=["before", "after"])
+def test_startup_refuses_a_document_of_the_neighbouring_release(
+    built: dict[str, Path], tmp_path: Path, end: int, step: int
+) -> None:
+    with closing(sqlite3.connect(built["stored"] / "minos.db")) as connection:
+        release, content = cast(
+            tuple[str, bytes],
+            connection.execute(
+                f"SELECT release_id, documents FROM name_index WHERE {DICTIONARY}"
+            ).fetchone(),
+        )
+        documents = array("i", content)
+        documents[end] += step
+        neighbour = cast(
+            tuple[str] | None,
+            connection.execute(
+                "SELECT source_release_id FROM search_document WHERE id=?",
+                (documents[end],),
+            ).fetchone(),
+        )
+    assert neighbour is not None and neighbour[0] != release
+    bundle = _altered(
+        built["stored"],
+        tmp_path / "altered",
+        (f"UPDATE name_index SET documents=? WHERE {DICTIONARY}", documents.tobytes()),
+    )
+    with pytest.raises(ArtifactError, match="another release"):
+        _ = ReferencePool(bundle)
+
+
 ALTERED_ROWS: list[tuple[str, Edit, str]] = [
     ("documents", _far, "another release"),
     ("documents", _negative, "another release"),
@@ -322,8 +384,9 @@ def test_startup_refuses_altered_document_rows(
     [
         ("DELETE FROM name_index", None, "is missing"),
         ("UPDATE name_index SET version=?", NAME_INDEX_VERSION + 1, "another version"),
+        ("UPDATE name_index SET version=?", NAME_INDEX_VERSION - 1, "another version"),
     ],
-    ids=["missing", "version"],
+    ids=["missing", "newer", "older"],
 )
 def test_startup_refuses_a_missing_index_or_another_version(
     built: dict[str, Path],

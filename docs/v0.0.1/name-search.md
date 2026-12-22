@@ -983,9 +983,9 @@ piersi" by its words before the expansion reaches C50.
 - Words under four letters never match alone; negation reaches only the next
   word; the preposition "z" is read as "with" even where it means "from".
 - On a bundle up to schema 12 the CLI builds its dictionaries on every call
-  (about 1.4 s for ICD-11); schema 13 stores them. The per-pool cache holds 64 entries, about two per
-  release, so a bundle of more than about 30 releases would rebuild inside
-  requests.
+  (about 1.4 s for ICD-11); schema 13 stores them. The per-pool cache holds 64
+  entries, about two per release, so a bundle of more than about 30 releases
+  would rebuild inside requests.
 - A broad query costs far more than on `main`: four concurrent broad ICD-11
   queries take about 250 ms at p95, accepted against a 300 ms target (above).
   The API load check must still pass before a release.
