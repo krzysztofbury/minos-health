@@ -68,7 +68,7 @@ Two interfaces share the same domain behaviour:
   for a given group, list, or point value.
 - Source release metadata and transformation provenance.
 - Deterministic code and normalized-text search.
-- Reference search remains free and noncommercial. The owner-authorized RSK
+- Reference search remains free. The owner-authorized RSK
   ICD-10 PL capture retains its attribution and NC/SA source terms; paid
   calculations must not depend on this content. NFZ CZS is the sole ICD-9 PL
   catalog, with separately attributed exact-code workbook hierarchy evidence.
