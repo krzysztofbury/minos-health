@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
 import { launchChrome } from "./launch-chrome.mjs";
+import { stylesheetsApplied } from "./stylesheets-applied.mjs";
 
 const [, , executable, url, output, code = "A01", expectedRank = "4"] = process.argv;
 assert.ok(executable && url && output);
@@ -53,7 +54,7 @@ try {
   for (const [name, width, height] of [["desktop", 1440, 1000], ["mobile", 390, 844]]) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
     await send("Page.navigate", { url: new URL(`/slowniki/icd-9/${code}`, url).href });
-    await wait(`location.pathname === '/slowniki/icd-9/${code}' && document.querySelector('.procedure-rank') && document.fonts.status === 'loaded'`);
+    await wait(`location.pathname === '/slowniki/icd-9/${code}' && document.querySelector('.procedure-rank') && document.fonts.status === 'loaded' && ${stylesheetsApplied}`);
     const section = await evaluate("document.querySelector('.procedure-rank').textContent");
     assert.ok(section.includes(`Ranga ${expectedRank}`));
     assert.ok(section.includes("JGP (SZP)"));
