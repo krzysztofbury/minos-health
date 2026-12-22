@@ -574,19 +574,24 @@ def _points_span(items: list[_Listed], total: int) -> str:
     return f"od {points_short(low)} do {points_short(high)}"
 
 
+def _tariff(items: list[_Listed], total: int) -> tuple[str, str]:
+    """The hospitalization range, and how many groups have one when not all do."""
+    span = _points_span(items, total)
+    priced = sum(_headline(item.group) is not None for item in items)
+    return f"w {priced} z nich " if span and priced < total else "", span
+
+
 def _lead(slug: str, items: list[_Listed], total: int, day: str, covered: bool) -> str:
     if not covered:
         return '<p class="answer-sentence">Brak zweryfikowanej charakterystyki JGP dla tego dnia.</p>'
     if not total:
         return f'<p class="answer-sentence">Brak na jawnych listach grup JGP na {_e(display_date(day))}. Nie jest to dowód wykluczenia.</p>'
     noun = "Ta procedura" if slug == "icd-9" else "To rozpoznanie"
-    span = _points_span(items, total)
+    part, span = _tariff(items, total)
     worth = ""
     if span:
-        priced = sum(_headline(item.group) is not None for item in items)
-        part = f" w {priced} z nich" if priced < total else ""
         # The hospitalization tariff, not the range: other stays can pay less.
-        worth = f":{part} hospitalizacja <strong>{span}{NBSP}pkt</strong> bazowych"
+        worth = f": {part}hospitalizacja <strong>{span}{NBSP}pkt</strong> bazowych"
     place = "grupie" if total == 1 else "grupach"
     return f'<p class="answer-sentence">{noun} występuje w <strong>{total} {place} JGP</strong>{worth}.</p>'
 
@@ -617,16 +622,16 @@ def _sources(answers: list[Json]) -> str:
     )
 
 
-def _summary(items: list[_Listed], total: int) -> str:
-    """The lead in plain text, for the page description."""
+def _summaries(items: list[_Listed], total: int) -> tuple[str, ...]:
+    """The lead in plain text for the page description, with and without points."""
     if not items:
-        return ""
+        return ()
     codes = list(dict.fromkeys(cast(str, item.group["code"]) for item in items))
     named = f"{'m.in. ' if len(codes) > 3 else ''}{', '.join(codes[:3])}"
-    span = _points_span(items, total)
-    worth = f", hospitalizacja {span} pkt" if span else ""
-    text = f"{_count(total, 'grupa JGP', 'grupy JGP', 'grup JGP')} ({named}){worth}"
-    return text.replace(NBSP, " ")
+    part, span = _tariff(items, total)
+    worth = f", {part}hospitalizacja {span} pkt bazowych" if span else ""
+    listed = f"{_count(total, 'grupa JGP', 'grupy JGP', 'grup JGP')} ({named})"
+    return (listed + worth).replace(NBSP, " "), listed.replace(NBSP, " ")
 
 
 def membership_panel(
@@ -714,5 +719,5 @@ def membership_panel(
         sources=_sources(answers),
         shared=shared,
         has_groups=bool(items),
-        summary=_summary(items, total),
+        summaries=_summaries(items, total),
     )

@@ -363,7 +363,7 @@ def render_code(
                 if dictionary.system == "icd10-pl"
                 else ("icd10-pl", "icd10_code")
             )
-            # The WHO tables name codes the Polish releases lack.
+            # Why: the WHO tables name codes the Polish releases lack.
             target_tree = tree_in_force(pool, trees, target, service_date)
             linked = (
                 known_codes(

@@ -260,7 +260,7 @@ def ranking_export() -> bytes:
 
 
 def nested_export() -> bytes:
-    """Chapter 01 holds a block in a block with two categories; chapter 02 is a leaf."""
+    """Chapter 01 holds a block in a block with four categories; chapter 02 is a leaf."""
 
     def element(
         identity: str, parent: str, code: str, kind: str, title: str, *children: str
@@ -276,9 +276,13 @@ def nested_export() -> bytes:
         f"<element><id>{BASE}</id><child>{BASE}/c1</child><child>{BASE}/c2</child></element>",
         element("c1", "", "01", "chapter", "Rozdział", "outer"),
         element("outer", "/c1", "", "block", "Blok zewnętrzny", "inner"),
-        element("inner", "/outer", "", "block", "Blok wewnętrzny", "k1", "k2"),
+        element(
+            "inner", "/outer", "", "block", "Blok wewnętrzny", "k1", "k2", "k3", "k4"
+        ),
         element("k1", "/inner", "1A00", "category", "Pierwsza kategoria"),
         element("k2", "/inner", "1A01", "category", "Druga kategoria"),
+        element("k3", "/inner", "1A02", "category", "Trzecia kategoria"),
+        element("k4", "/inner", "1A03", "category", "Czwarta kategoria"),
         element("c2", "", "02", "chapter", "Drugi rozdział"),
     ]
     return (

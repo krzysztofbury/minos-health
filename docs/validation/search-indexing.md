@@ -50,7 +50,9 @@ its five-word runs with one of the ten pages on either side of it.
   stay as text without a link.
 - Descriptions ended in one fixed sentence. They now name the code's JGP groups
   and points, inclusions, child codes or place, and are at most 200 characters
-  unless the name alone is longer.
+  unless the name alone is longer. A fact that does not fit is left out; points
+  go first and the groups stay. A source note over 80 characters is cut at a
+  word and ends in `...`.
 - Response time: 45 random code pages, none in the edge cache, answered in
   0.12-0.26 s on 2026-12-22. That is one quiet moment from one place. Load
   shedding under a crawl burst is #467.

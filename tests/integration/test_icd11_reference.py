@@ -252,7 +252,7 @@ def test_a_chapter_page_lists_codes_under_their_block(client: TestClient) -> Non
 
 def test_a_chapter_page_links_codes_below_nested_blocks(tmp_path: Path) -> None:
     bundle, _release_id = _icd11_only(
-        tmp_path, icd11.nested_export(), nodes=6, concepts=4
+        tmp_path, icd11.nested_export(), nodes=8, concepts=6
     )
 
     with TestClient(create_app(bundle)) as nested:
@@ -264,34 +264,49 @@ def test_a_chapter_page_links_codes_below_nested_blocks(tmp_path: Path) -> None:
     assert "Pokazano pierwsze pozycje" not in page
 
 
-@pytest.mark.parametrize(("limit", "cut"), [(1, True), (2, False)])
+@pytest.mark.parametrize(("limit", "cut"), [(3, True), (4, False)])
 def test_a_page_says_when_its_block_listing_is_cut(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: int, *, cut: bool
 ) -> None:
     monkeypatch.setattr("minos.store.tree.MAX_BLOCK_CODES", limit)
     bundle, _release_id = _icd11_only(
-        tmp_path, icd11.nested_export(), nodes=6, concepts=4
+        tmp_path, icd11.nested_export(), nodes=8, concepts=6
     )
 
     with TestClient(create_app(bundle)) as nested:
         page = nested.get("/slowniki/icd-11/01").text
 
     assert 'href="/slowniki/icd-11/1A00"' in page
-    assert ('href="/slowniki/icd-11/1A01"' not in page) is cut
+    assert ('href="/slowniki/icd-11/1A03"' not in page) is cut
     assert ("Pokazano pierwsze pozycje" in page) is cut
 
 
-def test_a_code_page_links_the_codes_beside_it(client: TestClient) -> None:
-    def beside(code: str) -> list[str]:
-        page = client.get(f"/slowniki/icd-11/{code}").text
-        if "Sąsiednie kody" not in page:
-            return []
-        section = page.split("Sąsiednie kody", 1)[1].split("</div>", 1)[0]
-        return re.findall(r'href="/slowniki/icd-11/([^"]+)"', section)
+def _beside(client: TestClient, code: str) -> list[str]:
+    page = client.get(f"/slowniki/icd-11/{code}").text
+    if "Sąsiednie kody" not in page:
+        return []
+    section = page.split("Sąsiednie kody", 1)[1].split("</div>", 1)[0]
+    return re.findall(r'href="/slowniki/icd-11/([^"]+)"', section)
 
-    assert beside("1A00") == ["1A01"]
-    assert beside("1A01") == ["1A00"]
-    assert beside("1A00.Z") == [] and beside("01") == []
+
+def test_a_code_page_links_only_the_codes_just_before_and_after_it(
+    tmp_path: Path,
+) -> None:
+    bundle, _release_id = _icd11_only(
+        tmp_path, icd11.nested_export(), nodes=8, concepts=6
+    )
+
+    with TestClient(create_app(bundle)) as nested:
+        assert _beside(nested, "1A00") == ["1A01"]
+        assert _beside(nested, "1A01") == ["1A00", "1A02"]
+        assert _beside(nested, "1A02") == ["1A01", "1A03"]
+        assert _beside(nested, "1A03") == ["1A02"]
+
+
+def test_a_chapter_and_an_only_child_list_no_neighbours(client: TestClient) -> None:
+    assert _beside(client, "1A00") == ["1A01"]
+    assert _beside(client, "01") == []
+    assert _beside(client, "1A00.Z") == []
 
 
 def test_a_who_code_absent_from_the_polish_release_is_not_linked(

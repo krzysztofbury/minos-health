@@ -80,7 +80,7 @@ class JgpPanel(NamedTuple):
     sources: str
     shared: str
     has_groups: bool
-    summary: str
+    summaries: tuple[str, ...]
 
 
 def fold(
@@ -362,6 +362,21 @@ def map_title(system: str) -> str:
 
 
 DESCRIPTION_LENGTH: Final = 200
+EXCERPT_LENGTH: Final = 80
+
+
+def _excerpt(text: str) -> str:
+    """A note whole, or cut at a word and marked as cut; empty when no word fits."""
+    whole = " ".join(text.split()).rstrip(" ;,:")
+    cut = shorten(whole, EXCERPT_LENGTH, placeholder="...")
+    if cut == whole:
+        return whole
+    kept = cut.removesuffix("...").rstrip(" .,;:(")
+    return f"{kept}..." if kept else ""
+
+
+def _sentence(text: str) -> str:
+    return text if text.endswith(".") else f"{text}."
 
 
 def _description(
@@ -370,17 +385,22 @@ def _description(
     label: str,
     path: list[dict[str, object]],
     notes: list[dict[str, str]],
+    attributes: list[dict[str, str]],
     children: list[dict[str, object]],
-    groups: str,
+    groups: tuple[str, ...],
 ) -> str:
-    """What only this code has, best fact first; a fact that does not fit is left out."""
-    facts = [groups] if groups else []
-    for kind in ("includes", "term"):
-        text = next((note["text"] for note in notes if note["kind"] == kind), None)
-        if text:
-            facts.append(
-                f"{NOTE_TITLES[kind]}: {shorten(text, 80, placeholder='...').rstrip('.')}"
-            )
+    """What only this code has, best fact first; a fact that does not fit is left out.
+
+    `groups` words one fact from the longest form to the shortest.
+    """
+    facts: list[str] = []
+    # Why: ICD-9 keeps canonical inclusions in an attribute, not in a note.
+    inclusions = [item["value"] for item in attributes if item["key"] == "wlaczenia"]
+    for kind, kept in (("includes", inclusions), ("term", [])):
+        texts = [note["text"] for note in notes if note["kind"] == kind] + kept
+        excerpt = _excerpt(texts[0]) if texts else ""
+        if excerpt:
+            facts.append(f"{NOTE_TITLES[kind]}: {excerpt}")
     coded = [cast(str, child["code"]) for child in children if child["code"]]
     if coded:
         facts.append(
@@ -392,10 +412,12 @@ def _description(
             "Miejsce w słowniku: "
             + " ".join(f"{above.get('code') or ''} {above['label']}".split())
         )
-    description = f"Kod {dictionary.name} {code}: {label}."
-    for fact in facts:
-        if len(description) + len(fact) + 2 <= DESCRIPTION_LENGTH:
-            description += f" {fact}."
+    description = _sentence(f"Kod {dictionary.name} {code}: {label}")
+    for forms in (groups, *((fact,) for fact in facts)):
+        room = DESCRIPTION_LENGTH - len(description) - 1
+        fitting = (form for form in map(_sentence, forms) if len(form) <= room)
+        if fact := next(fitting, ""):
+            description += f" {fact}"
     return description
 
 
@@ -619,7 +641,14 @@ def code_page(
         head += '    <script src="/datepicker.js" defer></script>\n'
         head += '    <script src="/jgp.js" defer></script>\n'
     description = _description(
-        dictionary, code, label, path, notes, children, jgp.summary if jgp else ""
+        dictionary,
+        code,
+        label,
+        path,
+        notes,
+        attributes,
+        children,
+        jgp.summaries if jgp else (),
     )
     return _page(
         title=f"{code} {label} - {dictionary.name} - Minos Health",
