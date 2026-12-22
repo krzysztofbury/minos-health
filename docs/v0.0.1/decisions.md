@@ -1371,6 +1371,22 @@ traffic shows otherwise.
 - Measured on the live bundle: API anonymous memory 271 MiB with MCP (245
   without), under the 512 MiB limit.
 
+### Daily MCP Usage Counts (#463, 2026-12-22)
+
+The owner wants to know whether the public MCP server is used, without tracking
+who uses it.
+
+- Stored: day (Europe/Warsaw), registered tool name, calls and errors, plus one
+  row for opening handshakes. Never arguments, answers, addresses, user agents
+  or client names. A name that is not a Minos tool is caller text, so it counts
+  as `(unknown)`.
+- One small SQLite file in a host directory mounted into the live API colour.
+  The container log was rejected because retiring a colour deletes it, and the
+  watcher control database because the API must not reach it.
+- Counts wait in memory for up to 30 seconds, so a call never waits for the
+  disk. A killed process may lose that much; usage figures tolerate it.
+- Read only through `minos mcp-usage` on the host; no public page or route.
+
 ### Tunnel-Only cloudflared Releases (#270, 2026-10-27)
 
 Cloudflare asked every tunnel operator to run `cloudflared` 2026.10.2 or later

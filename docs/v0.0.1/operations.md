@@ -456,6 +456,56 @@ Cloudflare WAF rule that blocks `/mcp`; the website is unaffected. A quick
 check from the workstation:
 `claude mcp add --transport http minos-health https://minoshealth.pl/mcp`.
 
+### Daily MCP Usage (#463)
+
+The API counts MCP sessions and tool calls per Polish calendar day. Read the
+last 30 days with counts (`--days N` for more, `--json` for a machine) on the
+host, in whichever API colour is live:
+
+```sh
+docker exec "$(docker ps --quiet \
+  --filter label=com.docker.compose.project=minos --filter name=reference-api)" \
+  /build/.venv/bin/minos mcp-usage
+```
+
+```text
+2026-12-21  sessions 1  calls 3  errors 1
+  get_code  calls 1  errors 1
+  search_codes  calls 2  errors 0
+```
+
+- `errors` counts calls answered with an error code (such as `NOT_FOUND` or
+  `BUSY`) or cut off before an answer. A request the MCP protocol layer rejects
+  before it names a tool is not counted.
+- `sessions` counts accepted opening handshakes (`initialize`, or
+  `server/discover` in newer clients). The server is stateless and does not
+  require one, so calls without a session are normal, and one client may open
+  many. It is not a number of users.
+- `(unknown)` collects calls that name no Minos tool; the name sent is not
+  stored. Nothing else is either: no arguments, answers, addresses or clients.
+- Each `deploy_validation verify` adds one `search_codes` and one `get_code`
+  call and no session. After a release, those two calls are the check that
+  counting works: wait 30 seconds after `verify`, then read today's row.
+
+The file is `/opt/minos/usage/mcp-usage.sqlite3`, the only path the API can
+write besides its `/tmp`. Activation creates the directory (mode `0700`, UID
+10004), or repairs its owner and mode, and mounts it into every colour, so
+counts survive restarts and colour switches. The API writes every 30 seconds
+and at a normal stop; a killed process loses at most the calls since its last
+write. A failed write logs `mcp_usage_write_failed`, keeps the counts for the
+next attempt and never fails a call. There is no backup: losing the host loses
+the history. The command exits 1 when the file is missing, which is also the
+state before the first write after the first release with this counter. A
+rollback to a release before it stops counting and keeps the file.
+
+Without the counter, Cloudflare gives a rough answer: in the dashboard, open
+Security Analytics for the zone and filter the path to equal `/mcp`. Cloudflare
+documents it for every plan, Free included, with up to 31 days of history
+(checked 2026-12-22; the zone's own dashboard was not opened). It counts HTTP
+requests from sampled data, listings and handshakes included, so it cannot tell
+tools, calls or errors apart. The path filter of HTTP Traffic analytics needs
+Pro or higher.
+
 ### MCP Registry Listing (#264)
 
 The official MCP Registry lists the server as `pl.minoshealth/mcp` from the

@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from mcp.types import Tool as MCPTool
 
 from minos.http.mcp import MCP_PATH, SITE, create_mcp, inline_refs
+from minos.http.mcp_usage import UsageCounter
 
 type Json = dict[str, object]
 
@@ -77,7 +78,7 @@ ERRORS: Final = (
 
 def catalog() -> list[MCPTool]:
     """The tool list exactly as `tools/list` serves it."""
-    server, close = create_mcp(FastAPI(), Path("/nonexistent"))
+    server, close = create_mcp(FastAPI(), Path("/nonexistent"), UsageCounter(None))
 
     async def listed() -> list[MCPTool]:
         try:
