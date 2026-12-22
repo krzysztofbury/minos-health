@@ -4,8 +4,10 @@ An agent opens a dozen pages at once on a host whose memory cannot hold the
 database, so what a page reads decides how long the others wait.
 """
 
+import json
 import re
 import sqlite3
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 from time import sleep
@@ -19,8 +21,10 @@ from minos.http.reference import ReferencePool
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.store.bundle_cache import BundleCache
 from minos.store.jgp_condition_reference import group_conditions
+from minos.store.jgp_modifier_binding_read import modifier_binding
 from minos.store.jgp_ruleset import catalog_calendar, resolve_ruleset
 from minos.store.reference import open_reference_bundle
+from minos.store.reference_build import migrations_for, reference_sql
 from tests.integration.test_jgp_condition_consumers import consumer_bundle
 from tests.integration.test_jgp_modifier_binding import binding_dataset
 
@@ -78,6 +82,38 @@ def test_a_warm_cache_answers_each_date_like_the_database(
         assert cast(dict[str, object], expected["modifiers"])["binding"] == (
             "reviewed" if bound else "unbound"
         )
+
+
+def test_releases_sharing_a_cache_each_keep_their_own_modifiers() -> None:
+    """The fixture bundle binds one release only, so two are written by hand."""
+    day = date(2026, 7, 1)
+    with closing(sqlite3.connect(":memory:")) as connection:
+        _ = connection.executescript(
+            "".join(reference_sql("migrations/" + name) for name in migrations_for(7))
+        )
+        for catalog, release, generation in (
+            ("catalog-a", "modtar-a", 1),
+            ("catalog-b", "modtar-b", 2),
+        ):
+            manifest = json.dumps({"display": {"label": release}})
+            _ = connection.execute(
+                "INSERT INTO modifier_release VALUES (?,?,'{}',2026,?,'SZP',?)",
+                (release, manifest, generation, "0" * 64),
+            )
+            _ = connection.execute(
+                """INSERT INTO modifier_binding
+                VALUES (?,?,?,'{}','2026-01-01','2026-01-01',?,?)""",
+                (catalog, release, str(generation) * 64, catalog, catalog),
+            )
+            _ = connection.execute(
+                """INSERT INTO modifier_binding_window
+                VALUES (?,'2026-01-01','2026-12-31')""",
+                (catalog,),
+            )
+        cache = BundleCache()
+        for catalog in ("catalog-a", "catalog-b", "catalog-a"):
+            expected = modifier_binding(connection, catalog, day, day)
+            assert modifier_binding(connection, catalog, day, day, cache) == expected
 
 
 def test_a_caller_cannot_change_the_cached_calendar(bound_bundle: Path) -> None:

@@ -180,7 +180,6 @@
     "src/minos/store/jgp_ruleset.py": 4,
     "src/minos/store/jgp_search.py": 3,
     "src/minos/store/jgp_statistics.py": 8,
-    "src/minos/store/query_budget.py": 5,
     "src/minos/store/reference.py": 11,
     "src/minos/store/reference_build.py": 10,
     "src/minos/store/release_diff.py": 2,
