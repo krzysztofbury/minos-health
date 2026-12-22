@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -487,13 +489,18 @@ def _service_stage(
     staged_at: int,
     names: tuple[str, ...] = STAGE_RECORDS,
 ) -> dict[str, str]:
-    """One service stage naming its own API, edge, service image and bundle."""
+    """One service stage naming its own API, edge, service images and bundle.
+
+    As in a real stage, only `previous.json` names the image a rollback returns to.
+    """
     root, _, _ = site
     images = {
         "api": API + digit * 63 + "0",
         "edge": EDGE + digit * 63 + "1",
         "service": "docker.io/example/service@sha256:" + digit * 63 + "2",
     }
+    if "previous.json" in names:
+        images["previous"] = "docker.io/example/service@sha256:" + digit * 63 + "4"
     database = digit * 63 + "3"
     (root / "reference" / database).mkdir()
     _add_images(
@@ -505,8 +512,10 @@ def _service_stage(
     )
     document = compose(root, images["api"], images["edge"], database)
     services = cast(dict[str, dict[str, object]], document["services"])
-    services["watcher"]["image"] = images["service"]
     for name in names:
+        services["watcher"]["image"] = images[
+            "previous" if name == "previous.json" else "service"
+        ]
         path = root / stage / name
         path.parent.mkdir(parents=True, exist_ok=True)
         _ = path.write_text("{}" if name == "prepared.json" else json.dumps(document))
@@ -523,7 +532,7 @@ def _service_stage(
         ("catalog-deploy", ("run/compose.yaml",)),
     ],
 )
-def test_prune_keeps_only_the_service_image_of_an_older_stage(
+def test_prune_keeps_only_the_service_images_of_an_older_stage(
     site: tuple[Path, Path, Path], group: str, names: tuple[str, ...]
 ) -> None:
     root, _, _ = site
@@ -620,21 +629,62 @@ def test_prune_dry_run_bounds_what_it_frees(site: tuple[Path, Path, Path]) -> No
                               "unique": "N/A", "revision": ""},
             "live-api": {"references": [OLD_API], "size": 300, "unique": "7GB",
                          "revision": OLD_REVISION},
+            **{f"stale-{index}": {"references": [API + f"{index:064}"], "size": size,
+                                  "unique": unique, "revision": ""}
+               for index, (size, unique) in enumerate(
+                   ((20, "12B"), (3_000, "2.5kB"), (2 * 10**9, "1.25GB"),
+                    (3 * 10**12, "2TB")), start=1)},
         },
     )  # fmt: skip
-    host = host_for(site)
 
-    dry = host("prune", {"keep": 1})
-    applied = host("prune", {"keep": 1, "apply": True})
+    dry = host_for(site)("prune", {"keep": 1})
 
     files = 1024 + 50 + archive
     assert (dry["bundle_bytes"], dry["archive_bytes"]) == (1024, 50 + archive)
-    assert dry["freed_bytes_min"] == 1_500_000 + files
-    assert dry["freed_bytes_max"] == 5_004_000 + files
-    assert applied["bundles"] == dry["bundles"]
-    assert applied["images"] == dry["images"]
-    assert type(applied["free_bytes_before"]) is int
-    assert type(applied["free_bytes_after"]) is int
+    unique = 1_500_000 + 12 + 2_500 + 1_250_000_000 + 2_000_000_000_000
+    assert dry["freed_bytes_min"] == unique + files
+    sizes = 5_004_000 + 20 + 3_000 + 2_000_000_000 + 3_000_000_000_000
+    assert dry["freed_bytes_max"] == sizes + files
+
+
+def test_prune_measures_free_disk_around_every_removal(
+    site: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, _, base = site
+    stale = root / "reference" / ("9" * 64)
+    stale.mkdir()
+    _ = (stale / "minos.db").write_bytes(b"x" * 1000)
+    unpacked = root / "validation-stage" / OLDER_DB / "bundle"
+    unpacked.mkdir(parents=True)
+    _ = (unpacked / "minos.db").write_bytes(b"x" * 50)
+    capacity = 10**9
+
+    def free_bytes() -> int:
+        images = cast(dict[str, dict[str, int]], docker_state(site)["images"])
+        files = sum(
+            path.stat().st_size
+            for directory in ("reference", "validation-stage")
+            for path in (root / directory).rglob("*")
+            if path.is_file()
+        )
+        used = files + sum(image["size"] for image in images.values())
+        return capacity - used
+
+    def disk_usage(_path: Path) -> SimpleNamespace:
+        return SimpleNamespace(free=free_bytes())
+
+    monkeypatch.setenv("PATH", f"{base / 'bin'}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(base / "docker-state.json"))
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
+    before = free_bytes()
+
+    applied = validation_host.prune(
+        validation_host.Layout(root, "minos"), {"keep": 1, "apply": True}
+    )
+
+    freed = (300 + 139) + 1000 + (50 + len(b"stale staged archive"))
+    assert applied["free_bytes_before"] == before
+    assert applied["free_bytes_after"] == before + freed
 
 
 @pytest.mark.parametrize(
