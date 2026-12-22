@@ -27,6 +27,35 @@ Verify the installed command:
 uv run minos --version
 ```
 
+### Updating uv
+
+CI, the images and local work use one reviewed uv version. It is pinned in the
+`setup-uv` steps (`version` and `checksum`) and in the three Dockerfiles (tag
+and digest); move them all in one pull request. `tests/unit/test_ci_security.py`
+fails when they differ or when the uv running the tests is another version.
+
+`[tool.uv].required-version` in both `pyproject.toml` files is not that pin. It
+is a floor, because Dependabot runs `uv lock` with the uv built into its own
+updater, which is often older than ours. A floor above that version stops every
+Python update, security updates included (#468). For a uv bump:
+
+1. Leave `required-version` alone unless the project needs a newer uv feature.
+2. Read the uv version Dependabot ships:
+
+   ```sh
+   gh api repos/dependabot/dependabot-core/contents/uv/Dockerfile \
+     -H 'Accept: application/vnd.github.raw' | grep astral-sh/uv
+   ```
+
+   The updater in use can lag behind that file; the log of the latest
+   `Dependabot Updates` uv run names the version it ran.
+3. If the new uv changes the top-level `version` in `uv.lock`, wait until
+   Dependabot ships a uv that reads it.
+4. To raise the floor, first confirm that Dependabot runs at least that
+   version, then update `DEPENDABOT_UV_VERSION` in the test with it.
+5. After the merge, start the uv job from Insights > Dependency graph >
+   Dependabot > Check for updates, and confirm that it succeeds.
+
 ### Terminal and Neovim
 
 The repository provides editor tooling inside `.venv`; it does not own personal
