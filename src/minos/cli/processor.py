@@ -323,7 +323,8 @@ def _message(
     # Already told once: it stays visible and does not hold the monitor down.
     if pending is not None:
         parts.append(f"pending statistics {pending}")
-    parts += [f"manual {item}" for item in capacity]
+    # Why: a new limit is recorded as told once pushed, so it must never be cut.
+    parts = [f"manual {item}" for item in capacity] + parts
     parts += [f"pending {item}" for item in known_capacity]
     up = (
         not manual

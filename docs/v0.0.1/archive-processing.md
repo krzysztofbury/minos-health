@@ -172,8 +172,8 @@ change is allowed for:
   counted from its first row;
 - the previous release's `valid_to` must be the new release's start;
 - a synonym pinned to the previous release loses that pin and nothing else;
-- `build_metadata` says how a bundle was built, so only its live supporting
-  sources are compared.
+- `build_metadata` says how a bundle was built, so only the supporting sources
+  that touch a live release are compared.
 
 The two full-text indexes are not read: each build checks them against the rows
 this check compares. Until #497, contents were compared for five terminology
@@ -393,7 +393,8 @@ One run:
    down once with `manual size <used> of 1024 MiB` when the database takes 70% of
    `MAX_DATABASE_BYTES` (717 MiB) or more, `manual sources <used> of 16` when the
    next ICD-9 update, which adds two sources, would not fit the manifest, and
-   `manual catalogs <used> of 8` when the next JGP act would not. Later runs stay
+   `manual catalogs <used> of 8` when the next JGP act would not. A new limit
+   comes first in the message, so a long report does not cut it. Later runs stay
    up with `pending ...` and the current figure until a live bundle leaves room.
    The limits told so far sit in `capacity-alert.json` beside the verdicts,
    written only after the push succeeds; a solved limit leaves the file, so it

@@ -41,6 +41,8 @@ _SYNONYM = {
 }
 
 
+# Why: these two tables name the release a row belongs to in another column.
+_OWNER = {"source_release": "id", "name_index": "release_id"}
 _CHANGE = {
     "INTEGER": "coalesce({0}, 0) + 1000003",
     "TEXT": "coalesce({0}, '') || 'x'",
@@ -127,8 +129,10 @@ def _refusal(pair: Pair, served: sqlite3.Connection) -> str | None:
     return None
 
 
-def _changes(live: sqlite3.Connection) -> Iterator[tuple[str, str]]:
-    """Per table and column, its last row changed there or gone; undone after each."""
+def _changes(
+    live: sqlite3.Connection, releases: tuple[str, ...]
+) -> Iterator[tuple[str, str, str]]:
+    """Each column changed, and one row gone, per table and live release."""
     layout: dict[str, list[tuple[str, str, int]]] = {}
     columns_of = cast(
         list[tuple[str, str, str, int]],
@@ -145,15 +149,19 @@ def _changes(live: sqlite3.Connection) -> Iterator[tuple[str, str]]:
     for table, columns in layout.items():
         key = ",".join(name for name, _, pk in columns if pk)
         order = key.replace(",", " DESC,") + " DESC"
-        last = f"({key}) = (SELECT {key} FROM {table} ORDER BY {order} LIMIT 1)"
-        statements = {"(row)": f"DELETE FROM {table} WHERE {last}"} | {
-            name: f"UPDATE {table} SET {name} = {_CHANGE[kind].format(name)} WHERE {last}"
-            for name, kind, _ in columns
-        }
-        for name, statement in statements.items():
-            if live.execute(statement).rowcount:
-                yield table, name
-            live.rollback()
+        names = {name for name, _, _ in columns}
+        owner = _OWNER.get(table, "source_release_id")
+        for release in releases if owner in names else ("",):
+            where = f"{owner} = ?" if release else "? = ''"
+            last = f"({key}) = (SELECT {key} FROM {table} WHERE {where} ORDER BY {order} LIMIT 1)"
+            statements = {"(row)": f"DELETE FROM {table} WHERE {last}"} | {
+                name: f"UPDATE {table} SET {name} = {_CHANGE[kind].format(name)} WHERE {last}"
+                for name, kind, _ in columns
+            }
+            for name, statement in statements.items():
+                if live.execute(statement, (release,)).rowcount:
+                    yield table, name, release
+                live.rollback()
 
 
 def test_adding_a_release_leaves_the_history_unchanged(pair: Pair) -> None:
@@ -166,13 +174,19 @@ def test_one_changed_value_or_missing_row_in_any_live_table_is_refused(
 ) -> None:
     monkeypatch.setattr(candidate_history, "_BATCH_ROWS", 1)
     with closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live:
-        refusals = {change: _refusal(pair, live) for change in _changes(live)}
+        refusals = {
+            change: _refusal(pair, live) for change in _changes(live, pair.change.live)
+        }
 
-    tested = {table for table, _ in refusals}
+    tested = {table for table, _, _ in refusals}
     assert {*tables_for(13), "schema_migration"} - tested == {"modifier_candidate"}
-    # Why: build_metadata says how a bundle was built, and an image upgrade changes it.
-    unnoticed = {table for (table, _), code in refusals.items() if code is None}
-    assert unnoticed == {"build_metadata"}
+    for table in ("source_release", "search_token", "name_index"):
+        assert (table, "(row)", pair.change.closed) in refusals
+    unnoticed = {change for change, code in refusals.items() if code is None}
+    # Why: an image upgrade changes build_metadata; a closed end comes from its successor.
+    assert {change for change in unnoticed if change[0] != "build_metadata"} == {
+        ("source_release", "valid_to", pair.change.closed)
+    }
 
 
 def test_a_live_supporting_workbook_keeps_its_role(pair: Pair) -> None:
@@ -182,3 +196,23 @@ def test_a_live_supporting_workbook_keeps_its_role(pair: Pair) -> None:
             WHERE key = 'supporting_sources'"""
         ).rowcount
         assert (changed, _refusal(pair, live)) == (1, "live_release_rows_changed")
+
+
+@pytest.mark.parametrize("live_end", ["release", "target"])
+def test_no_new_supporting_role_touches_a_live_release(
+    pair: Pair, live_end: str
+) -> None:
+    new, old = pair.change.successor, pair.change.closed
+    release, target = (old, new) if live_end == "release" else (new, old)
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as served,
+    ):
+        _ = built.execute(
+            """UPDATE build_metadata SET value = json_set(value, ?, ?)
+            WHERE key = 'supporting_sources'""",
+            (f'$."{release}"', target),
+        )
+        with pytest.raises(CandidateRejected) as refused:
+            require_unchanged_history(built, served, pair.change)
+    assert refused.value.code == "live_release_rows_changed"

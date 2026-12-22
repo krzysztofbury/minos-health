@@ -194,10 +194,14 @@ def _same_synonyms(built: _Side, served: _Side, change: Transition) -> bool:
     return _by_id(built.connection.execute(query)) == expected
 
 
-def _same_metadata(built: _Side, served: _Side, _change: Transition) -> bool:
+def _same_metadata(built: _Side, served: _Side, change: Transition) -> bool:
     """The other keys describe the build; opening a bundle checks those it needs."""
-    before, after = _supporting(served.connection), _supporting(built.connection)
-    return before.items() <= after.items()
+    live = {
+        release: target
+        for release, target in _supporting(built.connection).items()
+        if not {release, target} <= {*change.added}
+    }
+    return live == _supporting(served.connection)
 
 
 def _supporting(connection: sqlite3.Connection) -> dict[str, str]:
