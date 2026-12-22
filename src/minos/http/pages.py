@@ -11,6 +11,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from importlib.resources import files
+from textwrap import shorten
 from typing import Final, NamedTuple, cast
 
 SITE: Final = "https://minoshealth.pl"
@@ -79,6 +80,7 @@ class JgpPanel(NamedTuple):
     sources: str
     shared: str
     has_groups: bool
+    summaries: tuple[str, ...]
 
 
 def fold(
@@ -222,19 +224,31 @@ def _item(dictionary: Dictionary, code: str | None, label: str) -> str:
 def _block(
     dictionary: Dictionary,
     child: dict[str, object],
-    members: list[dict[str, object]] | None,
+    blocks: dict[int, list[dict[str, object]]],
+    cut_blocks: frozenset[int],
 ) -> str:
-    """A coded child, or an uncoded ICD-11 block titled over its own children."""
+    """A coded child, or an uncoded ICD-11 block titled over its own children.
+
+    A block in `cut_blocks` misses entries and says so under its title.
+
+    `block_members` bounds the nesting depth.
+    """
     code, label = cast(str | None, child["code"]), cast(str, child["label"])
-    if code or members is None:
+    ordinal = cast(int, child["ordinal"])
+    members, cut = blocks.get(ordinal, []), ordinal in cut_blocks
+    if code or not (members or cut):
         return _item(dictionary, code, label)
-    nested = "".join(
-        _item(dictionary, cast(str | None, item["code"]), cast(str, item["label"]))
-        for item in members
+    notice = (
+        '<p class="detail-source">Lista skrócona. Użyj wyszukiwania,'
+        + " aby znaleźć pozostałe kody.</p>"
+        if cut
+        else ""
     )
+    nested = "".join(_block(dictionary, item, blocks, cut_blocks) for item in members)
+    listing = f'<ul class="code-list">{nested}</ul>' if members else ""
     return (
         f'<li class="code-block"><span class="result-label">{_e(label)}</span>'
-        + f'<ul class="code-list">{nested}</ul></li>'
+        + f"{notice}{listing}</li>"
     )
 
 
@@ -304,11 +318,15 @@ MAP_TABLES: Final = {
     "10to11_many": "ICD-10 do ICD-11, wiele kategorii",
     "11to10_one": "ICD-11 do ICD-10, jedna kategoria",
 }
-_PLAIN_CODE: Final = re.compile(r"[0-9A-Z]{1,6}(?:\.[0-9A-Z]{1,4})?")
 
 
-def icd11_map_section(system: str, rows: list[dict[str, object]]) -> str:
-    """WHO map rows as published: codes, titles and URIs, no match type added."""
+def icd11_map_section(
+    system: str, rows: list[dict[str, object]], linked: frozenset[str]
+) -> str:
+    """WHO map rows as published: codes, titles and URIs, no match type added.
+
+    Only the codes in ``linked`` have a page to link to.
+    """
     if not rows:
         return ""
     target, field, title_field = (
@@ -329,7 +347,7 @@ def icd11_map_section(system: str, rows: list[dict[str, object]]) -> str:
             if code is not None:
                 chip = (
                     f'<a class="code-chip" href="/slowniki/{target}/{_e(code)}">{_e(code)}</a> '
-                    if _PLAIN_CODE.fullmatch(code)
+                    if code in linked
                     else f'<span class="code-chip">{_e(code)}</span> '
                 )
             uri = cast(str | None, row["icd11_uri"])
@@ -354,6 +372,66 @@ def map_title(system: str) -> str:
     return "Odpowiedniki w ICD-11" if system == "icd10-pl" else "Odpowiedniki w ICD-10"
 
 
+DESCRIPTION_LENGTH: Final = 200
+EXCERPT_LENGTH: Final = 80
+
+
+def _excerpt(text: str) -> str:
+    """A note whole, or cut at a word and marked as cut; empty when no word fits."""
+    whole = " ".join(text.split()).rstrip(" ;,:")
+    cut = shorten(whole, EXCERPT_LENGTH, placeholder="...")
+    if cut == whole:
+        return whole
+    kept = cut.removesuffix("...").rstrip(" .,;:(")
+    return f"{kept}..." if kept else ""
+
+
+def _sentence(text: str) -> str:
+    return text if text.endswith(".") else f"{text}."
+
+
+def _description(
+    dictionary: Dictionary,
+    code: str,
+    label: str,
+    path: list[dict[str, object]],
+    notes: list[dict[str, str]],
+    attributes: list[dict[str, str]],
+    children: list[dict[str, object]],
+    groups: tuple[str, ...],
+) -> str:
+    """What only this code has, best fact first; a fact that does not fit is left out.
+
+    `groups` words one fact from the longest form to the shortest.
+    """
+    facts: list[str] = []
+    # Why: ICD-9 keeps canonical inclusions in an attribute, not in a note.
+    inclusions = [item["value"] for item in attributes if item["key"] == "wlaczenia"]
+    for kind, kept in (("includes", inclusions), ("term", [])):
+        texts = [note["text"] for note in notes if note["kind"] == kind] + kept
+        excerpt = _excerpt(texts[0]) if texts else ""
+        if excerpt:
+            facts.append(f"{NOTE_TITLES[kind]}: {excerpt}")
+    coded = [cast(str, child["code"]) for child in children if child["code"]]
+    if coded:
+        facts.append(
+            f"Kody podrzędne: {', '.join(coded[:3])}{' i dalsze' if len(coded) > 3 else ''}"
+        )
+    if path:
+        above = path[-1]
+        facts.append(
+            "Miejsce w słowniku: "
+            + " ".join(f"{above.get('code') or ''} {above['label']}".split())
+        )
+    description = _sentence(f"Kod {dictionary.name} {code}: {label}")
+    for forms in (groups, *((fact,) for fact in facts)):
+        room = DESCRIPTION_LENGTH - len(description) - 1
+        fitting = (form for form in map(_sentence, forms) if len(form) <= room)
+        if fact := next(fitting, ""):
+            description += f" {fact}"
+    return description
+
+
 def code_page(
     dictionary: Dictionary,
     node: dict[str, object],
@@ -366,6 +444,8 @@ def code_page(
     map_section: str = "",
     children_truncated: bool = False,
     blocks: dict[int, list[dict[str, object]]] | None = None,
+    siblings: list[dict[str, object]] | None = None,
+    cut_blocks: frozenset[int] | None = None,
 ) -> str:
     """The answer first; everything else one click away, nothing removed."""
     code = cast(str, node["code"])
@@ -444,7 +524,7 @@ def code_page(
         )
     if children:
         items = "".join(
-            _block(dictionary, child, (blocks or {}).get(cast(int, child["ordinal"])))
+            _block(dictionary, child, blocks or {}, cut_blocks or frozenset())
             for child in children
         )
         more = (
@@ -507,6 +587,14 @@ def code_page(
         rail.append(
             f'<div class="answer-place"><h2>Miejsce w słowniku</h2><ul class="code-list">{items}</ul></div>'
         )
+    if siblings:
+        items = "".join(
+            _item(dictionary, cast(str, item["code"]), cast(str, item["label"]))
+            for item in siblings
+        )
+        rail.append(
+            f'<div class="answer-place"><h2>Sąsiednie kody</h2><ul class="code-list">{items}</ul></div>'
+        )
     if jgp is not None:
         rail.append(jgp.sources)
     if dictionary.slug == "icd-9":
@@ -567,14 +655,15 @@ def code_page(
     if jgp is not None:
         head += '    <script src="/datepicker.js" defer></script>\n'
         head += '    <script src="/jgp.js" defer></script>\n'
-    context = next(
-        (cast(str, step["label"]) for step in path if step.get("code")), dictionary.name
-    )
-    description = (
-        f"Kod {dictionary.name} {code}: {label}. "
-        + f"{' '.join(context.split())}. "
-        + ("Grupy JGP i punkty bazowe. " if jgp is not None else "")
-        + "Uwagi źródła, kody podrzędne i miejsce w słowniku."
+    description = _description(
+        dictionary,
+        code,
+        label,
+        path,
+        notes,
+        attributes,
+        children,
+        jgp.summaries if jgp else (),
     )
     return _page(
         title=f"{code} {label} - {dictionary.name} - Minos Health",

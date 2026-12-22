@@ -24,9 +24,16 @@ from minos.grouper import pipeline
 from minos.grouper.budget import evaluation_budget
 from minos.grouper.warmup import SHEET_SECONDS
 from minos.http import app as application
+from minos.http import reference
 from minos.http.app import MAX_IN_FLIGHT
 from minos.http.grouping import warm_grouping
-from minos.http.reference import MAX_WAITERS, CapacityError, ReferencePool
+from minos.http.reference import (
+    LEASE_WAIT_SECONDS,
+    MAX_LEASE_WAIT_SECONDS,
+    MAX_WAITERS,
+    CapacityError,
+    ReferencePool,
+)
 from minos.store import grouper_bundle
 from minos.store.bundle_cache import BundleCache
 from minos.store.grouper_bundle import CharacteristicsGraph, load_graph, sheet_releases
@@ -547,3 +554,68 @@ def test_stopping_ends_the_search_warm_up_between_attempts(
     summary = _search_warmup(caplog)
     assert summary["status"] == "cancelled"
     assert summary["answered"] == 0 and summary["attempts"] == 1
+
+
+def test_a_request_waits_past_the_usual_lease_wait_and_pays_from_its_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An agent opens a dozen pages at once (#467): a lease that frees after the
+    usual wait still serves the page, and the request ends no later than before."""
+    granted: list[float] = []
+
+    def budget(
+        connection: sqlite3.Connection, *, seconds: float, operations: int
+    ) -> AbstractContextManager[object]:
+        granted.append(seconds)
+        return query_budget(connection, seconds=seconds, operations=operations)
+
+    pool = ReferencePool(grouping_bundle(tmp_path), capacity=1)
+    release, held = Event(), Event()
+
+    def hold() -> None:
+        with pool.borrow(seconds=None):
+            held.set()
+            assert release.wait(10)
+
+    def borrow() -> float:
+        began = monotonic()
+        with pool.borrow():
+            return monotonic() - began
+
+    try:
+        monkeypatch.setattr(reference, "query_budget", budget)
+        with ThreadPoolExecutor(2) as threads:
+            holder = threads.submit(hold)
+            assert held.wait(10)
+            waiter = threads.submit(borrow)
+            sleep(LEASE_WAIT_SECONDS + 0.5)
+            release.set()
+            waited = waiter.result(10)
+            holder.result(10)
+        assert borrow() < LEASE_WAIT_SECONDS
+    finally:
+        release.set()
+        pool.close()
+    assert waited > LEASE_WAIT_SECONDS
+    late, prompt = granted
+    assert prompt == DEFAULT_SECONDS
+    assert waited + late == pytest.approx(LEASE_WAIT_SECONDS + DEFAULT_SECONDS, abs=0.2)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "patience"),
+    [(DEFAULT_SECONDS, MAX_LEASE_WAIT_SECONDS), (None, LEASE_WAIT_SECONDS)],
+)
+def test_a_lease_that_never_frees_is_refused_after_a_bounded_wait(
+    tmp_path: Path, seconds: float | None, patience: float
+) -> None:
+    """A caller with its own budget, such as the Gruper, has no deadline to pay from."""
+    pool = ReferencePool(grouping_bundle(tmp_path), capacity=1)
+    try:
+        with pool.borrow(seconds=None):
+            began = monotonic()
+            with pytest.raises(CapacityError), pool.borrow(seconds=seconds):
+                pytest.fail("the only lease is taken")
+            assert patience <= monotonic() - began < patience + 0.4
+    finally:
+        pool.close()

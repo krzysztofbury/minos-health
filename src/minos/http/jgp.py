@@ -28,9 +28,10 @@ from minos.domain.search import SearchInputError
 from minos.http.jgp_comparison_pages import comparison_link
 from minos.http.jgp_pages import error_page, group_page, index_page
 from minos.http.pages import display_date, until_polish_midnight, url_sitemap
-from minos.http.reference import CapacityError, ReferencePool
+from minos.http.reference import CapacityError, Lease, ReferencePool
 from minos.ingest.jgp_catalog import GROUP_CODE_REGEX
 from minos.store.artifact import dataset_identity
+from minos.store.bundle_cache import BundleCache
 from minos.store.jgp_comparison import catalog_versions
 from minos.store.jgp_condition_reference import list_members, reference_group
 from minos.store.jgp_ruleset import (
@@ -104,7 +105,7 @@ def register_jgp_routes(
             return failure(404, "no_jgp_catalog")
         try:
             with pool.borrow() as lease:
-                ruleset = resolve_ruleset(lease.connection, selected, None)
+                ruleset = resolve_ruleset(lease.connection, selected, None, lease.cache)
                 answer = answer_for(lease.connection, ruleset)
             return JSONResponse(
                 {"api": 1, **answer, "disclaimer": disclaimer},
@@ -214,7 +215,10 @@ def register_jgp_routes(
 
 
 def verified_neighbours(
-    connection: sqlite3.Connection, code: str, answer: dict[str, object]
+    connection: sqlite3.Connection,
+    code: str,
+    answer: dict[str, object],
+    cache: BundleCache,
 ) -> list[tuple[str, str]]:
     """Links to the days just outside this row's window, only where the group
     has a row then (the day before may belong to a release without it)."""
@@ -234,7 +238,9 @@ def verified_neighbours(
         if not SERVICE_DATE.fullmatch(day.isoformat()):
             continue
         try:
-            _ = catalog_group(connection, resolve_ruleset(connection, day, None), code)
+            _ = catalog_group(
+                connection, resolve_ruleset(connection, day, None, cache), code
+            )
         except NoRulesetForDate, GroupNotOnDate, AmbiguousRuleset:
             continue
         links.append((label, day.isoformat()))
@@ -278,7 +284,7 @@ def register_jgp_pages(app: FastAPI, *, cache_control: str) -> None:
     def render(
         service_date: str,
         group: str | None,
-        page: Callable[[sqlite3.Connection, dict[str, object], list[str]], str],
+        page: Callable[[Lease, dict[str, object], list[str]], str],
         cache: str = cache_control,
     ) -> HTMLResponse:
         if not SERVICE_DATE.fullmatch(service_date):
@@ -294,9 +300,9 @@ def register_jgp_pages(app: FastAPI, *, cache_control: str) -> None:
         calendar: list[str] | None = None
         try:
             with pool.borrow() as lease:
-                calendar = catalog_calendar(lease.connection)
-                ruleset = resolve_ruleset(lease.connection, selected, None)
-                body = page(lease.connection, ruleset, calendar)
+                calendar = catalog_calendar(lease.connection, lease.cache)
+                ruleset = resolve_ruleset(lease.connection, selected, None, lease.cache)
+                body = page(lease, ruleset, calendar)
             return html(200, body, cache)
         except NoRulesetForDate:
             return error(404, "no_ruleset_for_date", service_date, group, calendar)
@@ -323,11 +329,11 @@ def register_jgp_pages(app: FastAPI, *, cache_control: str) -> None:
         service_date: str, scope_position: int | None, *, current: bool = False
     ) -> HTMLResponse:
         def page(
-            connection: sqlite3.Connection,
+            lease: Lease,
             ruleset: dict[str, object],
             calendar: list[str],
         ) -> str:
-            scopes = catalog_scope_labels(connection, ruleset)
+            scopes = catalog_scope_labels(lease.connection, ruleset)
             scope = next(
                 (item for item in scopes if item["position"] == scope_position), None
             )
@@ -335,14 +341,14 @@ def register_jgp_pages(app: FastAPI, *, cache_control: str) -> None:
                 raise SectionNotOnDate("no such scope")
             return index_page(
                 ruleset,
-                catalog_index(connection, ruleset, scope_position),
+                catalog_index(lease.connection, ruleset, scope_position),
                 scopes,
                 scope,
                 calendar,
                 comparison_link(
                     service_date,
                     cast(str, ruleset["release_id"]),
-                    catalog_versions(connection),
+                    catalog_versions(lease.connection),
                     dataset_identity(
                         cast(ReferencePool, app.state.pool).manifest.dataset
                     ),
@@ -394,21 +400,23 @@ def register_jgp_pages(app: FastAPI, *, cache_control: str) -> None:
 
     def group(service_date: str, code: str, *, current: bool = False) -> HTMLResponse:
         def page(
-            connection: sqlite3.Connection,
+            lease: Lease,
             ruleset: dict[str, object],
             calendar: list[str],
         ) -> str:
             answer = reference_group(
-                connection,
+                lease.connection,
                 ruleset,
                 code,
                 available=bool(
                     cast(ReferencePool, app.state.pool).manifest.dataset.characteristics
                 ),
             )
-            neighbours = verified_neighbours(connection, code, answer)
+            neighbours = verified_neighbours(
+                lease.connection, code, answer, lease.cache
+            )
             return group_page(
-                with_statistics(connection, code, answer),
+                with_statistics(lease.connection, code, answer),
                 calendar,
                 neighbours,
                 current=current,
@@ -437,12 +445,12 @@ def register_jgp_pages(app: FastAPI, *, cache_control: str) -> None:
         selected_catalog: Literal["1a", "1ae"] = "1a" if catalog == "1a" else "1ae"
 
         def page(
-            connection: sqlite3.Connection,
+            lease: Lease,
             ruleset: dict[str, object],
             _calendar: list[str],
         ) -> str:
             answer = list_members(
-                connection,
+                lease.connection,
                 selected_catalog,
                 int(identity),
                 date.fromisoformat(cast(str, ruleset["service_date"])),

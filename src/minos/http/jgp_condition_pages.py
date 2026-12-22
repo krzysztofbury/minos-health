@@ -69,11 +69,20 @@ def code_link(
 
 
 def source_facts(source: Json) -> str:
+    return _source_line(source) + _source_terms(source)
+
+
+def _source_line(source: Json) -> str:
     return (
         f'<p class="detail-source">Źródło: załącznik 9 do zarządzenia {_e(source["act_number"])}, '
         + f"{_e(source['worksheet'])}. "
         + f'<a href="{_e(source["source_url"])}">Oficjalny skoroszyt NFZ</a></p>'
-        + "<details><summary>Pochodzenie i warunki źródła</summary>"
+    )
+
+
+def _source_terms(source: Json) -> str:
+    return (
+        "<details><summary>Pochodzenie i warunki źródła</summary>"
         + f"<p>Wydanie: {_e(source['release_id'])}. SHA-256 skoroszytu: {_e(source['sha256'])}.</p>"
         + f"<p>{_e(source['publisher'])}. {_e(source['license'])}</p>"
         + "<ul>"
@@ -551,28 +560,38 @@ def _groups(items: list[_Listed], day: str, total: int, current: bool) -> str:
     return "".join(parts)
 
 
+def _points_span(items: list[_Listed], total: int) -> str:
+    points = [
+        headline
+        for headline in (_headline(item.group) for item in items)
+        if headline is not None
+    ]
+    if not points or total > RANGE_LIMIT:
+        return ""
+    low, high = min(points), max(points)
+    if low == high:
+        return points_short(low)
+    return f"od {points_short(low)} do {points_short(high)}"
+
+
+def _tariff(items: list[_Listed], total: int) -> tuple[str, str]:
+    """The hospitalization range, and how many groups have one when not all do."""
+    span = _points_span(items, total)
+    priced = sum(_headline(item.group) is not None for item in items)
+    return f"w {priced} z nich " if span and priced < total else "", span
+
+
 def _lead(slug: str, items: list[_Listed], total: int, day: str, covered: bool) -> str:
     if not covered:
         return '<p class="answer-sentence">Brak zweryfikowanej charakterystyki JGP dla tego dnia.</p>'
     if not total:
         return f'<p class="answer-sentence">Brak na jawnych listach grup JGP na {_e(display_date(day))}. Nie jest to dowód wykluczenia.</p>'
     noun = "Ta procedura" if slug == "icd-9" else "To rozpoznanie"
-    points = [
-        headline
-        for headline in (_headline(item.group) for item in items)
-        if headline is not None
-    ]
+    part, span = _tariff(items, total)
     worth = ""
-    if points and total <= RANGE_LIMIT:
-        low, high = min(points), max(points)
-        span = (
-            points_short(low)
-            if low == high
-            else f"od {points_short(low)} do {points_short(high)}"
-        )
-        part = f" w {len(points)} z nich" if len(points) < total else ""
+    if span:
         # The hospitalization tariff, not the range: other stays can pay less.
-        worth = f":{part} hospitalizacja <strong>{span}{NBSP}pkt</strong> bazowych"
+        worth = f": {part}hospitalizacja <strong>{span}{NBSP}pkt</strong> bazowych"
     place = "grupie" if total == 1 else "grupach"
     return f'<p class="answer-sentence">{noun} występuje w <strong>{total} {place} JGP</strong>{worth}.</p>'
 
@@ -590,11 +609,29 @@ def _sources(answers: list[Json]) -> str:
         if any(source["service_date_after_knowledge"] for source in covered)
         else ""
     )
+    by_terms: dict[str, list[Json]] = {}
+    for source in covered:
+        by_terms.setdefault(_source_terms(source), []).append(source)
     return fold(READING_TITLE, f"<p>{CAVEAT}</p>{horizon}") + "".join(
-        f'<details class="fold"><summary>Źródła: katalog {_e(source["catalog"])}</summary>'
-        + f'<div class="fold-body">{source_facts(source)}</div></details>'
-        for source in covered
+        f'<details class="fold"><summary>Źródła: {"katalog" if len(sources) == 1 else "katalogi"} '
+        + " i ".join(_e(source["catalog"]) for source in sources)
+        + '</summary><div class="fold-body">'
+        + "".join(_source_line(source) for source in sources)
+        + f"{terms}</div></details>"
+        for terms, sources in by_terms.items()
     )
+
+
+def _summaries(items: list[_Listed], total: int) -> tuple[str, ...]:
+    """The lead in plain text for the page description, with and without points."""
+    if not items:
+        return ()
+    codes = list(dict.fromkeys(cast(str, item.group["code"]) for item in items))
+    named = f"{'m.in. ' if len(codes) > 3 else ''}{', '.join(codes[:3])}"
+    part, span = _tariff(items, total)
+    worth = f", {part}hospitalizacja {span} pkt bazowych" if span else ""
+    listed = f"{_count(total, 'grupa JGP', 'grupy JGP', 'grup JGP')} ({named})"
+    return (listed + worth).replace(NBSP, " "), listed.replace(NBSP, " ")
 
 
 def membership_panel(
@@ -682,4 +719,5 @@ def membership_panel(
         sources=_sources(answers),
         shared=shared,
         has_groups=bool(items),
+        summaries=_summaries(items, total),
     )
