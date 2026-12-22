@@ -15,6 +15,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- A bundle can carry its name-search word indexes, so the API loads them
+  instead of tokenising every name at each start (Refs #476, #472). The dataset
+  manifest turns this on with `"name_index": "stored"` (reference schema 13);
+  no reviewed manifest does yet, that comes with the release (#478). On the live
+  dataset the pool starts in 4.2 s instead of 6.0 s on a workstation, uses about
+  9 MiB less anonymous memory and the database grows by 10.7 MiB. Answers are
+  identical. Startup refuses a schema 13 bundle whose index is missing, altered
+  or of another version; bundles up to schema 12 work as before, and an older
+  image refuses schema 13.
 - Public text no longer calls Minos or its use non-commercial (Refs #485):
   `/llms.txt`, `/regulamin` (now effective 22.12.2026), `/dla-agentow`, the
   ICD-9 dictionary note, the MCP `minos://about` resource and `SPEC.md`.

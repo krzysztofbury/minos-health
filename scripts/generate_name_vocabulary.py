@@ -557,7 +557,7 @@ def _group_context(connection: sqlite3.Connection, shared: Context) -> Context |
             frequency[token] = frequency.get(token, 0) + 1
             if token not in lemmas:
                 lemmas[token] = shared.analyzer.variants(token)
-    index = WordIndex([(text, 1.0) for text in texts], lemmas)
+    index = WordIndex.build([(text, 1.0) for text in texts], lemmas)
     return replace(
         shared,
         titles=titles,

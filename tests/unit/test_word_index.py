@@ -10,7 +10,7 @@ from minos.store.word_index import Ranking, Slot, WordIndex
 
 
 def ranked(names: tuple[str, ...], *tokens: str) -> Ranking:
-    index = WordIndex([(name, 1.0) for name in names], {})
+    index = WordIndex.build([(name, 1.0) for name in names], {})
     return index.rank(tokens, [(token,) for token in tokens], limit=10)
 
 
@@ -77,7 +77,7 @@ TONSIL = Slot(
 def test_a_name_two_kinds_of_word_reach_reports_the_weaker_kind(
     name: str, slots: tuple[Slot, ...], kind: str
 ) -> None:
-    index = WordIndex([(name, 1.0)], {"migdałków": ["migdałek"]})
+    index = WordIndex.build([(name, 1.0)], {"migdałków": ["migdałek"]})
     result = index.rank_slots(slots, tuple(slot.token for slot in slots), limit=10)
     assert [hit.kind for hit in result.hits] == [kind]
 
@@ -123,7 +123,7 @@ def test_literal_words_alone_never_make_a_partial_match() -> None:
 
 
 def test_a_word_any_index_knows_is_never_corrected() -> None:
-    index = WordIndex([("karta", 1.0)], {})
+    index = WordIndex.build([("karta", 1.0)], {})
     result = index.rank(("kxrta",), [("kxrta",)], limit=10, fixed=frozenset({"kxrta"}))
     assert result.corrections == ()
     assert result.hits == ()
@@ -159,7 +159,7 @@ def test_a_compound_the_word_formation_table_reads_is_no_misspelling() -> None:
 
 
 def test_an_expansion_slot_reaches_the_polish_words_it_stands_for() -> None:
-    index = WordIndex(
+    index = WordIndex.build(
         [("wycięcie migdałków", 1.0), ("wycięcie nerki", 1.0)],
         {"migdałków": ["migdałek"]},
     )
@@ -190,7 +190,7 @@ def test_a_genitive_plural_that_drops_the_ending_is_reached() -> None:
 
 
 def ranked_late(words: list[str], token: str) -> Ranking:
-    index = WordIndex([(word, 1.0) for word in words], {})
+    index = WordIndex.build([(word, 1.0) for word in words], {})
     return index.rank((token,), [(token,)], limit=10, budget=QueryBudget(seconds=-1.0))
 
 
@@ -231,7 +231,7 @@ def test_each_ranking_phase_checks_the_deadline(
         checks.append(budget)
 
     monkeypatch.setattr(QueryBudget, "check", counted)
-    index = WordIndex([("wariant", 1.0)] * 300, {})
+    index = WordIndex.build([("wariant", 1.0)] * 300, {})
     _ = index.rank(("wariant",), [("wariant",)], limit=10, budget=QueryBudget())
     # Why: 300 postings, 300 reached and 300 scored names each pass 256 steps once.
     assert len(checks) == 3

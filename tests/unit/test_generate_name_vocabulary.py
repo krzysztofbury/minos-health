@@ -161,7 +161,9 @@ def test_a_diagnosis_term_may_rename_words_another_category_reads() -> None:
         titles,
         {},
         len(codes),
-        index := WordIndex([(titles[code].casefold(), 1.0) for code in codes], {}),
+        index := WordIndex.build(
+            [(titles[code].casefold(), 1.0) for code in codes], {}
+        ),
         (index,),
         {position: (code,) for position, code in enumerate(codes)},
         lambda code: code[:3],

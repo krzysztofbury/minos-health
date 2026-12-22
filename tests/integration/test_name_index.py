@@ -1,0 +1,504 @@
+import hashlib
+import json
+import shutil
+import sqlite3
+from array import array
+from collections.abc import Callable
+from contextlib import closing
+from dataclasses import asdict
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import NoReturn, cast
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from minos.domain.morphology import PolishMorphology
+from minos.domain.reference import ArtifactError
+from minos.domain.search import SearchRequest, prepare_query
+from minos.http.app import create_app
+from minos.http.reference import ReferencePool
+from minos.ingest.reference_artifact import build_reference_artifact
+from minos.ingest.reference_manifest import DatasetManifest
+from minos.store.artifact import ArtifactManifest, canonical_json, file_identity
+from minos.store.bundle_cache import BundleCache
+from minos.store.jgp_search import build_group_index
+from minos.store.name_dictionary import dictionary_for
+from minos.store.name_index import NAME_INDEX_VERSION, store_index
+from minos.store.name_index_build import build_name_indexes
+from minos.store.name_search import answer_name, prepare
+from minos.store.reference import open_reference_bundle, read_artifact_manifest
+from minos.store.reference_build import migrations_for, reference_sql
+from minos.store.search import search_reference
+from minos.store.word_index import word_columns
+from tests.integration import test_icd10_candidate as icd10
+from tests.integration import test_jgp_statistics_reference as statistics
+
+DAY = date(2026, 10, 4)
+QUERIES = (
+    "synthetic numeric procedure",
+    "synthetic numerc procedure",
+    "badanie moczu",
+    "wariant z powiklaniami",
+    "zabiegi wewnątrzczaszkowe",
+    "duże zabiegi klatki",
+    "termin indeksu",
+)
+
+
+def _dataset(root: Path, **changes: object) -> DatasetManifest:
+    raw = statistics._dataset(root, **changes)  # pyright: ignore[reportPrivateUsage]
+    return DatasetManifest.model_validate_json(raw)
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """One dataset as schema 12, and twice with its name indexes stored."""
+    root = tmp_path_factory.mktemp("name-index")
+    plain = _dataset(root)
+    stored = DatasetManifest.model_validate_json(
+        json.dumps({**plain.model_dump(mode="json"), "name_index": "stored"})
+    )
+    bundles = {name: root / name for name in ("plain", "stored", "again")}
+    for name, bundle in bundles.items():
+        _ = build_reference_artifact(plain if name == "plain" else stored, root, bundle)
+    return bundles
+
+
+def test_stored_indexes_are_schema_13_with_identical_bytes(
+    built: dict[str, Path],
+) -> None:
+    plain, first, second = (
+        read_artifact_manifest(built[name]) for name in ("plain", "stored", "again")
+    )
+    assert (plain.schema_version, first.schema_version) == (12, 13)
+    assert first.database_sha256 == second.database_sha256
+    searchable = [item for item in first.dataset.sources if item.context_for is None]
+    assert first.row_counts["name_index"] == len(searchable) + len(
+        first.dataset.catalogs
+    )
+
+
+def test_stored_indexes_need_the_schema_12_dataset(tmp_path: Path) -> None:
+    with pytest.raises(ValidationError, match="extend a JGP statistics dataset"):
+        _ = _dataset(tmp_path, name_index="stored", jgp_statistics=None)
+
+
+def _refuse(*_arguments: object) -> NoReturn:
+    raise AssertionError("startup tokenised names")
+
+
+def _block(monkeypatch: pytest.MonkeyPatch, target: str) -> None:
+    monkeypatch.setattr(target, _refuse)
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["minos.store.word_index.word_columns", "minos.store.name_dictionary.titles"],
+)
+def test_startup_builds_no_index_from_a_schema_13_bundle(
+    built: dict[str, Path], monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    _block(monkeypatch, target)
+    with TestClient(create_app(built["stored"])) as client:
+        for system in ("jgp", "icd9-pl"):
+            payload: dict[str, object] = {
+                "system": system,
+                "query": "synthetic numerc procedure",
+            }
+            if system != "jgp":
+                payload["service_date"] = DAY.isoformat()
+            assert client.post("/api/v1/search", json=payload).status_code == 200
+    with pytest.raises(AssertionError, match="tokenised names"):
+        _ = ReferencePool(built["plain"])
+
+
+def test_catalog_names_are_not_tokenised_at_startup(
+    built: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _block(monkeypatch, "minos.store.name_search.catalog_names")
+    ReferencePool(built["stored"]).close()
+    with pytest.raises(AssertionError, match="tokenised names"):
+        _ = ReferencePool(built["plain"])
+
+
+def _answers(bundle: Path) -> list[object]:
+    found: list[object] = []
+    with open_reference_bundle(bundle) as (connection, manifest):
+        analyzer, cache = PolishMorphology(), BundleCache()
+        index = build_group_index(connection, analyzer)
+        prepare(connection, cache, analyzer)
+        for query in map(prepare_query, QUERIES):
+            found.append(answer_name(connection, index, query, DAY, analyzer, cache))
+            for source in manifest.dataset.sources:
+                if source.context_for is not None:
+                    continue
+                request = SearchRequest(
+                    source.system, query, release_id=source.release_id
+                )
+                result = search_reference(
+                    connection, request, analyzer=analyzer, cache=cache
+                )
+                found.append(asdict(result))
+                words = dictionary_for(connection, cache, source.release_id, "pl").words
+                found.append(
+                    words.rank(
+                        query.tokens,
+                        [analyzer.variants(token) for token in query.tokens],
+                        limit=1000,
+                    )
+                )
+    return found
+
+
+def test_stored_indexes_answer_exactly_as_built_ones(built: dict[str, Path]) -> None:
+    plain = _answers(built["plain"])
+    assert plain == _answers(built["stored"])
+    kinds = json.dumps(plain, default=str)
+    assert "corrected_tokens" in kinds and "partial_tokens" in kinds
+
+
+def _altered(source: Path, target: Path, *statements: tuple[str, object]) -> Path:
+    """A copy with changed rows whose checksums all match again."""
+    _ = shutil.copytree(source, target)
+    database = target / "minos.db"
+    with closing(sqlite3.connect(database)) as connection:
+        for sql, value in statements:
+            _ = connection.execute("PRAGMA ignore_check_constraints = ON")
+            changed = connection.execute(sql, () if value is None else (value,))
+            assert changed.rowcount == 1
+        connection.commit()
+    checksum, size = file_identity(database)
+    manifest = read_artifact_manifest(source).model_copy(
+        update={"database_sha256": checksum, "database_size_bytes": size}
+    )
+    _ = (target / "manifest.json").write_bytes(canonical_json(manifest))
+    return target
+
+
+def _integers(*values: int) -> bytes:
+    return array("i", values).tobytes()
+
+
+def _swap_first_words(content: bytes) -> bytes:
+    first, second, *rest = content.split(b"\n")
+    return b"\n".join((second, first, *rest))
+
+
+def _repeat_first_word(content: bytes) -> bytes:
+    first, _second, *rest = content.split(b"\n")
+    return b"\n".join((first, first, *rest))
+
+
+def _negative(content: bytes) -> bytes:
+    return _integers(-1) + content[4:]
+
+
+def _far(content: bytes) -> bytes:
+    return content[:-4] + _integers(1_000_000)
+
+
+type Edit = Callable[[bytes], bytes]
+CATALOG = "kind='catalog'"
+DICTIONARY = (
+    "release_id=(SELECT id FROM source_release WHERE system='icd9-pl' AND origin='czs')"
+)
+
+
+ALTERED: list[tuple[str, Edit, str]] = [
+    ("postings", lambda value: value[:-1], "cut value"),
+    ("postings", lambda value: value[:-4], "mismatched lengths"),
+    ("postings", _far, "out of range"),
+    ("postings", _negative, "out of range"),
+    ("posting_starts", lambda value: value[4:], "mismatched lengths"),
+    ("posting_starts", lambda _value: b"", "mismatched lengths"),
+    (
+        "posting_starts",
+        lambda value: value[:4] + _integers(0) + value[8:],
+        "mismatched lengths",
+    ),
+    ("norms", lambda value: value[:-8], "out of range|mismatched lengths"),
+    ("norms", lambda value: value + value[-8:], "mismatched lengths"),
+    (
+        "norms",
+        lambda value: array("d", (float("nan"),)).tobytes() + value[8:],
+        "invalid norm",
+    ),
+    (
+        "norms",
+        lambda value: value[:-8] + array("d", (0.0,)).tobytes(),
+        "invalid norm",
+    ),
+    ("words", _swap_first_words, "not sorted"),
+    ("words", _repeat_first_word, "not sorted"),
+    ("words", lambda value: b"\n" + value, "not sorted"),
+    ("words", lambda value: value + b"\n" + b"\xc5\xbc" * 65, "not sorted"),
+    ("words", lambda value: b"\xff" + value, "not UTF-8"),
+    ("words", lambda _value: b"", "mismatched lengths"),
+    ("lemmas", _swap_first_words, "not sorted"),
+    ("lemma_starts", lambda value: value[:-4], "mismatched lengths"),
+    ("lemma_words", _far, "out of range"),
+    ("lemma_words", _negative, "out of range"),
+    (
+        "lemma_words",
+        lambda _value: bytes(4 * 400_001),
+        "exceeds its bound",
+    ),
+]
+
+
+@pytest.mark.parametrize("where", [DICTIONARY, CATALOG], ids=["dictionary", "catalog"])
+@pytest.mark.parametrize(
+    ("column", "edit", "message"),
+    ALTERED,
+)
+def test_startup_refuses_an_altered_index_with_matching_checksums(
+    built: dict[str, Path],
+    tmp_path: Path,
+    where: str,
+    column: str,
+    edit: Edit,
+    message: str,
+) -> None:
+    with closing(sqlite3.connect(built["stored"] / "minos.db")) as connection:
+        release, content = cast(
+            tuple[str, bytes],
+            connection.execute(
+                f"SELECT release_id, {column} FROM name_index WHERE {where} LIMIT 1"
+            ).fetchone(),
+        )
+    changed = edit(content)
+    assert changed != content
+    bundle = _altered(
+        built["stored"],
+        tmp_path / "altered",
+        (f"UPDATE name_index SET {column}=? WHERE release_id='{release}'", changed),
+    )
+    with pytest.raises(ArtifactError, match=message):
+        _ = ReferencePool(bundle)
+
+
+ALTERED_ROWS: list[tuple[str, Edit, str]] = [
+    ("documents", _far, "another release"),
+    ("documents", _negative, "another release"),
+    ("owners", _far, "another release"),
+    ("owners", lambda value: value[:-4], "mismatched lengths"),
+    ("documents", lambda value: value[4:8] + value[4:], "mismatched lengths"),
+    (
+        "documents",
+        lambda value: value[4:8] + value[:4] + value[8:],
+        "not in order",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("column", "edit", "message"),
+    ALTERED_ROWS,
+)
+def test_startup_refuses_altered_document_rows(
+    built: dict[str, Path], tmp_path: Path, column: str, edit: Edit, message: str
+) -> None:
+    with closing(sqlite3.connect(built["stored"] / "minos.db")) as connection:
+        (content,) = cast(
+            tuple[bytes],
+            connection.execute(
+                f"SELECT {column} FROM name_index WHERE {DICTIONARY}"
+            ).fetchone(),
+        )
+    bundle = _altered(
+        built["stored"],
+        tmp_path / "altered",
+        (f"UPDATE name_index SET {column}=? WHERE {DICTIONARY}", edit(content)),
+    )
+    with pytest.raises(ArtifactError, match=message):
+        _ = ReferencePool(bundle)
+
+
+@pytest.mark.parametrize("where", [DICTIONARY, CATALOG], ids=["dictionary", "catalog"])
+@pytest.mark.parametrize(
+    ("sql", "value", "message"),
+    [
+        ("DELETE FROM name_index", None, "is missing"),
+        ("UPDATE name_index SET version=?", NAME_INDEX_VERSION + 1, "another version"),
+    ],
+    ids=["missing", "version"],
+)
+def test_startup_refuses_a_missing_index_or_another_version(
+    built: dict[str, Path],
+    tmp_path: Path,
+    where: str,
+    sql: str,
+    value: object,
+    message: str,
+) -> None:
+    one = f" WHERE rowid=(SELECT rowid FROM name_index WHERE {where} LIMIT 1)"
+    bundle = _altered(built["stored"], tmp_path / "altered", (sql + one, value))
+    with (
+        pytest.raises(ArtifactError, match=message),
+        TestClient(create_app(bundle)),
+    ):
+        pass
+
+
+# Why: a change of these bytes needs a new NAME_INDEX_VERSION beside the new digest (#476).
+GOLDEN = (1, "e00796eb226b2db62b8a228be7129def9df2f6cd3fc8f51bf7815ad1bcdd44e0")
+_RELEASE = "fixture-release"
+_CATALOG = "fixture-catalog"
+
+
+def _columns(connection: sqlite3.Connection, table: str) -> list[str]:
+    rows = connection.execute("SELECT name FROM pragma_table_info(?)", (table,))
+    return [name for (name,) in cast(list[tuple[str]], rows.fetchall())]
+
+
+def _fixture_database() -> sqlite3.Connection:
+    connection = sqlite3.connect(":memory:", autocommit=True)
+    for name in migrations_for(13):
+        _ = connection.executescript(reference_sql("migrations/" + name))
+    _ = connection.execute("PRAGMA user_version = 13")
+    _ = connection.execute("PRAGMA ignore_check_constraints = ON")
+    _ = connection.execute("BEGIN")
+    columns = len(_columns(connection, "source_release"))
+    _ = connection.execute(
+        f"INSERT INTO source_release VALUES ({','.join('?' * columns)})",
+        (_RELEASE, "icd10-pl", *("1" * (columns - 2))),
+    )
+    titles = {
+        1: ("E10", "cukrzyca insulinozależna"),
+        2: ("E10.9", "bez powikłań"),
+        3: ("E11", "cukrzyca typu 2 z powikłaniami"),
+    }
+    for ordinal, (code, _title) in titles.items():
+        _ = connection.execute(
+            "INSERT INTO concept VALUES (?,?,?)", (_RELEASE, ordinal, code)
+        )
+    _ = connection.execute(
+        "INSERT INTO reference_relation VALUES (?,1,2,'contains')", (_RELEASE,)
+    )
+    documents = [
+        *(
+            (ordinal, "preferred", text, (ordinal,))
+            for ordinal, (_, text) in titles.items()
+        ),
+        (4, "context", "żółć i kwasica ketonowa", (1, 3)),
+    ]
+    for identity, kind, text, owners in documents:
+        _ = connection.execute(
+            "INSERT INTO search_document VALUES (?,?,?,'pl',?,NULL,NULL,?,?,?)",
+            (identity, _RELEASE, owners[0], kind, text, text, text),
+        )
+        for owner in owners:
+            _ = connection.execute(
+                "INSERT INTO search_owner VALUES (?,?,?)", (_RELEASE, identity, owner)
+            )
+    for lemma, word in (
+        ("cukrzyca", "cukrzyca"),
+        ("powikłanie", "powikłań"),
+        ("powikłanie", "powikłaniami"),
+    ):
+        _ = connection.execute(
+            "INSERT INTO search_word_lemma VALUES (?,'pl',?,?)", (_RELEASE, lemma, word)
+        )
+    return connection
+
+
+def _store_fixture(connection: sqlite3.Connection) -> str:
+    fields = _columns(connection, "group_definition")
+    release = _columns(connection, "catalog_release")
+    _ = connection.execute(
+        f"INSERT INTO catalog_release VALUES ({','.join('?' * len(release))})",
+        [_CATALOG if name == "id" else "1" for name in release],
+    )
+    for row, name in ((6, "Zapalenie płuc < 18 r.ż."), (7, "Duże zabiegi")):
+        values: dict[str, object] = {
+            "release_id": _CATALOG,
+            "catalog": "1a",
+            "source_row": row,
+            "code": f"D{row}",
+            "name": name,
+            "service_from": "2026-01-01",
+        }
+        _ = connection.execute(
+            f"INSERT INTO group_definition VALUES ({','.join('?' * len(fields))})",
+            [values.get(field, 1) for field in fields],
+        )
+    build_name_indexes(connection)
+    digest = hashlib.sha256()
+    rows = connection.execute("SELECT * FROM name_index ORDER BY kind, release_id")
+    for stored in cast(list[tuple[object, ...]], rows.fetchall()):
+        for value in stored:
+            digest.update(repr(value).encode() + b"\n")
+    return digest.hexdigest()
+
+
+def test_changed_index_bytes_need_a_new_index_version() -> None:
+    with closing(_fixture_database()) as connection:
+        assert (NAME_INDEX_VERSION, _store_fixture(connection)) == GOLDEN
+
+
+@pytest.mark.parametrize(
+    ("lemma", "message"),
+    [("ż" * 65, "not sorted"), ("", "mismatched lengths"), ("a\nb", "line break")],
+)
+def test_the_build_refuses_an_index_that_startup_would(
+    lemma: str, message: str
+) -> None:
+    columns = word_columns([("wariant", 1.0)], {"wariant": [lemma]})
+    with (
+        closing(_fixture_database()) as connection,
+        pytest.raises(ArtifactError, match=message),
+    ):
+        store_index(connection, "catalog", _CATALOG, columns)
+
+
+def test_a_document_two_concepts_own_reaches_both_from_a_stored_index() -> None:
+    with closing(_fixture_database()) as connection:
+        _ = _store_fixture(connection)
+        dictionary = dictionary_for(connection, BundleCache(), _RELEASE, "pl")
+    assert list(dictionary.documents) == [1, 2, 3, 4]
+    assert [dictionary.owners_of(position) for position in range(4)] == [
+        (1,),
+        (2,),
+        (3,),
+        (1, 3),
+    ]
+
+
+def test_an_automatic_candidate_keeps_schema_13_and_the_live_history(
+    built: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = built["stored"].parent
+    base = read_artifact_manifest(built["stored"]).dataset
+    sources = tuple(
+        source.model_copy(
+            update={
+                "valid_from": datetime(2025, 1, 1, tzinfo=UTC),
+                "source_version": "002",
+            }
+        )
+        if source.system == "icd10-pl"
+        else source
+        for source in base.sources
+    )
+    archive = tmp_path / "archive"
+    _ = shutil.copytree(root / "blobs", archive / "blobs")
+    live = archive / "live"
+    served = build_reference_artifact(
+        base.model_copy(update={"sources": sources}), archive, live
+    )
+    code, report = icd10._run_cli(  # pyright: ignore[reportPrivateUsage]
+        archive,
+        live,
+        icd10._CHANGED,  # pyright: ignore[reportPrivateUsage]
+        icd10._policy(),  # pyright: ignore[reportPrivateUsage]
+        capsys,
+    )
+    assert (code, report["decision"], report.get("code")) == (0, "would_activate", None)
+    candidate = ArtifactManifest.model_validate_json(
+        (archive / "work/first/manifest.json").read_bytes()
+    )
+    assert candidate.schema_version == 13
+    assert candidate.row_counts["name_index"] == served.row_counts["name_index"] + 1
+    ReferencePool(archive / "work/first").close()

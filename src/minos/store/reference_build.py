@@ -42,6 +42,7 @@ DICTIONARIES_MIGRATION = "009_grouping_dictionaries.sql"
 PRODUCTS_MIGRATION = "010_product_catalogs.sql"
 ICD11_MAPS_MIGRATION = "011_icd11_maps.sql"
 STATISTICS_MIGRATION = "012_jgp_statistics.sql"
+NAME_INDEX_MIGRATION = "013_name_index.sql"
 MODIFIERS_TABLES = (
     "modifier_release",
     "tariff_modifier",
@@ -96,10 +97,12 @@ def reference_sql(relative_path: str) -> str:
 
 def schema_version_for(
     manifest: DatasetManifest,
-) -> Literal[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]:
+) -> Literal[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]:
     # Each schema is a superset of the previous one, so older bundles stay valid.
     # Conditions build as 6 even without MODTAR: the dated condition consumers
     # rely on schema 6's lookup indexes. Schema 5 bundles stay readable.
+    if manifest.name_index is not None:
+        return 13
     if manifest.jgp_statistics is not None:
         return 12
     if manifest.icd11_maps is not None:
@@ -120,7 +123,7 @@ def schema_version_for(
 
 
 def migrations_for(schema_version: int) -> tuple[str, ...]:
-    if schema_version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
+    if schema_version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
         raise ArtifactError("incompatible reference schema version")
     return (
         MIGRATIONS
@@ -134,6 +137,7 @@ def migrations_for(schema_version: int) -> tuple[str, ...]:
         + ((PRODUCTS_MIGRATION,) if schema_version >= 10 else ())
         + ((ICD11_MAPS_MIGRATION,) if schema_version >= 11 else ())
         + ((STATISTICS_MIGRATION,) if schema_version >= 12 else ())
+        + ((NAME_INDEX_MIGRATION,) if schema_version >= 13 else ())
     )
 
 
@@ -181,6 +185,7 @@ def tables_for(schema_version: int) -> tuple[str, ...]:
             if schema_version >= 12
             else ()
         )
+        + (("name_index",) if schema_version >= 13 else ())
     )
 
 
@@ -449,6 +454,11 @@ def finalize_reference(connection: sqlite3.Connection) -> dict[str, int]:
         reference_sql("queries/search_owners.sql"),
         reference_sql("queries/search_jgp_build.sql"),
     )
+    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())[0]
+    if version >= 13:
+        from minos.store.name_index_build import build_name_indexes
+
+        build_name_indexes(connection)
     _ = connection.execute(
         "INSERT INTO concept_description_fts(concept_description_fts) VALUES ('rebuild')"
     )
@@ -480,7 +490,11 @@ def finalize_reference(connection: sqlite3.Connection) -> dict[str, int]:
     """).fetchall(),
     )
     result = dict(counts)
-    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())[0]
+    if version >= 13:
+        result["name_index"] = cast(
+            tuple[int],
+            connection.execute("SELECT count(*) FROM name_index").fetchone(),
+        )[0]
     if version >= 10:
         result.update(
             cast(
