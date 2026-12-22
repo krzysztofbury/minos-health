@@ -68,14 +68,18 @@ code precedence are retained. Proposed mappings do not enter runtime tables.
 ## Recovery contract
 
 - Search and every other store stage allow 2.4 seconds, shared by the whole
-  request. The existing SQL-operation and output bounds remain.
+  request. What a request waits for a lease beyond 500 ms comes off that time
+  (#467). The existing SQL-operation and output bounds remain.
   Nested budgets preserve outer deadlines and operation accounting instead
   of clearing the caller's SQLite progress handler.
 - These are cooperative checks, not preemptive cancellation of arbitrary
   Python/native work. They do not promise a strict 2-second wall-clock ceiling.
-- Four workers remain. At most 12 additional callers wait up to 500 ms for a
-  lease (four until #296). Further callers receive 429 `busy` with
-  `Retry-After: 1`.
+- Four workers remain. At most 20 additional callers wait for a lease (four
+  until #296, 12 until #467). A request under the read deadline waits up to
+  1.5 s, so it can be left with as little as 1.4 s to read. Gruper evaluation,
+  its warm-up and the start-up tree load keep their own budgets and wait up to
+  500 ms. A caller that finds no room to wait, or gets no lease in time,
+  receives 429 `busy` with `Retry-After: 1`.
 - Elapsed deadlines return 504 `query_timeout`; operation/output bounds return
   422 `limit_exceeded`; slow request bodies return 408 `request_timeout`.
 - At 500 ms, result cards explain that work is continuing. Transient 429 and
