@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import cast
@@ -12,6 +14,7 @@ WORKFLOW_DIR = ROOT / ".github" / "workflows"
 ACTION_REFERENCE = re.compile(
     r"^\s*(?:-\s+)?uses:\s+(?P<action>[^@\s]+)@(?P<revision>[^\s#]+)",
 )
+DEPENDABOT_UV_VERSION = "0.13.7"
 ALLOWED_TRIGGERS = {
     "pull_request",
     "push",
@@ -225,6 +228,35 @@ def test_ci_bootstraps_and_preflights_a_clean_watcher_volume_before_start() -> N
     assert '"/var/lib/minos/public"' in run[start:]
 
 
+def version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def pinned_uv_version() -> str:
+    match = re.search(
+        r"ghcr\.io/astral-sh/uv:([0-9]+\.[0-9]+\.[0-9]+)@",
+        (ROOT / "Dockerfile").read_text(),
+    )
+    assert match is not None
+    return match.group(1)
+
+
+def test_running_uv_is_the_pinned_version() -> None:
+    output = subprocess.run(
+        [os.environ.get("UV", "uv"), "--version"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    ).stdout
+    running = output.split()[1]
+    expected = pinned_uv_version()
+    assert running == expected, (
+        f"uv {running} is running, but this repository pins {expected}; "
+        "see 'Updating uv' in CONTRIBUTING.md"
+    )
+
+
 def test_uv_version_is_pinned_consistently_across_project_workflows_and_dockerfiles() -> (
     None
 ):
@@ -236,9 +268,15 @@ def test_uv_version_is_pinned_consistently_across_project_workflows_and_dockerfi
     required_version = cast(
         "str", cast("dict[str, object]", required)["required-version"]
     )
-    match = re.fullmatch(r"==([0-9]+\.[0-9]+\.[0-9]+)", required_version)
-    assert match is not None
-    expected_version = match.group(1)
+    match = re.fullmatch(r">=([0-9]+\.[0-9]+\.[0-9]+)", required_version)
+    assert match is not None, "required-version must be a floor Dependabot can meet"
+    floor = version_key(match.group(1))
+    assert floor <= version_key(DEPENDABOT_UV_VERSION), (
+        "Dependabot's uv is older than this floor, so Python updates would stop; "
+        "see 'Updating uv' in CONTRIBUTING.md"
+    )
+    expected_version = pinned_uv_version()
+    assert floor <= version_key(expected_version)
     standalone_uv = cast(
         "dict[str, object]",
         cast("dict[str, object]", standalone_pyproject["tool"])["uv"],
