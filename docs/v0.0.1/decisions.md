@@ -1714,6 +1714,17 @@ is checked and whether its last check worked, failures included. The data path
   The live state of the data update and activation processor is not part of
   this projection.
 
+### Public Text Drops "Non-commercial" (#485, 2026-12-22)
+
+The owner decided that the site no longer calls itself "niekomercyjna"
+(non-commercial). Pages, `/llms.txt`, the MCP description and `SPEC.md` drop
+the word. This changes wording only: source licences, their names and links
+(including `CC BY-NC-SA 3.0 IGO` on RSK ICD-10 PL) stay, reference search stays
+free, and RSK content still must not back a paid feature. Earlier dated entries
+and the manifest notices are unchanged, so an active bundle still shows
+"noncommercial" in the source terms on ICD-9 and ICD-10 code pages, JGP group
+and list pages, in the API and in MCP answers.
+
 ## Open Gates
 
 - Trademark counsel review of Minos; fallback decision if negative.
