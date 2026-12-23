@@ -89,10 +89,14 @@ WHERE record.to_version = :open
       ON staged.source_release_id = :release_id AND staged.node_ordinal = position.ordinal
      AND staged.language = record.language AND staged.description_type = record.description_type
     WHERE position.version_id = :version_id AND position.item_id = record.item_id
-      AND staged.source_text = record.source_text AND staged.normalized_text = record.normalized_text);
+      AND staged.source_text = (
+        SELECT stored.source_text FROM description_text AS stored
+        WHERE stored.item_id = record.item_id AND stored.language = record.language
+          AND stored.description_type = record.description_type
+          AND stored.from_version = record.from_version));
 INSERT INTO description_record
 SELECT position.item_id, staged.language, staged.description_type, :version, :open,
-       staged.source_text, staged.normalized_text
+       iif(staged.description_type = 'alternate', staged.source_text, NULL)
 FROM node_position AS position
 CROSS JOIN temp.concept_description AS staged
   ON staged.source_release_id = :release_id AND staged.node_ordinal = position.ordinal

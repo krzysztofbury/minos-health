@@ -58,7 +58,7 @@ from tests.integration.test_shared_records import SHARED, SOURCE
 COPIED = SHARED.model_copy(update={"record_storage": None, "name_index": "stored"})
 COUNTS = {"D10": 7, "A": 2, "C": 5, "G": 9}
 SEARCH_TABLES = {
-    "search_document": "node_ordinal, language, description_type, attribute_name, normalized_text, token_text, folded_text",
+    "search_document": "node_ordinal, language, description_type, attribute_name, normalized_text, folded_text",
     "search_owner": "{document}, concept_ordinal",
     "search_word": "language, word, characters",
     "search_token": "language, word, {document}",
@@ -167,7 +167,8 @@ def _source(number: int, lines: Sequence[Line]) -> tuple[SourceManifest, list[Ev
     nodes: list[ReferenceNode] = []
     relations: list[ReferenceRelation] = []
     for ordinal, (code, text, above, more) in enumerate(lines, 1):
-        attributes = tuple((name, more[name]) for name in more if name == "EN")
+        # Why: every parser takes a translation from the line's EN attribute.
+        attributes = tuple(("EN", more[name]) for name in more if name in ("EN", "en"))
         descriptions = [("pl", "preferred", text)] if code else []
         if "alternate" in more:
             descriptions.append(("pl", "alternate", more["alternate"]))
@@ -558,6 +559,61 @@ def test_a_statement_costs_the_same_beside_seven_other_releases(
     } == {}
 
 
+def _renamed_and_ended() -> dict[str, tuple[Line, ...]]:
+    """Eight releases, each with other names for ten lines and without ten others."""
+    releases: dict[str, tuple[Line, ...]] = {}
+    for release in range(1, 9):
+        lines: list[Line] = []
+        for number in range(160):
+            if number % 16 == release:
+                continue
+            text = f"Zapalenie odmiana{number}"
+            if number % 16 == 0:
+                text += f" wydanie{release}"
+            more = {"en": f"{text} translated", "alternate": f"{text} inaczej"}
+            lines.append(_code(f"A{number}", text, **more))
+        releases[f"v{release}"] = tuple(lines)
+    return releases
+
+
+@pytest.mark.parametrize("release", ["v1", "v4", "v8"])
+def test_names_cost_the_same_beside_seven_other_releases(release: str) -> None:
+    releases = _renamed_and_ended()
+    beside, _ = _stored(SHARED, releases)
+    alone, _ = _stored(SHARED, {"v1": releases[release]})
+    copied, _ = _stored(COPIED, releases)
+
+    def read(
+        connection: sqlite3.Connection, name: str, code: str = ""
+    ) -> tuple[int, list[tuple[object, ...]]]:
+        count = [0]
+
+        def step() -> int:
+            count[0] += 1
+            return 0
+
+        connection.set_progress_handler(step, 1)
+        rows = connection.execute(
+            """SELECT node_ordinal, language, description_type, source_text,
+                normalized_text FROM concept_description
+            WHERE source_release_id = ?1 AND (?2 = '' OR node_ordinal = (
+                SELECT node_ordinal FROM concept
+                WHERE source_release_id = ?1 AND lookup_code = ?2))""",
+            (name, code),
+        ).fetchall()
+        connection.set_progress_handler(None, 0)
+        return count[0], sorted(cast(list[tuple[object, ...]], rows))
+
+    # Why: a line renamed in every release takes a few steps over each earlier name.
+    allowed = {"": 10 * 3 * 7 * 25, "A0": 3 * 7 * 25, "A25": 20}
+    with closing(beside), closing(alone), closing(copied):
+        for code, more in allowed.items():
+            cost, names = read(beside, release, code)
+            assert len(names) == (3 if code else 450)
+            assert names == read(copied, release, code)[1]
+            assert cost <= read(alone, "v1", code)[0] + more, code
+
+
 @pytest.mark.parametrize("changed", [0, 20], ids=["repeated", "renamed"])
 def test_a_search_among_eight_releases_costs_no_more_than_with_copies(
     changed: int,
@@ -796,6 +852,50 @@ def _faulty(statement: str) -> str:
         (
             "DELETE FROM search_document_record WHERE id = 1",
             "lost a searchable text",
+        ),
+        (
+            "UPDATE search_document_record SET folded_text = 'x' WHERE folded_text IS NOT NULL",
+            "search_document_record",
+        ),
+        (
+            "UPDATE search_document_record SET folded_text = NULL",
+            "search_document_record",
+        ),
+        (
+            """DELETE FROM search_token_record WHERE document_id = (
+                SELECT id FROM search_document_record WHERE normalized_text = 'zapalenie bez gorączki')
+            AND word_id IN (SELECT id FROM search_word_record WHERE word = 'zapalenie')""",
+            "search_token_record",
+        ),
+        (
+            """INSERT INTO search_token_record SELECT word.id, document.id
+            FROM search_word_record AS word JOIN search_document_record AS document
+              ON (document.line, document.language, document.from_version, document.to_version)
+               = (word.line, word.language, word.from_version, word.to_version)
+            WHERE word.word = 'gorączki' AND document.normalized_text = 'nerka'""",
+            "search_token_record",
+        ),
+        (
+            # Why: another line keeps these words, so only this text is left without any.
+            """DELETE FROM search_token_record WHERE document_id = (
+                SELECT document.id FROM search_document_record AS document
+                JOIN terminology_item AS item ON item.id = document.item_id
+                WHERE item.lookup_code = 'I' AND document.from_version = 1)""",
+            "search_token_record",
+        ),
+        *(
+            (
+                # Why: the same words in another order keep every other check content.
+                f"""UPDATE search_document_record SET normalized_text = '{other}',
+                folded_text = nullif('{fold_polish(other)}', '{other}')
+                WHERE normalized_text = '{text}'""",
+                "search_document_record",
+            )
+            for text, other in (
+                ("zapalenie płuc", "płuc zapalenie"),
+                ("includes bronchitis", "bronchitis includes"),
+                ("zapalenie krtani", "krtani zapalenie"),
+            )
         ),
     ],
 )

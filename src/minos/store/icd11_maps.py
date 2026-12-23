@@ -10,6 +10,7 @@ from minos.ingest.icd11_maps import parse_icd11_map
 from minos.ingest.icd11_maps_manifest import Icd11Maps
 from minos.store.artifact import canonical_json
 from minos.store.query_budget import query_budget
+from minos.store.reference_build import release_sql
 
 # The widest published fan-out is a few dozen rows for one code.
 MAX_ROWS_PER_CODE = 200
@@ -69,30 +70,21 @@ def map_rows(
     connection: sqlite3.Connection, maps: Icd11Maps, system: str, code: str
 ) -> list[dict[str, object]]:
     """Published rows naming ``code`` on its side, table by table, in row order."""
-    # Without planner statistics SQLite prefers the primary key to skip a sort
-    # and scans half the table per code (3.5 ms against 0.01 ms). Bundles built
-    # since #228 carry statistics and choose these indexes unpinned, but the API
-    # and the bundle deploy separately, so the pin keeps either bundle fast.
-    if system == "icd10-pl":
-        query = """SELECT kind, source_row, icd10_code, icd10_title, icd11_code,
-            icd11_uri, icd11_title FROM icd11_map_row
-            INDEXED BY icd11_map_by_icd10
-            WHERE release_id = ? AND kind IN ('10to11_one', '10to11_many')
-              AND icd10_code = ? ORDER BY kind, source_row LIMIT ?"""
-    elif system == "icd11-pl":
-        query = """SELECT kind, source_row, icd10_code, icd10_title, icd11_code,
-            icd11_uri, icd11_title FROM icd11_map_row
-            INDEXED BY icd11_map_by_icd11
-            WHERE release_id = ? AND kind = '11to10_one'
-              AND icd11_code = ? ORDER BY kind, source_row LIMIT ?"""
-    else:
+    # Why: an old bundle without planner statistics scans half the table unless these queries name their index (#228).
+    queries = {"icd10-pl": "map_from_icd10.sql", "icd11-pl": "map_from_icd11.sql"}
+    if system not in queries:
         return []
     rows = cast(
         list[
             tuple[str, int, str | None, str | None, str | None, str | None, str | None]
         ],
         connection.execute(
-            query, (maps.release_id, code, MAX_ROWS_PER_CODE + 1)
+            release_sql(connection, queries[system]),
+            {
+                "release_id": maps.release_id,
+                "code": code,
+                "limit": MAX_ROWS_PER_CODE + 1,
+            },
         ).fetchall(),
     )
     if len(rows) > MAX_ROWS_PER_CODE:

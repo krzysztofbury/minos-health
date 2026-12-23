@@ -19,11 +19,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
   release (Refs #497). The dataset manifest turns this on with
   `"record_storage": "shared"` (reference schema 14); the reviewed production
   manifest does not yet, so the next bundle stays schema 13. On the live dataset
-  the code lists take 56 MiB instead of 173, search tables 95 instead of 358, JGP
-  tables 22 instead of 279 and the database 232 MiB instead of 871, with the same
-  rows. A new ICD-10 release with one changed title adds 2.7 MiB instead of 91, and
-  a new JGP act with one changed code and price 4.2 instead of 68. Group pages,
-  comparisons and groupings are the same. In such a bundle the view `jgp_change`
+  the database takes 167 MiB instead of 871 with the same rows, and app start takes
+  half the time. A new ICD-10 release with one changed title adds 2.5 MiB instead of
+  91, a new JGP act with one changed code and price 3.8 instead of 68, and a monthly
+  statistics report 0.3. Building such a bundle needs free disk for a second copy of
+  its database. Group pages, statistics, ICD-11 maps, comparisons and groupings are
+  the same. In such a bundle the view `jgp_change`
   lists what each act introduced, changed and ended, and `jgp_membership` shows
   which act introduced and ended a code of a group. Search gives the same
   answers in the same order, except that some broad searches which schema 13

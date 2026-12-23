@@ -6,6 +6,7 @@ import sqlite3
 from array import array
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
@@ -248,7 +249,7 @@ def test_a_hit_shows_its_own_description_of_several_in_one_language(
         1,
         "A",
         "Alfa",
-        (),
+        (("EN", "Gamma"),),
         "classification",
         "A",
         tuple(
@@ -307,10 +308,6 @@ def test_a_relation_to_a_missing_line_is_refused(
             "relation_record",
         ),
         ("UPDATE description_record SET to_version = 3", "description_record"),
-        (
-            "UPDATE description_record SET source_text = 'x', normalized_text = 'x'",
-            "description_record",
-        ),
         ("UPDATE search_document_record SET line = 9", "search_document_record"),
         ("UPDATE search_owner_item SET owner_id = item_id", "search_owner_item"),
     ],
@@ -334,6 +331,120 @@ def test_the_build_refuses_records_at_fault(
         validate_shared_records(connection, manifest)
 
 
+def _described(text: str, *, marker: str, order: int, alternate: str) -> Release:
+    """One line whose own row and EN attribute change while its names stay."""
+    names = (
+        ("pl", "preferred", text),
+        ("pl", "alternate", alternate),
+        ("en", "alternate", "Constant"),
+        ("en", "translation", "English"),
+    )
+    attributes = [("ALPHA", "x"), ("EN", "English")]
+    line = ReferenceNode(
+        1,
+        f"A{marker}",
+        text,
+        tuple(attributes[::order]),
+        "classification",
+        "A",
+        tuple(
+            ConceptDescription(language, kind, name, normalize_description(name))
+            for language, kind, name in names
+        ),
+    )
+    return [line], []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "UPDATE node_record SET source_text = 'Other' WHERE from_version = 2",
+        """UPDATE attribute_record SET source_text = 'Other'
+        WHERE name = 'EN' AND from_version = 2""",
+        "DELETE FROM attribute_record WHERE name = 'EN'",
+        "DELETE FROM attribute_record WHERE name = 'EN' AND from_version = 2",
+        "UPDATE description_record SET source_text = 'x' WHERE description_type = 'alternate'",
+        """UPDATE description_record SET to_version = 3
+        WHERE description_type = 'alternate' AND from_version = 1""",
+    ],
+    ids=[
+        "title-changes-within-a-name",
+        "translation-changes-within-a-name",
+        "no-translation",
+        "translation-ends-within-a-name",
+        "same-name-again",
+        "two-names-at-once",
+    ],
+)
+def test_the_build_refuses_a_name_that_its_line_does_not_give(
+    connection: sqlite3.Connection, change: str
+) -> None:
+    manifest = _share(
+        connection,
+        _described("Name", marker="", order=1, alternate="First"),
+        _described("Name", marker="*", order=-1, alternate="Second"),
+        _described("Name", marker="*", order=-1, alternate="Second"),
+    )
+    _ = finalize_reference(connection)
+    validate_shared_records(connection, manifest)
+    for release, names in (("v1", ("First", "Name")), ("v2", ("Name", "Second"))):
+        assert _all(
+            connection,
+            f"""SELECT source_text, normalized_text FROM concept_description
+            WHERE source_release_id = '{release}' ORDER BY source_text""",
+        ) == [(name, name.lower()) for name in ("Constant", "English", *names)]
+    assert _all(
+        connection,
+        """SELECT description_type, count(*), count(source_text) FROM description_record
+        GROUP BY description_type ORDER BY description_type""",
+    ) == [("alternate", 3, 3), ("preferred", 1, 0), ("translation", 1, 0)]
+    assert connection.execute(change).rowcount > 0
+    with pytest.raises(ArtifactError, match="inconsistent: description_record"):
+        validate_shared_records(connection, manifest)
+
+
+def test_names_that_a_release_repeats_are_stored_once(
+    connection: sqlite3.Connection,
+) -> None:
+    same = _described("Name", marker="", order=1, alternate="First")
+    _ = _share(connection, same, same)
+    assert _all(connection, "SELECT count(*) FROM description_record") == [(4,)]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "source_text = 'x' WHERE description_type = 'preferred'",
+        "source_text = NULL WHERE description_type = 'alternate'",
+    ],
+)
+def test_a_name_is_stored_only_where_its_line_does_not_hold_it(
+    connection: sqlite3.Connection, change: str
+) -> None:
+    _ = _share(connection, _described("Name", marker="", order=1, alternate="First"))
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+        _ = connection.execute(f"UPDATE description_record SET {change}")
+
+
+@pytest.mark.parametrize("kind", ["preferred", "translation"])
+def test_a_name_that_is_not_the_text_of_its_line_is_refused(
+    connection: sqlite3.Connection, kind: str
+) -> None:
+    nodes, edges = _described("Name", marker="", order=1, alternate="First")
+    other = "Differs"
+    names = tuple(
+        ConceptDescription(
+            item.language, item.description_type, other, normalize_description(other)
+        )
+        if item.description_type == kind
+        else item
+        for item in nodes[0].descriptions
+    )
+    line = replace(nodes[0], descriptions=names)
+    with pytest.raises(ArtifactError, match="a release: concept_description"):
+        _ = _share(connection, ([line], edges))
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -348,7 +459,7 @@ def test_the_build_refuses_records_at_fault(
         """INSERT INTO attribute_record SELECT id, 'status', 2, 1000000, 1, 'Back'
         FROM terminology_item WHERE lookup_code = 'B'""",
         """INSERT INTO description_record
-        SELECT id, 'en', 'translation', 2, 1000000, 'Back', 'back'
+        SELECT id, 'en', 'alternate', 2, 1000000, 'Back'
         FROM terminology_item WHERE lookup_code = 'B'""",
         """INSERT INTO attribute_record SELECT id, 'status', 3, 1000000, 1, 'Later'
         FROM terminology_item WHERE lookup_code = 'A'""",
@@ -523,9 +634,10 @@ def test_the_build_refuses_a_condition_code_linked_to_a_missing_line(
         ("UPDATE attribute_record SET source_text = 'x'", "reference_node_attribute"),
         ("DELETE FROM description_record", "concept_description"),
         (
-            "UPDATE search_document_record SET token_text = 'x' WHERE id = 1",
+            "UPDATE search_document_record SET folded_text = 'x' WHERE id = 1",
             "search_document",
         ),
+        ("DELETE FROM search_token_record WHERE document_id = 1", "search_token"),
         ("DELETE FROM group_base_value_record", "group_base_value"),
         ("DELETE FROM build_metadata WHERE key = 'python_version'", "build_metadata"),
     ],
@@ -566,14 +678,17 @@ def test_the_comparison_reads_what_a_name_index_names(
     assert {item.table for item in differences} == {"name_index"}
 
 
-def test_the_comparison_checks_what_description_ids_named(
-    bundles: dict[str, Path], tmp_path: Path
+@pytest.mark.parametrize(
+    "change",
+    ["description_id = 1 WHERE description_id = 2", "token_text = 'x' WHERE id = 1"],
+    ids=["description-ids", "word-lists"],
+)
+def test_the_comparison_checks_what_schema_14_does_not_store(
+    bundles: dict[str, Path], tmp_path: Path, change: str
 ) -> None:
     altered = shutil.copytree(bundles["copied"], tmp_path / "altered")
     with closing(sqlite3.connect(altered / DATABASE_NAME)) as connection:
-        _ = connection.execute(
-            "UPDATE search_document SET description_id = 1 WHERE description_id = 2"
-        )
+        assert connection.execute(f"UPDATE search_document SET {change}").rowcount == 1
         connection.commit()
     _, differences = compare(altered, bundles["shared"])
     assert [(item.table, item.row) for item in differences] == [("search_document", 1)]
@@ -795,7 +910,7 @@ def _broad_notes(release: str, *, shared: bool) -> str:
         WHERE version.release_id = '{release}' AND item.lookup_code IS NOT NULL
         ORDER BY position.ordinal LIMIT 1;
         INSERT INTO search_document_record SELECT id, line, item_id, version, 1000000,
-            'pl', 'context', NULL, 'broad', 'broad', 'broad' FROM added, place;
+            'pl', 'context', NULL, 'broad', NULL FROM added, place;
         INSERT INTO search_word_record SELECT (SELECT max(id) FROM search_word_record) + 1,
             line, 'pl', 'broad', 5, version, 1000000, 0 FROM place;
         INSERT INTO search_token_record

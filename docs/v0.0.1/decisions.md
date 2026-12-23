@@ -1966,8 +1966,8 @@ search answer stays the same.
   build refuses an act that its views do not show exactly as it was read.
 - **Memberships are derived for all acts at once**, from the stored conditions, in
   `queries/act_memberships.sql`. The build derives them again before it finishes and
-  refuses any other set of records, counts, lives or procedure sets, as well as a list or text no
-  act uses, a list without codes and acts numbered out of order.
+  refuses any other set of records, counts, lives or procedure sets, as well as a
+  list or text no act uses, a list without codes and acts numbered out of order.
 - **A read costs what its own act costs.** It seeks only the lives that exist
   (`jgp_life`), at most 20 for one of eight acts. Procedures that share
   groups with a diagnosis start from the group instead
@@ -1979,6 +1979,43 @@ search answer stays the same.
   equal, with a longer list in each, or with most procedures replaced in each.
 - **`jgp_change` lists what an act introduced, changed and ended**: groups, by the
   text of their conditions, lists, by their codes and marks, and memberships.
+
+### Statistics, The ICD-11 Map And Names Under Short Keys (#497, 2026-12-23)
+
+Fifth step of the same plan, for what was left in schema 14. Every answer stays the
+same. The database takes 167 MiB instead of 232, and the prototype of the plan took
+194. Of those 27 MiB, statistics are 2 and map titles stored once about 5. The rest is
+probably in the JGP acts: the plan estimated 8 to 12 MiB for each new act, and the
+stand-in adds 3.8. The prototype's sizes by table were not published to confirm it.
+
+- **A monthly figure names its report, hospital level and section by number.** The
+  month is stored as its distance from the month of the report, because that is how
+  the source gives it. A report is still one full copy: NFZ may revise any figure in
+  it, and one more report adds 0.3 MiB.
+- **A map row names its two codes by number.** Each code is stored once with its
+  title, as the map itself prints them. A lookup starts from the tables of the map in
+  use, so it has its own text in `queries/shared/map_from_icd10.sql` and
+  `map_from_icd11.sql`.
+- **A name is stored where its line does not hold it.** A preferred name is the text
+  of its line (`node_record`) and a translation is its `EN` attribute, so
+  `description_text` reads them there. Only an alternate name keeps its own text. The
+  build refuses a name whose line or attribute changes, ends or is missing during the
+  life of the name, and an import whose name is not the text of its line.
+- **A search text keeps no list of its words.** `search_token_record` already holds
+  them, and the full-text index reads them through `search_document_words`. The folded
+  form is stored only where it differs from the normalized text. The build works both
+  out again for every text and refuses a difference.
+- **Texts of a line are found by line and first release.** With the line alone in the
+  index, a line renamed in every release cost each of them a step over the names of
+  the others. `test_names_cost_the_same_beside_seven_other_releases` holds this.
+- **The finished file is packed.** Rows arrive in an order that leaves pages half
+  empty. A schema 14 build writes a packed copy (`VACUUM INTO`), checks it and puts it
+  in place of the first file, so it needs free disk for both for a moment. Schema 13
+  files stay as they are.
+- **Left as they are:** the search rows of NFZ workbook names (about 3 MiB), which
+  are the only copy of the normalized form; four small tables with text keys (0.7 MiB
+  together); and `search_document_record_exact`, which two search stages read. Every
+  index that is left is used by the API, the build or the processor.
 
 ## Open Gates
 

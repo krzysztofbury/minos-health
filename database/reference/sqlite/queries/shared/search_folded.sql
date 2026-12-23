@@ -24,7 +24,7 @@ WITH wanted(position, lower, upper) AS MATERIALIZED (
 ), candidates(item_id, document_id, title_rank, prefix_rank, ordinal, description_type) AS (
     SELECT coalesce(owner.owner_id, document.item_id), document.id,
            document.description_type = 'context',
-           substr(document.folded_text, 1, length(:folded_text)) <> :folded_text,
+           substr(coalesce(document.folded_text, document.normalized_text), 1, length(:folded_text)) <> :folded_text,
            place.ordinal, document.description_type
     FROM driver CROSS JOIN search_document_record AS document ON document.id = driver.document_id
     LEFT JOIN search_owner_item AS owner ON owner.item_id = document.item_id

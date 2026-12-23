@@ -24,9 +24,11 @@ from typing import cast
 
 from minos.domain.normalization import normalize_description
 from minos.domain.reference import ArtifactError
+from minos.domain.search import fold_polish, index_tokens
 from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.reference_build import reference_sql
 from minos.store.shared_conditions import validate_condition_records
+from minos.store.shared_figures import validate_figure_records
 
 OPEN_VERSION = 1_000_000
 _STAGED = (
@@ -150,8 +152,7 @@ _SAME = {
     "reference_node_attribute": "node_ordinal, source_order, name, source_text",
     "reference_relation": "parent_ordinal, child_ordinal, relation_type",
     "concept": "node_ordinal, lookup_code",
-    "concept_description": """node_ordinal, language, description_type, source_text,
-        normalized_text""",
+    "concept_description": "node_ordinal, language, description_type, source_text",
 }
 
 
@@ -173,6 +174,10 @@ def _require_same_release(connection: sqlite3.Connection, release_id: str) -> No
             raise ArtifactError(f"shared records do not reproduce a release: {table}")
 
 
+def _indexed(text: str) -> str:
+    return " ".join(index_tokens(text))
+
+
 def validate_shared_records(
     connection: sqlite3.Connection, manifest: DatasetManifest
 ) -> None:
@@ -180,6 +185,8 @@ def validate_shared_records(
     connection.create_function(
         "normalized", 1, normalize_description, deterministic=True
     )
+    connection.create_function("folded", 1, fold_polish, deterministic=True)
+    connection.create_function("indexed", 1, _indexed, deterministic=True)
     fault = cast(
         tuple[str] | None,
         connection.execute(
@@ -199,6 +206,7 @@ def validate_shared_records(
     if lost:
         raise ArtifactError("shared records lost a searchable text")
     validate_condition_records(connection)
+    validate_figure_records(connection)
     for source in manifest.sources:
         for table, expected in (
             ("reference_node", source.expected.nodes),

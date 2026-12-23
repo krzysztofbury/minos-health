@@ -65,7 +65,6 @@ _SHOWN_BY_VIEWS = {
             "from_version",
             "to_version",
             "source_text",
-            "normalized_text",
         )
     ),
     "node_position": frozenset(("version_id", "ordinal", "item_id")),
@@ -86,7 +85,6 @@ _SHOWN_BY_VIEWS = {
             "description_type",
             "attribute_name",
             "normalized_text",
-            "token_text",
             "folded_text",
         )
     ),

@@ -11,8 +11,10 @@ their records, whose ids are equal when one dataset is built twice.
 
 Not compared, since they describe the build and not the data: migrations, the
 schema version, the conditions receipt and the full-text indexes, which each
-build checks against the rows compared here. Schema 14 has no description ids;
-that each id named the description of its own row is checked instead.
+build checks against the rows compared here. Schema 14 has no description ids and
+no list of a document's words beside the words themselves; that each id named the
+description of its own row, and each list the words of its document, is checked
+instead.
 """
 
 import argparse
@@ -33,10 +35,11 @@ from minos.store.reference_build import tables_for
 RELEASE = "source_release_id"
 BATCH_ROWS = 4096
 BUILD_KEYS = "('schema_version', 'conditions_check')"
-UNSTORED_IDS = {
+UNSTORED = {
     ("concept_description", "id"),
     ("search_document", "id"),
     ("search_document", "description_id"),
+    ("search_document", "token_text"),
 }
 VIEW_KEYS = {
     "concept_description": ("node_ordinal", "language", "description_type"),
@@ -52,6 +55,11 @@ WRONG_DESCRIPTION_IDS = """SELECT count(*) FROM search_document AS document
            description.language, description.description_type)
         IS NOT (document.source_release_id, document.node_ordinal,
                 document.language, document.description_type)"""
+WRONG_WORD_LISTS = """SELECT count(*) FROM search_document AS document
+    LEFT JOIN (SELECT document_id, group_concat(word, ' ' ORDER BY word) AS words
+               FROM search_token GROUP BY document_id) AS token
+      ON token.document_id = document.id
+    WHERE document.token_text <> coalesce(token.words, '')"""
 
 type Row = tuple[object, ...]
 
@@ -76,7 +84,7 @@ def _columns(connection: sqlite3.Connection, table: str) -> dict[str, int]:
 def _query(before: sqlite3.Connection, table: str) -> str:
     """Selected and ordered by names both schemas have."""
     columns = _columns(before, table)
-    names = [name for name in columns if (table, name) not in UNSTORED_IDS]
+    names = [name for name in columns if (table, name) not in UNSTORED]
     primary = sorted((pk, name) for name, pk in columns.items() if pk)
     key = VIEW_KEYS.get(table) or tuple(name for _, name in primary) or tuple(names)
     where = f"{RELEASE} = ?" if RELEASE in columns else "? IS NULL"
@@ -169,11 +177,15 @@ def compare(before: Path, after: Path) -> tuple[int, list[Difference]]:
             compared += 1
             if row is not None:
                 differences.append(Difference(table, release, row))
-        if "description_id" in _columns(left, "search_document"):
-            wrong = cast(tuple[int], left.execute(WRONG_DESCRIPTION_IDS).fetchone())[0]
-            compared += 1
-            if wrong:
-                differences.append(Difference("search_document", None, wrong))
+        for column, query in (
+            ("description_id", WRONG_DESCRIPTION_IDS),
+            ("token_text", WRONG_WORD_LISTS),
+        ):
+            if column in _columns(left, "search_document"):
+                wrong = cast(tuple[int], left.execute(query).fetchone())[0]
+                compared += 1
+                if wrong:
+                    differences.append(Difference("search_document", None, wrong))
     return compared, differences
 
 

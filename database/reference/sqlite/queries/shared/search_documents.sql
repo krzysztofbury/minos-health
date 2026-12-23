@@ -1,7 +1,7 @@
 SELECT document.id, place.ordinal, document.language, document.description_type,
        CASE
          WHEN document.description_type <> 'context' THEN (
-           SELECT description.source_text FROM description_record AS description
+           SELECT description.source_text FROM description_text AS description
            WHERE description.item_id = document.item_id AND description.language = document.language
              AND description.description_type = document.description_type
              AND description.from_version = document.from_version)

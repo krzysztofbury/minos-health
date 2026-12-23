@@ -174,7 +174,7 @@
     "src/minos/store/diff_terminology.py": 2,
     "src/minos/store/grouper_bundle.py": 4,
     "src/minos/store/grouping_dictionaries.py": 2,
-    "src/minos/store/icd11_maps.py": 5,
+    "src/minos/store/icd11_maps.py": 1,
     "src/minos/store/jgp_comparison.py": 8,
     "src/minos/store/jgp_condition_reference.py": 22,
     "src/minos/store/jgp_ruleset.py": 4,

@@ -6,7 +6,7 @@ import platform
 import sqlite3
 import tempfile
 from collections.abc import Iterator
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO, cast
@@ -150,6 +150,7 @@ def _build_database(
             sharing_conditions,
             sharing_modifiers,
         )
+        from minos.store.shared_figures import sharing_maps, sharing_statistics
 
         shares = manifest.record_storage is not None
         # Publication order inserts every superseded release before its successor.
@@ -192,9 +193,14 @@ def _build_database(
                 connection, manifest, archive_root, database.parent
             )
         if manifest.search_profile is not None:
-            from minos.store.search_synonyms import import_search_synonyms
+            from minos.store.search_synonyms import (
+                import_search_synonyms,
+                validate_search_synonyms,
+            )
 
             import_search_synonyms(connection, manifest.search_synonyms)
+            if not shares:
+                validate_search_synonyms(connection, manifest.search_synonyms)
         if manifest.product_catalogs:
             from minos.store.product_catalogs import import_product_catalogs
 
@@ -204,15 +210,17 @@ def _build_database(
         if manifest.jgp_statistics is not None:
             from minos.store.jgp_statistics import import_jgp_statistics
 
-            import_jgp_statistics(
-                connection, manifest.jgp_statistics, archive_root, database.parent
-            )
+            with sharing_statistics(connection) if shares else nullcontext():
+                import_jgp_statistics(
+                    connection, manifest.jgp_statistics, archive_root, database.parent
+                )
         if manifest.icd11_maps is not None:
             from minos.store.icd11_maps import import_icd11_maps
 
-            import_icd11_maps(
-                connection, manifest.icd11_maps, archive_root, database.parent
-            )
+            with sharing_maps(connection) if shares else nullcontext():
+                import_icd11_maps(
+                    connection, manifest.icd11_maps, archive_root, database.parent
+                )
         if manifest.grouping_dictionaries is not None:
             from minos.store.grouping_dictionaries import import_grouping_dictionaries
 
@@ -227,6 +235,11 @@ def _build_database(
             from minos.store.shared_records import validate_shared_records
 
             validate_shared_records(connection, manifest)
+            if manifest.search_profile is not None:
+                from minos.store.search_synonyms import validate_search_synonyms
+
+                # Why: a shared description's search key exists only once the search index does.
+                validate_search_synonyms(connection, manifest.search_synonyms)
         if schema_version_for(manifest) >= 5:
             from minos.store.conditions_receipt import record_conditions_receipt
             from minos.store.jgp_conditions_build import validate_conditions_bindings
@@ -235,6 +248,8 @@ def _build_database(
             validate_conditions_bindings(connection, manifest)
             record_conditions_receipt(connection, manifest)
         _ = connection.execute("COMMIT")
+        if shares:
+            _pack(connection, database)
         return counts, options
     finally:
         try:
@@ -242,6 +257,16 @@ def _build_database(
                 _ = connection.execute("ROLLBACK")
         finally:
             connection.close()
+
+
+def _pack(connection: sqlite3.Connection, database: Path) -> None:
+    """Replace the built file by one whose pages are full: rows arrive out of key order."""
+    packed = database.with_name(f"{database.name}.packed")
+    _ = connection.execute("VACUUM INTO ?", (str(packed),))
+    with closing(sqlite3.connect(packed, autocommit=True)) as copy:
+        if copy.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+            raise ArtifactError("packed reference database integrity check failed")
+    os.replace(packed, database)
 
 
 def _import_shared(

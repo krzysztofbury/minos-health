@@ -17,7 +17,7 @@ from minos.domain.jgp_ruleset import NoRulesetForDate
 from minos.domain.reference import ArtifactError
 from minos.http.app import create_app
 from minos.ingest.reference_reconciliation import conditions_reconciliation_lines
-from minos.store import name_search, search_jgp, shared_conditions
+from minos.store import name_search, record_staging, search_jgp, shared_conditions
 from minos.store.artifact import DATABASE_NAME
 from minos.store.bundle_cache import BundleCache
 from minos.store.grouper_bundle import load_graph
@@ -123,8 +123,10 @@ def test_every_stored_table_is_named_for_the_checks(bundles: dict[str, Path]) ->
     assert stored - {*tables_for(14)} == {
         *changes,
         "build_metadata",
+        "description_text",
         "reference_line",
         "schema_migration",
+        "search_document_words",
         "terminology_record",
     }
 
@@ -597,14 +599,14 @@ def test_the_build_refuses_an_act_at_fault(
 def test_an_act_the_records_do_not_reproduce_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, statement: str
 ) -> None:
-    run = shared_conditions._run  # pyright: ignore[reportPrivateUsage]
+    run = record_staging.run_statements
 
     def lossy(connection: sqlite3.Connection, path: str) -> None:
         run(connection, path)
         if path.endswith("share_sheets.sql"):
             assert connection.execute(statement).rowcount > 0
 
-    monkeypatch.setattr(shared_conditions, "_run", lossy)
+    monkeypatch.setattr("minos.store.shared_conditions.run_statements", lossy)
     with pytest.raises(ArtifactError, match="an act: characteristics_evidence"):
         _ = build_acts(tmp_path, acts_dataset(tmp_path), "shared")
 

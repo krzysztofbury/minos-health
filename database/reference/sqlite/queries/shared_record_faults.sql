@@ -13,19 +13,33 @@ SELECT 'relation_record' FROM relation_record AS a JOIN relation_record AS b
  AND b.relation_type = a.relation_type AND b.from_version > a.from_version
 WHERE b.from_version <= a.to_version
 UNION ALL
-SELECT 'description_record' FROM description_record AS a JOIN description_record AS b
+SELECT 'description_record' FROM description_text AS a JOIN description_text AS b
   ON b.item_id = a.item_id AND b.language = a.language
  AND b.description_type = a.description_type AND b.from_version > a.from_version
 WHERE b.from_version < a.to_version OR (b.from_version = a.to_version
-  AND (b.source_text, b.normalized_text) = (a.source_text, a.normalized_text))
+  AND b.source_text = a.source_text)
+UNION ALL
+SELECT 'description_record' FROM description_text AS record
+CROSS JOIN terminology_item AS item ON item.id = record.item_id
+CROSS JOIN release_version AS release ON release.line = item.line
+ AND release.version >= record.from_version AND release.version < record.to_version
+WHERE coalesce(length(trim(record.source_text)), 0) = 0
+   OR record.description_type = 'preferred' AND record.source_text IS NOT (
+    SELECT line.source_text FROM node_record AS line
+    WHERE line.item_id = record.item_id AND line.from_version <= release.version
+      AND line.to_version > release.version)
+   OR record.description_type = 'translation' AND record.source_text IS NOT (
+    SELECT attribute.source_text FROM attribute_record AS attribute
+    WHERE attribute.item_id = record.item_id AND attribute.name = 'EN'
+      AND attribute.from_version <= release.version AND attribute.to_version > release.version)
 UNION ALL
 SELECT 'search_document_record' FROM search_document_record AS document
 WHERE NOT CASE
   WHEN document.description_type <> 'context' THEN EXISTS (
-    SELECT 1 FROM description_record AS record
+    SELECT 1 FROM description_text AS record
     WHERE record.item_id = document.item_id AND record.language = document.language
       AND record.description_type = document.description_type
-      AND record.normalized_text = document.normalized_text
+      AND normalized(record.source_text) = document.normalized_text
       AND (record.from_version, record.to_version) = (document.from_version, document.to_version))
   WHEN document.attribute_name IS NOT NULL THEN EXISTS (
     SELECT 1 FROM attribute_record AS record
@@ -39,6 +53,7 @@ WHERE NOT CASE
       AND (record.from_version, record.to_version) = (document.from_version, document.to_version))
   END
   OR document.line <> (SELECT line FROM terminology_item WHERE id = document.item_id)
+  OR document.folded_text IS NOT nullif(folded(document.normalized_text), document.normalized_text)
 UNION ALL
 SELECT 'search_document_record' FROM search_document_record
 GROUP BY item_id, language, description_type, attribute_name, from_version HAVING count(*) > 1
@@ -96,6 +111,10 @@ GROUP BY word.line, word.language, form.folded, word.word
 HAVING count(*) <> (
     SELECT count(*) FROM search_word_record AS same
     WHERE same.line = word.line AND same.language = word.language AND same.word = word.word)
+UNION ALL
+SELECT 'search_token_record' FROM search_document_record AS document
+LEFT JOIN search_document_words AS words ON words.document_id = document.id
+WHERE coalesce(words.token_text, '') <> indexed(document.normalized_text)
 UNION ALL
 SELECT 'node_position' FROM node_position AS place
 CROSS JOIN release_version AS release ON release.id = place.version_id
