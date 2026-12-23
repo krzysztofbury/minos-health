@@ -448,6 +448,16 @@ schema 13 and its database was 942.6 MiB, so one ICD-9 generation adds about
 72 MiB. By that figure the 1 GiB bound leaves room for two such updates after
 this bundle, not three.
 
+Schema 14 evidence (#497, 2026-12-23, workstation, API image runtime, 0.5 CPU
+and 512 MiB without swap, network off). One full build of the production dataset
+with shared terminology took 626 seconds against 518 for the schema 13 build that
+ran beside it, one run each. Process memory peaked at 207 MiB against 218, no
+OOM; page cache filled the rest of the limit in both. The schema 14 database had
+the digest of two builds outside the limits and is 752.6 MiB instead of 870.6. A
+stand-in ICD-10 `016` with one changed title adds 66 MiB, 63 of them in search
+tables, against 91 before. Its history check took 21.5 seconds with a 71 MiB peak
+RSS. Nothing was timed on the host.
+
 First production runs (2026-10-21, after the c0e564b API release and
 `processor.yml`): the first stopped on Python 3.12 syntax in the runner (fixed
 in #206). The second reported `failed: fetch`: 17 of the 23 needed blobs were
