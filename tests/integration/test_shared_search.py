@@ -768,6 +768,21 @@ def _faulty(statement: str) -> str:
             "UPDATE search_word_record SET covered_to = 0 WHERE covered_to > 0",
             "search_word_record",
         ),
+        *(
+            (change.format(table=f"search_{form}_record", form=form), fault)
+            for form, fault in (
+                ("lemma", "search_lemma_record"),
+                ("folded", "search_folded_record"),
+            )
+            for change in (
+                "DELETE FROM {table} WHERE word_id IN (SELECT id FROM search_word_record WHERE covered_to > 0)",
+                "DELETE FROM {table} WHERE word_id IN (SELECT id FROM search_word_record WHERE covered_to = 0 AND word = 'zapalenie')",
+                "UPDATE {table} SET {form} = {form} || 'x' WHERE word_id = (SELECT max(id) FROM search_word_record WHERE covered_to > 0)",
+                """INSERT INTO {table} (line, language, {form}, from_version, to_version, word_id)
+                SELECT line, language, 'x', from_version, to_version, id
+                FROM search_word_record WHERE covered_to > 0""",
+            )
+        ),
         ("DELETE FROM search_life WHERE from_version = 2", "search_life"),
         ("INSERT INTO search_life VALUES (1, 'pl', 5, 6)", "search_life"),
         (

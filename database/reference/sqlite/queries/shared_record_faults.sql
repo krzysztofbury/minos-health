@@ -83,6 +83,44 @@ CROSS JOIN search_word_record AS word ON word.id = form.word_id
 WHERE (form.line, form.language, form.from_version, form.to_version)
    <> (word.line, word.language, word.from_version, word.to_version)
 UNION ALL
+SELECT 'search_lemma_record' FROM search_lemma_record AS form
+CROSS JOIN search_word_record AS word ON word.id = form.word_id
+GROUP BY word.line, word.language, form.lemma, word.word
+HAVING count(*) <> (
+    SELECT count(*) FROM search_word_record AS same
+    WHERE same.line = word.line AND same.language = word.language AND same.word = word.word)
+UNION ALL
+SELECT 'search_folded_record' FROM search_folded_record AS form
+CROSS JOIN search_word_record AS word ON word.id = form.word_id
+GROUP BY word.line, word.language, form.folded, word.word
+HAVING count(*) <> (
+    SELECT count(*) FROM search_word_record AS same
+    WHERE same.line = word.line AND same.language = word.language AND same.word = word.word)
+UNION ALL
+SELECT 'node_position' FROM node_position AS place
+CROSS JOIN release_version AS release ON release.id = place.version_id
+CROSS JOIN terminology_item AS item ON item.id = place.item_id
+WHERE item.line <> release.line
+UNION ALL
+SELECT 'terminology_record' FROM (
+    SELECT item_id, from_version, to_version FROM node_record
+    UNION ALL SELECT item_id, from_version, to_version FROM attribute_record
+    UNION ALL SELECT item_id, from_version, to_version FROM description_record
+    UNION ALL SELECT parent_id, from_version, to_version FROM relation_record
+    UNION ALL SELECT child_id, from_version, to_version FROM relation_record
+) AS record CROSS JOIN terminology_item AS item ON item.id = record.item_id
+WHERE NOT EXISTS (SELECT 1 FROM release_version AS opening
+                  WHERE opening.line = item.line AND opening.version = record.from_version)
+   OR record.to_version <> 1000000 AND NOT EXISTS (
+    SELECT 1 FROM release_version AS closing
+    WHERE closing.line = item.line AND closing.version = record.to_version)
+   OR EXISTS (
+    SELECT 1 FROM release_version AS release
+    WHERE release.line = item.line
+      AND release.version >= record.from_version AND release.version < record.to_version
+      AND NOT EXISTS (SELECT 1 FROM node_position AS place
+                      WHERE place.version_id = release.id AND place.item_id = record.item_id))
+UNION ALL
 SELECT 'characteristics_code' FROM characteristics_code AS code
 WHERE code.reference_node IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM concept

@@ -1923,6 +1923,14 @@ words found in it, once for all releases of a dictionary.
 - **The build refuses** a search row whose life, text, owner or word disagrees
   with the record it comes from, a list of lives that differs from those of the
   texts, and a release that lost a searchable text.
+- **What a view leaves out is checked by the build.** The history check and the
+  comparison script read records through the views, and some views do not show
+  every record. The lists of words and word forms show only the first of several
+  records of a word, so the build refuses a word whose records hold different
+  lemma or folded forms. The terminology views show a record only where its line
+  has a position, so the build also refuses a record in force in a release that
+  does not hold its line, one that starts or ends at a version no release has,
+  and a line placed in a release of another dictionary.
 - **Some answers are fuller than in schema 13.** A search stage stops when its
   share of the 2,000,000 operations runs out, and its matches are then missing.
   Schema 14 needs fewer operations, so some broad searches that schema 13 refuses

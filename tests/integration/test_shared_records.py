@@ -104,14 +104,16 @@ def connection() -> Iterator[sqlite3.Connection]:
         yield opened
 
 
-def _share(connection: sqlite3.Connection, *releases: Release) -> DatasetManifest:
+def _share(
+    connection: sqlite3.Connection, *releases: Release, line: int = 1
+) -> DatasetManifest:
     sources: list[SourceManifest] = []
     for number, (nodes, edges) in enumerate(releases, 1):
-        source = _source(number, nodes, edges)
+        source = _source(number + 3 * (line - 1), nodes, edges)
         relations = (ReferenceRelation(*edge, "contains") for edge in edges)
         stage_release(connection)
         import_release(connection, source, [SourceHeader((), ()), *nodes, *relations])
-        share_release(connection, source.release_id, 1, number)
+        share_release(connection, source.release_id, line, number)
         sources.append(source)
     return SHARED.model_copy(update={"sources": tuple(sources)})
 
@@ -329,6 +331,68 @@ def test_the_build_refuses_records_at_fault(
     validate_shared_records(connection, manifest)
     assert connection.execute(change).rowcount > 0
     with pytest.raises(ArtifactError, match=f"inconsistent: {fault}"):
+        validate_shared_records(connection, manifest)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        """INSERT INTO relation_record SELECT gone.id, kept.id, 'contains', 2, 1000000
+        FROM terminology_item AS gone, terminology_item AS kept
+        WHERE gone.lookup_code = 'B' AND kept.lookup_code = 'A'""",
+        """INSERT INTO relation_record SELECT kept.id, gone.id, 'is_a', 2, 1000000
+        FROM terminology_item AS gone, terminology_item AS kept
+        WHERE gone.lookup_code = 'B' AND kept.lookup_code = 'A'""",
+        """INSERT INTO node_record SELECT id, 2, 1000000, 'range', 'B', 'Back'
+        FROM terminology_item WHERE lookup_code = 'B'""",
+        """INSERT INTO attribute_record SELECT id, 'status', 2, 1000000, 1, 'Back'
+        FROM terminology_item WHERE lookup_code = 'B'""",
+        """INSERT INTO description_record
+        SELECT id, 'en', 'translation', 2, 1000000, 'Back', 'back'
+        FROM terminology_item WHERE lookup_code = 'B'""",
+        """INSERT INTO attribute_record SELECT id, 'status', 3, 1000000, 1, 'Later'
+        FROM terminology_item WHERE lookup_code = 'A'""",
+        """INSERT INTO attribute_record SELECT id, 'status', 2, 3, 1, 'Later'
+        FROM terminology_item WHERE lookup_code = 'A'""",
+    ],
+    ids=[
+        "parent",
+        "child",
+        "node",
+        "attribute",
+        "description",
+        "opens-in-no-release",
+        "ends-in-no-release",
+    ],
+)
+def test_the_build_refuses_a_record_that_no_view_shows(
+    connection: sqlite3.Connection, change: str
+) -> None:
+    both = [_coded(1, "A", "Kept"), _coded(2, "B", "Gone")]
+    manifest = _share(connection, (both, []), ([_coded(1, "A", "Kept")], []))
+    other: Release = ([_coded(1, "Z", "Other dictionary")], [])
+    _ = _share(connection, other, other, other, line=2)
+    _ = finalize_reference(connection)
+    validate_shared_records(connection, manifest)
+    assert connection.execute(change).rowcount == 1
+    with pytest.raises(ArtifactError, match="inconsistent: terminology_record"):
+        validate_shared_records(connection, manifest)
+
+
+def test_the_build_refuses_a_line_placed_in_another_dictionary(
+    connection: sqlite3.Connection,
+) -> None:
+    nodes = [
+        _coded(1, "A", "Title"),
+        ReferenceNode(2, "", "Box", (), "container", None),
+    ]
+    manifest = _share(connection, (nodes, [(1, 2)]))
+    _ = finalize_reference(connection)
+    validate_shared_records(connection, manifest)
+    _ = connection.execute(
+        "UPDATE terminology_item SET line = 2 WHERE lookup_code IS NULL"
+    )
+    with pytest.raises(ArtifactError, match="inconsistent: node_position"):
         validate_shared_records(connection, manifest)
 
 
