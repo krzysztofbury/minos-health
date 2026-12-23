@@ -3,6 +3,7 @@
 import json
 import shutil
 import sqlite3
+from array import array
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing
 from datetime import UTC, datetime
@@ -103,14 +104,16 @@ def connection() -> Iterator[sqlite3.Connection]:
         yield opened
 
 
-def _share(connection: sqlite3.Connection, *releases: Release) -> DatasetManifest:
+def _share(
+    connection: sqlite3.Connection, *releases: Release, line: int = 1
+) -> DatasetManifest:
     sources: list[SourceManifest] = []
     for number, (nodes, edges) in enumerate(releases, 1):
-        source = _source(number, nodes, edges)
+        source = _source(number + 3 * (line - 1), nodes, edges)
         relations = (ReferenceRelation(*edge, "contains") for edge in edges)
         stage_release(connection)
         import_release(connection, source, [SourceHeader((), ()), *nodes, *relations])
-        share_release(connection, source.release_id, 1, number)
+        share_release(connection, source.release_id, line, number)
         sources.append(source)
     return SHARED.model_copy(update={"sources": tuple(sources)})
 
@@ -308,8 +311,8 @@ def test_a_relation_to_a_missing_line_is_refused(
             "UPDATE description_record SET source_text = 'x', normalized_text = 'x'",
             "description_record",
         ),
-        ("UPDATE search_document SET node_ordinal = 9", "search_document"),
-        ("UPDATE search_owner SET concept_ordinal = 3", "search_owner"),
+        ("UPDATE search_document_record SET line = 9", "search_document_record"),
+        ("UPDATE search_owner_item SET owner_id = item_id", "search_owner_item"),
     ],
 )
 def test_the_build_refuses_records_at_fault(
@@ -328,6 +331,97 @@ def test_the_build_refuses_records_at_fault(
     validate_shared_records(connection, manifest)
     assert connection.execute(change).rowcount > 0
     with pytest.raises(ArtifactError, match=f"inconsistent: {fault}"):
+        validate_shared_records(connection, manifest)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        """INSERT INTO relation_record SELECT gone.id, kept.id, 'contains', 2, 1000000
+        FROM terminology_item AS gone, terminology_item AS kept
+        WHERE gone.lookup_code = 'B' AND kept.lookup_code = 'A'""",
+        """INSERT INTO relation_record SELECT kept.id, gone.id, 'is_a', 2, 1000000
+        FROM terminology_item AS gone, terminology_item AS kept
+        WHERE gone.lookup_code = 'B' AND kept.lookup_code = 'A'""",
+        """INSERT INTO node_record SELECT id, 2, 1000000, 'range', 'B', 'Back'
+        FROM terminology_item WHERE lookup_code = 'B'""",
+        """INSERT INTO attribute_record SELECT id, 'status', 2, 1000000, 1, 'Back'
+        FROM terminology_item WHERE lookup_code = 'B'""",
+        """INSERT INTO description_record
+        SELECT id, 'en', 'translation', 2, 1000000, 'Back', 'back'
+        FROM terminology_item WHERE lookup_code = 'B'""",
+        """INSERT INTO attribute_record SELECT id, 'status', 3, 1000000, 1, 'Later'
+        FROM terminology_item WHERE lookup_code = 'A'""",
+        """INSERT INTO attribute_record SELECT id, 'status', 2, 3, 1, 'Later'
+        FROM terminology_item WHERE lookup_code = 'A'""",
+    ],
+    ids=[
+        "parent",
+        "child",
+        "node",
+        "attribute",
+        "description",
+        "opens-in-no-release",
+        "ends-in-no-release",
+    ],
+)
+def test_the_build_refuses_a_record_that_no_view_shows(
+    connection: sqlite3.Connection, change: str
+) -> None:
+    both = [_coded(1, "A", "Kept"), _coded(2, "B", "Gone")]
+    manifest = _share(connection, (both, []), ([_coded(1, "A", "Kept")], []))
+    other: Release = ([_coded(1, "Z", "Other dictionary")], [])
+    _ = _share(connection, other, other, other, line=2)
+    _ = finalize_reference(connection)
+    validate_shared_records(connection, manifest)
+    assert connection.execute(change).rowcount == 1
+    with pytest.raises(ArtifactError, match="inconsistent: terminology_record"):
+        validate_shared_records(connection, manifest)
+
+
+@pytest.mark.parametrize(
+    ("parent", "child", "kind", "to_version"),
+    [("Z", "A", "contains", 1000000), ("A", "Z", "is_a", 2)],
+    ids=["hides-a-top-line", "ended"],
+)
+def test_the_build_refuses_a_relation_between_dictionaries(
+    connection: sqlite3.Connection,
+    parent: str,
+    child: str,
+    kind: str,
+    to_version: int,
+) -> None:
+    ours: Release = ([_coded(1, "A", "Title")], [])
+    manifest = _share(connection, ours, ours)
+    other: Release = ([_coded(1, "Z", "Other dictionary")], [])
+    _ = _share(connection, other, other, line=2)
+    _ = finalize_reference(connection)
+    validate_shared_records(connection, manifest)
+    added = connection.execute(
+        """INSERT INTO relation_record SELECT parent.id, child.id, ?, 1, ?
+        FROM terminology_item AS parent, terminology_item AS child
+        WHERE parent.lookup_code = ? AND child.lookup_code = ?""",
+        (kind, to_version, parent, child),
+    )
+    assert added.rowcount == 1
+    with pytest.raises(ArtifactError, match="inconsistent: relation_record"):
+        validate_shared_records(connection, manifest)
+
+
+def test_the_build_refuses_a_line_placed_in_another_dictionary(
+    connection: sqlite3.Connection,
+) -> None:
+    nodes = [
+        _coded(1, "A", "Title"),
+        ReferenceNode(2, "", "Box", (), "container", None),
+    ]
+    manifest = _share(connection, (nodes, [(1, 2)]))
+    _ = finalize_reference(connection)
+    validate_shared_records(connection, manifest)
+    _ = connection.execute(
+        "UPDATE terminology_item SET line = 2 WHERE lookup_code IS NULL"
+    )
+    with pytest.raises(ArtifactError, match="inconsistent: node_position"):
         validate_shared_records(connection, manifest)
 
 
@@ -428,7 +522,10 @@ def test_the_build_refuses_a_condition_code_linked_to_a_missing_line(
     [
         ("UPDATE attribute_record SET source_text = 'x'", "reference_node_attribute"),
         ("DELETE FROM description_record", "concept_description"),
-        ("UPDATE search_document SET token_text = 'x' WHERE id = 1", "search_document"),
+        (
+            "UPDATE search_document_record SET token_text = 'x' WHERE id = 1",
+            "search_document",
+        ),
         ("DELETE FROM group_base_value", "group_base_value"),
         ("DELETE FROM build_metadata WHERE key = 'python_version'", "build_metadata"),
     ],
@@ -442,6 +539,31 @@ def test_the_comparison_names_what_differs(
         connection.commit()
     _, differences = compare(bundles["copied"], altered)
     assert table in {item.table for item in differences}
+
+
+def test_the_comparison_reads_what_a_name_index_names(
+    bundles: dict[str, Path], tmp_path: Path
+) -> None:
+    altered = shutil.copytree(bundles["shared"], tmp_path / "altered")
+    with closing(sqlite3.connect(altered / DATABASE_NAME)) as connection:
+        [(release, content)] = cast(
+            list[tuple[str, bytes]],
+            connection.execute(
+                """SELECT release_id, documents FROM name_index
+                WHERE kind = 'dictionary' AND language = 'pl' LIMIT 1"""
+            ).fetchall(),
+        )
+        documents = array("i", content)
+        # Why: the same numbers in another order name other texts at two positions.
+        documents[0], documents[1] = documents[1], documents[0]
+        _ = connection.execute(
+            """UPDATE name_index SET documents = ? WHERE release_id = ?
+            AND kind = 'dictionary' AND language = 'pl'""",
+            (documents.tobytes(), release),
+        )
+        connection.commit()
+    _, differences = compare(bundles["copied"], altered)
+    assert {item.table for item in differences} == {"name_index"}
 
 
 def test_the_comparison_checks_what_description_ids_named(
@@ -554,7 +676,7 @@ def test_each_search_stage_finds_the_same_rows_in_both_formats(
     index: Literal["auto", "portable"],
     filename: str,
 ) -> None:
-    stages: list[tuple[str, list[tuple[int, int]]]] = []
+    stages: list[tuple[str, list[tuple[object, ...]]]] = []
     stage_rows = search.stage_rows
 
     def recorded(
@@ -565,7 +687,22 @@ def test_each_search_stage_finds_the_same_rows_in_both_formats(
         cap: int | None = None,
     ) -> list[tuple[int, int]]:
         rows = stage_rows(connection, name, parameters, cap=cap)
-        stages.append((name, rows))
+        named = """SELECT node_ordinal, language, description_type FROM search_document
+            WHERE source_release_id = ? AND id = ?"""
+        stages.append(
+            (
+                name,
+                [
+                    (
+                        line,
+                        connection.execute(
+                            named, (parameters["release_id"], found)
+                        ).fetchone(),
+                    )
+                    for line, found in rows
+                ],
+            )
+        )
         return rows
 
     def answers(bundle: Path) -> tuple[list[object], list[SearchHit]]:
@@ -633,6 +770,40 @@ def test_the_portable_index_ranks_the_lines_of_its_own_release(
     ]
 
 
+def _broad_notes(release: str, *, shared: bool) -> str:
+    """5000 more texts with one word on the first line of a release."""
+    documents = "search_document_record" if shared else "search_document"
+    added = f"""CREATE TEMP TABLE added AS
+        WITH RECURSIVE number(n) AS (
+            VALUES (1) UNION ALL SELECT n + 1 FROM number WHERE n < 5000)
+        SELECT (SELECT max(id) FROM {documents}) + n AS id FROM number;"""  # nosec B608
+    if not shared:
+        line = f"""(SELECT min(node_ordinal) FROM concept
+            WHERE source_release_id = '{release}')"""  # nosec B608
+        return f"""{added}
+            INSERT INTO search_document (id, source_release_id, node_ordinal,
+                language, description_type, normalized_text, token_text, folded_text)
+            SELECT id, '{release}', {line}, 'pl', 'context', 'broad', 'broad', 'broad'
+            FROM added;
+            INSERT INTO search_token (source_release_id, language, word, document_id)
+            SELECT '{release}', 'pl', 'broad', id FROM added;"""  # nosec B608
+    return f"""{added}
+        CREATE TEMP TABLE place AS SELECT version.line, version.version, position.item_id
+        FROM release_version AS version
+        JOIN node_position AS position ON position.version_id = version.id
+        JOIN terminology_item AS item ON item.id = position.item_id
+        WHERE version.release_id = '{release}' AND item.lookup_code IS NOT NULL
+        ORDER BY position.ordinal LIMIT 1;
+        INSERT INTO search_document_record SELECT id, line, item_id, version, 1000000,
+            'pl', 'context', NULL, 'broad', 'broad', 'broad' FROM added, place;
+        INSERT INTO search_word_record SELECT (SELECT max(id) FROM search_word_record) + 1,
+            line, 'pl', 'broad', 5, version, 1000000, 0 FROM place;
+        INSERT INTO search_token_record
+        SELECT (SELECT max(id) FROM search_word_record), id FROM added;
+        INSERT OR IGNORE INTO search_life
+        SELECT line, 'pl', version, 1000000 FROM place;"""  # nosec B608
+
+
 def test_a_broad_portable_search_costs_no_more_with_shared_records(
     bundles: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -649,21 +820,7 @@ def test_a_broad_portable_search_costs_no_more_with_shared_records(
     for name in ("copied", "shared"):
         database = shutil.copy(bundles[name] / DATABASE_NAME, tmp_path / name)
         with closing(sqlite3.connect(database)) as connection:
-            _ = connection.executescript(
-                f"""CREATE TEMP TABLE added AS
-                WITH RECURSIVE number(n) AS (
-                    VALUES (1) UNION ALL SELECT n + 1 FROM number WHERE n < 5000)
-                SELECT (SELECT max(id) FROM search_document) + n AS id,
-                       (SELECT min(node_ordinal) FROM concept
-                        WHERE source_release_id = '{release}') AS line
-                FROM number;
-                INSERT INTO search_document (id, source_release_id, node_ordinal,
-                    language, description_type, normalized_text, token_text, folded_text)
-                SELECT id, '{release}', line, 'pl', 'context', 'broad', 'broad', 'broad'
-                FROM added;
-                INSERT INTO search_token (source_release_id, language, word, document_id)
-                SELECT '{release}', 'pl', 'broad', id FROM added;"""  # nosec B608
-            )
+            _ = connection.executescript(_broad_notes(release, shared=name == "shared"))
             with query_budget(connection) as budget:
                 found[name] = search.search_reference(connection, request).hits
             operations[name] = budget.operations

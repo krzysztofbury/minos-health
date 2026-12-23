@@ -52,6 +52,9 @@ _SHOWN = """{0} IN (SELECT position.item_id FROM node_position AS position
     WHERE release.release_id = ?)"""
 _HELD = """ AND (SELECT version FROM release_version WHERE release_id = ?1)
     BETWEEN from_version AND to_version - 1"""
+_WORD_HELD = (
+    """line = (SELECT line FROM release_version WHERE release_id = ?1)""" + _HELD
+)
 # Why: a shared row names no release, so these find the rows one release shows.
 _SHARED_ROWS = {
     "attribute_record": _SHOWN.format("item_id") + _HELD,
@@ -59,6 +62,13 @@ _SHARED_ROWS = {
     "node_position": "version_id = (SELECT id FROM release_version WHERE release_id = ?)",
     "node_record": _SHOWN.format("item_id") + _HELD,
     "relation_record": _SHOWN.format("child_id") + _HELD,
+    "search_document_record": _SHOWN.format("item_id") + _HELD,
+    "search_folded_record": _WORD_HELD,
+    "search_lemma_record": _WORD_HELD,
+    "search_life": _WORD_HELD,
+    "search_owner_item": _SHOWN.format("item_id"),
+    "search_token_record": f"word_id IN (SELECT id FROM search_word_record WHERE {_WORD_HELD})",
+    "search_word_record": _WORD_HELD,
     "terminology_item": _SHOWN.format("id"),
 }
 _CHANGE = {
@@ -73,6 +83,12 @@ _VIEWS = {
     "reference_node",
     "reference_node_attribute",
     "reference_relation",
+    "search_document",
+    "search_owner",
+    "search_token",
+    "search_word",
+    "search_word_folded",
+    "search_word_lemma",
 }
 # Why: the refusal tells the owner whether a release or other data changed.
 _RELEASE_TABLES = {
@@ -80,13 +96,7 @@ _RELEASE_TABLES = {
     *_SHARED_ROWS,
     "name_index",
     "release_version",
-    "search_document",
-    "search_owner",
     "search_synonym",
-    "search_token",
-    "search_word",
-    "search_word_folded",
-    "search_word_lemma",
     "source_release",
 }
 
@@ -102,6 +112,10 @@ class Pair(NamedTuple):
         schema = read_artifact_manifest(self.live).schema_version
         views = _VIEWS if schema >= 14 else set[str]()
         return {*tables_for(schema), "schema_migration"} - views
+
+    @property
+    def tokens(self) -> str:
+        return ({"search_token", "search_token_record"} & self.stored).pop()
 
 
 def _live(root: Path, storage: str | None) -> Path:
@@ -266,7 +280,7 @@ def test_one_changed_value_or_missing_row_in_any_live_table_is_refused(
     changes = {change for change, _ in refusals}
     tested = {table for table, _, _ in changes}
     assert pair.stored - tested == {"modifier_candidate"}
-    for table in ("source_release", "search_token", "name_index"):
+    for table in ("source_release", pair.tokens, "name_index"):
         assert (table, "(row)", pair.change.closed) in changes
     assert ("name_index", "(row)", "jgp-catalog-synthetic") in changes
     unnoticed = {change for change, code in refusals if code is None}
@@ -310,7 +324,7 @@ def test_a_live_row_missing_from_the_candidate_is_refused(
     tested = {table for table, _ in drops}
     assert pair.stored - tested == {"modifier_candidate"}
     assert {("source_release", item) for item in pair.change.live} <= drops
-    for table in ("search_token", "name_index"):
+    for table in (pair.tokens, "name_index"):
         assert (table, pair.change.closed) in drops
     assert ("name_index", "jgp-catalog-synthetic") in drops
     assert [drop for drop, code in refusals if code is None] == []
@@ -321,7 +335,7 @@ def test_a_live_row_missing_from_the_candidate_is_refused(
     [
         "CREATE TABLE probe (id TEXT PRIMARY KEY)",
         "DROP TABLE modifier_candidate",
-        "ALTER TABLE search_word ADD COLUMN probe TEXT",
+        "ALTER TABLE search_synonym ADD COLUMN probe TEXT",
         "ALTER TABLE modifier_candidate RENAME COLUMN catalog_release_id TO probe",
         """DROP TABLE build_metadata;
         CREATE TABLE build_metadata (key TEXT, value TEXT PRIMARY KEY)""",
@@ -400,6 +414,49 @@ def test_a_column_added_later_to_a_shared_table_is_refused(pair: Pair) -> None:
     assert refusals == dict.fromkeys(
         [*sorted(_SHARED_ROWS), "release_version"], "shared_column_not_compared"
     )
+
+
+# Why: three texts of one line, with one word that only the first of them has.
+_THREE_TEXTS = """BEGIN;
+CREATE TEMP TABLE place AS SELECT position.item_id, version.line, version.version,
+    (SELECT max(id) FROM search_document_record) AS document,
+    (SELECT max(id) + 1 FROM search_word_record) AS word
+FROM release_version AS version
+JOIN node_position AS position ON position.version_id = version.id
+WHERE version.release_id = '{release}' ORDER BY position.ordinal LIMIT 1;
+INSERT INTO search_document_record
+SELECT document + kind.key + 1, line, item_id, version, version + 1,
+    json_extract(kind.value, '$[0]'), json_extract(kind.value, '$[1]'), NULL, 'x', 'x', 'x'
+FROM place, json_each('[["aa","preferred"],["bb","preferred"],["aa","alternate"]]') AS kind;
+INSERT INTO search_life SELECT line, language.value, version, version + 1
+FROM place, json_each('["aa","bb"]') AS language;
+INSERT INTO search_word_record SELECT word, line, 'aa', 'x', 1, version, version + 1, 0 FROM place;
+INSERT INTO search_token_record SELECT word, document + 1 FROM place;"""
+
+
+@pytest.mark.parametrize("other", [2, 3], ids=["language", "kind"])
+def test_a_live_word_moved_to_another_text_of_its_line_is_refused(
+    pair: Pair, other: int
+) -> None:
+    if "search_token_record" not in pair.stored:
+        pytest.skip("schema 13 compares the numbers of documents")
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        for connection in (built, live):
+            _ = connection.executescript(
+                _THREE_TEXTS.format(release=pair.change.closed)
+            )
+        assert _refusal(built, live, pair.change) is None
+        _ = built.execute(
+            """UPDATE search_token_record SET document_id = (SELECT document + ? FROM place)
+            WHERE word_id = (SELECT word FROM place)""",
+            (other,),
+        )
+        assert _refusal(built, live, pair.change) == "live_release_rows_changed"
+        built.rollback()
+        live.rollback()
 
 
 def test_a_line_of_releases_keeps_its_number(pair: Pair) -> None:

@@ -52,6 +52,13 @@ SHARED_TABLES = (
     "attribute_record",
     "relation_record",
     "description_record",
+    "search_document_record",
+    "search_life",
+    "search_owner_item",
+    "search_word_record",
+    "search_token_record",
+    "search_lemma_record",
+    "search_folded_record",
 )
 MODIFIERS_TABLES = (
     "modifier_release",
@@ -112,17 +119,45 @@ SHARED_QUERIES = frozenset(
         "diff_nodes.sql",
         "search_context_nodes.sql",
         "search_documents.sql",
+        "search_exact_code.sql",
+        "search_exact_description.sql",
         "search_folded.sql",
+        "search_folded_frequency.sql",
         "search_fts.sql",
         "search_morphology.sql",
+        "search_morphology_frequency.sql",
+        "search_owners.sql",
         "search_portable.sql",
         "search_sources.sql",
+        "search_spelling.sql",
         "search_substring.sql",
+        "search_token_frequency.sql",
         "tree_children.sql",
         "tree_node.sql",
         "tree_roots.sql",
     )
 )
+
+
+def shares_records(connection: sqlite3.Connection) -> bool:
+    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())
+    return version[0] >= 14
+
+
+def release_numbers(
+    connection: sqlite3.Connection, release_id: str
+) -> dict[str, object]:
+    """A release as schema 14's records name it, for the parameters of a query."""
+    row = cast(
+        tuple[int, int, int] | None,
+        connection.execute(
+            "SELECT id, line, version FROM release_version WHERE release_id = ?",
+            (release_id,),
+        ).fetchone(),
+    )
+    if row is None:
+        raise ArtifactError("release has no version number")
+    return dict(zip(("version_id", "line", "version"), row, strict=True))
 
 
 def release_sql(connection: sqlite3.Connection, name: str) -> str:
@@ -131,8 +166,8 @@ def release_sql(connection: sqlite3.Connection, name: str) -> str:
     Schema 14 shows the same rows through views (#497). A query that a view
     answers too slowly has its own version under ``queries/shared``.
     """
-    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())
-    folder = "shared/" if version[0] >= 14 and name in SHARED_QUERIES else ""
+    shared = name in SHARED_QUERIES and shares_records(connection)
+    folder = "shared/" if shared else ""
     return reference_sql(f"queries/{folder}{name}")
 
 
@@ -496,7 +531,7 @@ def finalize_reference(connection: sqlite3.Connection) -> dict[str, int]:
     build_search_index(
         connection,
         release_sql(connection, "search_sources.sql"),
-        reference_sql("queries/search_owners.sql"),
+        release_sql(connection, "search_owners.sql"),
         reference_sql("queries/search_jgp_build.sql"),
     )
     version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())[0]

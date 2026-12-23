@@ -5,6 +5,9 @@ schema 13 names (#497). This reads both bundles by those names, release by
 release, and reports each table and release that differs. Run it on two builds
 of one dataset before a change of the stored format is released.
 
+A search document has one id per bundle, so an id is compared as the document it
+names: its line, language and type.
+
 Not compared, since they describe the build and not the data: migrations, the
 schema version, the conditions receipt and the full-text indexes, which each
 build checks against the rows compared here. Schema 14 has no description ids;
@@ -14,9 +17,11 @@ that each id named the description of its own row is checked instead.
 import argparse
 import json
 import sqlite3
+import struct
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import asdict, dataclass
+from itertools import zip_longest
 from pathlib import Path
 from typing import cast
 
@@ -27,10 +32,18 @@ from minos.store.reference_build import tables_for
 RELEASE = "source_release_id"
 BATCH_ROWS = 4096
 BUILD_KEYS = "('schema_version', 'conditions_check')"
-UNSTORED_IDS = {("concept_description", "id"), ("search_document", "description_id")}
+UNSTORED_IDS = {
+    ("concept_description", "id"),
+    ("search_document", "id"),
+    ("search_document", "description_id"),
+}
 VIEW_KEYS = {
     "concept_description": ("node_ordinal", "language", "description_type"),
+    "search_document": ("node_ordinal", "language", "description_type"),
 }
+NAMED_DOCUMENT = """(SELECT json_array(node_ordinal, language, description_type)
+    FROM search_document AS document WHERE document.id = {0}.document_id
+    AND document.source_release_id = {0}.source_release_id) AS document_id"""
 WRONG_DESCRIPTION_IDS = """SELECT count(*) FROM search_document AS document
     LEFT JOIN concept_description AS description ON description.id = document.description_id
     WHERE document.description_type <> 'context'
@@ -68,9 +81,36 @@ def _query(before: sqlite3.Connection, table: str) -> str:
     where = f"{RELEASE} = ?" if RELEASE in columns else "? IS NULL"
     if table == "build_metadata":
         where += f" AND key NOT IN {BUILD_KEYS}"
-    return (
-        f"SELECT {','.join(names)} FROM {table} WHERE {where} ORDER BY {','.join(key)}"
-    )
+    selected = [
+        NAMED_DOCUMENT.format(table) if name == "document_id" else name
+        for name in names
+    ]
+    order = (str(names.index(name) + 1) for name in key)
+    return f"SELECT {','.join(selected)} FROM {table} WHERE {where} ORDER BY {','.join(order)}"
+
+
+def _named_index(connection: sqlite3.Connection) -> Iterator[Row]:
+    """Each stored name index with its document ids replaced by what they name."""
+    cursor = connection.execute("SELECT * FROM name_index ORDER BY kind, release_id")
+    names = [cast(str, item[0]) for item in cursor.description]
+    for row in cast(Iterator[Row], cursor):
+        values = dict(zip(names, row, strict=True))
+        stored = cast(bytes | None, values["documents"])
+        if stored is not None:
+            rows = cast(
+                Iterator[tuple[int, int, str]],
+                connection.execute(
+                    """SELECT id, node_ordinal, description_type
+                    FROM search_document WHERE source_release_id = ?""",
+                    (values["release_id"],),
+                ),
+            )
+            named = {identity: (ordinal, kind) for identity, ordinal, kind in rows}
+            documents = cast(
+                tuple[int, ...], struct.unpack(f"<{len(stored) // 4}i", stored)
+            )
+            values["documents"] = [named.get(document) for document in documents]
+        yield tuple(values.values())
 
 
 def _first_difference(before: sqlite3.Cursor, after: sqlite3.Cursor) -> int | None:
@@ -110,6 +150,15 @@ def compare(before: Path, after: Path) -> tuple[int, list[Difference]]:
     compared = 0
     with closing(_open(before)) as left, closing(_open(after)) as right:
         for table, release in _parts(left, tables):
+            if table == "name_index":
+                compared += 1
+                pairs = zip_longest(_named_index(left), _named_index(right))
+                differences += [
+                    Difference(table, None, row)
+                    for row, (a, b) in enumerate(pairs, 1)
+                    if a != b
+                ][:1]
+                continue
             query = _query(left, table)
             row = _first_difference(
                 left.execute(query, (release,)), right.execute(query, (release,))

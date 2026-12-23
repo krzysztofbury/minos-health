@@ -1,20 +1,22 @@
-SELECT document.id, document.node_ordinal, document.language, document.description_type,
+SELECT document.id, place.ordinal, document.language, document.description_type,
        CASE
          WHEN document.description_type <> 'context' THEN (
-           SELECT description.source_text FROM concept_description AS description
-           WHERE description.source_release_id = document.source_release_id
-             AND description.node_ordinal = document.node_ordinal
-             AND description.language = document.language
-             AND description.description_type = document.description_type)
+           SELECT description.source_text FROM description_record AS description
+           WHERE description.item_id = document.item_id AND description.language = document.language
+             AND description.description_type = document.description_type
+             AND description.from_version = document.from_version)
          WHEN document.attribute_name IS NOT NULL THEN (
-           SELECT attribute.source_text FROM reference_node_attribute AS attribute
-           WHERE attribute.source_release_id = document.source_release_id
-             AND attribute.node_ordinal = document.node_ordinal
-             AND attribute.name = document.attribute_name)
+           SELECT attribute.source_text FROM attribute_record AS attribute
+           WHERE attribute.item_id = document.item_id AND attribute.name = document.attribute_name
+             AND attribute.from_version = document.from_version)
          ELSE (
-           SELECT node.source_text FROM reference_node AS node
-           WHERE node.source_release_id = document.source_release_id
-             AND node.ordinal = document.node_ordinal)
+           SELECT node.source_text FROM node_record AS node
+           WHERE node.item_id = document.item_id AND node.from_version = document.from_version)
        END
 FROM json_each(:documents) AS requested
-CROSS JOIN search_document AS document ON document.id = requested.value AND document.source_release_id = :release_id;
+CROSS JOIN search_document_record AS document ON document.id = requested.value
+CROSS JOIN node_position AS place
+  ON place.version_id = (SELECT id FROM release_version WHERE release_id = :release_id)
+ AND place.item_id = document.item_id
+WHERE document.from_version <= (SELECT version FROM release_version WHERE release_id = :release_id)
+  AND document.to_version > (SELECT version FROM release_version WHERE release_id = :release_id);

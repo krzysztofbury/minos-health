@@ -1,48 +1,57 @@
 WITH matching(document_id) AS (
     SELECT token.document_id
-    FROM json_each(:ranges) AS requested CROSS JOIN search_token AS token
-    WHERE NOT :code_like AND token.source_release_id = :release_id AND token.language = :language
-      AND token.word >= json_extract(requested.value, '$.lower')
-      AND token.word < json_extract(requested.value, '$.upper')
-      AND (json_extract(requested.value, '$.prefix') OR token.word = json_extract(requested.value, '$.lower'))
+    FROM json_each(:ranges) AS requested
+    CROSS JOIN search_word_record AS word
+    CROSS JOIN search_token_record AS token ON token.word_id = word.id
+    WHERE NOT :code_like AND word.line = :line
+      AND word.language = :language
+      AND word.from_version <= :version AND word.to_version > :version
+      AND word.word >= json_extract(requested.value, '$.lower')
+      AND word.word < iif(json_extract(requested.value, '$.prefix'),
+          json_extract(requested.value, '$.upper'), json_extract(requested.value, '$.lower') || char(1))
     GROUP BY token.document_id
     HAVING count(DISTINCT requested.key) = json_array_length(:ranges)
-), candidates(ordinal, document_id, title_rank, prefix_rank) AS (
-    SELECT coalesce(owner.concept_ordinal, document.node_ordinal), document.id,
-           CASE WHEN document.description_type <> 'context'
-                AND document.node_ordinal = coalesce(owner.concept_ordinal, document.node_ordinal)
-           THEN 0 ELSE 1 END,
-           CASE WHEN substr(document.normalized_text, 1, length(:text)) = :text THEN 0 ELSE 1 END
-    FROM matching CROSS JOIN search_document AS document ON document.id = matching.document_id
-    LEFT JOIN search_owner AS owner ON owner.source_release_id = document.source_release_id AND owner.document_id = document.id
+), candidates(item_id, document_id, title_rank, prefix_rank, ordinal, description_type) AS (
+    SELECT coalesce(owner.owner_id, document.item_id), document.id,
+           document.description_type = 'context',
+           substr(document.normalized_text, 1, length(:text)) <> :text,
+           place.ordinal, document.description_type
+    FROM matching CROSS JOIN search_document_record AS document ON document.id = matching.document_id
+    LEFT JOIN search_owner_item AS owner ON owner.item_id = document.item_id
+    CROSS JOIN node_position AS place
+      ON place.version_id = :version_id
+     AND place.item_id = document.item_id
     UNION ALL
-    SELECT concept.node_ordinal,
-           (SELECT id FROM search_document WHERE source_release_id = :release_id AND node_ordinal = concept.node_ordinal
-            ORDER BY (language = :language) DESC, (description_type = 'preferred') DESC, id LIMIT 1),
-           0, 1
-    FROM concept WHERE source_release_id = :release_id AND :code_like
-      AND lookup_code >= :code_key AND lookup_code < :code_upper
+    SELECT item.id,
+           (SELECT document.id FROM search_document_record AS document
+            WHERE document.item_id = item.id
+              AND document.from_version <= :version
+              AND document.to_version > :version
+            ORDER BY document.language = :language DESC, document.description_type = 'preferred' DESC,
+                     document.language, document.description_type LIMIT 1),
+           0, 1, 0, ''
+    FROM terminology_item AS item
+    WHERE :code_like AND item.line = :line
+      AND item.lookup_code >= :code_key AND item.lookup_code < :code_upper
 ), ranked AS (
-    SELECT ordinal, document_id, title_rank, prefix_rank,
+    SELECT item_id, document_id, title_rank, prefix_rank,
            row_number() OVER (
-               PARTITION BY ordinal ORDER BY title_rank, prefix_rank, document_id
+               PARTITION BY item_id ORDER BY title_rank, prefix_rank, ordinal, description_type
            ) AS position
     FROM candidates
-    WHERE ordinal NOT IN (SELECT value FROM json_each(:excluded))
 )
--- Why: one code lookup per line, not per document, keeps broad words under the operation limit.
-SELECT ranked.ordinal, ranked.document_id
+SELECT place.ordinal, ranked.document_id
 FROM ranked
-LEFT JOIN node_position AS place
-  ON place.version_id = (SELECT id FROM release_version WHERE release_id = :release_id)
- AND place.ordinal = ranked.ordinal
-LEFT JOIN terminology_item AS concept ON concept.id = place.item_id
-WHERE ranked.position = 1
+CROSS JOIN node_position AS place
+  ON place.version_id = :version_id
+ AND place.item_id = ranked.item_id
+CROSS JOIN terminology_item AS concept ON concept.id = ranked.item_id
+WHERE ranked.position = 1 AND place.ordinal NOT IN (SELECT value FROM json_each(:excluded))
 ORDER BY CASE WHEN :supplementary_prefix <> ''
                AND substr(concept.lookup_code, 1, 1) = :supplementary_prefix
          THEN 1 ELSE 0 END,
          ranked.title_rank, ranked.prefix_rank,
          coalesce(length(replace(concept.lookup_code, '.', '')), 99),
          coalesce(json_extract(:jgp_counts, '$."' || concept.lookup_code || '"'), 0) DESC,
-         ranked.ordinal
+         place.ordinal
 LIMIT :row_limit;

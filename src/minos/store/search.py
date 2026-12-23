@@ -39,7 +39,11 @@ from minos.store.query_budget import (
     query_budget,
     remaining_operations,
 )
-from minos.store.reference_build import release_sql
+from minos.store.reference_build import (
+    release_numbers,
+    release_sql,
+    shares_records,
+)
 from minos.store.search_hydration import MAX_OUTPUT_CHARACTERS, load_hits
 from minos.store.search_jgp import membership_counts
 from minos.store.search_synonyms import contradicting_wordings, synonym_requests
@@ -345,6 +349,23 @@ def _parameters(request: SearchRequest) -> dict[str, str | int]:
     }
 
 
+def _rows[Row: tuple[object, ...]](
+    connection: sqlite3.Connection, filename: str, parameters: Mapping[str, object]
+) -> list[Row]:
+    """Shared records are read by the numbers of the release, once per statement."""
+    numbers: Mapping[str, object] = (
+        release_numbers(connection, cast(str, parameters["release_id"]))
+        if shares_records(connection)
+        else {}
+    )
+    return cast(
+        list[Row],
+        connection.execute(
+            release_sql(connection, filename), {**parameters, **numbers}
+        ).fetchall(),
+    )
+
+
 def _frequency(
     connection: sqlite3.Connection, filename: str, parameters: Mapping[str, object]
 ) -> int:
@@ -353,16 +374,13 @@ def _frequency(
     share = remaining_operations(connection) - RESERVED_OPERATIONS
     try:
         with query_budget(connection, operations=max(0, share)):
-            row = cast(
-                tuple[int],
-                connection.execute(
-                    release_sql(connection, filename),
-                    {**parameters, "cap": _FREQUENCY_CAP},
-                ).fetchone(),
+            [(count,)] = cast(
+                list[tuple[int]],
+                _rows(connection, filename, {**parameters, "cap": _FREQUENCY_CAP}),
             )
     except QueryLimitError:
         return _FREQUENCY_CAP
-    return row[0]
+    return count
 
 
 def stage_rows(
@@ -384,12 +402,7 @@ def stage_rows(
         with query_budget(
             connection, operations=max(0, share if cap is None else min(cap, share))
         ):
-            return cast(
-                list[tuple[int, int]],
-                connection.execute(
-                    release_sql(connection, filename), parameters
-                ).fetchall(),
-            )
+            return _rows(connection, filename, parameters)
     except QueryLimitError:
         return []
 
@@ -416,12 +429,7 @@ def _select_matches(
     for filename, match_type in stages:
         parameters["excluded"] = json.dumps([item[0] for item in selected])
         parameters["row_limit"] = request.limit + 1 - len(selected)
-        rows = cast(
-            list[tuple[int, int]],
-            connection.execute(
-                release_sql(connection, filename), parameters
-            ).fetchall(),
-        )
+        rows: list[tuple[int, int]] = _rows(connection, filename, parameters)
         selected.extend((ordinal, document, match_type) for ordinal, document in rows)
         if len(selected) > request.limit:
             break
@@ -575,15 +583,14 @@ def _spelling(
 def _spelling_candidates(
     connection: sqlite3.Connection, request: SearchRequest, token: str, maximum: int
 ) -> list[tuple[str]]:
-    return cast(
-        list[tuple[str]],
-        connection.execute(
-            "SELECT word FROM search_word WHERE source_release_id=? AND language=? AND characters BETWEEN ? AND ? ORDER BY word LIMIT 100001",
-            (
-                request.release_id,
-                request.language,
-                len(token) - maximum,
-                len(token) + maximum,
-            ),
-        ).fetchall(),
+    return _rows(
+        connection,
+        "search_spelling.sql",
+        {
+            "release_id": request.release_id,
+            "language": request.language,
+            "shortest": len(token) - maximum,
+            "longest": len(token) + maximum,
+            "row_limit": 100_001,
+        },
     )

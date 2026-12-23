@@ -12,6 +12,8 @@ import sqlite3
 from array import array
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import islice
+from operator import eq
 from typing import cast
 
 from minos.domain.morphology import PolishMorphology
@@ -28,6 +30,7 @@ from minos.store.name_index import (
     MAX_DICTIONARY_ROWS,
     ascending,
     load_index,
+    shares_documents,
     stores_name_indexes,
 )
 from minos.store.name_vocabulary import Meaning, Part, vocabulary
@@ -38,6 +41,14 @@ _TITLE_DEPTH = 3
 _CONTEXT_WEIGHT = 0.9
 # Why: an expanded word stands for the typed one, a little less surely (#403).
 _EXPANDED_WEIGHT = 0.9
+
+
+_ENDS = """SELECT count(*) FROM search_document
+    WHERE source_release_id = :release_id AND id IN (:first, :last)"""
+# Why: releases of a line share documents, so an end may belong to another release.
+_SHARED_ENDS = """SELECT count(*) FROM search_document_record
+    WHERE line = (SELECT line FROM release_version WHERE release_id = :release_id)
+      AND id IN (:first, :last)"""
 
 
 @dataclass(frozen=True)
@@ -81,10 +92,18 @@ class Dictionary:
 
 
 def _owned(
-    documents: array[int], owners: array[int]
+    documents: array[int], owners: array[int], *, numbered: bool
 ) -> tuple[array[int], array[int], dict[int, tuple[int, ...]]]:
-    """Documents once each, with their first owner and any shared owners."""
-    if ascending(documents):
+    """Documents once each, with their first owner and any shared owners.
+
+    Rows follow the order of the release. Before schema 14 its documents are
+    numbered in that order; shared documents keep one number in every release.
+    """
+    if numbered and ascending(documents):
+        return documents, owners, {}
+    if not numbered and not any(
+        map(eq, documents, islice(documents, 1, None), strict=False)
+    ):
         return documents, owners, {}
     unique: array[int] = array("i")
     first: array[int] = array("i")
@@ -93,7 +112,7 @@ def _owned(
         if unique and unique[-1] == document:
             position = len(unique) - 1
             shared[position] = (*shared.get(position, (first[position],)), owner)
-        elif unique and unique[-1] > document:
+        elif numbered and unique and unique[-1] > document:
             raise ArtifactError("name index documents are not in order")
         else:
             unique.append(document)
@@ -120,7 +139,8 @@ def match_type(hit: Ranked, tokens: int) -> MatchType:
 def has_table(connection: sqlite3.Connection, name: str) -> bool:
     return (
         connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+            "SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name=?",
+            (name,),
         ).fetchone()
         is not None
     )
@@ -143,41 +163,45 @@ def _stored_dictionary(
     connection: sqlite3.Connection, release: str, language: str
 ) -> Dictionary:
     stored = load_index(connection, "dictionary", release, language)
-    documents, owners, shared = _owned(stored.documents, stored.owners)
-    codes = _codes(connection, release)
-    first, last = cast(
-        tuple[int | None, int | None],
-        connection.execute(
-            """SELECT (SELECT min(id) FROM search_document WHERE source_release_id=?),
-                (SELECT max(id) FROM search_document WHERE source_release_id=?)""",
-            (release, release),
-        ).fetchone(),
+    shared_documents = shares_documents(connection)
+    documents, owners, shared = _owned(
+        stored.documents, stored.owners, numbered=not shared_documents
     )
+    codes = _codes(connection, release)
     if len(documents) != len(stored.columns.norms):
         raise ArtifactError("stored name index has mismatched lengths")
-    if documents and (
-        first is None
-        or last is None
-        or documents[0] < first
-        or documents[-1] > last
-        or not codes.keys() >= set(stored.owners)
-    ):
-        raise ArtifactError("stored name index names another release's rows")
+    if documents:
+        # Why: a release or a line numbers its documents without gaps.
+        first, last = min(documents), max(documents)
+        (named,) = cast(
+            tuple[int],
+            connection.execute(
+                _SHARED_ENDS if shared_documents else _ENDS,
+                {"release_id": release, "first": first, "last": last},
+            ).fetchone(),
+        )
+        if named != len({first, last}) or not codes.keys() >= set(stored.owners):
+            raise ArtifactError("stored name index names another release's rows")
     return Dictionary(WordIndex(stored.columns), documents, owners, shared, codes)
 
 
 def build_dictionary(
     connection: sqlite3.Connection, release: str, language: str
 ) -> Dictionary:
+    order = (
+        "document.node_ordinal, document.description_type"
+        if shares_documents(connection)
+        else "document.id"
+    )
     cursor = connection.execute(
-        """SELECT document.id, document.normalized_text,
+        f"""SELECT document.id, document.normalized_text,
             document.description_type, owner.concept_ordinal
         FROM search_document AS document
         JOIN search_owner AS owner
           ON owner.source_release_id=document.source_release_id
          AND owner.document_id=document.id
         WHERE document.source_release_id=? AND document.language=?
-        ORDER BY document.id, owner.concept_ordinal LIMIT ?""",
+        ORDER BY {order}, owner.concept_ordinal LIMIT ?""",  # nosec B608
         (release, language, MAX_DICTIONARY_ROWS + 1),
     )
     texts: list[tuple[str, float]] = []

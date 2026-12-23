@@ -29,8 +29,13 @@ def build_search_index(
         "INSERT INTO build_metadata VALUES ('morphology_version', ?)",
         (MORPHOLOGY_VERSION,),
     )
-    _populate_documents(connection, sources_sql)
-    _attribute_documents(connection, owners_sql)
+    if connection.execute("PRAGMA user_version").fetchone()[0] >= 14:
+        from minos.store.search_records_build import build_search_records
+
+        build_search_records(connection, sources_sql, owners_sql)
+    else:
+        _populate_documents(connection, sources_sql)
+        _attribute_documents(connection, owners_sql)
     if connection.execute("PRAGMA user_version").fetchone()[0] >= 8:
         from minos.store.search_jgp_build import build_search_jgp
 
@@ -67,7 +72,7 @@ def _populate_documents(connection: sqlite3.Connection, sources_sql: str) -> Non
             ordinal,
             language,
             kind,
-            *(() if version >= 14 else (description,)),
+            description,
             attribute,
             normalized,
             " ".join(words),

@@ -1874,8 +1874,69 @@ now every release was a full copy. Served answers do not change.
   uses it and is frozen after that. An image from before this change refuses a
   schema 14 bundle, so the two are released and rolled back together.
 
-Search tables, JGP conditions and memberships are still one copy per release;
-they are the next steps of #497.
+Search rows are shared too, as described next. JGP conditions and memberships
+are still one copy per release; they are the next steps of #497.
+
+### Search Rows Shared Between Releases (#497, 2026-12-23)
+
+Third step of the same plan. Schema 14 stores each searchable text, and the
+words found in it, once for all releases of a dictionary.
+
+- **A search document lives as long as its record.** It is one title, note or
+  English text of `description_record`, `node_record` or `attribute_record`, with
+  the same `from_version` and `to_version`. A word is one row for each life its
+  texts have (`search_word_record`), so its texts need no release of their own
+  (`search_token_record`). `covered_to` marks a row whose word an earlier row
+  already shows, so a list of words has no repeats.
+- **A search costs what the texts of its release cost.** It tests the release once,
+  on the word it starts from, and seeks only lives that exist: those of the word,
+  or those of the dictionary (`search_life`) when it reads all texts. An unchanged
+  release adds none. Changed lines add a few steps for each life they create,
+  because one word's texts are then in several rows. Two earlier versions were
+  worse: testing the release on every row cost up to 1.6 times as much, and
+  seeking each word once per pair of releases made the middle one of eight equal
+  releases about 1.4 times as dear.
+- **What added releases cost, measured.** The real ICD-10 `015` and the ICD-11
+  release were each placed fifth among nine, once with equal copies and once with
+  150 (ICD-10) or 300 (ICD-11) other titles renamed in each. In 16,484 searches
+  none was refused, cut short or answered worse than on schema 13. For searches of
+  100,000 operations or more, the median cost against schema 13 was 0.99 for ICD-10
+  and 0.90 (equal) or 0.91 (renamed) for ICD-11; the 99th percentile was 1.05 and
+  1.01 with equal copies, 1.08 and 1.02 with renamed titles.
+  `test_a_statement_costs_the_same_beside_seven_other_releases` holds each
+  statement to its cost without them.
+- **Folded forms have two orders.** A search finds a form by word, and checks a
+  further word of the query by the life of the text at hand. One key for both cost
+  either every text a walk through all lives of a common word, or every search a
+  walk through all lives of the dictionary. The second index takes about 4 MiB.
+- **A coded line owns itself.** Only the coded lines above an uncoded one are
+  stored (`search_owner_item`). They hold for every release, because an uncoded
+  line is the same line only while everything above it stays the same.
+- **Equal ranks keep their order.** Schema 13 broke a tie by the document number,
+  which followed the source order. A shared document has one number in all
+  releases, so schema 14 sorts by the line's position and the kind of text.
+- **Stored name indexes name shared documents.** Their numbers are no longer
+  ascending in a release that moved its lines. At startup the lowest and the
+  highest number must belong to the dictionary; before schema 14 they must belong
+  to the release. The build and the history check compare each number with the
+  text it names.
+- **The build refuses** a search row whose life, text, owner or word disagrees
+  with the record it comes from, a list of lives that differs from those of the
+  texts, and a release that lost a searchable text.
+- **What a view leaves out is checked by the build.** The history check and the
+  comparison script read records through the views, and some views do not show
+  every record. The lists of words and word forms show only the first of several
+  records of a word, so the build refuses a word whose records hold different
+  lemma or folded forms. The terminology views show a record only where its line
+  has a position, so the build also refuses a record in force in a release that
+  does not hold its line, one that starts or ends at a version no release has,
+  a line placed in a release of another dictionary, and a relation between lines
+  of two dictionaries.
+- **Some answers are fuller than in schema 13.** A search stage stops when its
+  share of the 2,000,000 operations runs out, and its matches are then missing.
+  Schema 14 needs fewer operations, so some broad searches that schema 13 refuses
+  or cuts short now finish. No limit changed, and no search was found that schema
+  14 refuses or cuts short and schema 13 does not.
 
 ## Open Gates
 
