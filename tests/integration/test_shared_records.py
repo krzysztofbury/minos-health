@@ -3,6 +3,7 @@
 import json
 import shutil
 import sqlite3
+from array import array
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing
 from datetime import UTC, datetime
@@ -447,6 +448,31 @@ def test_the_comparison_names_what_differs(
     assert table in {item.table for item in differences}
 
 
+def test_the_comparison_reads_what_a_name_index_names(
+    bundles: dict[str, Path], tmp_path: Path
+) -> None:
+    altered = shutil.copytree(bundles["shared"], tmp_path / "altered")
+    with closing(sqlite3.connect(altered / DATABASE_NAME)) as connection:
+        [(release, content)] = cast(
+            list[tuple[str, bytes]],
+            connection.execute(
+                """SELECT release_id, documents FROM name_index
+                WHERE kind = 'dictionary' AND language = 'pl' LIMIT 1"""
+            ).fetchall(),
+        )
+        documents = array("i", content)
+        # Why: the same numbers in another order name other texts at two positions.
+        documents[0], documents[1] = documents[1], documents[0]
+        _ = connection.execute(
+            """UPDATE name_index SET documents = ? WHERE release_id = ?
+            AND kind = 'dictionary' AND language = 'pl'""",
+            (documents.tobytes(), release),
+        )
+        connection.commit()
+    _, differences = compare(bundles["copied"], altered)
+    assert {item.table for item in differences} == {"name_index"}
+
+
 def test_the_comparison_checks_what_description_ids_named(
     bundles: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -680,8 +706,9 @@ def _broad_notes(release: str, *, shared: bool) -> str:
         INSERT INTO search_word_record SELECT (SELECT max(id) FROM search_word_record) + 1,
             line, 'pl', 'broad', 5, version, 1000000 FROM place;
         INSERT INTO search_token_record
-        SELECT (SELECT max(id) FROM search_word_record), id, version, 1000000
-        FROM added, place;"""  # nosec B608
+        SELECT (SELECT max(id) FROM search_word_record), id FROM added;
+        INSERT OR IGNORE INTO search_life
+        SELECT line, 'pl', version, 1000000 FROM place;"""  # nosec B608
 
 
 def test_a_broad_portable_search_costs_no_more_with_shared_records(

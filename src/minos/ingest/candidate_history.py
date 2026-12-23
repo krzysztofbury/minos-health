@@ -90,12 +90,15 @@ _SHOWN_BY_VIEWS = {
             "folded_text",
         )
     ),
-    "search_folded_record": frozenset(("line", "language", "folded", "word_id")),
-    "search_lemma_record": frozenset(("line", "language", "lemma", "word_id")),
-    "search_owner_item": frozenset(("item_id", "owner_id")),
-    "search_token_record": frozenset(
-        ("word_id", "document_id", "from_version", "to_version")
+    "search_folded_record": frozenset(
+        ("line", "language", "folded", "from_version", "to_version", "word_id")
     ),
+    "search_lemma_record": frozenset(
+        ("line", "language", "lemma", "from_version", "to_version", "word_id")
+    ),
+    "search_life": frozenset(("line", "language", "from_version", "to_version")),
+    "search_owner_item": frozenset(("item_id", "owner_id")),
+    "search_token_record": frozenset(("word_id", "document_id")),
     "search_word_record": frozenset(
         (
             "id",

@@ -490,31 +490,91 @@ def test_a_line_is_shown_by_its_best_ranked_document(
     assert first["C"] == "Ostre zapalenie płuc"
 
 
-@pytest.mark.parametrize("index", ["auto", "portable"])
-def test_a_search_does_not_pay_for_the_rows_of_other_releases(index: IndexMode) -> None:
-    small = tuple(_code(f"A{number}", "Zapalenie wspólne") for number in range(1, 40))
-    broad = tuple(
-        _code(f"B{number}", f"Zapalenie nowe {number}") for number in range(1, 1500)
-    )
-    operations: list[int] = []
-    for releases in ({"v1": small}, {"v1": small, "v2": (*small, *broad)}):
-        connection, _ = _stored(SHARED, releases)
-        requests = [
-            SearchRequest("icd11-pl", prepare_query(text), "v1", index=index)
-            for text in ("zapaleniem", "palenie", "zapalenie xyz")
-        ]
+def _repeated(changed: int) -> dict[str, tuple[Line, ...]]:
+    """Eight releases, each renaming some of the lines the one before it had."""
+    texts = [f"Zapalenie odmiana{number}" for number in range(400)]
+    releases: dict[str, tuple[Line, ...]] = {}
+    for release in range(1, 9):
+        for number in range(release, release + changed):
+            texts[number * 7] = f"Zapalenie odmiana{number * 7} wydanie{release}"
+        releases[f"v{release}"] = tuple(
+            _code(f"A{number}", text) for number, text in enumerate(texts)
+        )
+    return releases
+
+
+COSTED = ("odmiana", "zapaleniem", "zapalenie odmiana", "alenie", "zapalx")
+
+
+def _statement_costs(
+    connection: sqlite3.Connection, release: str
+) -> dict[tuple[str, str], list[int]]:
+    """Exact operations of every call of each statement."""
+    costs: dict[tuple[str, str], list[int]] = {}
+    count = [0]
+
+    def step() -> int:
+        count[0] += 1
+        return 0
+
+    connection.set_progress_handler(step, 1)
+    for text in COSTED:
+        for filename, parameters in _direct(connection, release, "pl", text):
+            count[0] = 0
+            _ = search._rows(connection, filename, parameters)  # pyright: ignore[reportPrivateUsage]
+            costs.setdefault((filename, text), []).append(count[0])
+    connection.set_progress_handler(None, 0)
+    return costs
+
+
+@pytest.mark.parametrize(
+    ("changed", "share", "fixed"),
+    [(0, 1.0, 0), (20, 1.1, 300)],
+    ids=["repeated", "renamed"],
+)
+@pytest.mark.parametrize("release", ["v1", "v4", "v8"])
+def test_a_statement_costs_the_same_beside_seven_other_releases(
+    release: str, changed: int, share: float, fixed: int
+) -> None:
+    releases = _repeated(changed)
+    beside, _ = _stored(SHARED, releases)
+    alone, _ = _stored(SHARED, {"v1": releases[release]})
+    with closing(beside), closing(alone):
+        dearer, expected = (
+            _statement_costs(beside, release),
+            _statement_costs(alone, "v1"),
+        )
+    assert {
+        key: (sum(costs), sum(expected[key]))
+        for key, costs in dearer.items()
+        if sum(costs) > sum(expected[key]) * share + fixed * len(costs)
+    } == {}
+
+
+@pytest.mark.parametrize("changed", [0, 20], ids=["repeated", "renamed"])
+def test_a_search_among_eight_releases_costs_no_more_than_with_copies(
+    changed: int,
+) -> None:
+    costs: dict[str, list[int]] = {}
+    for name, manifest in (("copied", COPIED), ("shared", SHARED)):
+        connection, _ = _stored(manifest, _repeated(changed))
+        costs[name] = []
         with closing(connection):
             # Why: the first search also loads the name index of every release.
             cache = BundleCache()
-            _ = search.search_reference(connection, requests[0], cache=cache)
-            with query_budget(connection) as budget:
-                for request in requests:
-                    _ = search.search_reference(connection, request, cache=cache)
-                operations.append(budget.operations)
-    assert operations[1] <= operations[0] * 1.2
+            for release in ("v4", "v4", "v8"):
+                with query_budget(connection) as budget:
+                    for text in COSTED:
+                        request = SearchRequest(
+                            "icd11-pl", prepare_query(text), release, index="portable"
+                        )
+                        _ = search.search_reference(connection, request, cache=cache)
+                    costs[name].append(budget.operations)
+    assert costs["shared"][1] <= costs["copied"][1]
+    assert costs["shared"][2] <= costs["copied"][2]
 
 
-def test_a_word_that_returns_is_a_second_record(
+def test_a_word_has_one_record_for_each_life_of_its_texts(
     formats: dict[str, sqlite3.Connection],
 ) -> None:
     def lives(word: str) -> list[tuple[int, int]]:
@@ -531,12 +591,13 @@ def test_a_word_that_returns_is_a_second_record(
 
     assert lives("ostre") == [(1, 2), (3, 1_000_000)]
     assert lives("złamanie") == [(1, 2), (3, 1_000_000)]
-    # Why: one text ends and another starts, but the word never leaves the line.
-    assert lives("żebra") == [(1, 1_000_000)]
+    assert lives("żebra") == [(1, 2), (2, 3), (3, 1_000_000)]
+    # Why: titles of A and G never change, those of C and F are away in v2.
+    assert lives("zapalenie") == [(1, 2), (1, 1_000_000), (2, 3), (3, 1_000_000)]
     assert lives("pęknięcie") == [(2, 3)]
 
 
-def test_a_release_with_one_changed_title_adds_one_document() -> None:
+def test_a_release_with_one_changed_title_adds_its_words_and_no_others() -> None:
     changed = tuple(
         _code("B", "Uraz żebra") if line[0] == "B" else line for line in FIRST
     )
@@ -559,7 +620,8 @@ def test_a_release_with_one_changed_title_adds_one_document() -> None:
                 )
             )
     before, after = counts
-    assert [new - old for old, new in zip(before, after, strict=True)] == [1, 2, 1, 0]
+    # Why: the ended title's two words and the new one's two each get that life.
+    assert [new - old for old, new in zip(before, after, strict=True)] == [1, 2, 4, 0]
 
 
 def test_the_build_bounds_what_a_source_can_make_it_store(
@@ -661,7 +723,11 @@ def _faulty(statement: str) -> str:
             "search_owner_item",
         ),
         (
-            "UPDATE search_token_record SET to_version = 3 WHERE from_version = 1 AND to_version > 3",
+            "UPDATE search_word_record SET to_version = 9 WHERE to_version = 2",
+            "search_token_record",
+        ),
+        (
+            "UPDATE search_word_record SET from_version = 1 WHERE word = 'grypowe'",
             "search_token_record",
         ),
         (
@@ -669,12 +735,32 @@ def _faulty(statement: str) -> str:
             "search_token_record",
         ),
         (
-            "UPDATE search_word_record SET from_version = 1 WHERE from_version = 2",
+            """DELETE FROM search_token_record WHERE word_id =
+            (SELECT id FROM search_word_record WHERE word = 'grypowe')""",
             "search_word_record",
         ),
+        *(
+            (
+                f"UPDATE search_{form}_record SET {column} = {value}",
+                f"search_{form}_record",
+            )
+            for form in ("lemma", "folded")
+            for column, value in (
+                ("line", "2"),
+                ("language", "'xx'"),
+                ("from_version", "from_version + 5"),
+                ("to_version", "to_version + 5"),
+            )
+        ),
+        ("DELETE FROM search_life WHERE from_version = 2", "search_life"),
+        ("INSERT INTO search_life VALUES (1, 'pl', 5, 6)", "search_life"),
         (
-            "UPDATE search_word_record SET to_version = 9 WHERE to_version = 2",
-            "search_word_record",
+            "UPDATE search_document_record SET normalized_text = 'x' WHERE description_type = 'context' AND attribute_name IS NULL",
+            "search_document_record",
+        ),
+        (
+            "UPDATE search_document_record SET normalized_text = 'x' WHERE attribute_name = 'EN'",
+            "search_document_record",
         ),
         (
             "DELETE FROM search_document_record WHERE id = 1",
@@ -737,6 +823,30 @@ def test_two_owners_of_one_note_both_find_it() -> None:
         ) == [2, 3]
 
 
+def test_a_name_index_orders_the_texts_of_one_line_by_kind() -> None:
+    """Whatever number each has, or two builds of one release could disagree."""
+    kinds = """SELECT id, description_type FROM search_document_record
+        WHERE language = 'pl' AND item_id =
+            (SELECT id FROM terminology_item WHERE lookup_code = 'H') ORDER BY id"""
+    connection, _ = _stored(SHARED, {"v1": FIRST})
+    with closing(connection):
+        _ = connection.execute("COMMIT")
+        _ = connection.execute("PRAGMA foreign_keys=OFF")
+        [(first, _), (second, _)] = connection.execute(kinds).fetchall()[:2]
+        before = name_dictionary.build_dictionary(connection, "v1", "pl")
+        _ = connection.executescript(
+            f"""UPDATE search_document_record SET id = -1 WHERE id = {first};
+            UPDATE search_document_record SET id = {first} WHERE id = {second};
+            UPDATE search_document_record SET id = {second} WHERE id = -1;"""
+        )
+        after = name_dictionary.build_dictionary(connection, "v1", "pl")
+    order = list(before.documents)
+    position = order.index(first)
+    assert order[position + 1] == second
+    order[position : position + 2] = [second, first]
+    assert list(after.documents) == order
+
+
 def test_a_stored_name_index_reads_back_shared_documents(
     formats: dict[str, sqlite3.Connection],
 ) -> None:
@@ -795,19 +905,3 @@ def test_startup_refuses_a_document_of_the_neighbouring_line(
     )
     with pytest.raises(ArtifactError, match="another release"):
         _ = ReferencePool(altered)
-
-
-def test_the_build_refuses_a_word_split_while_its_line_still_has_it() -> None:
-    connection, manifest = _stored(SHARED, RELEASES)
-    with closing(connection):
-        _ = connection.executescript(
-            """INSERT INTO search_word_record
-            SELECT (SELECT max(id) FROM search_word_record) + 1, line, language, word,
-                characters, 2, 3 FROM search_word_record WHERE word = 'krtani';
-            UPDATE search_token_record SET word_id = (SELECT max(id) FROM search_word_record),
-                from_version = 2
-            WHERE word_id = (SELECT min(id) FROM search_word_record WHERE word = 'krtani')
-                AND from_version = 2;"""
-        )
-        with pytest.raises(ArtifactError, match="search_word_record"):
-            validate_shared_records(connection, manifest)

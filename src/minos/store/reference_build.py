@@ -53,6 +53,7 @@ SHARED_TABLES = (
     "relation_record",
     "description_record",
     "search_document_record",
+    "search_life",
     "search_owner_item",
     "search_word_record",
     "search_token_record",

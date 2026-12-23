@@ -1,25 +1,17 @@
-WITH life(from_version, to_version) AS MATERIALIZED (
-    SELECT opening.version, closing.version
-    FROM release_version AS opening
-    CROSS JOIN (SELECT version FROM release_version WHERE line = :line
-                UNION ALL SELECT 1000000) AS closing
-    WHERE opening.line = :line AND opening.version <= :version AND closing.version > :version
-), driver(document_id) AS (
+WITH driver(document_id) AS (
     SELECT DISTINCT token.document_id
     FROM json_each(json_extract(:variants, '$[0]')) AS alternative
     CROSS JOIN search_lemma_record AS form ON form.line = :line
       AND form.language = :language AND form.lemma = alternative.value
-    CROSS JOIN life
+      AND form.from_version <= :version AND form.to_version > :version
     CROSS JOIN search_token_record AS token ON token.word_id = form.word_id
-      AND token.from_version = life.from_version AND token.to_version = life.to_version
 ), second(document_id) AS (
     SELECT token.document_id
     FROM json_each(json_extract(:variants, '$[1]')) AS alternative
     CROSS JOIN search_lemma_record AS form ON form.line = :line
       AND form.language = :language AND form.lemma = alternative.value
-    CROSS JOIN life
+      AND form.from_version <= :version AND form.to_version > :version
     CROSS JOIN search_token_record AS token ON token.word_id = form.word_id
-      AND token.from_version = life.from_version AND token.to_version = life.to_version
 ), candidates(item_id, document_id, title_rank, prefix_rank, ordinal, description_type) AS (
     SELECT coalesce(owner.owner_id, document.item_id), document.id,
            document.description_type = 'context',
@@ -38,8 +30,8 @@ WITH life(from_version, to_version) AS MATERIALIZED (
             FROM json_each(requested.value) AS alternative
             CROSS JOIN search_lemma_record AS form ON form.line = :line
               AND form.language = :language AND form.lemma = alternative.value
+              AND form.from_version = document.from_version AND form.to_version = document.to_version
             CROSS JOIN search_token_record AS token ON token.word_id = form.word_id
-              AND token.from_version = document.from_version AND token.to_version = document.to_version
               AND token.document_id = document.id
         )
     )

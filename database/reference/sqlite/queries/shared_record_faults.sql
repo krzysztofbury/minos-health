@@ -30,16 +30,26 @@ WHERE NOT CASE
   WHEN document.attribute_name IS NOT NULL THEN EXISTS (
     SELECT 1 FROM attribute_record AS record
     WHERE record.item_id = document.item_id AND record.name = document.attribute_name
+      AND normalized(record.source_text) = document.normalized_text
       AND (record.from_version, record.to_version) = (document.from_version, document.to_version))
   ELSE EXISTS (
     SELECT 1 FROM node_record AS record
     WHERE record.item_id = document.item_id AND record.kind = 'text'
+      AND normalized(record.source_text) = document.normalized_text
       AND (record.from_version, record.to_version) = (document.from_version, document.to_version))
   END
   OR document.line <> (SELECT line FROM terminology_item WHERE id = document.item_id)
 UNION ALL
 SELECT 'search_document_record' FROM search_document_record
 GROUP BY item_id, language, description_type, attribute_name, from_version HAVING count(*) > 1
+UNION ALL
+SELECT 'search_life' FROM (
+    SELECT line, language, from_version, to_version FROM search_life
+    EXCEPT SELECT line, language, from_version, to_version FROM search_document_record)
+UNION ALL
+SELECT 'search_life' FROM (
+    SELECT line, language, from_version, to_version FROM search_document_record
+    EXCEPT SELECT line, language, from_version, to_version FROM search_life)
 UNION ALL
 SELECT 'search_owner_item' FROM search_owner_item AS owner
 WHERE NOT EXISTS (SELECT 1 FROM terminology_item WHERE id = owner.owner_id AND lookup_code IS NOT NULL)
@@ -53,18 +63,21 @@ UNION ALL
 SELECT 'search_token_record' FROM search_token_record AS token
 CROSS JOIN search_document_record AS document ON document.id = token.document_id
 CROSS JOIN search_word_record AS word ON word.id = token.word_id
-WHERE (token.from_version, token.to_version, word.line, word.language)
+WHERE (word.from_version, word.to_version, word.line, word.language)
    <> (document.from_version, document.to_version, document.line, document.language)
 UNION ALL
 SELECT 'search_word_record' FROM search_word_record AS word
-WHERE (word.from_version, word.to_version) IS NOT (
-    SELECT min(token.from_version), max(token.to_version)
-    FROM search_token_record AS token WHERE token.word_id = word.id)
+WHERE NOT EXISTS (SELECT 1 FROM search_token_record AS token WHERE token.word_id = word.id)
 UNION ALL
-SELECT 'search_word_record' FROM search_word_record AS a JOIN search_word_record AS b
-  ON b.line = a.line AND b.language = a.language AND b.word = a.word
- AND b.from_version > a.from_version
-WHERE b.from_version <= a.to_version
+SELECT 'search_lemma_record' FROM search_lemma_record AS form
+CROSS JOIN search_word_record AS word ON word.id = form.word_id
+WHERE (form.line, form.language, form.from_version, form.to_version)
+   <> (word.line, word.language, word.from_version, word.to_version)
+UNION ALL
+SELECT 'search_folded_record' FROM search_folded_record AS form
+CROSS JOIN search_word_record AS word ON word.id = form.word_id
+WHERE (form.line, form.language, form.from_version, form.to_version)
+   <> (word.line, word.language, word.from_version, word.to_version)
 UNION ALL
 SELECT 'characteristics_code' FROM characteristics_code AS code
 WHERE code.reference_node IS NOT NULL AND NOT EXISTS (

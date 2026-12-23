@@ -1,14 +1,14 @@
 """Search documents and words stored once for all releases of a line (#497).
 
 A document is one searchable text of a terminology record and lives exactly as
-long as that record. A word lives while any document of its line has it, so one
-that disappears and returns is two records. A token repeats the life of its
-document, which lets a search test the release on the word it starts from and
-nowhere after it.
+long as that record. A word is one record for each life its documents have, so a
+search tests the release on the word it starts from, reads nothing of a life
+that word never had, and tests no release after it. A word form repeats the life
+of its word for the same reason.
 """
 
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from functools import lru_cache
 from itertools import groupby
 from typing import cast
@@ -24,8 +24,6 @@ _MAX_OWNERS = 6_400_000
 _MAX_DEPTH = 65
 
 type _Source = tuple[int, int, int, int, str, str, str | None, str]
-type _Token = tuple[int, int, int]
-type _Life = tuple[int, int, list[_Token]]
 
 
 def build_search_records(
@@ -39,6 +37,11 @@ def build_search_records(
         ) STRICT"""
     )
     _store_documents(connection, sources_sql)
+    _ = connection.execute(
+        """INSERT INTO search_life
+        SELECT DISTINCT line, language, from_version, to_version
+        FROM search_document_record"""
+    )
     _store_words(connection)
     _ = connection.execute("DROP TABLE temp.staged_token")
     _store_owners(connection, owners_sql)
@@ -81,7 +84,7 @@ def _store_words(connection: sqlite3.Connection) -> None:
         connection.execute(
             """SELECT line, language, word, from_version, to_version, document_id
             FROM temp.staged_token
-            ORDER BY line, language, word, from_version, document_id"""
+            ORDER BY line, language, word, from_version, to_version, document_id"""
         ),
     )
     word_id = 0
@@ -92,42 +95,24 @@ def _store_words(connection: sqlite3.Connection) -> None:
             if language == "pl"
             else ()
         )
-        for start, end, tokens in _lives(row[3:] for row in group):
+        for (start, end), tokens in groupby(group, key=lambda row: row[3:5]):
             word_id += 1
             _ = connection.execute(
                 "INSERT INTO search_word_record VALUES (?,?,?,?,?,?,?)",
                 (word_id, line, language, word, len(word), start, end),
             )
             _ = connection.executemany(
-                "INSERT INTO search_token_record VALUES (?,?,?,?)",
-                (
-                    (word_id, document, first, last)
-                    for document, first, last in sorted(tokens)
-                ),
+                "INSERT INTO search_token_record VALUES (?,?)",
+                ((word_id, row[5]) for row in tokens),
             )
-            _ = connection.executemany(
-                "INSERT INTO search_lemma_record VALUES (?,?,?,?)",
-                ((line, language, form, word_id) for form in dict.fromkeys(variants)),
-            )
-            _ = connection.executemany(
-                "INSERT INTO search_folded_record VALUES (?,?,?,?)",
-                ((line, language, form, word_id) for form in folded),
-            )
-
-
-def _lives(tokens: Iterable[tuple[int, int, int]]) -> Iterator[_Life]:
-    """Runs of releases that have the word, from tokens ordered by first release."""
-    life: _Life | None = None
-    for start, end, document in tokens:
-        if life is not None and start <= life[1]:
-            life = (life[0], max(life[1], end), life[2])
-        else:
-            if life is not None:
-                yield life
-            life = (start, end, [])
-        life[2].append((document, start, end))
-    if life is not None:
-        yield life
+            for table, stored in (
+                ("lemma", dict.fromkeys(variants)),
+                ("folded", folded),
+            ):
+                _ = connection.executemany(
+                    f"INSERT INTO search_{table}_record VALUES (?,?,?,?,?,?)",  # nosec B608
+                    ((line, language, form, start, end, word_id) for form in stored),
+                )
 
 
 def _store_owners(connection: sqlite3.Connection, owners_sql: str) -> None:

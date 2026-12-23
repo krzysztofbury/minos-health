@@ -22,6 +22,7 @@ from collections.abc import Iterable
 from itertools import groupby
 from typing import cast
 
+from minos.domain.normalization import normalize_description
 from minos.domain.reference import ArtifactError
 from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.reference_build import reference_sql
@@ -175,6 +176,9 @@ def validate_shared_records(
     connection: sqlite3.Connection, manifest: DatasetManifest
 ) -> None:
     """Every release still has its reviewed counts, and no record is at fault."""
+    connection.create_function(
+        "normalized", 1, normalize_description, deterministic=True
+    )
     fault = cast(
         tuple[str] | None,
         connection.execute(

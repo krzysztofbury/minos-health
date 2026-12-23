@@ -1,21 +1,14 @@
-WITH life(from_version, to_version) AS MATERIALIZED (
-    SELECT opening.version, closing.version
-    FROM release_version AS opening
-    CROSS JOIN (SELECT version FROM release_version WHERE line = :line
-                UNION ALL SELECT 1000000) AS closing
-    WHERE opening.line = :line AND opening.version <= :version AND closing.version > :version
-), matching(document_id) AS (
+WITH matching(document_id) AS (
     SELECT token.document_id
     FROM json_each(:ranges) AS requested
     CROSS JOIN search_word_record AS word
-    CROSS JOIN life
     CROSS JOIN search_token_record AS token ON token.word_id = word.id
-      AND token.from_version = life.from_version AND token.to_version = life.to_version
     WHERE NOT :code_like AND word.line = :line
       AND word.language = :language
+      AND word.from_version <= :version AND word.to_version > :version
       AND word.word >= json_extract(requested.value, '$.lower')
-      AND word.word < json_extract(requested.value, '$.upper')
-      AND (json_extract(requested.value, '$.prefix') OR word.word = json_extract(requested.value, '$.lower'))
+      AND word.word < iif(json_extract(requested.value, '$.prefix'),
+          json_extract(requested.value, '$.upper'), json_extract(requested.value, '$.lower') || char(1))
     GROUP BY token.document_id
     HAVING count(DISTINCT requested.key) = json_array_length(:ranges)
 ), candidates(item_id, document_id, title_rank, prefix_rank, ordinal, description_type) AS (

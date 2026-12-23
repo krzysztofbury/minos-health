@@ -1,33 +1,25 @@
-WITH life(from_version, to_version) AS MATERIALIZED (
-    SELECT opening.version, closing.version
-    FROM release_version AS opening
-    CROSS JOIN (SELECT version FROM release_version WHERE line = :line
-                UNION ALL SELECT 1000000) AS closing
-    WHERE opening.line = :line AND opening.version <= :version AND closing.version > :version
-), driver(document_id) AS (
+WITH driver(document_id) AS (
     SELECT DISTINCT token.document_id
     FROM json_each(:folded_ranges) AS requested
     CROSS JOIN search_folded_record AS form
-    CROSS JOIN life
     CROSS JOIN search_token_record AS token ON token.word_id = form.word_id
-      AND token.from_version = life.from_version AND token.to_version = life.to_version
     WHERE json_extract(requested.value, '$.position') = :driver_position
       AND form.line = :line AND form.language = :language
+      AND form.from_version <= :version AND form.to_version > :version
       AND form.folded >= json_extract(requested.value, '$.lower')
-      AND form.folded < json_extract(requested.value, '$.upper')
-      AND (json_extract(requested.value, '$.prefix') OR form.folded = json_extract(requested.value, '$.lower'))
+      AND form.folded < iif(json_extract(requested.value, '$.prefix'),
+          json_extract(requested.value, '$.upper'), json_extract(requested.value, '$.lower') || char(1))
 ), second(document_id) AS (
     SELECT token.document_id
     FROM json_each(:folded_ranges) AS requested
     CROSS JOIN search_folded_record AS form
-    CROSS JOIN life
     CROSS JOIN search_token_record AS token ON token.word_id = form.word_id
-      AND token.from_version = life.from_version AND token.to_version = life.to_version
     WHERE json_extract(requested.value, '$.position') = :second_position
       AND form.line = :line AND form.language = :language
+      AND form.from_version <= :version AND form.to_version > :version
       AND form.folded >= json_extract(requested.value, '$.lower')
-      AND form.folded < json_extract(requested.value, '$.upper')
-      AND (json_extract(requested.value, '$.prefix') OR form.folded = json_extract(requested.value, '$.lower'))
+      AND form.folded < iif(json_extract(requested.value, '$.prefix'),
+          json_extract(requested.value, '$.upper'), json_extract(requested.value, '$.lower') || char(1))
 ), candidates(item_id, document_id, title_rank, prefix_rank, ordinal, description_type) AS (
     SELECT coalesce(owner.owner_id, document.item_id), document.id,
            document.description_type = 'context',
@@ -46,13 +38,13 @@ WITH life(from_version, to_version) AS MATERIALIZED (
             FROM json_each(:folded_ranges) AS requested
             CROSS JOIN search_folded_record AS form
             CROSS JOIN search_token_record AS token ON token.word_id = form.word_id
-              AND token.from_version = document.from_version AND token.to_version = document.to_version
               AND token.document_id = document.id
             WHERE json_extract(requested.value, '$.position') = wanted.value
               AND form.line = :line AND form.language = :language
+              AND form.from_version = document.from_version AND form.to_version = document.to_version
               AND form.folded >= json_extract(requested.value, '$.lower')
-              AND form.folded < json_extract(requested.value, '$.upper')
-              AND (json_extract(requested.value, '$.prefix') OR form.folded = json_extract(requested.value, '$.lower'))
+              AND form.folded < iif(json_extract(requested.value, '$.prefix'),
+                  json_extract(requested.value, '$.upper'), json_extract(requested.value, '$.lower') || char(1))
         )
     )
 ), ranked AS (
