@@ -38,6 +38,10 @@ DROP TABLE concept;
 DROP TABLE reference_relation;
 DROP TABLE reference_node_attribute;
 DROP TABLE reference_node;
+DROP TABLE jgp_section_statistic;
+DROP TABLE jgp_group_statistic;
+DROP TABLE jgp_statistics_report;
+DROP TABLE icd11_map_row;
 
 CREATE TABLE release_version (
     id INTEGER PRIMARY KEY,
@@ -103,10 +107,27 @@ CREATE TABLE description_record (
     description_type TEXT NOT NULL CHECK (description_type IN ('preferred', 'translation', 'alternate')),
     from_version INTEGER NOT NULL CHECK (from_version >= 1),
     to_version INTEGER NOT NULL CHECK (to_version > from_version AND to_version <= 1000000),
-    source_text TEXT NOT NULL CHECK (length(trim(source_text)) > 0),
-    normalized_text TEXT NOT NULL CHECK (length(normalized_text) > 0),
+    source_text TEXT CHECK (length(trim(source_text)) > 0),
+    CHECK ((source_text IS NOT NULL) = (description_type = 'alternate')),
     PRIMARY KEY (item_id, language, description_type, from_version)
 ) STRICT, WITHOUT ROWID;
+
+-- Why: a preferred name is the text of its line and a translation is its EN attribute, so neither is stored again.
+CREATE VIEW description_text AS
+SELECT record.item_id, record.language, record.description_type, record.from_version,
+       record.to_version,
+       coalesce(record.source_text, CASE record.description_type
+         WHEN 'preferred' THEN (
+           SELECT line.source_text FROM node_record AS line
+           WHERE line.item_id = record.item_id AND line.from_version <= record.from_version
+             AND line.to_version > record.from_version)
+         WHEN 'translation' THEN (
+           SELECT attribute.source_text FROM attribute_record AS attribute
+           WHERE attribute.item_id = record.item_id AND attribute.name = 'EN'
+             AND attribute.from_version <= record.from_version
+             AND attribute.to_version > record.from_version)
+       END) AS source_text
+FROM description_record AS record;
 
 CREATE VIEW reference_line AS
 SELECT release.release_id AS source_release_id, position.ordinal,
@@ -153,10 +174,14 @@ WHERE item.lookup_code IS NOT NULL;
 
 CREATE VIEW concept_description AS
 SELECT release.release_id AS source_release_id, position.ordinal AS node_ordinal,
-       record.language, record.description_type, record.source_text, record.normalized_text
+       record.language, record.description_type, record.source_text,
+       (SELECT document.normalized_text FROM search_document_record AS document
+        WHERE document.item_id = record.item_id AND document.language = record.language
+          AND document.description_type = record.description_type
+          AND document.from_version = record.from_version) AS normalized_text
 FROM release_version AS release
 CROSS JOIN node_position AS position ON position.version_id = release.id
-CROSS JOIN description_record AS record ON record.item_id = position.item_id
+CROSS JOIN description_text AS record ON record.item_id = position.item_id
     AND record.from_version <= release.version AND record.to_version > release.version;
 
 CREATE VIEW terminology_record AS
@@ -175,7 +200,7 @@ WITH record(fact, item_id, detail, value, from_version, to_version) AS (
     UNION ALL
     SELECT 'description', item_id, language || ':' || description_type,
            json_array(source_text), from_version, to_version
-    FROM description_record
+    FROM description_text
 )
 SELECT record.fact, record.item_id, item.lookup_code, record.detail, record.value,
        record.from_version, record.to_version,
@@ -670,13 +695,12 @@ CREATE TABLE search_document_record (
     description_type TEXT NOT NULL CHECK (description_type IN ('preferred', 'alternate', 'translation', 'context')),
     attribute_name TEXT CHECK (attribute_name IS NULL OR description_type = 'context'),
     normalized_text TEXT NOT NULL CHECK (length(normalized_text) > 0),
-    token_text TEXT NOT NULL,
-    folded_text TEXT NOT NULL
+    folded_text TEXT CHECK (folded_text <> normalized_text)
 ) STRICT;
 CREATE INDEX search_document_record_exact ON search_document_record (
     line, language, from_version, to_version, normalized_text
 );
-CREATE INDEX search_document_record_item ON search_document_record (item_id);
+CREATE INDEX search_document_record_item ON search_document_record (item_id, from_version);
 
 CREATE TABLE search_life (
     line INTEGER NOT NULL,
@@ -736,15 +760,22 @@ CREATE INDEX search_folded_record_form ON search_folded_record (
     line, language, folded, from_version, to_version, word_id
 );
 
+CREATE VIEW search_document_words AS
+SELECT token.document_id, group_concat(word.word, ' ' ORDER BY word.word) AS token_text
+FROM search_token_record AS token
+CROSS JOIN search_word_record AS word ON word.id = token.word_id
+GROUP BY token.document_id;
+
 CREATE VIRTUAL TABLE search_document_fts USING fts5(
-    token_text, content='search_document_record', content_rowid='id',
-    tokenize='unicode61 remove_diacritics 0', prefix='3 4'
+    token_text, content='search_document_words', content_rowid='document_id',
+    tokenize='unicode61 remove_diacritics 0', prefix='3 4', columnsize=0
 );
 
 CREATE VIEW search_document AS
 SELECT document.id, release.release_id AS source_release_id, position.ordinal AS node_ordinal,
        document.language, document.description_type, document.attribute_name,
-       document.normalized_text, document.token_text, document.folded_text
+       document.normalized_text,
+       coalesce(document.folded_text, document.normalized_text) AS folded_text
 FROM release_version AS release
 JOIN search_life AS life ON life.line = release.line
     AND life.from_version <= release.version AND life.to_version > release.version
@@ -795,6 +826,114 @@ JOIN search_folded_record AS form ON form.line = release.line
     AND form.from_version <= release.version AND form.to_version > release.version
 JOIN search_word_record AS word ON word.id = form.word_id
     AND word.covered_to <= release.version;
+
+CREATE TABLE jgp_statistics_report (
+    id INTEGER PRIMARY KEY,
+    release_id TEXT NOT NULL REFERENCES jgp_statistics_release(id),
+    report_month TEXT NOT NULL CHECK (report_month GLOB '20[0-9][0-9]-0[1-9]' OR report_month GLOB '20[0-9][0-9]-1[0-2]'),
+    published_on TEXT NOT NULL CHECK (published_on = date(published_on)),
+    sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
+    UNIQUE (release_id, report_month)
+) STRICT;
+
+CREATE TABLE jgp_statistics_section (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE CHECK (length(name) BETWEEN 1 AND 160)
+) STRICT;
+
+CREATE TABLE jgp_statistics_level (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE CHECK (name IN ('POZA PSZ', 'SZPITAL I STOPNIA', 'SZPITAL II STOPNIA', 'SZPITAL III STOPNIA', 'SZPITAL OGÓLNOPOLSKI', 'SZPITAL ONKOLOGICZNY', 'SZPITAL PEDIATRYCZNY', 'SZPITAL PULMONOLOGICZNY'))
+) STRICT;
+
+CREATE TABLE jgp_group_statistic_record (
+    code TEXT NOT NULL CHECK (length(code) BETWEEN 2 AND 8),
+    report_id INTEGER NOT NULL REFERENCES jgp_statistics_report(id),
+    age_months INTEGER NOT NULL CHECK (age_months IN (0, 1, 12)),
+    level_id INTEGER NOT NULL REFERENCES jgp_statistics_level(id),
+    section_id INTEGER NOT NULL REFERENCES jgp_statistics_section(id),
+    hospitalizations INTEGER CHECK (hospitalizations >= 0),
+    suppressed INTEGER NOT NULL CHECK (suppressed IN (0, 1)),
+    points_ten_thousandths INTEGER CHECK (points_ten_thousandths >= 0),
+    CHECK (NOT (suppressed = 1 AND hospitalizations IS NOT NULL)),
+    CHECK (hospitalizations IS NOT NULL OR suppressed = 1 OR points_ten_thousandths IS NOT NULL),
+    PRIMARY KEY (code, report_id, age_months, level_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE jgp_section_statistic_record (
+    section_id INTEGER NOT NULL REFERENCES jgp_statistics_section(id),
+    report_id INTEGER NOT NULL REFERENCES jgp_statistics_report(id),
+    age_months INTEGER NOT NULL CHECK (age_months IN (0, 1, 12)),
+    admission TEXT NOT NULL CHECK (admission IN ('planned', 'other')),
+    character TEXT NOT NULL CHECK (character IN ('procedural', 'conservative')),
+    hospitalizations INTEGER CHECK (hospitalizations >= 0),
+    suppressed INTEGER NOT NULL CHECK (suppressed IN (0, 1)),
+    mean_stay_hundredths INTEGER CHECK (mean_stay_hundredths >= 0),
+    mean_age_tenths INTEGER CHECK (mean_age_tenths >= 0),
+    CHECK (NOT (suppressed = 1 AND hospitalizations IS NOT NULL)),
+    CHECK (hospitalizations IS NOT NULL OR suppressed = 1 OR mean_stay_hundredths IS NOT NULL OR mean_age_tenths IS NOT NULL),
+    PRIMARY KEY (section_id, report_id, age_months, admission, character)
+) STRICT, WITHOUT ROWID;
+
+CREATE VIEW jgp_group_statistic AS
+SELECT report.release_id, record.code, level.name AS hospital_level,
+       strftime('%Y-%m', report.report_month || '-01', '-' || record.age_months || ' months') AS month,
+       report.report_month, record.age_months, section.name AS section, record.hospitalizations,
+       record.suppressed, record.points_ten_thousandths
+FROM jgp_group_statistic_record AS record
+CROSS JOIN jgp_statistics_report AS report ON report.id = record.report_id
+CROSS JOIN jgp_statistics_level AS level ON level.id = record.level_id
+CROSS JOIN jgp_statistics_section AS section ON section.id = record.section_id;
+
+CREATE VIEW jgp_section_statistic AS
+SELECT report.release_id, section.name AS section, record.admission, record.character,
+       strftime('%Y-%m', report.report_month || '-01', '-' || record.age_months || ' months') AS month,
+       report.report_month, record.age_months, record.hospitalizations, record.suppressed,
+       record.mean_stay_hundredths, record.mean_age_tenths
+FROM jgp_section_statistic_record AS record
+CROSS JOIN jgp_statistics_report AS report ON report.id = record.report_id
+CROSS JOIN jgp_statistics_section AS section ON section.id = record.section_id;
+
+CREATE TABLE icd11_map_table (
+    id INTEGER PRIMARY KEY,
+    release_id TEXT NOT NULL REFERENCES icd11_map_release(id),
+    kind TEXT NOT NULL CHECK (kind IN ('10to11_one', '10to11_many', '11to10_one')),
+    UNIQUE (release_id, kind)
+) STRICT;
+
+CREATE TABLE icd11_map_icd10 (
+    id INTEGER PRIMARY KEY,
+    code TEXT CHECK (length(code) BETWEEN 1 AND 16),
+    title TEXT CHECK (length(title) <= 4096)
+) STRICT;
+CREATE INDEX icd11_map_icd10_code ON icd11_map_icd10 (code);
+
+CREATE TABLE icd11_map_icd11 (
+    id INTEGER PRIMARY KEY,
+    code TEXT CHECK (length(code) BETWEEN 1 AND 64),
+    uri TEXT CHECK (length(uri) <= 256),
+    title TEXT CHECK (length(title) <= 4096)
+) STRICT;
+CREATE INDEX icd11_map_icd11_code ON icd11_map_icd11 (code);
+
+CREATE TABLE icd11_map_record (
+    table_id INTEGER NOT NULL REFERENCES icd11_map_table(id),
+    source_row INTEGER NOT NULL CHECK (source_row BETWEEN 2 AND 40001),
+    icd10_id INTEGER NOT NULL REFERENCES icd11_map_icd10(id),
+    icd11_id INTEGER NOT NULL REFERENCES icd11_map_icd11(id),
+    PRIMARY KEY (table_id, source_row)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX icd11_map_record_icd10 ON icd11_map_record (icd10_id, table_id, source_row);
+CREATE INDEX icd11_map_record_icd11 ON icd11_map_record (icd11_id, table_id, source_row);
+
+CREATE VIEW icd11_map_row AS
+SELECT source.release_id, source.kind, record.source_row, icd10.code AS icd10_code,
+       icd10.title AS icd10_title, icd11.code AS icd11_code, icd11.uri AS icd11_uri,
+       icd11.title AS icd11_title
+FROM icd11_map_table AS source
+CROSS JOIN icd11_map_record AS record ON record.table_id = source.id
+CROSS JOIN icd11_map_icd10 AS icd10 ON icd10.id = record.icd10_id
+CROSS JOIN icd11_map_icd11 AS icd11 ON icd11.id = record.icd11_id;
 
 INSERT INTO schema_migration SELECT version, sha256 FROM previous_schema_migration;
 DROP TABLE previous_schema_migration;

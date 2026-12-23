@@ -1,6 +1,6 @@
 SELECT item.line, record.item_id, record.from_version, record.to_version,
        record.language, record.description_type, NULL AS attribute_name, record.source_text
-FROM description_record AS record JOIN terminology_item AS item ON item.id = record.item_id
+FROM description_text AS record JOIN terminology_item AS item ON item.id = record.item_id
 UNION ALL
 SELECT item.line, record.item_id, record.from_version, record.to_version,
        'pl', 'context', NULL, record.source_text

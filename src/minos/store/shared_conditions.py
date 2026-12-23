@@ -1,11 +1,8 @@
 """JGP catalogs, modifiers, conditions and memberships as schema 14 keeps them (#497).
 
-An act is imported into temporary tables with the layout and names of the views
-that later show it, so its importer and its checks are those of earlier schemas.
-It is then moved into tables keyed by the number of its sheet. Texts and the
-codes of a list are stored once for all acts, and an act that repeats them names
-them again. Because temporary tables hide the views of the same name, they are
-dropped before anything else reads an act.
+An act is staged (`record_staging`) and then moved into tables keyed by the
+number of its sheet. Texts and the codes of a list are stored once for all acts,
+and an act that repeats them names them again.
 """
 
 import hashlib
@@ -18,6 +15,7 @@ from typing import cast
 
 from minos.domain.reference import ArtifactError
 from minos.store.membership_records import validate_membership_records
+from minos.store.record_staging import run_statements, staged
 from minos.store.reference_build import reference_sql
 
 _CATALOG = (
@@ -41,36 +39,31 @@ _CONDITIONS = (
     "condition_selector",
     "group_condition",
 )
-# Why: these two stay tables, and an importer writes only the columns named here.
-_SHEET_COLUMNS = {
-    "catalog_sheet": "release_id, catalog, layout, worksheet, title",
-    "characteristics_sheet": "release_id, catalog, worksheet",
-}
 
 type _Member = tuple[str, int, int, str, str]
 
 
 @contextmanager
 def sharing_catalog(connection: sqlite3.Connection) -> Generator[None]:
-    with _staged(connection, _CATALOG):
+    with staged(connection, _CATALOG, "an act"):
         yield
-        _run(connection, "queries/share_catalog.sql")
+        run_statements(connection, "queries/share_catalog.sql")
 
 
 @contextmanager
 def sharing_modifiers(connection: sqlite3.Connection) -> Generator[None]:
-    with _staged(connection, _MODIFIERS):
+    with staged(connection, _MODIFIERS, "an act"):
         yield
-        _run(connection, "queries/share_modifiers.sql")
+        run_statements(connection, "queries/share_modifiers.sql")
 
 
 @contextmanager
 def sharing_conditions(connection: sqlite3.Connection) -> Generator[None]:
     """Import one act inside this; acts come in the order of their publication."""
-    with _staged(connection, _CONDITIONS):
+    with staged(connection, _CONDITIONS, "an act"):
         yield
         _name_contents(connection)
-        _run(connection, "queries/share_sheets.sql")
+        run_statements(connection, "queries/share_sheets.sql")
         _ = connection.execute("DROP TABLE temp.staged_content")
 
 
@@ -90,29 +83,6 @@ def known_conditions(connection: sqlite3.Connection) -> Generator[None]:
     yield
     _ = connection.execute("DROP TABLE temp.known_text")
     _ = connection.execute("DROP TABLE temp.known_content")
-
-
-@contextmanager
-def _staged(connection: sqlite3.Connection, tables: tuple[str, ...]) -> Generator[None]:
-    for table in tables:
-        _ = connection.execute(
-            f"CREATE TEMP TABLE {table} AS SELECT {_columns(table)} FROM main.{table} LIMIT 0"  # nosec B608
-        )
-    yield
-    for table in tables:
-        _require_same(connection, table)
-    for table in tables:
-        _ = connection.execute(f"DROP TABLE temp.{table}")
-
-
-def _columns(table: str) -> str:
-    return _SHEET_COLUMNS.get(table, "*")
-
-
-def _run(connection: sqlite3.Connection, path: str) -> None:
-    for statement in reference_sql(path).split(";"):
-        if statement.strip():
-            _ = connection.execute(statement)
 
 
 def _name_contents(connection: sqlite3.Connection) -> None:
@@ -146,24 +116,6 @@ def _name_contents(connection: sqlite3.Connection) -> None:
             SELECT ?, ?, content_id, ? FROM temp.known_content WHERE digest = ?""",
             (catalog, list_id, added, digest),
         )
-
-
-def _require_same(connection: sqlite3.Connection, table: str) -> None:
-    """The view must show an act exactly as it was read from its source."""
-    columns = _columns(table)
-    staged = f"SELECT {columns} FROM temp.{table}"  # nosec B608
-    stored = f"""SELECT {columns} FROM main.{table}
-        WHERE release_id IN (SELECT release_id FROM temp.{table})"""  # nosec B608
-    different = cast(
-        tuple[int],
-        connection.execute(
-            f"""SELECT (SELECT count(*) FROM ({staged}))
-                <> (SELECT count(*) FROM ({stored}))
-                OR EXISTS ({staged} EXCEPT {stored})"""  # nosec B608
-        ).fetchone(),
-    )[0]
-    if different:
-        raise ArtifactError(f"shared records do not reproduce an act: {table}")
 
 
 def validate_condition_records(connection: sqlite3.Connection) -> None:

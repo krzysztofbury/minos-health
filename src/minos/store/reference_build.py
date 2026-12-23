@@ -83,6 +83,14 @@ SHARED_TABLES = (
     "jgp_life",
     "group_procedure_set",
     "group_procedure_record",
+    "jgp_statistics_section",
+    "jgp_statistics_level",
+    "jgp_group_statistic_record",
+    "jgp_section_statistic_record",
+    "icd11_map_table",
+    "icd11_map_icd10",
+    "icd11_map_icd11",
+    "icd11_map_record",
 )
 MODIFIERS_TABLES = (
     "modifier_release",
@@ -142,6 +150,8 @@ SHARED_QUERIES = frozenset(
         "concept_parents.sql",
         "diff_nodes.sql",
         "jgp_shared_procedures.sql",
+        "map_from_icd10.sql",
+        "map_from_icd11.sql",
         "search_context_nodes.sql",
         "search_documents.sql",
         "search_exact_code.sql",

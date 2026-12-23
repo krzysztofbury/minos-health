@@ -92,6 +92,9 @@ _CONDITION_VIEWS = {
     "group_condition",
     "group_definition",
     "group_scope",
+    "icd11_map_row",
+    "jgp_group_statistic",
+    "jgp_section_statistic",
     "modifier_group",
     "modifier_period",
     "search_jgp_count",
@@ -112,7 +115,7 @@ _VIEWS = {
     "search_word_folded",
     "search_word_lemma",
 }
-# Why: how the names of the tables that hold catalogs, modifiers and acts start.
+# Why: how the names of the tables that hold catalogs, acts, figures and the map start.
 _ACT_TABLES = (
     "catalog_",
     "characteristics_",
@@ -120,9 +123,8 @@ _ACT_TABLES = (
     "directional_",
     "evidence_",
     "group_",
-    "jgp_count",
-    "jgp_life",
-    "jgp_member",
+    "icd11_map_",
+    "jgp_",
     "list_",
     "modifier_",
     "search_jgp_",
@@ -468,7 +470,7 @@ def test_a_column_added_later_to_a_shared_table_is_refused(pair: Pair) -> None:
     )
 
 
-def test_a_column_added_later_to_an_act_is_compared(pair: Pair) -> None:
+def test_a_column_added_later_to_an_act_or_its_figures_is_compared(pair: Pair) -> None:
     acts = sorted(
         pair.stored
         & {name for name in tables_for(14) if name.startswith(_ACT_TABLES)}
@@ -503,7 +505,7 @@ JOIN node_position AS position ON position.version_id = version.id
 WHERE version.release_id = '{release}' ORDER BY position.ordinal LIMIT 1;
 INSERT INTO search_document_record
 SELECT document + kind.key + 1, line, item_id, version, version + 1,
-    json_extract(kind.value, '$[0]'), json_extract(kind.value, '$[1]'), NULL, 'x', 'x', 'x'
+    json_extract(kind.value, '$[0]'), json_extract(kind.value, '$[1]'), NULL, 'x', NULL
 FROM place, json_each('[["aa","preferred"],["bb","preferred"],["aa","alternate"]]') AS kind;
 INSERT INTO search_life SELECT line, language.value, version, version + 1
 FROM place, json_each('["aa","bb"]') AS language;

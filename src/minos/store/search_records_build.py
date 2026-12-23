@@ -57,8 +57,9 @@ def _store_documents(connection: sqlite3.Connection, sources_sql: str) -> None:
         line, item, start, end, language, kind, attribute, text = row
         normalized = normalize_description(text)
         words = index_tokens(normalized)
+        folded = fold_polish(normalized)
         _ = connection.execute(
-            "INSERT INTO search_document_record VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO search_document_record VALUES (?,?,?,?,?,?,?,?,?,?)",
             (
                 document_id,
                 line,
@@ -69,8 +70,7 @@ def _store_documents(connection: sqlite3.Connection, sources_sql: str) -> None:
                 kind,
                 attribute,
                 normalized,
-                " ".join(words),
-                fold_polish(normalized),
+                folded if folded != normalized else None,
             ),
         )
         _ = connection.executemany(
