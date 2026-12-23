@@ -9,8 +9,9 @@ what the owner keeps waving through, and give the reason in the PR.
 
 - Agent rules: `.agents/**`, `AGENTS.md`, `CLAUDE.md` and `.github/**`. Agent
   rules and the policy that gates merges do not change without the owner. One
-  exception: a `.agents/audit-baseline.json` whose counts only go down does not
-  escalate; one with a raised count or a new file does.
+  exception: a `.agents/audit-baseline.json` whose counts only go down, and where
+  nothing besides the counts changes, does not escalate; one with a raised count
+  or a new file does.
 - Privacy and medical data boundaries: anything that could log, store, put in
   a URL or send to analytics a raw search query or encounter payload, the
   Plausible setup (`scripts/build_site.py`, `scripts/build_validation_edge.py`),
