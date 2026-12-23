@@ -379,6 +379,35 @@ def test_the_build_refuses_a_record_that_no_view_shows(
         validate_shared_records(connection, manifest)
 
 
+@pytest.mark.parametrize(
+    ("parent", "child", "kind", "to_version"),
+    [("Z", "A", "contains", 1000000), ("A", "Z", "is_a", 2)],
+    ids=["hides-a-top-line", "ended"],
+)
+def test_the_build_refuses_a_relation_between_dictionaries(
+    connection: sqlite3.Connection,
+    parent: str,
+    child: str,
+    kind: str,
+    to_version: int,
+) -> None:
+    ours: Release = ([_coded(1, "A", "Title")], [])
+    manifest = _share(connection, ours, ours)
+    other: Release = ([_coded(1, "Z", "Other dictionary")], [])
+    _ = _share(connection, other, other, line=2)
+    _ = finalize_reference(connection)
+    validate_shared_records(connection, manifest)
+    added = connection.execute(
+        """INSERT INTO relation_record SELECT parent.id, child.id, ?, 1, ?
+        FROM terminology_item AS parent, terminology_item AS child
+        WHERE parent.lookup_code = ? AND child.lookup_code = ?""",
+        (kind, to_version, parent, child),
+    )
+    assert added.rowcount == 1
+    with pytest.raises(ArtifactError, match="inconsistent: relation_record"):
+        validate_shared_records(connection, manifest)
+
+
 def test_the_build_refuses_a_line_placed_in_another_dictionary(
     connection: sqlite3.Connection,
 ) -> None:

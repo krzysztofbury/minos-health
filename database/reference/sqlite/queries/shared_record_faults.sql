@@ -102,6 +102,11 @@ CROSS JOIN release_version AS release ON release.id = place.version_id
 CROSS JOIN terminology_item AS item ON item.id = place.item_id
 WHERE item.line <> release.line
 UNION ALL
+SELECT 'relation_record' FROM relation_record AS relation
+CROSS JOIN terminology_item AS parent ON parent.id = relation.parent_id
+CROSS JOIN terminology_item AS child ON child.id = relation.child_id
+WHERE parent.line <> child.line
+UNION ALL
 SELECT 'terminology_record' FROM (
     SELECT item_id, from_version, to_version FROM node_record
     UNION ALL SELECT item_id, from_version, to_version FROM attribute_record

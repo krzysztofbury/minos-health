@@ -1930,7 +1930,8 @@ words found in it, once for all releases of a dictionary.
   lemma or folded forms. The terminology views show a record only where its line
   has a position, so the build also refuses a record in force in a release that
   does not hold its line, one that starts or ends at a version no release has,
-  and a line placed in a release of another dictionary.
+  a line placed in a release of another dictionary, and a relation between lines
+  of two dictionaries.
 - **Some answers are fuller than in schema 13.** A search stage stops when its
   share of the 2,000,000 operations runs out, and its matches are then missing.
   Schema 14 needs fewer operations, so some broad searches that schema 13 refuses
