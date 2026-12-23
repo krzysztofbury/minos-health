@@ -8,7 +8,9 @@ what the owner keeps waving through, and give the reason in the PR.
 ## Always escalate
 
 - Agent rules: `.agents/**`, `AGENTS.md`, `CLAUDE.md` and `.github/**`. Agent
-  rules and the policy that gates merges do not change without the owner.
+  rules and the policy that gates merges do not change without the owner. One
+  exception: a `.agents/audit-baseline.json` whose counts only go down does not
+  escalate; one with a raised count or a new file does.
 - Privacy and medical data boundaries: anything that could log, store, put in
   a URL or send to analytics a raw search query or encounter payload, the
   Plausible setup (`scripts/build_site.py`, `scripts/build_validation_edge.py`),
@@ -71,20 +73,6 @@ When review passed, CI is green and nothing above applies:
 
 ## Owner approval and branch updates
 
-An `Owner:` comment approves one head. It also covers the head that
-`agent-merge <N> --head <approved head> --update` creates by merging `main`
-into the branch without a conflict, once CI passes on it: merge such a pull
-request with `--update` instead of answering UPDATE. A conflict or any other
-new commit needs a developer, new reviews and a new `Owner:` approval.
-
-One conflict is carried over: a `main` merge whose only hand-resolved
-conflict is in `CHANGELOG.md`, once new reviews pass and CI is green on the
-new head. Before merging it, check both of these against the approved head
-and say so in the APPROVE comment; if either fails, escalate as above:
-
-- Outside `CHANGELOG.md`, the lines the merge adds and removes are exactly
-  those of the `main` commits it brings in.
-- `CHANGELOG.md` gains only the entries of those `main` commits, and the pull
-  request's own entry is kept word for word.
-
-Review this carry-over after the next 5 merges that use it.
+The `approver` skill's section "The owner's word" governs what an `Owner:`
+comment settles and when an approval still counts after `main` was merged into
+the branch. This repository adds nothing to it.
