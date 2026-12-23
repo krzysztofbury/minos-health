@@ -26,6 +26,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
   row two bundles serve across the two formats. The history check covers the new
   tables, a later table keyed by `id` alone and later columns of `name_index`,
   and refuses a later column of a shared table until it compares that column.
+- The escalation policy gives an approver the same answer as the `approver`
+  skill (Refs #503). An audit baseline whose counts only go down, and where
+  nothing besides the counts changes, no longer escalates; one with a raised
+  count or a new file still does. What an `Owner:` comment settles, and when an
+  approval still counts after `main` was merged into a branch, now comes from the
+  skill's section "The owner's word".
 - An unattended data update is refused when it would change any content the live
   bundle serves (Refs #497). The history check now compares the rows of every
   table; before, it compared contents for five terminology tables, conditions
