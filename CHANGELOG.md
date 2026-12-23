@@ -19,12 +19,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
   release (Refs #497). The dataset manifest turns this on with
   `"record_storage": "shared"` (reference schema 14); the reviewed production
   manifest does not yet, so the next bundle stays schema 13. On the live dataset
-  the code lists take 56 MiB instead of 173 and the database 753 MiB instead of
-  871, with the same rows and answers, except that the portable index now answers
-  one broad ICD-11 word (`lub`) that schema 13 refuses. A new ICD-10 release adds 1 MiB of code
-  list instead of a full copy; search tables still add about 63 MiB, which is the
-  next step. `python -m scripts.compare_reference_bundles OLD NEW` compares every
-  row two bundles serve across the two formats. The history check covers the new
+  the code lists take 56 MiB instead of 173, search tables 95 instead of 358 and
+  the database 490 MiB instead of 871, with the same rows. A new ICD-10 release
+  with one changed title adds 2.7 MiB instead of 91. Search gives the same
+  answers in the same order, except that some broad searches which schema 13
+  refuses or cuts short at the query limit now finish and show more matches; the
+  limit is unchanged. `python -m scripts.compare_reference_bundles OLD NEW`
+  compares every row two bundles serve across the two formats. The history check covers the new
   tables, a later table keyed by `id` alone and later columns of `name_index`,
   and refuses a later column of a shared table until it compares that column.
 - The escalation policy gives an approver the same answer as the `approver`

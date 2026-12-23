@@ -3,10 +3,10 @@
 Contents are compared, not row counts, for every table the live database lists,
 so a table added later is covered without a change here. Rows of a terminology
 release are read per release; every other table must be equal as a whole. From
-schema 14 releases share their records, so each release is read through the
-views that put it back together. A shared table that no view shows would be
-compared as a whole and refused, never skipped, and a column added to one later
-is refused until this check compares it. Only what adding a release has to
+schema 14 releases share their records, search rows included, so each release is
+read through the views that put it back together. A shared table that no view
+shows would be compared as a whole and refused, never skipped, and a column added
+to one later is refused until this check compares it. Only what adding a release has to
 change is allowed for: row numbers shift, the previous release gets its end date
 and synonyms pinned to it lose the pin.
 """
@@ -40,7 +40,19 @@ _VIEW_KEYS = {
     "reference_node": ("ordinal",),
     "reference_node_attribute": ("node_ordinal", "name"),
     "reference_relation": ("child_ordinal", "parent_ordinal", "relation_type"),
+    "search_document": ("node_ordinal", "language", "description_type"),
+    "search_owner": ("document_id", "concept_ordinal"),
+    "search_token": ("language", "word", "document_id"),
+    "search_word": ("language", "word"),
+    "search_word_folded": ("language", "folded", "word"),
+    "search_word_lemma": ("language", "lemma", "word"),
 }
+# Why: a shared document keeps one id in every release, so an id compares as the text it names.
+_NAMED_DOCUMENT = """(SELECT json_array(position.ordinal, document.language, document.description_type)
+    FROM search_document_record AS document
+    JOIN node_position AS position ON position.item_id = document.item_id
+     AND position.version_id = (SELECT id FROM release_version WHERE release_id = {release})
+    WHERE document.id = {column})"""
 _SHOWN_BY_VIEWS = {
     "attribute_record": frozenset(
         ("item_id", "name", "from_version", "to_version", "source_order", "source_text")
@@ -62,6 +74,38 @@ _SHOWN_BY_VIEWS = {
     ),
     "relation_record": frozenset(
         ("parent_id", "child_id", "relation_type", "from_version", "to_version")
+    ),
+    "search_document_record": frozenset(
+        (
+            "id",
+            "line",
+            "item_id",
+            "from_version",
+            "to_version",
+            "language",
+            "description_type",
+            "attribute_name",
+            "normalized_text",
+            "token_text",
+            "folded_text",
+        )
+    ),
+    "search_folded_record": frozenset(("line", "language", "folded", "word_id")),
+    "search_lemma_record": frozenset(("line", "language", "lemma", "word_id")),
+    "search_owner_item": frozenset(("item_id", "owner_id")),
+    "search_token_record": frozenset(
+        ("word_id", "document_id", "from_version", "to_version")
+    ),
+    "search_word_record": frozenset(
+        (
+            "id",
+            "line",
+            "language",
+            "word",
+            "characters",
+            "from_version",
+            "to_version",
+        )
     ),
     "terminology_item": frozenset(("id", "line", "lookup_code")),
 }
@@ -90,6 +134,7 @@ class _Table:
     name: str
     columns: tuple[str, ...]
     key: tuple[str, ...]
+    view: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,9 +188,9 @@ def _tables(connection: sqlite3.Connection) -> tuple[_Table, ...]:
     The build checks each full-text index against its rows.
     """
     names = cast(
-        list[tuple[str]],
+        list[tuple[str, bool]],
         connection.execute(
-            """SELECT name FROM pragma_table_list WHERE schema = 'main'
+            """SELECT name, type = 'view' FROM pragma_table_list WHERE schema = 'main'
             AND (type = 'table' AND name NOT LIKE 'sqlite~_%' ESCAPE '~'
                 OR type = 'view' AND name IN (SELECT value FROM json_each(?)))
             ORDER BY name""",
@@ -153,7 +198,7 @@ def _tables(connection: sqlite3.Connection) -> tuple[_Table, ...]:
         ).fetchall(),
     )
     tables: list[_Table] = []
-    for (name,) in names:
+    for name, view in names:
         rows = cast(
             list[tuple[str, int]],
             connection.execute(
@@ -162,14 +207,18 @@ def _tables(connection: sqlite3.Connection) -> tuple[_Table, ...]:
         )
         key = tuple(column for column, pk in sorted(rows, key=lambda row: row[1]) if pk)
         columns = tuple(column for column, _ in rows)
-        tables.append(_Table(name, columns, key or _VIEW_KEYS.get(name, columns)))
+        tables.append(
+            _Table(name, columns, key or _VIEW_KEYS.get(name, columns), bool(view))
+        )
     return tuple(tables)
 
 
 def _spans(connection: sqlite3.Connection, tables: tuple[_Table, ...]) -> _Spans:
     """First and last id of each release in the tables that number rows."""
     spans: _Spans = {}
-    numbering = {table.name for table in tables if "id" in table.columns}
+    numbering = {
+        table.name for table in tables if "id" in table.columns and not table.view
+    }
     for table in sorted(numbering.intersection(_NUMBERED.values())):
         rows = cast(
             list[tuple[str, int, int]],
@@ -193,24 +242,36 @@ def _same_release(built: _Side, served: _Side, table: _Table, release: str) -> b
 
 
 def _release_rows(side: _Side, table: _Table, release: str) -> sqlite3.Cursor:
-    """One release's rows, its global row numbers counted from its first one."""
-    columns: list[str] = []
+    """One release's rows, without the numbers that depend on the whole bundle.
+
+    A copied row's number is counted from the release's first row; a shared
+    document's number stands for the document it names.
+    """
+    columns: dict[str, str] = {}
     values: list[object] = []
     for column in table.columns:
         numbering = _NUMBERED.get((table.name, column))
         if numbering is None:
-            columns.append(column)
+            columns[column] = column
+        elif table.view:
+            columns[column] = _NAMED_DOCUMENT.format(
+                release=f"{table.name}.{_RELEASE}", column=f"{table.name}.{column}"
+            )
         else:
-            columns.append(f"{column} - ?")
+            columns[column] = f"{column} - ?"
             values.append(side.first(numbering, release))
     where = f"{_RELEASE} = ?"
     values.append(release)
-    if "id" in table.columns and (table.name, "id") in _NUMBERED:
+    if "id" in table.columns and not table.view and (table.name, "id") in _NUMBERED:
         # Why: reading the id range beats sorting a release found through an index.
         where = f"+{where} AND id BETWEEN ? AND ?"
         values += side.spans.get((table.name, release), (0, 0))
+    order = (
+        str(table.columns.index(column) + 1) if table.view else f"{table.name}.{column}"
+        for column in table.key
+    )
     return side.connection.execute(
-        f"SELECT {','.join(columns)} FROM {table.name} WHERE {where} ORDER BY {','.join(f'{table.name}.{column}' for column in table.key)}",  # nosec B608
+        f"SELECT {','.join(columns.values())} FROM {table.name} WHERE {where} ORDER BY {','.join(order)}",  # nosec B608
         values,
     )
 
@@ -305,21 +366,33 @@ def _name_index(side: _Side, cursor: sqlite3.Cursor) -> dict[str, object] | None
         return None
     names = [cast(str, item[0]) for item in cursor.description]
     row = dict(zip(names, values, strict=True))
-    row["documents"] = _positions(
-        cast(bytes | None, row["documents"]),
-        side.first("search_document", cast(str, row["release_id"])),
+    row["documents"] = _documents(
+        side, cast(str, row["release_id"]), cast(bytes | None, row["documents"])
     )
     return row
 
 
-def _positions(documents: bytes | None, first: int) -> list[int] | None:
-    if documents is None:
+def _documents(side: _Side, release: str, stored: bytes | None) -> list[object] | None:
+    """The documents of an index, by what they are and not by their number."""
+    if stored is None:
         return None
     values = array("i")
-    values.frombytes(documents)
+    values.frombytes(stored)
     if sys.byteorder == "big":
         values.byteswap()
-    return [value - first for value in values]
+    if ("search_document", release) in side.spans:
+        first = side.first("search_document", release)
+        return [value - first for value in values]
+    rows = cast(
+        list[tuple[int, int, str, str]],
+        side.connection.execute(
+            f"""SELECT id, node_ordinal, language, description_type
+            FROM search_document WHERE {_RELEASE} = ?""",  # nosec B608
+            (release,),
+        ).fetchall(),
+    )
+    named = {identity: name for identity, *name in rows}
+    return [named.get(value) for value in values]
 
 
 _SPECIAL: dict[str, Callable[[_Side, _Side, Transition], bool]] = {

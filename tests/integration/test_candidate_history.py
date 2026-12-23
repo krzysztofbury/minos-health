@@ -52,6 +52,9 @@ _SHOWN = """{0} IN (SELECT position.item_id FROM node_position AS position
     WHERE release.release_id = ?)"""
 _HELD = """ AND (SELECT version FROM release_version WHERE release_id = ?1)
     BETWEEN from_version AND to_version - 1"""
+_WORD_HELD = (
+    """line = (SELECT line FROM release_version WHERE release_id = ?1)""" + _HELD
+)
 # Why: a shared row names no release, so these find the rows one release shows.
 _SHARED_ROWS = {
     "attribute_record": _SHOWN.format("item_id") + _HELD,
@@ -59,6 +62,13 @@ _SHARED_ROWS = {
     "node_position": "version_id = (SELECT id FROM release_version WHERE release_id = ?)",
     "node_record": _SHOWN.format("item_id") + _HELD,
     "relation_record": _SHOWN.format("child_id") + _HELD,
+    "search_document_record": _SHOWN.format("item_id") + _HELD,
+    "search_folded_record": f"word_id IN (SELECT id FROM search_word_record WHERE {_WORD_HELD})",
+    "search_lemma_record": f"word_id IN (SELECT id FROM search_word_record WHERE {_WORD_HELD})",
+    "search_owner_item": _SHOWN.format("item_id"),
+    "search_token_record": f"word_id IN (SELECT id FROM search_word_record WHERE {_WORD_HELD})"
+    + _HELD,
+    "search_word_record": _WORD_HELD,
     "terminology_item": _SHOWN.format("id"),
 }
 _CHANGE = {
@@ -73,6 +83,12 @@ _VIEWS = {
     "reference_node",
     "reference_node_attribute",
     "reference_relation",
+    "search_document",
+    "search_owner",
+    "search_token",
+    "search_word",
+    "search_word_folded",
+    "search_word_lemma",
 }
 # Why: the refusal tells the owner whether a release or other data changed.
 _RELEASE_TABLES = {
@@ -80,13 +96,7 @@ _RELEASE_TABLES = {
     *_SHARED_ROWS,
     "name_index",
     "release_version",
-    "search_document",
-    "search_owner",
     "search_synonym",
-    "search_token",
-    "search_word",
-    "search_word_folded",
-    "search_word_lemma",
     "source_release",
 }
 
@@ -102,6 +112,10 @@ class Pair(NamedTuple):
         schema = read_artifact_manifest(self.live).schema_version
         views = _VIEWS if schema >= 14 else set[str]()
         return {*tables_for(schema), "schema_migration"} - views
+
+    @property
+    def tokens(self) -> str:
+        return ({"search_token", "search_token_record"} & self.stored).pop()
 
 
 def _live(root: Path, storage: str | None) -> Path:
@@ -266,7 +280,7 @@ def test_one_changed_value_or_missing_row_in_any_live_table_is_refused(
     changes = {change for change, _ in refusals}
     tested = {table for table, _, _ in changes}
     assert pair.stored - tested == {"modifier_candidate"}
-    for table in ("source_release", "search_token", "name_index"):
+    for table in ("source_release", pair.tokens, "name_index"):
         assert (table, "(row)", pair.change.closed) in changes
     assert ("name_index", "(row)", "jgp-catalog-synthetic") in changes
     unnoticed = {change for change, code in refusals if code is None}
@@ -310,7 +324,7 @@ def test_a_live_row_missing_from_the_candidate_is_refused(
     tested = {table for table, _ in drops}
     assert pair.stored - tested == {"modifier_candidate"}
     assert {("source_release", item) for item in pair.change.live} <= drops
-    for table in ("search_token", "name_index"):
+    for table in (pair.tokens, "name_index"):
         assert (table, pair.change.closed) in drops
     assert ("name_index", "jgp-catalog-synthetic") in drops
     assert [drop for drop, code in refusals if code is None] == []
@@ -321,7 +335,7 @@ def test_a_live_row_missing_from_the_candidate_is_refused(
     [
         "CREATE TABLE probe (id TEXT PRIMARY KEY)",
         "DROP TABLE modifier_candidate",
-        "ALTER TABLE search_word ADD COLUMN probe TEXT",
+        "ALTER TABLE search_synonym ADD COLUMN probe TEXT",
         "ALTER TABLE modifier_candidate RENAME COLUMN catalog_release_id TO probe",
         """DROP TABLE build_metadata;
         CREATE TABLE build_metadata (key TEXT, value TEXT PRIMARY KEY)""",

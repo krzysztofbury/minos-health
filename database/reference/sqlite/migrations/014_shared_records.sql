@@ -5,7 +5,11 @@ CREATE TABLE schema_migration (
 ) STRICT;
 
 DROP TABLE concept_description_fts;
+DROP TABLE search_document_fts;
 DROP TABLE search_token;
+DROP TABLE search_word_folded;
+DROP TABLE search_word_lemma;
+DROP TABLE search_word;
 DROP TABLE search_owner;
 DROP TABLE search_document;
 DROP TABLE characteristics_code_evidence;
@@ -225,38 +229,121 @@ CREATE TABLE directional_member (
 CREATE INDEX directional_member_code ON directional_member(release_id, catalog, system, code, list_id, row);
 CREATE INDEX directional_member_list ON directional_member(release_id, catalog, list_id, row);
 
-CREATE TABLE search_document (
+CREATE TABLE search_document_record (
     id INTEGER PRIMARY KEY,
-    source_release_id TEXT NOT NULL REFERENCES source_release(id),
-    node_ordinal INTEGER NOT NULL,
+    line INTEGER NOT NULL,
+    item_id INTEGER NOT NULL REFERENCES terminology_item(id),
+    from_version INTEGER NOT NULL CHECK (from_version >= 1),
+    to_version INTEGER NOT NULL CHECK (to_version > from_version AND to_version <= 1000000),
     language TEXT NOT NULL,
     description_type TEXT NOT NULL CHECK (description_type IN ('preferred', 'alternate', 'translation', 'context')),
     attribute_name TEXT CHECK (attribute_name IS NULL OR description_type = 'context'),
     normalized_text TEXT NOT NULL CHECK (length(normalized_text) > 0),
     token_text TEXT NOT NULL,
-    folded_text TEXT NOT NULL,
-    UNIQUE (source_release_id, id)
+    folded_text TEXT NOT NULL
 ) STRICT;
-CREATE INDEX search_document_exact ON search_document (source_release_id, language, normalized_text, id);
-CREATE INDEX search_document_node ON search_document (source_release_id, node_ordinal, id);
+CREATE INDEX search_document_record_exact ON search_document_record (
+    line, language, from_version, to_version, normalized_text
+);
+CREATE INDEX search_document_record_item ON search_document_record (item_id);
 
-CREATE TABLE search_owner (
-    source_release_id TEXT NOT NULL,
-    document_id INTEGER NOT NULL,
-    concept_ordinal INTEGER NOT NULL,
-    PRIMARY KEY (source_release_id, document_id, concept_ordinal),
-    FOREIGN KEY (source_release_id, document_id) REFERENCES search_document(source_release_id, id)
-) STRICT;
+CREATE TABLE search_owner_item (
+    item_id INTEGER NOT NULL REFERENCES terminology_item(id),
+    owner_id INTEGER NOT NULL REFERENCES terminology_item(id),
+    PRIMARY KEY (item_id, owner_id)
+) STRICT, WITHOUT ROWID;
 
-CREATE TABLE search_token (
-    source_release_id TEXT NOT NULL,
+CREATE TABLE search_word_record (
+    id INTEGER PRIMARY KEY,
+    line INTEGER NOT NULL,
     language TEXT NOT NULL,
-    word TEXT NOT NULL,
-    document_id INTEGER NOT NULL,
-    PRIMARY KEY (source_release_id, language, word, document_id),
-    FOREIGN KEY (source_release_id, language, word) REFERENCES search_word(source_release_id, language, word),
-    FOREIGN KEY (source_release_id, document_id) REFERENCES search_document(source_release_id, id)
+    word TEXT NOT NULL CHECK (length(word) BETWEEN 1 AND 64),
+    characters INTEGER NOT NULL CHECK (characters = length(word)),
+    from_version INTEGER NOT NULL CHECK (from_version >= 1),
+    to_version INTEGER NOT NULL CHECK (to_version > from_version AND to_version <= 1000000),
+    UNIQUE (line, language, word, from_version)
 ) STRICT;
+CREATE INDEX search_word_record_length ON search_word_record (
+    line, language, from_version, to_version, characters, word
+);
+
+CREATE TABLE search_token_record (
+    word_id INTEGER NOT NULL REFERENCES search_word_record(id),
+    document_id INTEGER NOT NULL REFERENCES search_document_record(id),
+    from_version INTEGER NOT NULL,
+    to_version INTEGER NOT NULL,
+    PRIMARY KEY (word_id, from_version, to_version, document_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE search_lemma_record (
+    line INTEGER NOT NULL,
+    language TEXT NOT NULL,
+    lemma TEXT NOT NULL CHECK (length(lemma) BETWEEN 1 AND 64),
+    word_id INTEGER NOT NULL REFERENCES search_word_record(id),
+    PRIMARY KEY (line, language, lemma, word_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE search_folded_record (
+    line INTEGER NOT NULL,
+    language TEXT NOT NULL,
+    folded TEXT NOT NULL CHECK (length(folded) BETWEEN 1 AND 64),
+    word_id INTEGER NOT NULL REFERENCES search_word_record(id),
+    PRIMARY KEY (line, language, folded, word_id)
+) STRICT, WITHOUT ROWID;
+
+CREATE VIRTUAL TABLE search_document_fts USING fts5(
+    token_text, content='search_document_record', content_rowid='id',
+    tokenize='unicode61 remove_diacritics 0', prefix='3 4'
+);
+
+CREATE VIEW search_document AS
+SELECT document.id, release.release_id AS source_release_id, position.ordinal AS node_ordinal,
+       document.language, document.description_type, document.attribute_name,
+       document.normalized_text, document.token_text, document.folded_text
+FROM release_version AS release
+JOIN search_document_record AS document ON document.line = release.line
+    AND document.from_version <= release.version AND document.to_version > release.version
+JOIN node_position AS position ON position.version_id = release.id
+    AND position.item_id = document.item_id;
+
+-- Why: a coded line is its own owner, so only the uncoded lines below one are stored.
+CREATE VIEW search_owner AS
+SELECT release.release_id AS source_release_id, document.id AS document_id,
+       position.ordinal AS concept_ordinal
+FROM release_version AS release
+JOIN search_document_record AS document ON document.line = release.line
+    AND document.from_version <= release.version AND document.to_version > release.version
+JOIN terminology_item AS item ON item.id = document.item_id
+LEFT JOIN search_owner_item AS owner ON owner.item_id = document.item_id
+JOIN node_position AS position ON position.version_id = release.id
+    AND position.item_id = coalesce(owner.owner_id, iif(item.lookup_code IS NULL, NULL, item.id));
+
+CREATE VIEW search_word AS
+SELECT release.release_id AS source_release_id, word.language, word.word, word.characters
+FROM release_version AS release
+JOIN search_word_record AS word ON word.line = release.line
+    AND word.from_version <= release.version AND word.to_version > release.version;
+
+CREATE VIEW search_token AS
+SELECT release.release_id AS source_release_id, word.language, word.word, token.document_id
+FROM release_version AS release
+JOIN search_word_record AS word ON word.line = release.line
+JOIN search_token_record AS token ON token.word_id = word.id
+    AND token.from_version <= release.version AND token.to_version > release.version;
+
+CREATE VIEW search_word_lemma AS
+SELECT release.release_id AS source_release_id, form.language, form.lemma, word.word
+FROM release_version AS release
+JOIN search_lemma_record AS form ON form.line = release.line
+JOIN search_word_record AS word ON word.id = form.word_id
+    AND word.from_version <= release.version AND word.to_version > release.version;
+
+CREATE VIEW search_word_folded AS
+SELECT release.release_id AS source_release_id, form.language, form.folded, word.word
+FROM release_version AS release
+JOIN search_folded_record AS form ON form.line = release.line
+JOIN search_word_record AS word ON word.id = form.word_id
+    AND word.from_version <= release.version AND word.to_version > release.version;
 
 INSERT INTO schema_migration SELECT version, sha256 FROM previous_schema_migration;
 DROP TABLE previous_schema_migration;

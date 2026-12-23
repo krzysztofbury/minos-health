@@ -46,6 +46,12 @@ def stores_name_indexes(connection: sqlite3.Connection) -> bool:
     return version[0] >= NAME_INDEX_SCHEMA
 
 
+def shares_documents(connection: sqlite3.Connection) -> bool:
+    """From schema 14 a document keeps one id in every release that has it."""
+    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())
+    return version[0] >= 14
+
+
 def store_index(
     connection: sqlite3.Connection,
     kind: IndexKind,

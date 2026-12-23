@@ -1874,8 +1874,41 @@ now every release was a full copy. Served answers do not change.
   uses it and is frozen after that. An image from before this change refuses a
   schema 14 bundle, so the two are released and rolled back together.
 
-Search tables, JGP conditions and memberships are still one copy per release;
-they are the next steps of #497.
+Search rows are shared too, as described next. JGP conditions and memberships
+are still one copy per release; they are the next steps of #497.
+
+### Search Rows Shared Between Releases (#497, 2026-12-23)
+
+Third step of the same plan. Schema 14 stores each searchable text, and the
+words found in it, once for all releases of a dictionary.
+
+- **A search document lives as long as its record.** It is one title, note or
+  English text of `description_record`, `node_record` or `attribute_record`, with
+  the same `from_version` and `to_version`. Its words (`search_token_record`)
+  repeat that life. A word lives while any text of its dictionary has it; one
+  that returns after a gap is a second row.
+- **Rows are ordered by their life first.** A search lists the lives that cover
+  its release and reads only those rows, so other releases cost it nothing. An
+  earlier version tested the release on every row and cost up to 1.6 times as
+  much, which made two broad searches give up a stage.
+- **A coded line owns itself.** Only the coded lines above an uncoded one are
+  stored (`search_owner_item`). They hold for every release, because an uncoded
+  line is the same line only while everything above it stays the same.
+- **Equal ranks keep their order.** Schema 13 broke a tie by the document number,
+  which followed the source order. A shared document has one number in all
+  releases, so schema 14 sorts by the line's position and the kind of text.
+- **Stored name indexes name shared documents.** Their numbers are no longer
+  ascending in a release that moved its lines. At startup the lowest and the
+  highest number must belong to the dictionary; before schema 14 they must belong
+  to the release. The build and the history check compare each number with the
+  text it names.
+- **The build refuses** a search row whose life, text, owner or word disagrees
+  with the record it comes from, and a release that lost a searchable text.
+- **Some answers are fuller than in schema 13.** A search stage stops when its
+  share of the 2,000,000 operations runs out, and its matches are then missing.
+  Schema 14 needs fewer operations, so some broad searches that schema 13 refuses
+  or cuts short now finish. No limit changed, and no search was found that schema
+  14 refuses or cuts short and schema 13 does not.
 
 ## Open Gates
 

@@ -308,8 +308,8 @@ A concept is identified by `(source_release, code)`, not by code alone. It
 retains source status and source ordering when available.
 
 From reference schema 14 releases of one dictionary share their stored records:
-a line, title, attribute or relation is stored once with the first release that
-carries it and the release that no longer does. Views under the earlier table
+a line, title, attribute, relation, searchable text or word is stored once with
+the first release that carries it and the release that no longer does. Views under the earlier table
 names show each release complete, so identity stays per release (see
 [decisions](decisions.md#terminology-records-shared-between-releases-497-2026-12-23)).
 

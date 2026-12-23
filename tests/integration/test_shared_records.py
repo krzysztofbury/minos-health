@@ -308,8 +308,8 @@ def test_a_relation_to_a_missing_line_is_refused(
             "UPDATE description_record SET source_text = 'x', normalized_text = 'x'",
             "description_record",
         ),
-        ("UPDATE search_document SET node_ordinal = 9", "search_document"),
-        ("UPDATE search_owner SET concept_ordinal = 3", "search_owner"),
+        ("UPDATE search_document_record SET line = 9", "search_document_record"),
+        ("UPDATE search_owner_item SET owner_id = item_id", "search_owner_item"),
     ],
 )
 def test_the_build_refuses_records_at_fault(
@@ -428,7 +428,10 @@ def test_the_build_refuses_a_condition_code_linked_to_a_missing_line(
     [
         ("UPDATE attribute_record SET source_text = 'x'", "reference_node_attribute"),
         ("DELETE FROM description_record", "concept_description"),
-        ("UPDATE search_document SET token_text = 'x' WHERE id = 1", "search_document"),
+        (
+            "UPDATE search_document_record SET token_text = 'x' WHERE id = 1",
+            "search_document",
+        ),
         ("DELETE FROM group_base_value", "group_base_value"),
         ("DELETE FROM build_metadata WHERE key = 'python_version'", "build_metadata"),
     ],
@@ -554,7 +557,7 @@ def test_each_search_stage_finds_the_same_rows_in_both_formats(
     index: Literal["auto", "portable"],
     filename: str,
 ) -> None:
-    stages: list[tuple[str, list[tuple[int, int]]]] = []
+    stages: list[tuple[str, list[tuple[object, ...]]]] = []
     stage_rows = search.stage_rows
 
     def recorded(
@@ -565,7 +568,22 @@ def test_each_search_stage_finds_the_same_rows_in_both_formats(
         cap: int | None = None,
     ) -> list[tuple[int, int]]:
         rows = stage_rows(connection, name, parameters, cap=cap)
-        stages.append((name, rows))
+        named = """SELECT node_ordinal, language, description_type FROM search_document
+            WHERE source_release_id = ? AND id = ?"""
+        stages.append(
+            (
+                name,
+                [
+                    (
+                        line,
+                        connection.execute(
+                            named, (parameters["release_id"], found)
+                        ).fetchone(),
+                    )
+                    for line, found in rows
+                ],
+            )
+        )
         return rows
 
     def answers(bundle: Path) -> tuple[list[object], list[SearchHit]]:
@@ -633,6 +651,39 @@ def test_the_portable_index_ranks_the_lines_of_its_own_release(
     ]
 
 
+def _broad_notes(release: str, *, shared: bool) -> str:
+    """5000 more texts with one word on the first line of a release."""
+    documents = "search_document_record" if shared else "search_document"
+    added = f"""CREATE TEMP TABLE added AS
+        WITH RECURSIVE number(n) AS (
+            VALUES (1) UNION ALL SELECT n + 1 FROM number WHERE n < 5000)
+        SELECT (SELECT max(id) FROM {documents}) + n AS id FROM number;"""  # nosec B608
+    if not shared:
+        line = f"""(SELECT min(node_ordinal) FROM concept
+            WHERE source_release_id = '{release}')"""  # nosec B608
+        return f"""{added}
+            INSERT INTO search_document (id, source_release_id, node_ordinal,
+                language, description_type, normalized_text, token_text, folded_text)
+            SELECT id, '{release}', {line}, 'pl', 'context', 'broad', 'broad', 'broad'
+            FROM added;
+            INSERT INTO search_token (source_release_id, language, word, document_id)
+            SELECT '{release}', 'pl', 'broad', id FROM added;"""  # nosec B608
+    return f"""{added}
+        CREATE TEMP TABLE place AS SELECT version.line, version.version, position.item_id
+        FROM release_version AS version
+        JOIN node_position AS position ON position.version_id = version.id
+        JOIN terminology_item AS item ON item.id = position.item_id
+        WHERE version.release_id = '{release}' AND item.lookup_code IS NOT NULL
+        ORDER BY position.ordinal LIMIT 1;
+        INSERT INTO search_document_record SELECT id, line, item_id, version, 1000000,
+            'pl', 'context', NULL, 'broad', 'broad', 'broad' FROM added, place;
+        INSERT INTO search_word_record SELECT (SELECT max(id) FROM search_word_record) + 1,
+            line, 'pl', 'broad', 5, version, 1000000 FROM place;
+        INSERT INTO search_token_record
+        SELECT (SELECT max(id) FROM search_word_record), id, version, 1000000
+        FROM added, place;"""  # nosec B608
+
+
 def test_a_broad_portable_search_costs_no_more_with_shared_records(
     bundles: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -649,21 +700,7 @@ def test_a_broad_portable_search_costs_no_more_with_shared_records(
     for name in ("copied", "shared"):
         database = shutil.copy(bundles[name] / DATABASE_NAME, tmp_path / name)
         with closing(sqlite3.connect(database)) as connection:
-            _ = connection.executescript(
-                f"""CREATE TEMP TABLE added AS
-                WITH RECURSIVE number(n) AS (
-                    VALUES (1) UNION ALL SELECT n + 1 FROM number WHERE n < 5000)
-                SELECT (SELECT max(id) FROM search_document) + n AS id,
-                       (SELECT min(node_ordinal) FROM concept
-                        WHERE source_release_id = '{release}') AS line
-                FROM number;
-                INSERT INTO search_document (id, source_release_id, node_ordinal,
-                    language, description_type, normalized_text, token_text, folded_text)
-                SELECT id, '{release}', line, 'pl', 'context', 'broad', 'broad', 'broad'
-                FROM added;
-                INSERT INTO search_token (source_release_id, language, word, document_id)
-                SELECT '{release}', 'pl', 'broad', id FROM added;"""  # nosec B608
-            )
+            _ = connection.executescript(_broad_notes(release, shared=name == "shared"))
             with query_budget(connection) as budget:
                 found[name] = search.search_reference(connection, request).hits
             operations[name] = budget.operations

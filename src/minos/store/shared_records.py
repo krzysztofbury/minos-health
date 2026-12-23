@@ -183,6 +183,16 @@ def validate_shared_records(
     )
     if fault is not None:
         raise ArtifactError(f"shared records are inconsistent: {fault[0]}")
+    sources = reference_sql("queries/shared/search_sources.sql").rstrip().rstrip(";")
+    lost = cast(
+        tuple[int],
+        connection.execute(
+            f"""SELECT (SELECT count(*) FROM ({sources}))
+                <> (SELECT count(*) FROM search_document_record)"""  # nosec B608
+        ).fetchone(),
+    )[0]
+    if lost:
+        raise ArtifactError("shared records lost a searchable text")
     for source in manifest.sources:
         for table, expected in (
             ("reference_node", source.expected.nodes),
