@@ -32,6 +32,7 @@ from minos.store.jgp_ruleset import (
     catalog_section,
     resolve_ruleset,
 )
+from minos.store.membership_records import build_membership_records
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from minos.store.reference_build import reference_sql, tables_for
 from minos.store.release_diff import compare_bundles
@@ -517,6 +518,25 @@ FAULTS = {
     ),
     "life-missing": ("DELETE FROM jgp_life WHERE from_version = 3", "jgp_life"),
     "life-of-no-record": ("INSERT INTO jgp_life VALUES (2, 1, 2)", "jgp_life"),
+    "procedure-lost": (
+        "DELETE FROM group_procedure_set WHERE code = '00.36'",
+        "group_procedure_set",
+    ),
+    "procedure-added": (
+        """INSERT INTO group_procedure_set SELECT DISTINCT set_id, '99.99'
+        FROM group_procedure_set""",
+        "group_procedure_set",
+    ),
+    "group-without-procedures": (
+        "DELETE FROM group_procedure_record WHERE group_code = 'B02'",
+        "group_procedure_record",
+    ),
+    "group-of-another-set": (
+        """UPDATE group_procedure_record SET set_id = (SELECT set_id
+        FROM group_procedure_record WHERE group_code = 'B02')
+        WHERE sheet_id = 1 AND group_code = 'DL01'""",
+        "group_procedure_record",
+    ),
     "act-number-skipped": (
         """UPDATE characteristics_sheet SET version = version + 1
         WHERE line = 1 AND version = 3""",
@@ -609,6 +629,44 @@ def test_a_record_that_still_applies_is_open_in_both_attachments(
         connections["shared"],
         """SELECT line, max(to_version) FROM jgp_member_record GROUP BY line""",
     ) == [(1, 1_000_000), (2, 1_000_000)]
+
+
+def test_groups_share_a_set_only_when_they_list_the_same_procedures(
+    altered: sqlite3.Connection,
+) -> None:
+    for table in (
+        "jgp_member_record",
+        "jgp_count_record",
+        "jgp_life",
+        "group_procedure_set",
+        "group_procedure_record",
+    ):
+        _ = altered.execute(f"DELETE FROM {table}")
+    build_membership_records(
+        altered,
+        """WITH listed(line, version, procedure, code, group_code) AS (VALUES
+            (1, 1, 1, '00.2', 'A01'), (1, 1, 1, '00.1', 'A01'),
+            (1, 1, 1, '00.1', 'DL01'), (1, 1, 1, '00.2', 'DL01'),
+            (1, 2, 1, '00.1', 'A01'), (1, 2, 0, '00.2', 'A01'),
+            (2, 1, 1, '00.3', 'A01'), (1, 1, 0, '00.1', 'N09'))
+        SELECT * FROM listed""",
+    )
+    owned = _all(
+        altered,
+        """SELECT sheet.line, sheet.version, record.group_code, record.set_id,
+            (SELECT group_concat(code, ' ') FROM group_procedure_set AS listed
+             WHERE listed.set_id = record.set_id)
+        FROM group_procedure_record AS record
+        JOIN characteristics_sheet AS sheet ON sheet.id = record.sheet_id
+        ORDER BY 1, 2, 3""",
+    )
+    assert owned == [
+        (1, 1, "A01", 1, "00.1 00.2"),
+        (1, 1, "DL01", 1, "00.1 00.2"),
+        (1, 2, "A01", 2, "00.1"),
+        (2, 1, "A01", 3, "00.3"),
+    ]
+    assert _all(altered, "SELECT count(*) FROM group_procedure_set") == [(4,)]
 
 
 def test_lists_share_a_content_only_when_codes_places_and_marks_agree() -> None:
@@ -770,16 +828,20 @@ def test_two_acts_compare_the_same_in_both_formats(bundles: dict[str, Path]) -> 
         assert copied == shared == mixed
 
 
-def _repeated(changed: bool) -> tuple[Act, ...]:
-    """Eight acts; each may put one more code on one list."""
+def _repeated(kind: str) -> tuple[Act, ...]:
+    """Eight equal acts, or each adds a code to one list or replaces most procedures."""
     acts: list[Act] = []
     extra = [f"K{number:02}.0" for number in range(8)]
     for number in range(8):
-        added = extra[: number + 1] if changed else ()
+        added = extra[: number + 1] if kind == "changed" else ()
+        turn = number if kind == "replaced" else 0
         groups = [
             group(
                 f"G{place:02}",
-                icd9=("00.00001", f"{place + 10}.01"),
+                icd9=(
+                    "00.00001",
+                    *(f"{place + 10}.{turn * 5 + item:02}" for item in range(1, 6)),
+                ),
                 icd10=("E11.0", "M00", *(added if place == 5 else ())),
             )
             for place in range(30)
@@ -851,11 +913,11 @@ def _costs(bundle: Path, release: str, day: str) -> dict[str, tuple[int, object]
     return costs
 
 
-@pytest.fixture(scope="module", params=[False, True], ids=["repeated", "changed"])
+@pytest.fixture(scope="module", params=["repeated", "changed", "replaced"])
 def eight(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> dict[str, Path]:
-    acts = _repeated(cast(bool, request.param))
+    acts = _repeated(cast(str, request.param))
     root = tmp_path_factory.mktemp("eight-acts")
     beside = acts_dataset(root, acts)
     built = {
@@ -939,6 +1001,7 @@ def test_a_view_seeks_the_records_of_a_life_by_their_whole_key(
     assert cost(view) < cost("bounded")
 
 
+@pytest.mark.parametrize("eight", ["repeated", "changed"], indirect=True)
 def test_an_act_with_one_changed_list_adds_little(eight: dict[str, Path]) -> None:
     with closing(sqlite3.connect(eight["eight"] / DATABASE_NAME)) as connection:
         [counts] = _all(

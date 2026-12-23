@@ -548,9 +548,20 @@ CREATE TABLE jgp_member_record (
     group_code TEXT NOT NULL,
     PRIMARY KEY (line, from_version, to_version, procedure, code, group_code)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX jgp_member_record_group ON jgp_member_record (
-    line, group_code, from_version, to_version, code
-) WHERE procedure = 1;
+
+CREATE TABLE group_procedure_set (
+    set_id INTEGER NOT NULL CHECK (set_id >= 1),
+    code TEXT NOT NULL,
+    PRIMARY KEY (set_id, code)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE group_procedure_record (
+    sheet_id INTEGER NOT NULL,
+    group_code TEXT NOT NULL,
+    set_id INTEGER NOT NULL,
+    PRIMARY KEY (sheet_id, group_code),
+    FOREIGN KEY (sheet_id, group_code) REFERENCES characteristics_group_record(sheet_id, code)
+) STRICT, WITHOUT ROWID;
 
 CREATE TABLE jgp_count_record (
     line INTEGER NOT NULL CHECK (line IN (1, 2)),

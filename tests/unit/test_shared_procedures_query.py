@@ -68,10 +68,12 @@ def model(request: pytest.FixtureRequest) -> tuple[sqlite3.Connection, set[Membe
     _ = connection.executescript(
         """CREATE TABLE concept (source_release_id, lookup_code, node_ordinal);
         CREATE TABLE reference_node (source_release_id, ordinal, source_text);
-        CREATE TABLE characteristics_sheet (release_id, catalog, line, version);
+        CREATE TABLE characteristics_sheet (id, release_id, catalog, line, version);
         CREATE TABLE jgp_life (line, from_version, to_version);
         CREATE TABLE jgp_member_record
             (line, from_version, to_version, procedure, code, group_code);
+        CREATE TABLE group_procedure_set (set_id, code);
+        CREATE TABLE group_procedure_record (sheet_id, group_code, set_id);
         CREATE TABLE search_jgp_member (release_id, catalog, system, code, group_code);"""
     )
     codes = sorted({item.code for item in members if item.procedure == 1})
@@ -92,11 +94,25 @@ def model(request: pytest.FixtureRequest) -> tuple[sqlite3.Connection, set[Membe
         """INSERT INTO jgp_life
         SELECT DISTINCT line, from_version, to_version FROM jgp_member_record"""
     )
+    sets: dict[tuple[str, ...], int] = {}
     for line, catalog in CATALOGS.items():
         for version in VERSIONS:
+            sheet = line * 10 + version
             _ = connection.execute(
-                "INSERT INTO characteristics_sheet VALUES (?, ?, ?, ?)",
-                (f"act-{version}", catalog, line, version),
+                "INSERT INTO characteristics_sheet VALUES (?, ?, ?, ?, ?)",
+                (sheet, f"act-{version}", catalog, line, version),
+            )
+            owned: dict[str, list[str]] = {}
+            for item in sorted(members):
+                if item.line == line and item.start <= version < item.end:
+                    if item.procedure:
+                        owned.setdefault(item.group, []).append(item.code)
+            _ = connection.executemany(
+                "INSERT INTO group_procedure_record VALUES (?, ?, ?)",
+                [
+                    (sheet, name, sets.setdefault(tuple(listed), len(sets) + 1))
+                    for name, listed in owned.items()
+                ],
             )
             _ = connection.executemany(
                 "INSERT INTO search_jgp_member VALUES (?, ?, ?, ?, ?)",
@@ -112,6 +128,10 @@ def model(request: pytest.FixtureRequest) -> tuple[sqlite3.Connection, set[Membe
                     if item.line == line and item.start <= version < item.end
                 ],
             )
+    _ = connection.executemany(
+        "INSERT INTO group_procedure_set VALUES (?, ?)",
+        [(number, code) for listed, number in sets.items() for code in listed],
+    )
     return connection, members
 
 

@@ -484,6 +484,12 @@ Its history check took 24.5 seconds with a 141 MiB peak RSS. The checks of the J
 records took 14 seconds and those of the conditions 5, as before. Nothing was timed
 on the host.
 
+With the procedures of a group stored as shared sets instead of an index by group
+(#497, 2026-12-23, same limits), a full build took 218 seconds against 215 for the
+build above, side by side, one run each. Anonymous memory peaked at 219 MiB against
+216, no OOM. The database is 232.2 MiB. The two new tables take 224 KiB, the index
+they replace took 396. Growth and the history check were not measured again.
+
 First production runs (2026-10-21, after the c0e564b API release and
 `processor.yml`): the first stopped on Python 3.12 syntax in the runner (fixed
 in #206). The second reported `failed: fetch`: 17 of the 23 needed blobs were

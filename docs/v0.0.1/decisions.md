@@ -1966,14 +1966,17 @@ search answer stays the same.
   build refuses an act that its views do not show exactly as it was read.
 - **Memberships are derived for all acts at once**, from the stored conditions, in
   `queries/act_memberships.sql`. The build derives them again before it finishes and
-  refuses any other set of records, counts or lives, as well as a list or text no
+  refuses any other set of records, counts, lives or procedure sets, as well as a list or text no
   act uses, a list without codes and acts numbered out of order.
 - **A read costs what its own act costs.** It seeks only the lives that exist
   (`jgp_life`), at most 20 for one of eight acts. Procedures that share
   groups with a diagnosis start from the group instead
-  (`queries/shared/jgp_shared_procedures.sql`).
+  (`queries/shared/jgp_shared_procedures.sql`): each group of an act names its set
+  of procedures (`group_procedure_record`), and equal sets are stored once
+  (`group_procedure_set`). An index of memberships by group would also step over
+  every code that an earlier act ended.
   `test_a_read_costs_the_same_beside_seven_other_acts` holds this for eight acts,
-  equal or changed.
+  equal, with a longer list in each, or with most procedures replaced in each.
 - **`jgp_change` lists what an act introduced, changed and ended**: groups, by the
   text of their conditions, lists, by their codes and marks, and memberships.
 

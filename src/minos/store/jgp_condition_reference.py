@@ -197,6 +197,7 @@ def group_conditions(
                 for identity in item.body.list_ids
             }
         )
+        # Why: AND category <> 'member' changes no row; it lets SQLite use the small index.
         evidence = cast(
             list[tuple[int, str, str, int]],
             connection.execute(

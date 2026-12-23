@@ -28,6 +28,13 @@ _MEMBERSHIPS = (
 _COUNTS = """SELECT line, version, procedure, code, count(*) AS group_count
     FROM temp.act_membership GROUP BY line, version, procedure, code"""
 
+# Why: equal sets get one number, and every build of the same acts gives the same one.
+_PROCEDURE_SETS = """SELECT line, version, group_code, codes,
+    dense_rank() OVER (ORDER BY codes) AS set_id
+    FROM (SELECT line, version, group_code, json_group_array(code ORDER BY code) AS codes
+          FROM temp.act_membership WHERE procedure = 1
+          GROUP BY line, version, group_code)"""
+
 
 def _records() -> tuple[tuple[str, str], ...]:
     """Each table with the rows that the stored conditions give it."""
@@ -39,6 +46,20 @@ def _records() -> tuple[tuple[str, str], ...]:
             """SELECT line, from_version, to_version FROM jgp_member_record
             UNION SELECT line, from_version, to_version FROM jgp_count_record
             ORDER BY 1, 2, 3""",
+        ),
+        (
+            "group_procedure_set",
+            f"""SELECT DISTINCT owned.set_id, item.value
+            FROM ({_PROCEDURE_SETS}) AS owned, json_each(owned.codes) AS item
+            ORDER BY 1, 2""",  # nosec B608
+        ),
+        (
+            "group_procedure_record",
+            f"""SELECT sheet.id, owned.group_code, owned.set_id
+            FROM ({_PROCEDURE_SETS}) AS owned
+            JOIN characteristics_sheet AS sheet
+              ON sheet.line = owned.line AND sheet.version = owned.version
+            ORDER BY 1, 2""",  # nosec B608
         ),
     )
 

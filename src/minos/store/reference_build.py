@@ -81,6 +81,8 @@ SHARED_TABLES = (
     "jgp_member_record",
     "jgp_count_record",
     "jgp_life",
+    "group_procedure_set",
+    "group_procedure_record",
 )
 MODIFIERS_TABLES = (
     "modifier_release",
