@@ -1165,6 +1165,12 @@ The usual cause to rule out first is an image whose importers changed since the
 live bundle was built: release a bundle built from that image after comparing the
 two, and the next run judges the update against it.
 
+`rejected <system> history/bundle_layout_changed` comes from the same check: the
+candidate has another set of tables, columns or keys than the live bundle, so the
+rows cannot be compared. Nothing is activated. The image builds a different bundle
+format than the live one: release a bundle built from that image, and the next run
+judges the update against it.
+
 ## Mutable Product Data Gate
 
 The watcher control database is operational metadata, not product or user data.

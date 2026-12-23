@@ -162,7 +162,8 @@ live bundle, then counts added, removed and redescribed codes.
 The history check (#497, `src/minos/ingest/candidate_history.py`) compares
 contents, not row counts, for every ordinary table of the live database, search
 tables and stored name indexes included. It reads the table list from the
-database, so a new table is covered at once. Every live row must be in the
+database, so a new table is covered at once. A candidate with other tables,
+columns or keys is refused first (`bundle_layout_changed`). Every live row must be in the
 candidate unchanged and no row may join a live release
 (`live_release_rows_changed`, or `non_terminology_rows_changed` for catalogs,
 conditions, statistics and dictionaries). Only what an added release has to

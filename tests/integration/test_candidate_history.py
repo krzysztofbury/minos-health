@@ -46,7 +46,24 @@ _OWNER = {"source_release": "id", "name_index": "release_id"}
 _CHANGE = {
     "INTEGER": "coalesce({0}, 0) + 1000003",
     "TEXT": "coalesce({0}, '') || 'x'",
-    "BLOB": "CAST(substr({0}, 1, length({0}) - 4) || x'7FFFFF7F' AS BLOB)",
+    "BLOB": "CAST(coalesce(substr({0}, 1, length({0}) - 4), '') || x'7FFFFF7F' AS BLOB)",
+}
+# Why: the refusal tells the owner whether a release or other data changed.
+_RELEASE_TABLES = {
+    "concept",
+    "concept_description",
+    "name_index",
+    "reference_node",
+    "reference_node_attribute",
+    "reference_relation",
+    "search_document",
+    "search_owner",
+    "search_synonym",
+    "search_token",
+    "search_word",
+    "search_word_folded",
+    "search_word_lemma",
+    "source_release",
 }
 
 
@@ -130,10 +147,10 @@ def _refusal(
     return None
 
 
-def _last_rows(
-    connection: sqlite3.Connection, releases: tuple[str, ...]
+def _edge_rows(
+    connection: sqlite3.Connection, added: tuple[str, ...]
 ) -> Iterator[tuple[str, str, list[tuple[str, str, int]], str]]:
-    """Per table and live release, its columns and a filter for its last row by key."""
+    """Per table and live release, its columns and a filter for its first and last row."""
     layout: dict[str, list[tuple[str, str, int]]] = {}
     columns_of = cast(
         list[tuple[str, str, str, int]],
@@ -148,23 +165,28 @@ def _last_rows(
         layout.setdefault(table, []).append((name, kind, pk))
     for table, columns in layout.items():
         key = ",".join(name for name, _, pk in columns if pk)
-        order = key.replace(",", " DESC,") + " DESC"
         names = {name for name, _, _ in columns}
         owner = _OWNER.get(table, "source_release_id")
-        for release in releases if owner in names else ("",):
+        releases = {""}
+        if owner in names:
+            found = cast(
+                list[tuple[str]],
+                connection.execute(f"SELECT DISTINCT {owner} FROM {table}").fetchall(),
+            )
+            releases = {release for (release,) in found} - {*added}
+        for release in sorted(releases):
             where = f"{owner} = ?" if release else "? = ''"
-            last = f"({key}) = (SELECT {key} FROM {table} WHERE {where} ORDER BY {order} LIMIT 1)"
-            yield table, release, columns, last
+            for order in (key, key.replace(",", " DESC,") + " DESC"):
+                edge = f"({key}) = (SELECT {key} FROM {table} WHERE {where} ORDER BY {order} LIMIT 1)"
+                yield table, release, columns, edge
 
 
-def _changes(
-    live: sqlite3.Connection, releases: tuple[str, ...]
-) -> Iterator[tuple[str, str, str]]:
+def _changes(live: sqlite3.Connection) -> Iterator[tuple[str, str, str]]:
     """Each column changed, and one row gone, per table and live release."""
     _ = live.execute("PRAGMA ignore_check_constraints = ON")
-    for table, release, columns, last in _last_rows(live, releases):
-        statements = {"(row)": f"DELETE FROM {table} WHERE {last}"} | {
-            name: f"UPDATE {table} SET {name} = {_CHANGE[kind].format(name)} WHERE {last}"
+    for table, release, columns, edge in _edge_rows(live, ()):
+        statements = {"(row)": f"DELETE FROM {table} WHERE {edge}"} | {
+            name: f"UPDATE {table} SET {name} = {_CHANGE[kind].format(name)} WHERE {edge}"
             for name, kind, _ in columns
         }
         for name, statement in statements.items():
@@ -189,19 +211,30 @@ def test_one_changed_value_or_missing_row_in_any_live_table_is_refused(
         closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
         closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
     ):
-        refusals = {
-            change: _refusal(built, live, pair.change)
-            for change in _changes(live, pair.change.live)
-        }
+        refusals = [
+            (change, _refusal(built, live, pair.change)) for change in _changes(live)
+        ]
 
-    tested = {table for table, _, _ in refusals}
+    changes = {change for change, _ in refusals}
+    tested = {table for table, _, _ in changes}
     assert {*tables_for(13), "schema_migration"} - tested == {"modifier_candidate"}
     for table in ("source_release", "search_token", "name_index"):
-        assert (table, "(row)", pair.change.closed) in refusals
-    unnoticed = {change for change, code in refusals.items() if code is None}
+        assert (table, "(row)", pair.change.closed) in changes
+    assert ("name_index", "(row)", "jgp-catalog-synthetic") in changes
+    unnoticed = {change for change, code in refusals if code is None}
     # Why: an image upgrade changes build_metadata; a closed end comes from its successor.
     assert {change for change in unnoticed if change[0] != "build_metadata"} == {
         ("source_release", "valid_to", pair.change.closed)
+    }
+    codes = {(table, code) for (table, _, _), code in refusals if code}
+    assert codes == {
+        (
+            table,
+            "live_release_rows_changed"
+            if table in _RELEASE_TABLES
+            else "non_terminology_rows_changed",
+        )
+        for table in tested - {"build_metadata"}
     }
 
 
@@ -209,25 +242,130 @@ def test_a_live_row_missing_from_the_candidate_is_refused(
     pair: Pair, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(candidate_history, "_BATCH_ROWS", 1)
-    refusals: dict[tuple[str, str], str | None] = {}
+    refusals: list[tuple[tuple[str, str], str | None]] = []
     with (
         closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
         closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
     ):
-        for table, release, _, last in _last_rows(built, pair.change.live):
+        for table, release, _, edge in _edge_rows(built, pair.change.added):
             # Why: an image upgrade may drop build_metadata keys; its roles are tested apart.
             if table == "build_metadata":
                 continue
-            if built.execute(f"DELETE FROM {table} WHERE {last}", (release,)).rowcount:
-                refusals[table, release] = _refusal(built, live, pair.change)
+            if built.execute(f"DELETE FROM {table} WHERE {edge}", (release,)).rowcount:
+                refusal = _refusal(built, live, pair.change)
+                refusals.append(((table, release), refusal))
             built.rollback()
 
-    tested = {table for table, _ in refusals}
+    drops = {drop for drop, _ in refusals}
+    tested = {table for table, _ in drops}
     assert {*tables_for(13), "schema_migration"} - tested == {"modifier_candidate"}
-    assert {("source_release", item) for item in pair.change.live} <= refusals.keys()
+    assert {("source_release", item) for item in pair.change.live} <= drops
     for table in ("search_token", "name_index"):
-        assert (table, pair.change.closed) in refusals
-    assert [drop for drop, code in refusals.items() if code is None] == []
+        assert (table, pair.change.closed) in drops
+    assert ("name_index", "jgp-catalog-synthetic") in drops
+    assert [drop for drop, code in refusals if code is None] == []
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [
+        "CREATE TABLE probe (id TEXT PRIMARY KEY)",
+        "DROP TABLE modifier_candidate",
+        "ALTER TABLE reference_node ADD COLUMN probe TEXT",
+        "ALTER TABLE modifier_candidate RENAME COLUMN catalog_release_id TO probe",
+        """DROP TABLE build_metadata;
+        CREATE TABLE build_metadata (key TEXT, value TEXT PRIMARY KEY)""",
+    ],
+    ids=["new-table", "lost-table", "new-column", "renamed-column", "other-key"],
+)
+def test_a_candidate_with_another_layout_is_refused(pair: Pair, layout: str) -> None:
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        # Why: SQLite commits a layout change at once unless a transaction is open.
+        _ = built.executescript(f"BEGIN; {layout};")
+        assert _refusal(built, live, pair.change) == "bundle_layout_changed"
+        built.rollback()
+
+
+@pytest.mark.parametrize("end", [None, "2026-01-02T00:00:00+00:00"])
+def test_the_closed_release_ends_when_its_successor_starts(
+    pair: Pair, end: str | None
+) -> None:
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        changed = built.execute(
+            "UPDATE source_release SET valid_to = ? WHERE id = ? AND valid_to IS NOT ?",
+            (end, pair.change.closed, end),
+        ).rowcount
+        refusal = _refusal(built, live, pair.change)
+    assert (changed, refusal) == (1, "live_release_rows_changed")
+
+
+def test_every_added_release_has_its_record(pair: Pair) -> None:
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        for release in pair.change.added:
+            changed = built.execute(
+                "DELETE FROM source_release WHERE id = ?", (release,)
+            ).rowcount
+            refusal = _refusal(built, live, pair.change)
+            built.rollback()
+            assert (changed, refusal) == (1, "live_release_rows_changed")
+
+
+def test_a_synonym_loses_its_pin_only_with_the_closed_release(pair: Pair) -> None:
+    query = "SELECT entry_json FROM search_synonym"
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        [(pinned,)] = cast(list[tuple[str]], live.execute(query).fetchall())
+        [(expected,)] = cast(list[tuple[str]], built.execute(query).fetchall())
+        pin = f'"release_id":"{json.loads(pinned)["release_id"]}",'
+        [wrong] = {pinned, pinned.replace(pin, "")} - {expected}
+        _ = built.execute("UPDATE search_synonym SET entry_json = ?", (wrong,))
+        assert _refusal(built, live, pair.change) == "live_release_rows_changed"
+
+
+def test_a_live_supporting_workbook_keeps_its_release(pair: Pair) -> None:
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        [(roles,)] = cast(
+            list[tuple[str]],
+            live.execute(
+                "SELECT value FROM build_metadata WHERE key = 'supporting_sources'"
+            ).fetchall(),
+        )
+        [workbook] = cast(dict[str, str], json.loads(roles))
+        for target in ("icd10-synthetic-v1", pair.change.successor):
+            changed = built.execute(
+                """UPDATE build_metadata SET value = json_set(value, ?, ?)
+                WHERE key = 'supporting_sources'""",
+                (f'$."{workbook}"', target),
+            ).rowcount
+            refusal = _refusal(built, live, pair.change)
+            built.rollback()
+            assert (changed, refusal) == (1, "live_release_rows_changed")
+
+
+def test_a_missing_supporting_record_means_no_supporting_workbook(pair: Pair) -> None:
+    drop = "DELETE FROM build_metadata WHERE key = 'supporting_sources'"
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        assert built.execute(drop).rowcount == 1
+        assert _refusal(built, live, pair.change) == "live_release_rows_changed"
+        assert live.execute(drop).rowcount == 1
+        assert _refusal(built, live, pair.change) is None
 
 
 def test_a_live_supporting_workbook_keeps_its_role(pair: Pair) -> None:
