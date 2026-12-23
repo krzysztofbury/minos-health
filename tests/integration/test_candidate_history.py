@@ -289,6 +289,44 @@ def test_a_candidate_with_another_layout_is_refused(pair: Pair, layout: str) -> 
         built.rollback()
 
 
+@pytest.mark.parametrize("key", ["INTEGER", "TEXT"])
+def test_a_release_table_added_later_is_compared_by_content(
+    pair: Pair, key: str
+) -> None:
+    layout = f"""BEGIN; CREATE TABLE probe
+        (id {key} PRIMARY KEY, source_release_id TEXT NOT NULL, value TEXT NOT NULL)"""
+    row = "INSERT INTO probe VALUES (1, ?, ?)"
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        _ = live.executescript(layout).execute(row, (pair.change.closed, "served"))
+        _ = built.executescript(layout).execute(row, (pair.change.closed, "served"))
+        assert _refusal(built, live, pair.change) is None
+        _ = built.execute("UPDATE probe SET value = 'changed'")
+        assert _refusal(built, live, pair.change) == "live_release_rows_changed"
+        built.rollback()
+        live.rollback()
+
+
+def test_a_name_index_column_added_later_is_compared(pair: Pair) -> None:
+    layout = "BEGIN; ALTER TABLE name_index ADD COLUMN probe TEXT DEFAULT 'served'"
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        _ = live.executescript(layout)
+        _ = built.executescript(layout)
+        assert _refusal(built, live, pair.change) is None
+        _ = built.execute(
+            "UPDATE name_index SET probe = 'changed' WHERE release_id = ?",
+            (pair.change.closed,),
+        )
+        assert _refusal(built, live, pair.change) == "live_release_rows_changed"
+        built.rollback()
+        live.rollback()
+
+
 @pytest.mark.parametrize("end", [None, "2026-01-02T00:00:00+00:00"])
 def test_the_closed_release_ends_when_its_successor_starts(
     pair: Pair, end: str | None

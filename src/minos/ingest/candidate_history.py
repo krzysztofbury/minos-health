@@ -148,7 +148,7 @@ def _release_rows(side: _Side, table: _Table, release: str) -> sqlite3.Cursor:
             values.append(side.first(numbering, release))
     where = f"{_RELEASE} = ?"
     values.append(release)
-    if table.key == ("id",):
+    if (table.name, "id") in _NUMBERED:
         # Why: reading the id range beats sorting a release found through an index.
         where = f"+{where} AND id BETWEEN ? AND ?"
         values += side.spans.get((table.name, release), (0, 0))
@@ -215,30 +215,33 @@ def _supporting(connection: sqlite3.Connection) -> dict[str, str]:
 
 
 def _same_name_indexes(built: _Side, served: _Side, change: Transition) -> bool:
-    query = """SELECT release_id, documents, kind, language, version, words,
-        posting_starts, postings, norms, lemmas, lemma_starts, lemma_words, owners
-        FROM name_index WHERE release_id NOT IN (SELECT value FROM json_each(?))
+    query = """SELECT * FROM name_index
+        WHERE release_id NOT IN (SELECT value FROM json_each(?))
         ORDER BY kind, release_id, language"""
     added = (json.dumps(change.added),)
     left = built.connection.execute(query, added)
     right = served.connection.execute(query, added)
     while True:
         # Why: one index is megabytes, so only one of each side is held at a time.
-        before = cast(
-            tuple[str, bytes | None, *tuple[object, ...]] | None, right.fetchone()
-        )
-        after = cast(
-            tuple[str, bytes | None, *tuple[object, ...]] | None, left.fetchone()
-        )
-        if before is None or after is None:
-            return before is after
-        if (
-            after[0] != before[0]
-            or after[2:] != before[2:]
-            or _positions(after[1], built.first("search_document", after[0]))
-            != _positions(before[1], served.first("search_document", before[0]))
-        ):
+        before = _name_index(served, right)
+        if _name_index(built, left) != before:
             return False
+        if before is None:
+            return True
+
+
+def _name_index(side: _Side, cursor: sqlite3.Cursor) -> dict[str, object] | None:
+    """The next index with every column, its positions counted within its release."""
+    values = cast(_Row | None, cursor.fetchone())
+    if values is None:
+        return None
+    names = [cast(str, item[0]) for item in cursor.description]
+    row = dict(zip(names, values, strict=True))
+    row["documents"] = _positions(
+        cast(bytes | None, row["documents"]),
+        side.first("search_document", cast(str, row["release_id"])),
+    )
+    return row
 
 
 def _positions(documents: bytes | None, first: int) -> list[int] | None:
