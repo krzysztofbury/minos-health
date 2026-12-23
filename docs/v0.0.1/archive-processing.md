@@ -177,8 +177,9 @@ change is allowed for:
   that touch a live release are compared.
 
 From schema 14 releases share their terminology records, so each live release is
-read through the views that show it complete, uncoded lines with their identity
-included. The order of releases within a dictionary is compared as well. A shared
+read through the views that show it complete. Uncoded lines are included: their
+position, code, text and kind are compared, not the internal record they belong
+to. The order of releases within a dictionary is compared as well. A shared
 table that no view shows would be compared whole and refused, not skipped. A
 column added later to a shared table is refused (`shared_column_not_compared`)
 until the check names it as one the views show.

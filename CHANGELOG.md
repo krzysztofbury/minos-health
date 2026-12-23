@@ -20,7 +20,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   `"record_storage": "shared"` (reference schema 14); the reviewed production
   manifest does not yet, so the next bundle stays schema 13. On the live dataset
   the code lists take 56 MiB instead of 173 and the database 753 MiB instead of
-  871, with the same rows and answers. A new ICD-10 release adds 1 MiB of code
+  871, with the same rows and answers, except that the portable index now answers
+  one broad ICD-11 word (`lub`) that schema 13 refuses. A new ICD-10 release adds 1 MiB of code
   list instead of a full copy; search tables still add about 63 MiB, which is the
   next step. `python -m scripts.compare_reference_bundles OLD NEW` compares every
   row two bundles serve across the two formats. The history check covers the new

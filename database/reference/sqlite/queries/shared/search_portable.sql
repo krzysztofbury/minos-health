@@ -23,23 +23,26 @@ WITH matching(document_id) AS (
     FROM concept WHERE source_release_id = :release_id AND :code_like
       AND lookup_code >= :code_key AND lookup_code < :code_upper
 ), ranked AS (
-    SELECT candidates.ordinal, candidates.document_id, candidates.title_rank,
-           candidates.prefix_rank,
-            CASE WHEN :supplementary_prefix <> ''
-                  AND substr(concept.lookup_code, 1, 1) = :supplementary_prefix
-            THEN 1 ELSE 0 END AS supplementary,
-            coalesce(length(replace(concept.lookup_code, '.', '')), 99) AS code_depth,
-            coalesce(json_extract(:jgp_counts, '$."' || concept.lookup_code || '"'), 0) AS jgp_count,
+    SELECT ordinal, document_id, title_rank, prefix_rank,
            row_number() OVER (
-               PARTITION BY candidates.ordinal
-               ORDER BY candidates.title_rank, candidates.prefix_rank, candidates.document_id
+               PARTITION BY ordinal ORDER BY title_rank, prefix_rank, document_id
            ) AS position
     FROM candidates
-    LEFT JOIN node_position AS place
-      ON place.version_id = (SELECT id FROM release_version WHERE release_id = :release_id)
-     AND place.ordinal = candidates.ordinal
-    LEFT JOIN terminology_item AS concept ON concept.id = place.item_id
-    WHERE candidates.ordinal NOT IN (SELECT value FROM json_each(:excluded))
+    WHERE ordinal NOT IN (SELECT value FROM json_each(:excluded))
 )
-SELECT ordinal, document_id FROM ranked WHERE position = 1
-ORDER BY supplementary, title_rank, prefix_rank, code_depth, jgp_count DESC, ordinal LIMIT :row_limit;
+-- Why: one code lookup per line, not per document, keeps broad words under the operation limit.
+SELECT ranked.ordinal, ranked.document_id
+FROM ranked
+LEFT JOIN node_position AS place
+  ON place.version_id = (SELECT id FROM release_version WHERE release_id = :release_id)
+ AND place.ordinal = ranked.ordinal
+LEFT JOIN terminology_item AS concept ON concept.id = place.item_id
+WHERE ranked.position = 1
+ORDER BY CASE WHEN :supplementary_prefix <> ''
+               AND substr(concept.lookup_code, 1, 1) = :supplementary_prefix
+         THEN 1 ELSE 0 END,
+         ranked.title_rank, ranked.prefix_rank,
+         coalesce(length(replace(concept.lookup_code, '.', '')), 99),
+         coalesce(json_extract(:jgp_counts, '$."' || concept.lookup_code || '"'), 0) DESC,
+         ranked.ordinal
+LIMIT :row_limit;

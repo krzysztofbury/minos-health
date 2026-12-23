@@ -27,6 +27,7 @@ from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest, SourceManifest
 from minos.store import search, shared_records
 from minos.store.artifact import DATABASE_NAME
+from minos.store.query_budget import query_budget
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from minos.store.reference_build import (
     SHARED_QUERIES,
@@ -36,12 +37,14 @@ from minos.store.reference_build import (
     schema_version_for,
 )
 from minos.store.release_diff import compare_bundles
+from minos.store.search_hydration import load_hits
 from minos.store.shared_records import (
     begin_sharing,
     share_release,
     stage_release,
     validate_shared_records,
 )
+from minos.store.tree import MAX_CHILDREN, Hierarchy, tree_roots
 from scripts.compare_reference_bundles import compare
 from tests.integration.test_candidate_history import (
     _candidate,  # pyright: ignore[reportPrivateUsage]
@@ -217,6 +220,54 @@ def test_the_same_note_under_another_line_is_another_item(
         """SELECT fact, item_id, change FROM terminology_change
         WHERE release_id = 'v2' ORDER BY fact""",
     ) == [("node", 2, "ended"), ("relation", 2, "ended")]
+
+
+def test_parentless_notes_do_not_crowd_out_the_roots(
+    connection: sqlite3.Connection,
+) -> None:
+    notes = [_note(number, f"Note {number}") for number in range(1, MAX_CHILDREN + 1)]
+    root = _coded(MAX_CHILDREN + 1, "A", "Title")
+    manifest = _share(connection, ([*notes, root], []))
+    _ = finalize_reference(connection)
+    validate_shared_records(connection, manifest)
+    listed = cast(
+        list[dict[str, object]],
+        tree_roots(connection, Hierarchy("v1", "v1"))["children"],
+    )
+    assert [child["code"] for child in listed] == ["A"]
+
+
+def test_a_hit_shows_its_own_description_of_several_in_one_language(
+    connection: sqlite3.Connection,
+) -> None:
+    texts = {"alternate": "Beta", "preferred": "Alfa", "translation": "Gamma"}
+    line = ReferenceNode(
+        1,
+        "A",
+        "Alfa",
+        (),
+        "classification",
+        "A",
+        tuple(
+            ConceptDescription("pl", kind, text, normalize_description(text))
+            for kind, text in texts.items()
+        ),
+    )
+    _ = _share(connection, ([line], []))
+    _ = finalize_reference(connection)
+    documents = cast(
+        list[tuple[int, str]],
+        connection.execute(
+            "SELECT id, description_type FROM search_document"
+        ).fetchall(),
+    )
+    hits = load_hits(
+        connection,
+        "v1",
+        [(1, document, "exact_description") for document, _ in documents],
+    )
+    assert [hit.matched_text for hit in hits] == [texts[kind] for _, kind in documents]
+    assert len(hits) == len(texts)
 
 
 def test_a_release_the_records_do_not_reproduce_is_refused(
@@ -539,6 +590,86 @@ def test_each_search_stage_finds_the_same_rows_in_both_formats(
     else:
         assert [rows for name, rows in stages if name == filename and rows]
     assert answers(bundles["shared"]) == copied
+
+
+def test_the_portable_index_ranks_the_lines_of_its_own_release(
+    connection: sqlite3.Connection,
+) -> None:
+    lines = [
+        _coded(1, "X1", "Broad"),
+        _coded(2, "E", "Other"),
+        _note(3, "Broad"),
+        _coded(4, "D", "More broad"),
+        _coded(5, "A10", "Broad"),
+        _coded(6, "B10", "Broad"),
+        _coded(7, "C", "Broad"),
+        _coded(8, "F", "Broad"),
+    ]
+    earlier = [_coded(line.ordinal, f"X{line.ordinal}", "Broad") for line in lines]
+    _ = _share(connection, (earlier, []), (lines, [(2, 3)]))
+    _ = finalize_reference(connection)
+    parameters: dict[str, object] = {
+        "release_id": "v2",
+        "language": "pl",
+        "text": "broad",
+        "code_like": 0,
+        "code_key": "",
+        "code_upper": "",
+        "ranges": json.dumps([{"lower": "broad", "upper": "broae", "prefix": True}]),
+        "excluded": "[8]",
+        "supplementary_prefix": "X",
+        "jgp_counts": json.dumps({"B10": 5, "A10": 1}),
+        "row_limit": 20,
+    }
+    rows = search.stage_rows(connection, "search_portable.sql", parameters)
+    codes = {line.ordinal: line.lookup_code for line in lines}
+    assert [codes[ordinal] for ordinal, _ in rows] == [
+        "C",
+        "B10",
+        "A10",
+        "D",
+        "E",
+        "X1",
+    ]
+
+
+def test_a_broad_portable_search_costs_no_more_with_shared_records(
+    bundles: dict[str, Path], tmp_path: Path
+) -> None:
+    release = next(
+        source.release_id
+        for source in _canonical(bundles["copied"])
+        if source.system == "icd10-pl"
+    )
+    request = SearchRequest(
+        "icd10-pl", prepare_query("broad"), release, index="portable"
+    )
+    found: dict[str, tuple[SearchHit, ...]] = {}
+    operations: dict[str, int] = {}
+    for name in ("copied", "shared"):
+        database = shutil.copy(bundles[name] / DATABASE_NAME, tmp_path / name)
+        with closing(sqlite3.connect(database)) as connection:
+            _ = connection.executescript(
+                f"""CREATE TEMP TABLE added AS
+                WITH RECURSIVE number(n) AS (
+                    VALUES (1) UNION ALL SELECT n + 1 FROM number WHERE n < 5000)
+                SELECT (SELECT max(id) FROM search_document) + n AS id,
+                       (SELECT min(node_ordinal) FROM concept
+                        WHERE source_release_id = '{release}') AS line
+                FROM number;
+                INSERT INTO search_document (id, source_release_id, node_ordinal,
+                    language, description_type, normalized_text, token_text, folded_text)
+                SELECT id, '{release}', line, 'pl', 'context', 'broad', 'broad', 'broad'
+                FROM added;
+                INSERT INTO search_token (source_release_id, language, word, document_id)
+                SELECT '{release}', 'pl', 'broad', id FROM added;"""  # nosec B608
+            )
+            with query_budget(connection) as budget:
+                found[name] = search.search_reference(connection, request).hits
+            operations[name] = budget.operations
+    assert found["copied"]
+    assert found["shared"] == found["copied"]
+    assert operations["shared"] <= operations["copied"]
 
 
 def _canonical(bundle: Path) -> list[SourceManifest]:
