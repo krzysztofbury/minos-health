@@ -197,13 +197,15 @@ def group_conditions(
                 for identity in item.body.list_ids
             }
         )
+        # Why: AND category <> 'member' changes no row; it lets SQLite use the small index.
         evidence = cast(
             list[tuple[int, str, str, int]],
             connection.execute(
                 """SELECT row, source_text, category, context=? AS own
             FROM characteristics_evidence
             WHERE release_id=? AND catalog=? AND (
-              (context=? AND category IN ('title','label','connector','unbound_member'))
+              (context=? AND category IN ('title','label','connector','unbound_member')
+                AND category <> 'member')
               OR row IN (SELECT value FROM json_each(?)))
             ORDER BY row LIMIT ?""",
                 (

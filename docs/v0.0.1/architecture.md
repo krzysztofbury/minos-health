@@ -331,7 +331,10 @@ settlement mode with validity periods. Grouping conditions are typed rows:
 directional diagnosis lists, directional procedure lists, procedure-count
 requirements, procedure ranks, age brackets, length-of-stay thresholds, and
 discharge modes. Conditions preserve source rule identity so the trace can
-cite them. Facts extracted from legal prose (correction coefficients) are
+cite them. From reference schema 14 the statement that a group lists a code is
+stored once, with the act that introduced it and the act that ended it (see
+[decisions](decisions.md#jgp-memberships-and-lists-shared-between-acts-497-2026-12-23)).
+Facts extracted from legal prose (correction coefficients) are
 curated overlay rows with `manual` provenance and mandatory review.
 
 ## Ingestion Pipeline

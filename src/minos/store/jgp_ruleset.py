@@ -313,13 +313,13 @@ def catalog_section(
             list[tuple[str, str, str, int, int | None]],
             connection.execute(
                 """SELECT grouped.code, grouped.product_code, grouped.name,
-                    grouped.procedural, value.amount
+                    grouped.procedural,
+                    (SELECT value.amount FROM group_base_value AS value
+                     WHERE value.release_id = grouped.release_id
+                       AND value.catalog = grouped.catalog
+                       AND value.source_row = grouped.source_row
+                       AND value.measure = 'hospitalization')
                 FROM group_definition AS grouped
-                LEFT JOIN group_base_value AS value
-                  ON value.release_id = grouped.release_id
-                 AND value.catalog = grouped.catalog
-                 AND value.source_row = grouped.source_row
-                 AND value.measure = 'hospitalization'
                 WHERE grouped.release_id = ? AND grouped.catalog = ?
                   AND grouped.chapter_position = ? AND grouped.service_from <= ?
                   AND (grouped.service_to IS NULL OR ? <= grouped.service_to)
@@ -434,18 +434,17 @@ def catalog_index(
             connection.execute(
                 """SELECT grouped.catalog, grouped.chapter_position, grouped.chapter,
                     grouped.code, grouped.product_code, grouped.name, grouped.procedural,
-                    value.amount,
+                    (SELECT value.amount FROM group_base_value AS value
+                     WHERE value.release_id = grouped.release_id
+                       AND value.catalog = grouped.catalog
+                       AND value.source_row = grouped.source_row
+                       AND value.measure = 'hospitalization'),
                     (SELECT mark.marker FROM group_scope AS mark
                      WHERE mark.release_id = grouped.release_id
                        AND mark.catalog = grouped.catalog
                        AND mark.source_row = grouped.source_row
                        AND mark.position = :scope)
                 FROM group_definition AS grouped
-                LEFT JOIN group_base_value AS value
-                  ON value.release_id = grouped.release_id
-                 AND value.catalog = grouped.catalog
-                 AND value.source_row = grouped.source_row
-                 AND value.measure = 'hospitalization'
                 WHERE grouped.release_id = :release AND grouped.service_from <= :day
                   AND (grouped.service_to IS NULL OR :day <= grouped.service_to)
                   AND (:scope IS NULL OR EXISTS (SELECT 1 FROM group_scope AS mark

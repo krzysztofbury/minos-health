@@ -59,6 +59,30 @@ SHARED_TABLES = (
     "search_token_record",
     "search_lemma_record",
     "search_folded_record",
+    "catalog_scope_record",
+    "group_definition_record",
+    "group_base_value_record",
+    "group_scope_record",
+    "modifier_number",
+    "tariff_modifier_record",
+    "modifier_period_record",
+    "modifier_group_record",
+    "evidence_text",
+    "evidence_record",
+    "characteristics_group_record",
+    "group_catalog_record",
+    "catalog_row_record",
+    "list_content",
+    "directional_list_record",
+    "characteristics_code_record",
+    "selector_code_record",
+    "condition_selector_record",
+    "group_condition_record",
+    "jgp_member_record",
+    "jgp_count_record",
+    "jgp_life",
+    "group_procedure_set",
+    "group_procedure_record",
 )
 MODIFIERS_TABLES = (
     "modifier_release",
@@ -117,6 +141,7 @@ SHARED_QUERIES = frozenset(
         "concept_children.sql",
         "concept_parents.sql",
         "diff_nodes.sql",
+        "jgp_shared_procedures.sql",
         "search_context_nodes.sql",
         "search_documents.sql",
         "search_exact_code.sql",
@@ -528,11 +553,14 @@ def _validate_release(connection: sqlite3.Connection, source: SourceManifest) ->
 def finalize_reference(connection: sqlite3.Connection) -> dict[str, int]:
     if not connection.in_transaction:
         raise ArtifactError("reference finalization requires a build transaction")
+    shared = shares_records(connection)
     build_search_index(
         connection,
         release_sql(connection, "search_sources.sql"),
         release_sql(connection, "search_owners.sql"),
-        reference_sql("queries/search_jgp_build.sql"),
+        reference_sql(
+            f"queries/{'act_memberships' if shared else 'search_jgp_build'}.sql"
+        ),
     )
     version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())[0]
     if version >= 13:

@@ -127,13 +127,12 @@ def catalog_groups(
         connection.execute(
             """SELECT grouped.code, grouped.name, grouped.catalog,
                 grouped.service_from, grouped.service_to, grouped.procedural,
-                value.amount, grouped.source_row
+                (SELECT value.amount FROM group_base_value AS value
+                 WHERE value.release_id=grouped.release_id
+                   AND value.catalog=grouped.catalog
+                   AND value.source_row=grouped.source_row
+                   AND value.measure='hospitalization'), grouped.source_row
             FROM group_definition AS grouped
-            LEFT JOIN group_base_value AS value
-              ON value.release_id=grouped.release_id
-             AND value.catalog=grouped.catalog
-             AND value.source_row=grouped.source_row
-             AND value.measure='hospitalization'
             WHERE grouped.release_id=?
             ORDER BY grouped.catalog, grouped.source_row LIMIT 20001""",
             (release,),

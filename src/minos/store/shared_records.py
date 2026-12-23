@@ -26,6 +26,7 @@ from minos.domain.normalization import normalize_description
 from minos.domain.reference import ArtifactError
 from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.reference_build import reference_sql
+from minos.store.shared_conditions import validate_condition_records
 
 OPEN_VERSION = 1_000_000
 _STAGED = (
@@ -197,6 +198,7 @@ def validate_shared_records(
     )[0]
     if lost:
         raise ArtifactError("shared records lost a searchable text")
+    validate_condition_records(connection)
     for source in manifest.sources:
         for table, expected in (
             ("reference_node", source.expected.nodes),

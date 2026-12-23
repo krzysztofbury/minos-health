@@ -186,6 +186,9 @@ table that no view shows would be compared whole and refused, not skipped. A
 column added later to a shared table is refused (`shared_column_not_compared`)
 until the check names it as one the views show.
 
+JGP acts, catalogs and modifiers have no automatic update, so their tables must be
+equal as a whole, also the shared ones and any column added later.
+
 The full-text indexes are not read: each build checks them against the rows
 this check compares. Until #497, contents were compared for five terminology
 tables only, conditions and catalogs by row count, and search tables not at all.
@@ -470,6 +473,22 @@ search tables instead of 358, and a build outside the limits gave the same diges
 A stand-in ICD-10 `016` with one changed title adds 2.7 MiB. Its history check took
 27.0 seconds with a 122 MiB peak, more than before because each document number is
 compared as the text it names. Nothing was timed on the host.
+
+With JGP conditions, lists and memberships shared as well (#497, 2026-12-23, same
+limits), a full build took 221 seconds against 457 for the build above, side by side,
+one run each. Anonymous memory peaked at 212 MiB against 181, no OOM. The database is
+232.4 MiB, 22 of them JGP tables instead of 279, and two builds outside the limits
+gave the same digest. A stand-in JGP act with one changed code and one changed price
+adds 4.2 MiB instead of 68, and a stand-in ICD-10 `016` with one changed title 2.7.
+Its history check took 24.5 seconds with a 141 MiB peak RSS. The checks of the JGP
+records took 14 seconds and those of the conditions 5, as before. Nothing was timed
+on the host.
+
+With the procedures of a group stored as shared sets instead of an index by group
+(#497, 2026-12-23, same limits), a full build took 218 seconds against 215 for the
+build above, side by side, one run each. Anonymous memory peaked at 219 MiB against
+216, no OOM. The database is 232.2 MiB. The two new tables take 224 KiB, the index
+they replace took 396. Growth and the history check were not measured again.
 
 First production runs (2026-10-21, after the c0e564b API release and
 `processor.yml`): the first stopped on Python 3.12 syntax in the runner (fixed
