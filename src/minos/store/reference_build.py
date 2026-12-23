@@ -43,6 +43,16 @@ PRODUCTS_MIGRATION = "010_product_catalogs.sql"
 ICD11_MAPS_MIGRATION = "011_icd11_maps.sql"
 STATISTICS_MIGRATION = "012_jgp_statistics.sql"
 NAME_INDEX_MIGRATION = "013_name_index.sql"
+SHARED_MIGRATION = "014_shared_records.sql"
+SHARED_TABLES = (
+    "release_version",
+    "terminology_item",
+    "node_position",
+    "node_record",
+    "attribute_record",
+    "relation_record",
+    "description_record",
+)
 MODIFIERS_TABLES = (
     "modifier_release",
     "tariff_modifier",
@@ -95,12 +105,45 @@ def reference_sql(relative_path: str) -> str:
     )
 
 
+SHARED_QUERIES = frozenset(
+    (
+        "concept_children.sql",
+        "concept_parents.sql",
+        "diff_nodes.sql",
+        "search_context_nodes.sql",
+        "search_documents.sql",
+        "search_folded.sql",
+        "search_fts.sql",
+        "search_morphology.sql",
+        "search_portable.sql",
+        "search_sources.sql",
+        "search_substring.sql",
+        "tree_children.sql",
+        "tree_node.sql",
+        "tree_roots.sql",
+    )
+)
+
+
+def release_sql(connection: sqlite3.Connection, name: str) -> str:
+    """A packaged query over one release's terminology, for this bundle's schema.
+
+    Schema 14 shows the same rows through views (#497). A query that a view
+    answers too slowly has its own version under ``queries/shared``.
+    """
+    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())
+    folder = "shared/" if version[0] >= 14 and name in SHARED_QUERIES else ""
+    return reference_sql(f"queries/{folder}{name}")
+
+
 def schema_version_for(
     manifest: DatasetManifest,
-) -> Literal[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]:
+) -> Literal[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]:
     # Each schema is a superset of the previous one, so older bundles stay valid.
     # Conditions build as 6 even without MODTAR: the dated condition consumers
     # rely on schema 6's lookup indexes. Schema 5 bundles stay readable.
+    if manifest.record_storage is not None:
+        return 14
     if manifest.name_index is not None:
         return 13
     if manifest.jgp_statistics is not None:
@@ -123,7 +166,7 @@ def schema_version_for(
 
 
 def migrations_for(schema_version: int) -> tuple[str, ...]:
-    if schema_version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
+    if schema_version not in range(2, 15):
         raise ArtifactError("incompatible reference schema version")
     return (
         MIGRATIONS
@@ -138,6 +181,7 @@ def migrations_for(schema_version: int) -> tuple[str, ...]:
         + ((ICD11_MAPS_MIGRATION,) if schema_version >= 11 else ())
         + ((STATISTICS_MIGRATION,) if schema_version >= 12 else ())
         + ((NAME_INDEX_MIGRATION,) if schema_version >= 13 else ())
+        + ((SHARED_MIGRATION,) if schema_version >= 14 else ())
     )
 
 
@@ -186,6 +230,7 @@ def tables_for(schema_version: int) -> tuple[str, ...]:
             else ()
         )
         + (("name_index",) if schema_version >= 13 else ())
+        + (SHARED_TABLES if schema_version >= 14 else ())
     )
 
 
@@ -450,7 +495,7 @@ def finalize_reference(connection: sqlite3.Connection) -> dict[str, int]:
         raise ArtifactError("reference finalization requires a build transaction")
     build_search_index(
         connection,
-        reference_sql("queries/search_sources.sql"),
+        release_sql(connection, "search_sources.sql"),
         reference_sql("queries/search_owners.sql"),
         reference_sql("queries/search_jgp_build.sql"),
     )
@@ -459,12 +504,13 @@ def finalize_reference(connection: sqlite3.Connection) -> dict[str, int]:
         from minos.store.name_index_build import build_name_indexes
 
         build_name_indexes(connection)
-    _ = connection.execute(
-        "INSERT INTO concept_description_fts(concept_description_fts) VALUES ('rebuild')"
-    )
-    _ = connection.execute(
-        "INSERT INTO concept_description_fts(concept_description_fts, rank) VALUES ('integrity-check', 1)"
-    )
+    if version < 14:
+        _ = connection.execute(
+            "INSERT INTO concept_description_fts(concept_description_fts) VALUES ('rebuild')"
+        )
+        _ = connection.execute(
+            "INSERT INTO concept_description_fts(concept_description_fts, rank) VALUES ('integrity-check', 1)"
+        )
     # Planner statistics travel with the immutable bundle. Without them SQLite
     # guessed index selectivity and scanned half a table per lookup (#228).
     # ANALYZE reads the final rows only, so the bytes stay deterministic.
@@ -495,6 +541,12 @@ def finalize_reference(connection: sqlite3.Connection) -> dict[str, int]:
             tuple[int],
             connection.execute("SELECT count(*) FROM name_index").fetchone(),
         )[0]
+    if version >= 14:
+        for table in SHARED_TABLES:
+            result[table] = cast(
+                tuple[int],
+                connection.execute(f"SELECT count(*) FROM {table}").fetchone(),  # nosec B608
+            )[0]
     if version >= 10:
         result.update(
             cast(

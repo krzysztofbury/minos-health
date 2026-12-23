@@ -17,6 +17,7 @@ from minos.store.jgp_condition_reference import code_memberships
 from minos.store.komunikat import procedure_rank_evidence
 from minos.store.query_budget import query_budget
 from minos.store.reference import ReferenceReader
+from minos.store.reference_build import release_sql
 
 MAX_RESPONSE_BYTES = 1024 * 1024
 # ICD-11 NE61 has 484 index-term children (#53).
@@ -55,20 +56,14 @@ def neighbours(
     rows = cast(
         list[tuple[int, str, str, str, str | None, str]],
         connection.execute(
-            """SELECT n.ordinal,n.kind,n.source_code,n.source_text,c.lookup_code,r.relation_type
-        FROM reference_relation r JOIN reference_node n
-          ON n.source_release_id=r.source_release_id AND n.ordinal=r.parent_ordinal
-        LEFT JOIN concept c ON c.source_release_id=n.source_release_id AND c.node_ordinal=n.ordinal
-        WHERE r.source_release_id=? AND r.child_ordinal=?
-        ORDER BY n.ordinal,r.relation_type LIMIT ?"""
-            if parents
-            else """SELECT n.ordinal,n.kind,n.source_code,n.source_text,c.lookup_code,r.relation_type
-        FROM reference_relation r JOIN reference_node n
-          ON n.source_release_id=r.source_release_id AND n.ordinal=r.child_ordinal
-        LEFT JOIN concept c ON c.source_release_id=n.source_release_id AND c.node_ordinal=n.ordinal
-        WHERE r.source_release_id=? AND r.parent_ordinal=?
-        ORDER BY n.ordinal,r.relation_type LIMIT ?""",
-            (release, ordinal, MAX_NEIGHBOURS + 1),
+            release_sql(
+                connection, "concept_parents.sql" if parents else "concept_children.sql"
+            ),
+            {
+                "release_id": release,
+                "ordinal": ordinal,
+                "row_limit": MAX_NEIGHBOURS + 1,
+            },
         ).fetchall(),
     )
     if len(rows) > MAX_NEIGHBOURS:

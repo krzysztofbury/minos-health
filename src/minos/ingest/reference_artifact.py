@@ -127,11 +127,14 @@ def _build_database(
         )
         _ = connection.execute("BEGIN IMMEDIATE")
         initialize_reference(connection, manifest)
-        for source in sorted(manifest.sources, key=lambda item: item.release_id):
-            with verified_source(
-                archive_root, source, staging_directory=database.parent
-            ) as snapshot:
-                import_release(connection, source, _source_events(snapshot, source))
+        if manifest.record_storage is None:
+            for source in sorted(manifest.sources, key=lambda item: item.release_id):
+                with verified_source(
+                    archive_root, source, staging_directory=database.parent
+                ) as snapshot:
+                    import_release(connection, source, _source_events(snapshot, source))
+        else:
+            _import_shared(connection, manifest, archive_root, database.parent)
         from minos.store.komunikat_build import import_komunikat
 
         for komunikat in sorted(manifest.komunikaty, key=lambda item: item.release_id):
@@ -206,6 +209,10 @@ def _build_database(
                 database.parent,
             )
         counts = finalize_reference(connection)
+        if manifest.record_storage is not None:
+            from minos.store.shared_records import validate_shared_records
+
+            validate_shared_records(connection, manifest)
         if schema_version_for(manifest) >= 5:
             from minos.store.conditions_receipt import record_conditions_receipt
             from minos.store.jgp_conditions_build import validate_conditions_bindings
@@ -221,6 +228,32 @@ def _build_database(
                 _ = connection.execute("ROLLBACK")
         finally:
             connection.close()
+
+
+def _import_shared(
+    connection: sqlite3.Connection,
+    manifest: DatasetManifest,
+    archive_root: Path,
+    staging: Path,
+) -> None:
+    """Oldest release of each line first: a record starts and ends in that order."""
+    from minos.store.shared_records import (
+        begin_sharing,
+        end_sharing,
+        share_release,
+        stage_release,
+    )
+
+    begin_sharing(connection)
+    for line, releases in enumerate(manifest.release_lines(), 1):
+        for version, source in enumerate(releases, 1):
+            stage_release(connection)
+            with verified_source(
+                archive_root, source, staging_directory=staging
+            ) as snapshot:
+                import_release(connection, source, _source_events(snapshot, source))
+            share_release(connection, source.release_id, line, version)
+    end_sharing(connection)
 
 
 def _source_events(

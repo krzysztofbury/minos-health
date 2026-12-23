@@ -45,9 +45,8 @@ def build_search_index(
 
 def _populate_documents(connection: sqlite3.Connection, sources_sql: str) -> None:
     analyzer = PolishMorphology()
-    folded = (
-        cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())[0] >= 8
-    )
+    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())[0]
+    folded = version >= 8
     forms = lru_cache(maxsize=100_000)(analyzer.variants)
     rows = cast(
         Iterable[tuple[str, int, str, str, int | None, str | None, str]],
@@ -68,7 +67,7 @@ def _populate_documents(connection: sqlite3.Connection, sources_sql: str) -> Non
             ordinal,
             language,
             kind,
-            description,
+            *(() if version >= 14 else (description,)),
             attribute,
             normalized,
             " ".join(words),
@@ -76,9 +75,7 @@ def _populate_documents(connection: sqlite3.Connection, sources_sql: str) -> Non
         if folded:
             values += (fold_polish(normalized),)
         _ = connection.execute(
-            "INSERT INTO search_document VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-            if folded
-            else "INSERT INTO search_document VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            f"INSERT INTO search_document VALUES ({','.join('?' * len(values))})",  # nosec B608
             values,
         )
         _index_words(connection, release, language, document_id, words)

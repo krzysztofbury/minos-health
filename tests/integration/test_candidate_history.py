@@ -42,20 +42,44 @@ _SYNONYM = {
 
 
 # Why: these two tables name the release a row belongs to in another column.
-_OWNER = {"source_release": "id", "name_index": "release_id"}
+_OWNER = {
+    "source_release": "id",
+    "name_index": "release_id",
+    "release_version": "release_id",
+}
+_SHOWN = """{0} IN (SELECT position.item_id FROM node_position AS position
+    JOIN release_version AS release ON release.id = position.version_id
+    WHERE release.release_id = ?)"""
+_HELD = """ AND (SELECT version FROM release_version WHERE release_id = ?1)
+    BETWEEN from_version AND to_version - 1"""
+# Why: a shared row names no release, so these find the rows one release shows.
+_SHARED_ROWS = {
+    "attribute_record": _SHOWN.format("item_id") + _HELD,
+    "description_record": _SHOWN.format("item_id") + _HELD,
+    "node_position": "version_id = (SELECT id FROM release_version WHERE release_id = ?)",
+    "node_record": _SHOWN.format("item_id") + _HELD,
+    "relation_record": _SHOWN.format("child_id") + _HELD,
+    "terminology_item": _SHOWN.format("id"),
+}
 _CHANGE = {
     "INTEGER": "coalesce({0}, 0) + 1000003",
     "TEXT": "coalesce({0}, '') || 'x'",
     "BLOB": "CAST(coalesce(substr({0}, 1, length({0}) - 4), '') || x'7FFFFF7F' AS BLOB)",
 }
-# Why: the refusal tells the owner whether a release or other data changed.
-_RELEASE_TABLES = {
+_VIEWS = {
     "concept",
     "concept_description",
-    "name_index",
+    "reference_line",
     "reference_node",
     "reference_node_attribute",
     "reference_relation",
+}
+# Why: the refusal tells the owner whether a release or other data changed.
+_RELEASE_TABLES = {
+    *_VIEWS,
+    *_SHARED_ROWS,
+    "name_index",
+    "release_version",
     "search_document",
     "search_owner",
     "search_synonym",
@@ -72,9 +96,16 @@ class Pair(NamedTuple):
     candidate: Path
     change: Transition
 
+    @property
+    def stored(self) -> set[str]:
+        """Every table that holds rows; schema 14 shows some names as views."""
+        schema = read_artifact_manifest(self.live).schema_version
+        views = _VIEWS if schema >= 14 else set[str]()
+        return {*tables_for(schema), "schema_migration"} - views
 
-def _live(root: Path) -> Path:
-    """Rows in every schema 13 table, and a synonym pinned to the ICD-10 release."""
+
+def _live(root: Path, storage: str | None) -> Path:
+    """Rows in every table, and a synonym pinned to the ICD-10 release."""
     (root / "modifiers").mkdir()
     value = cast(
         dict[str, object],
@@ -89,6 +120,7 @@ def _live(root: Path) -> Path:
     [catalog] = cast(list[dict[str, object]], value["catalogs"])
     catalog["service_from"] = bound.catalogs[0].service_from.isoformat()
     value["name_index"] = "stored"
+    value["record_storage"] = storage
     value["search_synonyms"] = [{**_SYNONYM, "release_id": icd10_source["release_id"]}]
     bundle = root / "history-live"
     _ = build_reference_artifact(
@@ -118,13 +150,22 @@ def _candidate(root: Path, live: DatasetManifest, system: str) -> DatasetManifes
     )
 
 
-@pytest.fixture(scope="module", params=["icd9-pl", "icd10-pl"])
+@pytest.fixture(
+    scope="module",
+    params=[
+        ("icd9-pl", None),
+        ("icd10-pl", None),
+        ("icd9-pl", "shared"),
+        ("icd10-pl", "shared"),
+    ],
+    ids=["icd9-pl", "icd10-pl", "icd9-pl-shared", "icd10-pl-shared"],
+)
 def pair(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Pair:
-    system = cast(str, request.param)
+    system, storage = cast(tuple[str, str | None], request.param)
     root = tmp_path_factory.mktemp("history")
-    live = _live(root)
+    live = _live(root, storage)
     before = read_artifact_manifest(live).dataset
     dataset = _candidate(root, before, system)
     candidate = root / "history-candidate"
@@ -168,14 +209,21 @@ def _edge_rows(
         names = {name for name, _, _ in columns}
         owner = _OWNER.get(table, "source_release_id")
         releases = {""}
-        if owner in names:
+        shown = _SHARED_ROWS.get(table)
+        if shown is not None:
+            found = cast(
+                list[tuple[str]],
+                connection.execute("SELECT release_id FROM release_version").fetchall(),
+            )
+            releases = {release for (release,) in found} - {*added}
+        elif owner in names:
             found = cast(
                 list[tuple[str]],
                 connection.execute(f"SELECT DISTINCT {owner} FROM {table}").fetchall(),
             )
             releases = {release for (release,) in found} - {*added}
         for release in sorted(releases):
-            where = f"{owner} = ?" if release else "? = ''"
+            where = shown or (f"{owner} = ?" if release else "? = ''")
             for order in (key, key.replace(",", " DESC,") + " DESC"):
                 edge = f"({key}) = (SELECT {key} FROM {table} WHERE {where} ORDER BY {order} LIMIT 1)"
                 yield table, release, columns, edge
@@ -217,11 +265,13 @@ def test_one_changed_value_or_missing_row_in_any_live_table_is_refused(
 
     changes = {change for change, _ in refusals}
     tested = {table for table, _, _ in changes}
-    assert {*tables_for(13), "schema_migration"} - tested == {"modifier_candidate"}
+    assert pair.stored - tested == {"modifier_candidate"}
     for table in ("source_release", "search_token", "name_index"):
         assert (table, "(row)", pair.change.closed) in changes
     assert ("name_index", "(row)", "jgp-catalog-synthetic") in changes
     unnoticed = {change for change, code in refusals if code is None}
+    # Why: an open record that ends later still shows in every live release.
+    unnoticed -= {change for change in changes if change[1] == "to_version"}
     # Why: an image upgrade changes build_metadata; a closed end comes from its successor.
     assert {change for change in unnoticed if change[0] != "build_metadata"} == {
         ("source_release", "valid_to", pair.change.closed)
@@ -258,7 +308,7 @@ def test_a_live_row_missing_from_the_candidate_is_refused(
 
     drops = {drop for drop, _ in refusals}
     tested = {table for table, _ in drops}
-    assert {*tables_for(13), "schema_migration"} - tested == {"modifier_candidate"}
+    assert pair.stored - tested == {"modifier_candidate"}
     assert {("source_release", item) for item in pair.change.live} <= drops
     for table in ("search_token", "name_index"):
         assert (table, pair.change.closed) in drops
@@ -271,7 +321,7 @@ def test_a_live_row_missing_from_the_candidate_is_refused(
     [
         "CREATE TABLE probe (id TEXT PRIMARY KEY)",
         "DROP TABLE modifier_candidate",
-        "ALTER TABLE reference_node ADD COLUMN probe TEXT",
+        "ALTER TABLE search_word ADD COLUMN probe TEXT",
         "ALTER TABLE modifier_candidate RENAME COLUMN catalog_release_id TO probe",
         """DROP TABLE build_metadata;
         CREATE TABLE build_metadata (key TEXT, value TEXT PRIMARY KEY)""",
@@ -287,6 +337,82 @@ def test_a_candidate_with_another_layout_is_refused(pair: Pair, layout: str) -> 
         _ = built.executescript(f"BEGIN; {layout};")
         assert _refusal(built, live, pair.change) == "bundle_layout_changed"
         built.rollback()
+
+
+@pytest.mark.parametrize("key", ["INTEGER", "TEXT"])
+def test_a_release_table_added_later_is_compared_by_content(
+    pair: Pair, key: str
+) -> None:
+    layout = f"""BEGIN; CREATE TABLE probe
+        (id {key} PRIMARY KEY, source_release_id TEXT NOT NULL, value TEXT NOT NULL)"""
+    row = "INSERT INTO probe VALUES (1, ?, ?)"
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        _ = live.executescript(layout).execute(row, (pair.change.closed, "served"))
+        _ = built.executescript(layout).execute(row, (pair.change.closed, "served"))
+        assert _refusal(built, live, pair.change) is None
+        _ = built.execute("UPDATE probe SET value = 'changed'")
+        assert _refusal(built, live, pair.change) == "live_release_rows_changed"
+        built.rollback()
+        live.rollback()
+
+
+def test_a_name_index_column_added_later_is_compared(pair: Pair) -> None:
+    layout = "BEGIN; ALTER TABLE name_index ADD COLUMN probe TEXT DEFAULT 'served'"
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        _ = live.executescript(layout)
+        _ = built.executescript(layout)
+        assert _refusal(built, live, pair.change) is None
+        _ = built.execute(
+            "UPDATE name_index SET probe = 'changed' WHERE release_id = ?",
+            (pair.change.closed,),
+        )
+        assert _refusal(built, live, pair.change) == "live_release_rows_changed"
+        built.rollback()
+        live.rollback()
+
+
+def test_a_column_added_later_to_a_shared_table_is_refused(pair: Pair) -> None:
+    shared = sorted(pair.stored & {*_SHARED_ROWS, "release_version"})
+    if not shared:
+        pytest.skip("schema 13 has no shared tables")
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        refusals: dict[str, str | None] = {}
+        for table in shared:
+            layout = (
+                f"BEGIN; ALTER TABLE {table} ADD COLUMN probe TEXT DEFAULT 'served'"
+            )
+            _ = live.executescript(layout)
+            _ = built.executescript(layout)
+            _ = built.execute(f"UPDATE {table} SET probe = 'changed'")
+            refusals[table] = _refusal(built, live, pair.change)
+            built.rollback()
+            live.rollback()
+        assert _refusal(built, live, pair.change) is None
+    assert refusals == dict.fromkeys(
+        [*sorted(_SHARED_ROWS), "release_version"], "shared_column_not_compared"
+    )
+
+
+def test_a_line_of_releases_keeps_its_number(pair: Pair) -> None:
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        if "release_version" not in pair.stored:
+            pytest.skip("schema 13 has no lines")
+        # Why: both sides move, so every view still shows the rows it did.
+        for table in ("release_version", "terminology_item"):
+            assert built.execute(f"UPDATE {table} SET line = line + 90").rowcount > 0
+        assert _refusal(built, live, pair.change) == "live_release_rows_changed"
 
 
 @pytest.mark.parametrize("end", [None, "2026-01-02T00:00:00+00:00"])

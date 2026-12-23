@@ -254,8 +254,10 @@ The physical schema may evolve, but it must represent these concepts:
   procedure lists, procedure counts and ranks, age brackets, length-of-stay
   thresholds, discharge modes) preserving source rule identity;
 - `tariff_value`: point values with explicit validity periods;
-- bitemporal fields on all rule-bearing rows: `valid_from`/`valid_to`
-  (reporting periods) and ingestion identity (knowledge time).
+- bitemporal dates for every rule-bearing row: `valid_from`/`valid_to`
+  (reporting periods) and ingestion identity (knowledge time). They belong to
+  the source document and are read from it: a row names the release, or the
+  first and last release, that carries it, and never repeats the dates.
 
 Source values must be preserved. Normalized values are additional search keys,
 not replacements for authoritative text. Facts extracted from legal prose

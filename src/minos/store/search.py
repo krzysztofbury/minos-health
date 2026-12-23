@@ -39,7 +39,7 @@ from minos.store.query_budget import (
     query_budget,
     remaining_operations,
 )
-from minos.store.reference_build import reference_sql
+from minos.store.reference_build import release_sql
 from minos.store.search_hydration import MAX_OUTPUT_CHARACTERS, load_hits
 from minos.store.search_jgp import membership_counts
 from minos.store.search_synonyms import contradicting_wordings, synonym_requests
@@ -356,7 +356,7 @@ def _frequency(
             row = cast(
                 tuple[int],
                 connection.execute(
-                    reference_sql("queries/" + filename),
+                    release_sql(connection, filename),
                     {**parameters, "cap": _FREQUENCY_CAP},
                 ).fetchone(),
             )
@@ -387,7 +387,7 @@ def stage_rows(
             return cast(
                 list[tuple[int, int]],
                 connection.execute(
-                    reference_sql("queries/" + filename), parameters
+                    release_sql(connection, filename), parameters
                 ).fetchall(),
             )
     except QueryLimitError:
@@ -419,7 +419,7 @@ def _select_matches(
         rows = cast(
             list[tuple[int, int]],
             connection.execute(
-                reference_sql("queries/" + filename), parameters
+                release_sql(connection, filename), parameters
             ).fetchall(),
         )
         selected.extend((ordinal, document, match_type) for ordinal, document in rows)

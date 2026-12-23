@@ -7,6 +7,7 @@ from typing import cast
 
 from minos.domain.release_diff import DiffInputError
 from minos.store.diff_records import Projection, canonical, fingerprint, rows
+from minos.store.reference_build import release_sql
 
 
 def project_terminology(
@@ -16,11 +17,7 @@ def project_terminology(
         list[tuple[int, str, str, str, str | None]],
         rows(
             connection,
-            """
-        SELECT n.ordinal,n.source_code,n.source_text,n.kind,c.lookup_code
-        FROM reference_node n LEFT JOIN concept c
-        ON c.source_release_id=n.source_release_id AND c.node_ordinal=n.ordinal
-        WHERE n.source_release_id=? ORDER BY n.ordinal""",
+            release_sql(connection, "diff_nodes.sql"),
             (release,),
         ),
     )

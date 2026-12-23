@@ -1171,6 +1171,11 @@ rows cannot be compared. Nothing is activated. The image builds a different bund
 format than the live one: release a bundle built from that image, and the next run
 judges the update against it.
 
+`rejected <system> history/shared_column_not_compared` means both bundles have a
+column in a shared terminology table that the check does not read yet. Nothing is
+activated, and a new bundle alone does not clear it: the check in
+`candidate_history.py` has to cover the column first.
+
 ## Mutable Product Data Gate
 
 The watcher control database is operational metadata, not product or user data.

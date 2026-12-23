@@ -1839,6 +1839,44 @@ manifest's 16 sources or 8 JGP catalogs. The owner decided to warn about the
 count limits and not to raise them, because each loaded release takes API memory.
 No release that the live bundle serves is removed without the owner's decision.
 
+### Terminology Records Shared Between Releases (#497, 2026-12-23)
+
+Second step of the owner-approved storage plan in #497. Reference schema 14
+stores each fact of the code lists once, however many releases carry it. Until
+now every release was a full copy. Served answers do not change.
+
+- **Records with a first and an ending release.** `release_version` numbers the
+  releases of one dictionary and origin from the oldest. A record holds
+  `from_version` and `to_version`. A changed fact is an ended record and a new
+  one; a fact that returns is a second record. An open end is a large number,
+  since a `NULL` would cost every query another test.
+- **Identity of a line.** A coded line is its code. An uncoded line is the same
+  while its text and everything above it stay the same, and equal lines are told
+  apart by their order. A changed note is therefore an ended one and a new one,
+  never a guessed match. `node_position` keeps each line's place in each release,
+  so public tree addresses do not change.
+- **No dates and no deleted flag on a record.** Dates come from the source
+  document. `terminology_record` shows them for each record, and
+  `terminology_change` lists what a release introduced, changed and ended.
+- **Views keep the earlier names.** SQLite reads such a view whole when it is on
+  the right of a `LEFT JOIN`, so the queries concerned have a second version in
+  `database/reference/sqlite/queries/shared/`. Record ids are internal to one
+  bundle and never appear in an answer.
+- **Checked while building.** Each release is read back through the views and
+  must equal what its source gave. The build also fails on overlapping records,
+  on a release without its reviewed counts and on a search or condition row that
+  names a missing line, which foreign keys covered while these were tables.
+- **Dropped in schema 14:** the full-text index over descriptions, the
+  description ids and one description index. No query used them.
+- **Opt-in by the dataset manifest** (`"record_storage": "shared"`). The reviewed
+  production manifest does not set it, so builds stay on schema 13, and older
+  bundles still open. `014_shared_records.sql` may change until a released bundle
+  uses it and is frozen after that. An image from before this change refuses a
+  schema 14 bundle, so the two are released and rolled back together.
+
+Search tables, JGP conditions and memberships are still one copy per release;
+they are the next steps of #497.
+
 ## Open Gates
 
 - Trademark counsel review of Minos; fallback decision if negative.
