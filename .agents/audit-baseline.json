@@ -117,7 +117,7 @@
     "src/minos/ingest/acceptance.py": 5,
     "src/minos/ingest/archive_build.py": 8,
     "src/minos/ingest/archive_source.py": 2,
-    "src/minos/ingest/candidate_evaluation.py": 4,
+    "src/minos/ingest/candidate_evaluation.py": 2,
     "src/minos/ingest/encounter.py": 2,
     "src/minos/ingest/grouping_dictionaries_manifest.py": 1,
     "src/minos/ingest/icd10.py": 16,
