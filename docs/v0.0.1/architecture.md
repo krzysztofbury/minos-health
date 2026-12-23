@@ -317,6 +317,8 @@ names show each release complete, so identity stays per release (see
 
 Descriptions retain exact source text and type. Search normalization is stored
 separately. Alternate source labels must not be invented from normalization.
+From reference schema 14 a preferred name or translation is read from its line, which
+holds the same text, and only an alternate label is stored on its own.
 
 ### Relation
 

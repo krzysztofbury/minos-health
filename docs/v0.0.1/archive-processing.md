@@ -490,6 +490,17 @@ build above, side by side, one run each. Anonymous memory peaked at 219 MiB agai
 216, no OOM. The database is 232.2 MiB. The two new tables take 224 KiB, the index
 they replace took 396. Growth and the history check were not measured again.
 
+With statistics, the ICD-11 map and names under short keys and the file packed (#497,
+2026-12-23, same limits), a full build took 306 seconds against 288 for the build
+above, side by side on a busy workstation, one run each. Anonymous memory peaked at 203
+MiB against 206, no OOM. The database is 167.4 MiB, and two builds outside the limits
+gave the same digest. Packing needs free disk for a second copy of the database. A
+stand-in ICD-10 `016` with one changed title adds 2.5 MiB and a statistics report 0.3.
+A stand-in JGP act adds 3.8, measured without the MODTAR bindings, which pin the
+real catalogs. The history check took 27 to 30 seconds with a 142 MiB peak RSS for
+this build and the one above alike, two runs each, side by side. Nothing was timed on
+the host.
+
 First production runs (2026-10-21, after the c0e564b API release and
 `processor.yml`): the first stopped on Python 3.12 syntax in the runner (fixed
 in #206). The second reported `failed: fetch`: 17 of the 23 needed blobs were
