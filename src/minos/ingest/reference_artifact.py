@@ -6,6 +6,7 @@ import platform
 import sqlite3
 import tempfile
 from collections.abc import Iterator
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO, cast
@@ -143,23 +144,35 @@ def _build_database(
             import_catalog,
             record_catalog_knowledge,
         )
+        from minos.store.shared_conditions import (
+            known_conditions,
+            sharing_catalog,
+            sharing_conditions,
+            sharing_modifiers,
+        )
 
+        shares = manifest.record_storage is not None
         # Publication order inserts every superseded release before its successor.
         for catalog in sorted(
             manifest.catalogs, key=lambda item: (item.published_on, item.release_id)
         ):
-            import_catalog(connection, catalog, archive_root, database.parent)
+            with sharing_catalog(connection) if shares else nullcontext():
+                import_catalog(connection, catalog, archive_root, database.parent)
         record_catalog_knowledge(connection, manifest)
         from minos.store.jgp_conditions_build import (
             import_characteristics,
             record_conditions_knowledge,
         )
 
-        for item in sorted(
-            manifest.characteristics,
-            key=lambda item: (item.published_on, item.release_id),
-        ):
-            import_characteristics(connection, item, archive_root, database.parent)
+        with known_conditions(connection) if shares else nullcontext():
+            for item in sorted(
+                manifest.characteristics,
+                key=lambda item: (item.published_on, item.release_id),
+            ):
+                with sharing_conditions(connection) if shares else nullcontext():
+                    import_characteristics(
+                        connection, item, archive_root, database.parent
+                    )
         if manifest.characteristics:
             record_conditions_knowledge(connection, manifest)
         from minos.store.jgp_modifiers_build import (
@@ -168,7 +181,8 @@ def _build_database(
         )
 
         for modifier in sorted(manifest.modifiers, key=lambda item: item.release_id):
-            import_modifiers(connection, modifier, archive_root, database.parent)
+            with sharing_modifiers(connection) if shares else nullcontext():
+                import_modifiers(connection, modifier, archive_root, database.parent)
         if manifest.modifiers:
             record_modifier_candidates(connection, manifest)
         if manifest.modifier_bindings:

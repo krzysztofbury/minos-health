@@ -6,7 +6,8 @@ release, and reports each table and release that differs. Run it on two builds
 of one dataset before a change of the stored format is released.
 
 A search document has one id per bundle, so an id is compared as the document it
-names: its line, language and type.
+names: its line, language and type. Two bundles of schema 14 are also compared by
+their records, whose ids are equal when one dataset is built twice.
 
 Not compared, since they describe the build and not the data: migrations, the
 schema version, the conditions receipt and the full-text indexes, which each
@@ -82,7 +83,9 @@ def _query(before: sqlite3.Connection, table: str) -> str:
     if table == "build_metadata":
         where += f" AND key NOT IN {BUILD_KEYS}"
     selected = [
-        NAMED_DOCUMENT.format(table) if name == "document_id" else name
+        NAMED_DOCUMENT.format(table)
+        if name == "document_id" and RELEASE in columns
+        else name
         for name in names
     ]
     order = (str(names.index(name) + 1) for name in key)

@@ -422,7 +422,7 @@ def render_code(
                 a["status"] != "covered" for a in memberships
             ):
                 raise NoRulesetForDate("no characteristics cover the selected day")
-            from minos.store.search_jgp import shared_procedures
+            from minos.store.shared_procedures import shared_procedures
 
             shared = (
                 shared_procedure_section(

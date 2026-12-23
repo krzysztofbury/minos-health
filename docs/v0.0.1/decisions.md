@@ -1874,8 +1874,8 @@ now every release was a full copy. Served answers do not change.
   uses it and is frozen after that. An image from before this change refuses a
   schema 14 bundle, so the two are released and rolled back together.
 
-Search rows are shared too, as described next. JGP conditions and memberships
-are still one copy per release; they are the next steps of #497.
+Search rows are shared too, and so are the texts, code lists and memberships of
+the JGP acts, as described next.
 
 ### Search Rows Shared Between Releases (#497, 2026-12-23)
 
@@ -1937,6 +1937,45 @@ words found in it, once for all releases of a dictionary.
   Schema 14 needs fewer operations, so some broad searches that schema 13 refuses
   or cuts short now finish. No limit changed, and no search was found that schema
   14 refuses or cuts short and schema 13 does not.
+
+### JGP Memberships And Lists Shared Between Acts (#497, 2026-12-23)
+
+Fourth step of the same plan. Schema 14 stores a JGP membership, a code list and an
+evidence text once for all acts. Every grouping, group page, comparison and JGP
+search answer stays the same.
+
+- **A membership is a record with a first and an ending act.** It says that a group
+  lists a code (`jgp_member_record`), directly or through a general list.
+  `jgp_membership` shows it with the publication and start dates of both acts, read
+  from the acts and not repeated on the row. A code that leaves a list and returns
+  has two records. A service on 2026-07-10 did not have A37.0 in group DL01 as known
+  on 2026-07-15, but has it as known from 2026-07-23, when act 74 was published.
+- **A list is its codes.** A list keeps each code by its distance from the list's
+  marker row (`list_content`), so a line added above moves no code, and two equal
+  lists of any acts are one content. The real bundle has 1,063 contents for 2,993
+  lists.
+- **Conditions stay one copy per act**, as do selectors, groups, correspondence,
+  catalogs and modifiers. Only their key is shorter: the number of the sheet instead
+  of two texts. They hold row numbers of their own act, so a shared copy would need
+  a second numbering, for tables that take under 10 MiB together.
+- **Acts are numbered on their sheet, not in `release_version`.** That table numbers
+  releases of the code lists. `characteristics_sheet` numbers the acts of attachment
+  1a and of 1ae apart, since the first act had no 1ae.
+- **Importers did not change.** An act is imported into temporary tables that have
+  the names of the views, checked as before and then moved into the records. The
+  build refuses an act that its views do not show exactly as it was read.
+- **Memberships are derived for all acts at once**, from the stored conditions, in
+  `queries/act_memberships.sql`. The build derives them again before it finishes and
+  refuses any other set of records, counts or lives, as well as a list or text no
+  act uses, a list without codes and acts numbered out of order.
+- **A read costs what its own act costs.** It seeks only the lives that exist
+  (`jgp_life`), at most 20 for one of eight acts. Procedures that share
+  groups with a diagnosis start from the group instead
+  (`queries/shared/jgp_shared_procedures.sql`).
+  `test_a_read_costs_the_same_beside_seven_other_acts` holds this for eight acts,
+  equal or changed.
+- **`jgp_change` lists what an act introduced, changed and ended**: groups, by the
+  text of their conditions, lists, by their codes and marks, and memberships.
 
 ## Open Gates
 

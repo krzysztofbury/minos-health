@@ -509,7 +509,7 @@ def test_the_build_refuses_a_condition_code_linked_to_a_missing_line(
     with closing(sqlite3.connect(database)) as connection:
         validate_shared_records(connection, manifest)
         moved = connection.execute(
-            """UPDATE characteristics_code SET reference_node = 999
+            """UPDATE characteristics_code_record SET reference_node = 999
             WHERE reference_node IS NOT NULL"""
         )
         assert moved.rowcount > 0
@@ -526,7 +526,7 @@ def test_the_build_refuses_a_condition_code_linked_to_a_missing_line(
             "UPDATE search_document_record SET token_text = 'x' WHERE id = 1",
             "search_document",
         ),
-        ("DELETE FROM group_base_value", "group_base_value"),
+        ("DELETE FROM group_base_value_record", "group_base_value"),
         ("DELETE FROM build_metadata WHERE key = 'python_version'", "build_metadata"),
     ],
 )

@@ -20,6 +20,7 @@ from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.artifact import DATABASE_NAME
 from minos.store.reference import read_artifact_manifest
 from minos.store.reference_build import tables_for
+from tests.fixtures.jgp_acts import ACTS, conditions_of
 from tests.integration import test_icd9_candidate as icd9
 from tests.integration import test_icd10_candidate as icd10
 from tests.integration import test_jgp_statistics_reference as statistics
@@ -76,6 +77,27 @@ _CHANGE = {
     "TEXT": "coalesce({0}, '') || 'x'",
     "BLOB": "CAST(coalesce(substr({0}, 1, length({0}) - 4), '') || x'7FFFFF7F' AS BLOB)",
 }
+_CONDITION_VIEWS = {
+    "catalog_scope",
+    "characteristics_catalog_row",
+    "characteristics_code",
+    "characteristics_code_evidence",
+    "characteristics_evidence",
+    "characteristics_group",
+    "characteristics_group_catalog",
+    "condition_selector",
+    "directional_list",
+    "directional_member",
+    "group_base_value",
+    "group_condition",
+    "group_definition",
+    "group_scope",
+    "modifier_group",
+    "modifier_period",
+    "search_jgp_count",
+    "search_jgp_member",
+    "tariff_modifier",
+}
 _VIEWS = {
     "concept",
     "concept_description",
@@ -90,6 +112,23 @@ _VIEWS = {
     "search_word_folded",
     "search_word_lemma",
 }
+# Why: how the names of the tables that hold catalogs, modifiers and acts start.
+_ACT_TABLES = (
+    "catalog_",
+    "characteristics_",
+    "condition_",
+    "directional_",
+    "evidence_",
+    "group_",
+    "jgp_count",
+    "jgp_life",
+    "jgp_member",
+    "list_",
+    "modifier_",
+    "search_jgp_",
+    "selector_",
+    "tariff_",
+)
 # Why: the refusal tells the owner whether a release or other data changed.
 _RELEASE_TABLES = {
     *_VIEWS,
@@ -110,7 +149,7 @@ class Pair(NamedTuple):
     def stored(self) -> set[str]:
         """Every table that holds rows; schema 14 shows some names as views."""
         schema = read_artifact_manifest(self.live).schema_version
-        views = _VIEWS if schema >= 14 else set[str]()
+        views = _VIEWS | _CONDITION_VIEWS if schema >= 14 else set[str]()
         return {*tables_for(schema), "schema_migration"} - views
 
     @property
@@ -133,6 +172,15 @@ def _live(root: Path, storage: str | None) -> Path:
     value |= bound.model_dump(mode="json", include={"modifiers", "modifier_bindings"})
     [catalog] = cast(list[dict[str, object]], value["catalogs"])
     catalog["service_from"] = bound.catalogs[0].service_from.isoformat()
+    # Why: this act also cites codes that none of its lists holds.
+    value["characteristics"] = [
+        conditions_of(
+            root,
+            ACTS[2],
+            catalog=cast(str, catalog["release_id"]),
+            document=cast(int, catalog["baw_document_id"]),
+        )
+    ]
     value["name_index"] = "stored"
     value["record_storage"] = storage
     value["search_synonyms"] = [{**_SYNONYM, "release_id": icd10_source["release_id"]}]
@@ -285,7 +333,11 @@ def test_one_changed_value_or_missing_row_in_any_live_table_is_refused(
     assert ("name_index", "(row)", "jgp-catalog-synthetic") in changes
     unnoticed = {change for change, code in refusals if code is None}
     # Why: an open record that ends later still shows in every live release.
-    unnoticed -= {change for change in changes if change[1] == "to_version"}
+    unnoticed -= {
+        change
+        for change in changes
+        if change[0] in _SHARED_ROWS and change[1] == "to_version"
+    }
     # Why: an image upgrade changes build_metadata; a closed end comes from its successor.
     assert {change for change in unnoticed if change[0] != "build_metadata"} == {
         ("source_release", "valid_to", pair.change.closed)
@@ -414,6 +466,31 @@ def test_a_column_added_later_to_a_shared_table_is_refused(pair: Pair) -> None:
     assert refusals == dict.fromkeys(
         [*sorted(_SHARED_ROWS), "release_version"], "shared_column_not_compared"
     )
+
+
+def test_a_column_added_later_to_an_act_is_compared(pair: Pair) -> None:
+    acts = sorted(
+        pair.stored
+        & {name for name in tables_for(14) if name.startswith(_ACT_TABLES)}
+        - {"modifier_candidate"}
+    )
+    assert len(acts) > 20
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        refusals: dict[str, str | None] = {}
+        for table in acts:
+            layout = (
+                f"BEGIN; ALTER TABLE {table} ADD COLUMN probe TEXT DEFAULT 'served'"
+            )
+            _ = live.executescript(layout)
+            _ = built.executescript(layout)
+            assert built.execute(f"UPDATE {table} SET probe = 'changed'").rowcount
+            refusals[table] = _refusal(built, live, pair.change)
+            built.rollback()
+            live.rollback()
+    assert refusals == dict.fromkeys(acts, "non_terminology_rows_changed")
 
 
 # Why: three texts of one line, with one word that only the first of them has.

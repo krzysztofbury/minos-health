@@ -166,12 +166,21 @@ def grouping_bundle(root: Path, *, products: bool = False) -> Path:
     )
     output = root / "grouping"
     _ = build_reference_artifact(manifest, root, output)
+    trust_constructed_notice(output, ALGORITHM_SHA256)
+    return output
+
+
+def trust_constructed_notice(output: Path, algorithm: str) -> None:
+    """Pin the bundle's synthetic notice as the algorithm the grouper executes."""
     database = output / "minos.db"
     database.chmod(0o600)
+    artifact_path = output / "manifest.json"
+    artifact = cast(dict[str, object], json.loads(artifact_path.read_bytes()))
+    dataset = cast(dict[str, list[dict[str, object]]], artifact["dataset"])
+    [pins] = dataset["komunikaty"]
     # The adapter tests trust a constructed domain snapshot, like the existing
     # pipeline fixtures. Only opt-in real-source tests prove publisher provenance.
-    pins = notice.model_dump(mode="json")
-    cast(dict[str, object], pins["algorithm"])["sha256"] = ALGORITHM_SHA256
+    cast(dict[str, object], pins["algorithm"])["sha256"] = algorithm
     with sqlite3.connect(database) as connection:
         _ = connection.execute(
             "UPDATE algorithm_release SET manifest_json=?",
@@ -184,16 +193,12 @@ def grouping_bundle(root: Path, *, products: bool = False) -> Path:
         _ = connection.execute(
             "UPDATE procedure_rank SET code='100.01', rank=3 WHERE grouper_type='SZP' AND source_row=4"
         )
-    artifact_path = output / "manifest.json"
-    artifact = cast(dict[str, object], json.loads(artifact_path.read_bytes()))
-    cast(dict[str, object], artifact["dataset"])["komunikaty"] = [pins]
     artifact["database_sha256"] = hashlib.sha256(database.read_bytes()).hexdigest()
     artifact["database_size_bytes"] = database.stat().st_size
     _ = artifact_path.write_bytes(
         canonical_json(ArtifactManifest.model_validate_json(json.dumps(artifact)))
     )
     database.chmod(0o444)
-    return output
 
 
 def grouping_body() -> dict[str, object]:

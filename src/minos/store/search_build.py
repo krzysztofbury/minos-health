@@ -36,7 +36,11 @@ def build_search_index(
     else:
         _populate_documents(connection, sources_sql)
         _attribute_documents(connection, owners_sql)
-    if connection.execute("PRAGMA user_version").fetchone()[0] >= 8:
+    if connection.execute("PRAGMA user_version").fetchone()[0] >= 14:
+        from minos.store.membership_records import build_membership_records
+
+        build_membership_records(connection, jgp_sql)
+    elif connection.execute("PRAGMA user_version").fetchone()[0] >= 8:
         from minos.store.search_jgp_build import build_search_jgp
 
         build_search_jgp(connection, jgp_sql)

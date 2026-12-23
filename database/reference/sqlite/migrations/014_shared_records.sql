@@ -12,9 +12,27 @@ DROP TABLE search_word_lemma;
 DROP TABLE search_word;
 DROP TABLE search_owner;
 DROP TABLE search_document;
+DROP TABLE search_jgp_count;
+DROP TABLE search_jgp_member;
+DROP TABLE group_condition;
+DROP TABLE condition_selector;
 DROP TABLE characteristics_code_evidence;
 DROP TABLE directional_member;
 DROP TABLE characteristics_code;
+DROP TABLE directional_list;
+DROP TABLE characteristics_catalog_row;
+DROP TABLE characteristics_group_catalog;
+DROP TABLE characteristics_group;
+DROP TABLE characteristics_evidence;
+DROP TABLE characteristics_sheet;
+DROP TABLE group_scope;
+DROP TABLE group_base_value;
+DROP TABLE group_definition;
+DROP TABLE catalog_scope;
+DROP TABLE catalog_sheet;
+DROP TABLE modifier_group;
+DROP TABLE modifier_period;
+DROP TABLE tariff_modifier;
 DROP TABLE concept_description;
 DROP TABLE concept;
 DROP TABLE reference_relation;
@@ -191,43 +209,445 @@ WHERE ended_by IS NOT NULL AND NOT EXISTS (
       AND later.detail = record.detail AND later.from_version = record.to_version
 );
 
-CREATE TABLE characteristics_code (
-    release_id TEXT NOT NULL,
-    catalog TEXT NOT NULL,
-    system TEXT NOT NULL CHECK (system IN ('icd9-pl', 'icd10-pl')),
-    code TEXT NOT NULL,
-    reference_release_id TEXT NOT NULL REFERENCES source_release(id),
-    reference_node INTEGER,
-    correspondence TEXT NOT NULL CHECK (correspondence IN ('matched', 'not_in_reference')),
-    CHECK ((reference_node IS NOT NULL) = (correspondence = 'matched')),
-    PRIMARY KEY (release_id, catalog, system, code),
-    FOREIGN KEY (release_id, catalog) REFERENCES characteristics_sheet(release_id, catalog)
+CREATE TABLE catalog_sheet (
+    id INTEGER PRIMARY KEY,
+    release_id TEXT NOT NULL REFERENCES catalog_release(id),
+    catalog TEXT NOT NULL CHECK (catalog IN ('1a', '1ae')),
+    layout TEXT NOT NULL,
+    worksheet TEXT NOT NULL,
+    title TEXT NOT NULL,
+    UNIQUE (release_id, catalog)
 ) STRICT;
-CREATE TABLE characteristics_code_evidence (
-    release_id TEXT NOT NULL,
-    catalog TEXT NOT NULL,
-    system TEXT NOT NULL,
+
+CREATE TABLE catalog_scope_record (
+    sheet_id INTEGER NOT NULL REFERENCES catalog_sheet(id),
+    position INTEGER NOT NULL CHECK (position BETWEEN 1 AND 200),
+    source_column TEXT NOT NULL,
+    label TEXT NOT NULL,
+    PRIMARY KEY (sheet_id, position)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE group_definition_record (
+    sheet_id INTEGER NOT NULL REFERENCES catalog_sheet(id),
+    source_row INTEGER NOT NULL CHECK (source_row BETWEEN 6 AND 20000),
+    ordinal INTEGER NOT NULL CHECK (ordinal >= 1),
     code TEXT NOT NULL,
-    row INTEGER NOT NULL,
-    PRIMARY KEY (release_id, catalog, system, code, row),
-    FOREIGN KEY (release_id, catalog, system, code) REFERENCES characteristics_code(release_id, catalog, system, code),
-    FOREIGN KEY (release_id, catalog, row) REFERENCES characteristics_evidence(release_id, catalog, row)
+    product_code TEXT NOT NULL,
+    name TEXT NOT NULL,
+    procedural INTEGER NOT NULL CHECK (procedural IN (0, 1)),
+    chapter TEXT NOT NULL,
+    chapter_position INTEGER NOT NULL CHECK (chapter_position BETWEEN 1 AND 200),
+    notes TEXT,
+    service_from TEXT NOT NULL CHECK (service_from = date(service_from)),
+    service_to TEXT CHECK (
+        service_to IS NULL OR (service_to = date(service_to) AND service_to >= service_from)
+    ),
+    applicability_evidence TEXT NOT NULL,
+    PRIMARY KEY (sheet_id, source_row)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX group_definition_record_code ON group_definition_record (sheet_id, code);
+
+CREATE TABLE group_base_value_record (
+    sheet_id INTEGER NOT NULL,
+    source_row INTEGER NOT NULL,
+    measure TEXT NOT NULL,
+    unit TEXT NOT NULL CHECK (unit IN ('points_hundredths', 'days')),
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    source_column TEXT NOT NULL,
+    CHECK (
+        (unit = 'days')
+        = (measure IN ('financed_stay', 'financed_stay_excluding_day_stay'))
+    ),
+    PRIMARY KEY (sheet_id, source_row, measure),
+    FOREIGN KEY (sheet_id, source_row) REFERENCES group_definition_record(sheet_id, source_row)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE group_scope_record (
+    sheet_id INTEGER NOT NULL,
+    source_row INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    marker INTEGER NOT NULL CHECK (marker IN (1, 2, 3)),
+    PRIMARY KEY (sheet_id, source_row, position),
+    FOREIGN KEY (sheet_id, source_row) REFERENCES group_definition_record(sheet_id, source_row),
+    FOREIGN KEY (sheet_id, position) REFERENCES catalog_scope_record(sheet_id, position)
+) STRICT, WITHOUT ROWID;
+
+CREATE VIEW catalog_scope AS
+SELECT sheet.release_id, sheet.catalog, record.position, record.source_column, record.label
+FROM catalog_sheet AS sheet
+CROSS JOIN catalog_scope_record AS record ON record.sheet_id = sheet.id;
+
+CREATE VIEW group_definition AS
+SELECT sheet.release_id, sheet.catalog, record.source_row, record.ordinal, record.code,
+       record.product_code, record.name, record.procedural, record.chapter,
+       record.chapter_position, record.notes, record.service_from, record.service_to,
+       record.applicability_evidence
+FROM catalog_sheet AS sheet
+CROSS JOIN group_definition_record AS record ON record.sheet_id = sheet.id;
+
+CREATE VIEW group_base_value AS
+SELECT sheet.release_id, sheet.catalog, record.source_row, record.measure, record.unit,
+       record.amount, record.source_column
+FROM catalog_sheet AS sheet
+CROSS JOIN group_base_value_record AS record ON record.sheet_id = sheet.id;
+
+CREATE VIEW group_scope AS
+SELECT sheet.release_id, sheet.catalog, record.source_row, record.position, record.marker
+FROM catalog_sheet AS sheet
+CROSS JOIN group_scope_record AS record ON record.sheet_id = sheet.id;
+
+CREATE TABLE modifier_number (
+    id INTEGER PRIMARY KEY,
+    release_id TEXT NOT NULL UNIQUE REFERENCES modifier_release(id)
 ) STRICT;
-CREATE TABLE directional_member (
-    release_id TEXT NOT NULL,
-    catalog TEXT NOT NULL,
-    list_id INTEGER NOT NULL,
-    row INTEGER NOT NULL,
-    system TEXT NOT NULL,
+
+CREATE TABLE tariff_modifier_record (
+    release_number INTEGER NOT NULL REFERENCES modifier_number(id),
+    source_order INTEGER NOT NULL CHECK (source_order BETWEEN 1 AND 10000),
+    symbol TEXT NOT NULL CHECK (length(symbol) BETWEEN 1 AND 80),
+    description TEXT NOT NULL CHECK (length(description) BETWEEN 1 AND 8192),
+    status TEXT NOT NULL CHECK (status IN ('A', 'N')),
+    PRIMARY KEY (release_number, source_order)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE modifier_period_record (
+    release_number INTEGER NOT NULL,
+    modifier_order INTEGER NOT NULL,
+    source_order INTEGER NOT NULL CHECK (source_order BETWEEN 1 AND 24),
+    month_from INTEGER NOT NULL CHECK (month_from BETWEEN 1 AND 12),
+    month_to INTEGER NOT NULL CHECK (month_to BETWEEN month_from AND 12),
+    coefficient_text TEXT NOT NULL,
+    coefficient_millionths INTEGER NOT NULL CHECK (coefficient_millionths BETWEEN 0 AND 999999999),
+    PRIMARY KEY (release_number, modifier_order, source_order),
+    FOREIGN KEY (release_number, modifier_order)
+        REFERENCES tariff_modifier_record(release_number, source_order)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE modifier_group_record (
+    release_number INTEGER NOT NULL,
+    modifier_order INTEGER NOT NULL,
+    period_order INTEGER NOT NULL,
+    source_order INTEGER NOT NULL CHECK (source_order BETWEEN 1 AND 2000),
+    code TEXT NOT NULL,
+    PRIMARY KEY (release_number, modifier_order, period_order, source_order),
+    FOREIGN KEY (release_number, modifier_order, period_order)
+        REFERENCES modifier_period_record(release_number, modifier_order, source_order)
+) STRICT, WITHOUT ROWID;
+
+CREATE VIEW tariff_modifier AS
+SELECT number.release_id, record.source_order, record.symbol, record.description, record.status
+FROM modifier_number AS number
+CROSS JOIN tariff_modifier_record AS record ON record.release_number = number.id;
+
+CREATE VIEW modifier_period AS
+SELECT number.release_id, record.modifier_order, record.source_order, record.month_from,
+       record.month_to, record.coefficient_text, record.coefficient_millionths
+FROM modifier_number AS number
+CROSS JOIN modifier_period_record AS record ON record.release_number = number.id;
+
+CREATE VIEW modifier_group AS
+SELECT number.release_id, record.modifier_order, record.period_order, record.source_order,
+       record.code
+FROM modifier_number AS number
+CROSS JOIN modifier_group_record AS record ON record.release_number = number.id;
+
+CREATE TABLE characteristics_sheet (
+    id INTEGER PRIMARY KEY,
+    release_id TEXT NOT NULL REFERENCES characteristics_release(id),
+    catalog TEXT NOT NULL CHECK (catalog IN ('1a', '1ae')),
+    line INTEGER NOT NULL CHECK (line = iif(catalog = '1a', 1, 2)),
+    version INTEGER NOT NULL CHECK (version BETWEEN 1 AND 999999),
+    worksheet TEXT NOT NULL,
+    UNIQUE (release_id, catalog),
+    UNIQUE (line, version)
+) STRICT;
+
+CREATE TABLE evidence_text (
+    id INTEGER PRIMARY KEY,
+    source_text TEXT NOT NULL CHECK (length(source_text) <= 8192)
+) STRICT;
+
+CREATE TABLE evidence_record (
+    sheet_id INTEGER NOT NULL REFERENCES characteristics_sheet(id),
+    row INTEGER NOT NULL CHECK (row BETWEEN 1 AND 50000),
+    section TEXT,
+    context TEXT,
+    text_id INTEGER NOT NULL REFERENCES evidence_text(id),
+    category TEXT NOT NULL CHECK (category IN ('section', 'title', 'list_heading', 'marker', 'member', 'unbound_member', 'label', 'connector')),
+    PRIMARY KEY (sheet_id, row)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX evidence_record_context ON evidence_record (sheet_id, context, category, row)
+    WHERE category <> 'member';
+
+CREATE TABLE characteristics_group_record (
+    sheet_id INTEGER NOT NULL,
+    code TEXT NOT NULL,
+    title_row INTEGER NOT NULL,
+    roots_json TEXT NOT NULL CHECK (json_valid(roots_json) AND length(roots_json) <= 65536),
+    PRIMARY KEY (sheet_id, code),
+    FOREIGN KEY (sheet_id, title_row) REFERENCES evidence_record(sheet_id, row)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE group_catalog_record (
+    sheet_id INTEGER NOT NULL,
+    code TEXT NOT NULL,
+    correspondence TEXT NOT NULL CHECK (correspondence IN ('matched', 'not_in_catalog', 'catalog_unbound')),
+    PRIMARY KEY (sheet_id, code),
+    FOREIGN KEY (sheet_id, code) REFERENCES characteristics_group_record(sheet_id, code)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE catalog_row_record (
+    sheet_id INTEGER NOT NULL,
+    code TEXT NOT NULL,
+    source_row INTEGER NOT NULL,
+    PRIMARY KEY (sheet_id, code, source_row),
+    FOREIGN KEY (sheet_id, code) REFERENCES group_catalog_record(sheet_id, code)
+) STRICT, WITHOUT ROWID;
+
+-- Why: a list keeps its codes by their distance from its marker, so equal lists of different acts are one content.
+CREATE TABLE list_content (
+    content_id INTEGER NOT NULL CHECK (content_id >= 1),
+    distance INTEGER NOT NULL CHECK (distance >= 1),
     code TEXT NOT NULL,
     marks_json TEXT NOT NULL CHECK (json_valid(marks_json) AND length(marks_json) <= 1024),
-    PRIMARY KEY (release_id, catalog, row),
-    FOREIGN KEY (release_id, catalog, list_id) REFERENCES directional_list(release_id, catalog, id),
-    FOREIGN KEY (release_id, catalog, system, code) REFERENCES characteristics_code(release_id, catalog, system, code),
-    FOREIGN KEY (release_id, catalog, row) REFERENCES characteristics_evidence(release_id, catalog, row)
-) STRICT;
-CREATE INDEX directional_member_code ON directional_member(release_id, catalog, system, code, list_id, row);
-CREATE INDEX directional_member_list ON directional_member(release_id, catalog, list_id, row);
+    PRIMARY KEY (content_id, distance)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX list_content_code ON list_content (code, content_id, distance);
+
+CREATE TABLE directional_list_record (
+    sheet_id INTEGER NOT NULL,
+    id INTEGER NOT NULL CHECK (id BETWEEN 1 AND 3000),
+    label TEXT NOT NULL,
+    system TEXT NOT NULL CHECK (system IN ('icd9-pl', 'icd10-pl')),
+    context TEXT NOT NULL,
+    marker_row INTEGER NOT NULL,
+    naming_rows_json TEXT NOT NULL CHECK (json_valid(naming_rows_json) AND length(naming_rows_json) <= 65536),
+    content_id INTEGER NOT NULL,
+    PRIMARY KEY (sheet_id, id),
+    FOREIGN KEY (sheet_id, marker_row) REFERENCES evidence_record(sheet_id, row)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX directional_list_record_content ON directional_list_record (sheet_id, content_id, id);
+
+CREATE TABLE characteristics_code_record (
+    sheet_id INTEGER NOT NULL REFERENCES characteristics_sheet(id),
+    system TEXT NOT NULL CHECK (system IN ('icd9-pl', 'icd10-pl')),
+    code TEXT NOT NULL,
+    reference_node INTEGER,
+    PRIMARY KEY (sheet_id, system, code)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE selector_code_record (
+    sheet_id INTEGER NOT NULL,
+    system TEXT NOT NULL,
+    code TEXT NOT NULL,
+    row INTEGER NOT NULL,
+    PRIMARY KEY (sheet_id, system, code, row),
+    FOREIGN KEY (sheet_id, system, code) REFERENCES characteristics_code_record(sheet_id, system, code),
+    FOREIGN KEY (sheet_id, row) REFERENCES evidence_record(sheet_id, row)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE condition_selector_record (
+    sheet_id INTEGER NOT NULL REFERENCES characteristics_sheet(id),
+    id INTEGER NOT NULL CHECK (id BETWEEN 1 AND 20000),
+    payload_json TEXT NOT NULL CHECK (json_valid(payload_json) AND length(payload_json) <= 65536),
+    PRIMARY KEY (sheet_id, id)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE group_condition_record (
+    sheet_id INTEGER NOT NULL,
+    id INTEGER NOT NULL CHECK (id BETWEEN 1 AND 20000),
+    source_order INTEGER NOT NULL CHECK (source_order BETWEEN 1 AND 20000),
+    group_code TEXT NOT NULL,
+    kind TEXT CHECK (kind IS NULL OR kind IN ('procedure_presence', 'procedure_count', 'procedure_all_members', 'procedure_list_coverage', 'procedure_date_relation', 'procedure_laterality', 'procedure_duration', 'diagnosis_presence', 'diagnosis_count', 'patient_age', 'episode_duration', 'ward_duration', 'discharge_mode', 'clinical_measure', 'program_membership', 'external_disease_code', 'all', 'any', 'not', 'when')),
+    interpretation_status TEXT NOT NULL CHECK (interpretation_status IN ('proposed', 'unsupported')),
+    payload_json TEXT NOT NULL CHECK (json_valid(payload_json) AND length(payload_json) <= 65536),
+    PRIMARY KEY (sheet_id, id),
+    UNIQUE (sheet_id, source_order),
+    CHECK (kind IS NOT NULL OR interpretation_status = 'unsupported'),
+    FOREIGN KEY (sheet_id, group_code) REFERENCES characteristics_group_record(sheet_id, code)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX group_condition_record_group ON group_condition_record (sheet_id, group_code, source_order);
+
+CREATE VIEW characteristics_evidence AS
+SELECT sheet.release_id, sheet.catalog, record.row, record.section, record.context,
+       text.source_text, record.category
+FROM characteristics_sheet AS sheet
+CROSS JOIN evidence_record AS record ON record.sheet_id = sheet.id
+CROSS JOIN evidence_text AS text ON text.id = record.text_id;
+
+CREATE VIEW characteristics_group AS
+SELECT sheet.release_id, sheet.catalog, record.code, record.title_row, record.roots_json
+FROM characteristics_sheet AS sheet
+CROSS JOIN characteristics_group_record AS record ON record.sheet_id = sheet.id;
+
+CREATE VIEW directional_list AS
+SELECT sheet.release_id, sheet.catalog, record.id, record.label, record.system,
+       record.context, record.marker_row, record.naming_rows_json
+FROM characteristics_sheet AS sheet
+CROSS JOIN directional_list_record AS record ON record.sheet_id = sheet.id;
+
+CREATE VIEW characteristics_group_catalog AS
+SELECT sheet.release_id, sheet.catalog, record.code, release.catalog_release_id,
+       record.correspondence
+FROM characteristics_sheet AS sheet
+CROSS JOIN group_catalog_record AS record ON record.sheet_id = sheet.id
+CROSS JOIN characteristics_release AS release ON release.id = sheet.release_id;
+
+CREATE VIEW characteristics_catalog_row AS
+SELECT sheet.release_id, sheet.catalog, record.code, release.catalog_release_id,
+       record.source_row
+FROM characteristics_sheet AS sheet
+CROSS JOIN catalog_row_record AS record ON record.sheet_id = sheet.id
+CROSS JOIN characteristics_release AS release ON release.id = sheet.release_id;
+
+CREATE VIEW characteristics_code AS
+SELECT sheet.release_id, sheet.catalog, record.system, record.code,
+       iif(record.system = 'icd9-pl', release.icd9_release_id, release.icd10_release_id)
+           AS reference_release_id,
+       record.reference_node,
+       iif(record.reference_node IS NULL, 'not_in_reference', 'matched') AS correspondence
+FROM characteristics_sheet AS sheet
+CROSS JOIN characteristics_release AS release ON release.id = sheet.release_id
+CROSS JOIN characteristics_code_record AS record ON record.sheet_id = sheet.id;
+
+CREATE VIEW directional_member AS
+SELECT sheet.release_id, sheet.catalog, list.id AS list_id,
+       list.marker_row + content.distance AS row, list.system, content.code, content.marks_json
+FROM characteristics_sheet AS sheet
+JOIN directional_list_record AS list ON list.sheet_id = sheet.id
+JOIN list_content AS content ON content.content_id = list.content_id;
+
+CREATE VIEW characteristics_code_evidence AS
+SELECT sheet.release_id, sheet.catalog, list.system, content.code,
+       list.marker_row + content.distance AS row
+FROM characteristics_sheet AS sheet
+CROSS JOIN directional_list_record AS list ON list.sheet_id = sheet.id
+CROSS JOIN list_content AS content ON content.content_id = list.content_id
+UNION ALL
+SELECT sheet.release_id, sheet.catalog, record.system, record.code, record.row
+FROM characteristics_sheet AS sheet
+CROSS JOIN selector_code_record AS record ON record.sheet_id = sheet.id;
+
+CREATE VIEW condition_selector AS
+SELECT sheet.release_id, sheet.catalog, record.id, record.payload_json
+FROM characteristics_sheet AS sheet
+CROSS JOIN condition_selector_record AS record ON record.sheet_id = sheet.id;
+
+CREATE VIEW group_condition AS
+SELECT sheet.release_id, sheet.catalog, record.id, record.source_order, record.group_code,
+       record.kind, record.interpretation_status, record.payload_json
+FROM characteristics_sheet AS sheet
+CROSS JOIN group_condition_record AS record ON record.sheet_id = sheet.id;
+
+CREATE TABLE jgp_member_record (
+    line INTEGER NOT NULL CHECK (line IN (1, 2)),
+    from_version INTEGER NOT NULL CHECK (from_version >= 1),
+    to_version INTEGER NOT NULL CHECK (to_version > from_version AND to_version <= 1000000),
+    procedure INTEGER NOT NULL CHECK (procedure IN (0, 1)),
+    code TEXT NOT NULL,
+    group_code TEXT NOT NULL,
+    PRIMARY KEY (line, from_version, to_version, procedure, code, group_code)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX jgp_member_record_group ON jgp_member_record (
+    line, group_code, from_version, to_version, code
+) WHERE procedure = 1;
+
+CREATE TABLE jgp_count_record (
+    line INTEGER NOT NULL CHECK (line IN (1, 2)),
+    from_version INTEGER NOT NULL CHECK (from_version >= 1),
+    to_version INTEGER NOT NULL CHECK (to_version > from_version AND to_version <= 1000000),
+    procedure INTEGER NOT NULL CHECK (procedure IN (0, 1)),
+    code TEXT NOT NULL,
+    group_count INTEGER NOT NULL CHECK (group_count BETWEEN 1 AND 2000),
+    PRIMARY KEY (line, from_version, to_version, procedure, code)
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE jgp_life (
+    line INTEGER NOT NULL,
+    from_version INTEGER NOT NULL,
+    to_version INTEGER NOT NULL,
+    PRIMARY KEY (line, from_version, to_version)
+) STRICT, WITHOUT ROWID;
+
+-- Why: the plus keeps SQLite on the whole key, instead of the bounds it infers from the life.
+CREATE VIEW search_jgp_member AS
+SELECT sheet.release_id, sheet.catalog,
+       iif(record.procedure = 1, 'icd9-pl', 'icd10-pl') AS system, record.code, record.group_code
+FROM characteristics_sheet AS sheet
+CROSS JOIN jgp_life AS life ON life.line = sheet.line
+    AND life.from_version <= sheet.version AND life.to_version > sheet.version
+CROSS JOIN jgp_member_record AS record ON record.line = +life.line
+    AND record.from_version = +life.from_version AND record.to_version = +life.to_version;
+
+CREATE VIEW search_jgp_count AS
+SELECT sheet.release_id, sheet.catalog,
+       iif(record.procedure = 1, 'icd9-pl', 'icd10-pl') AS system, record.code, record.group_count
+FROM characteristics_sheet AS sheet
+CROSS JOIN jgp_life AS life ON life.line = sheet.line
+    AND life.from_version <= sheet.version AND life.to_version > sheet.version
+CROSS JOIN jgp_count_record AS record ON record.line = +life.line
+    AND record.from_version = +life.from_version AND record.to_version = +life.to_version;
+
+CREATE VIEW jgp_membership AS
+SELECT opening.catalog, iif(record.procedure = 1, 'icd9-pl', 'icd10-pl') AS system,
+       record.code, record.group_code,
+       introduced.id AS introduced_by, introduced.published_on, introduced.recorded_at,
+       introduced.valid_from,
+       ended.id AS ended_by, ended.published_on AS ended_on, ended.valid_from AS valid_to
+FROM jgp_member_record AS record
+CROSS JOIN characteristics_sheet AS opening
+    ON opening.line = record.line AND opening.version = record.from_version
+CROSS JOIN characteristics_release AS introduced ON introduced.id = opening.release_id
+LEFT JOIN characteristics_sheet AS closing
+    ON closing.line = record.line AND closing.version = record.to_version
+LEFT JOIN characteristics_release AS ended ON ended.id = closing.release_id;
+
+CREATE VIEW jgp_change AS
+WITH shown(sheet_id, fact, subject, value) AS MATERIALIZED (
+    SELECT DISTINCT record.sheet_id, 'group', record.context,
+           json_group_array(text.source_text) OVER (
+               PARTITION BY record.sheet_id, record.context ORDER BY record.row
+               ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+    FROM characteristics_group_record AS grouped
+    CROSS JOIN evidence_record AS record
+        ON record.sheet_id = grouped.sheet_id AND record.context = grouped.code
+       AND record.category IN ('title', 'label', 'connector', 'unbound_member')
+       AND record.category <> 'member'
+    CROSS JOIN evidence_text AS text ON text.id = record.text_id
+    UNION ALL
+    SELECT list.sheet_id, 'list',
+           json_array(list.system, list.context, list.label, row_number() OVER (
+               PARTITION BY list.sheet_id, list.system, list.context, list.label
+               ORDER BY list.id)),
+           (SELECT json_group_array(iif(marks_json = '[]', code, code || ' ' || marks_json))
+            FROM (SELECT code, marks_json FROM list_content
+                  WHERE content_id = list.content_id ORDER BY distance))
+    FROM directional_list_record AS list
+)
+SELECT sheet.release_id, sheet.catalog, present.fact, present.subject, present.value,
+       iif(earlier.value IS NULL, 'introduced', 'changed') AS change
+FROM characteristics_sheet AS sheet
+JOIN shown AS present ON present.sheet_id = sheet.id
+LEFT JOIN characteristics_sheet AS previous
+    ON previous.line = sheet.line AND previous.version = sheet.version - 1
+LEFT JOIN shown AS earlier ON earlier.sheet_id = previous.id
+    AND earlier.fact = present.fact AND earlier.subject = present.subject
+WHERE earlier.value IS NOT present.value
+UNION ALL
+SELECT sheet.release_id, sheet.catalog, earlier.fact, earlier.subject, earlier.value, 'ended'
+FROM characteristics_sheet AS sheet
+JOIN characteristics_sheet AS previous
+    ON previous.line = sheet.line AND previous.version = sheet.version - 1
+JOIN shown AS earlier ON earlier.sheet_id = previous.id
+WHERE NOT EXISTS (
+    SELECT 1 FROM shown AS present WHERE present.sheet_id = sheet.id
+      AND present.fact = earlier.fact AND present.subject = earlier.subject)
+UNION ALL
+SELECT introduced_by, catalog, 'membership', json_array(system, code, group_code), NULL, 'introduced'
+FROM jgp_membership
+UNION ALL
+SELECT ended_by, catalog, 'membership', json_array(system, code, group_code), NULL, 'ended'
+FROM jgp_membership WHERE ended_by IS NOT NULL;
 
 CREATE TABLE search_document_record (
     id INTEGER PRIMARY KEY,

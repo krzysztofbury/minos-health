@@ -49,7 +49,10 @@ ROWS_1AE = (
 
 
 def workbook(
-    *, original: bool = False, edit: Callable[[Worksheet], None] | None = None
+    *,
+    original: bool = False,
+    edit: Callable[[Worksheet], None] | None = None,
+    rows: tuple[tuple[tuple[str, str, str], ...], ...] = (ROWS_1A, ROWS_1AE),
 ) -> bytes:
     from openpyxl import Workbook
 
@@ -58,11 +61,11 @@ def workbook(
     assert active is not None
     book.remove(active)
     specifications = (
-        (("Charakterystyka", ROWS_1A),)
+        (("Charakterystyka", rows[0]),)
         if original
-        else (("Charakterystyka 1a", ROWS_1A), ("Charakterystyka 1ae", ROWS_1AE))
+        else (("Charakterystyka 1a", rows[0]), ("Charakterystyka 1ae", rows[1]))
     )
-    for name, rows in specifications:
+    for name, lines in specifications:
         sheet = cast("Worksheet", book.create_sheet(name))
         if not original:
             sheet.append((None, None, None))
@@ -82,7 +85,7 @@ def workbook(
                 else "Charakterystyka JGP " + name.rsplit(" ", 1)[1],
             )
         )
-        for row in rows:
+        for row in lines:
             sheet.append(row)
         if edit is not None:
             edit(sheet)

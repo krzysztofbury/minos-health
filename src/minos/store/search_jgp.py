@@ -19,7 +19,6 @@ from minos.domain.reference import ArtifactError
 from minos.domain.search import SearchRequest
 from minos.ingest.jgp_conditions_manifest import ConditionsManifest
 from minos.store.bundle_cache import BundleCache
-from minos.store.query_budget import query_budget
 
 
 def _conditions_manifests(
@@ -50,7 +49,7 @@ def _conditions_manifests(
     return horizon[0], manifests
 
 
-def _selected_manifest(
+def selected_manifest(
     connection: sqlite3.Connection, day: date, cache: BundleCache | None
 ) -> ConditionsManifest | None:
     known = (
@@ -84,7 +83,7 @@ def conditions_on(
     if connection.execute("PRAGMA user_version").fetchone()[0] < 8:
         return None
     try:
-        return _selected_manifest(connection, day, cache)
+        return selected_manifest(connection, day, cache)
     except AmbiguousRuleset:
         return None
 
@@ -121,7 +120,7 @@ def membership_counts(
     # source drops the counts instead of failing the whole search.
     try:
         day = request.service_date or today_in_poland()
-        manifest = _selected_manifest(connection, day, cache)
+        manifest = selected_manifest(connection, day, cache)
     except TimeZoneUnavailable, AmbiguousRuleset:
         return {}, None
     if manifest is None:
@@ -149,60 +148,3 @@ def membership_counts(
         else _counts(connection, encoded, request.system)
     )
     return counts, day
-
-
-def shared_procedures(
-    connection: sqlite3.Connection, code: str, day: date, icd10_release: str
-) -> list[dict[str, object]]:
-    with query_budget(connection):
-        return _shared_procedures(connection, code, day, icd10_release)
-
-
-def _shared_procedures(
-    connection: sqlite3.Connection, code: str, day: date, icd10_release: str
-) -> list[dict[str, object]]:
-    if connection.execute("PRAGMA user_version").fetchone()[0] < 8:
-        return []
-    result: list[dict[str, object]] = []
-    manifest = _selected_manifest(connection, day, None)
-    if manifest is None or manifest.icd10_release_id != icd10_release:
-        return []
-    for catalog in ("1a", "1ae"):
-        if catalog not in manifest.sheets:
-            continue
-        identity = manifest.release_id
-        rows = cast(
-            list[tuple[str, str, str]],
-            connection.execute(
-                """SELECT p.code,n.source_text,json_group_array(DISTINCT p.group_code)
-            FROM search_jgp_member d JOIN search_jgp_member p ON p.release_id=d.release_id AND p.catalog=d.catalog AND p.group_code=d.group_code AND p.system='icd9-pl'
-            JOIN concept c ON c.source_release_id=? AND c.lookup_code=p.code
-            JOIN reference_node n ON n.source_release_id=c.source_release_id AND n.ordinal=c.node_ordinal
-            WHERE d.release_id=? AND d.catalog=? AND d.system='icd10-pl' AND d.code=?
-            GROUP BY p.code ORDER BY count(DISTINCT p.group_code) DESC,p.code LIMIT 21""",
-                (manifest.icd9_release_id, identity, catalog, code),
-            ).fetchall(),
-        )
-        procedures: list[dict[str, object]] = []
-        for procedure, label, groups in rows[:20]:
-            shared = cast(list[str], json.loads(groups))
-            if len(shared) > 2000:
-                raise ArtifactError("shared procedure groups exceed bound")
-            procedures.append(
-                {
-                    "code": procedure,
-                    "label": label,
-                    "shared_groups": shared[:20],
-                    "shared_group_count": len(shared),
-                }
-            )
-        result.append(
-            {
-                "source_release_id": identity,
-                "catalog": catalog,
-                "service_date": day.isoformat(),
-                "truncated": len(rows) > 20,
-                "procedures": procedures,
-            }
-        )
-    return result
