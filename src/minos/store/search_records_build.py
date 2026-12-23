@@ -109,14 +109,17 @@ def _store_words(connection: sqlite3.Connection) -> None:
                 "INSERT INTO search_token_record VALUES (?,?)",
                 ((word_id, row[5]) for row in tokens),
             )
-            for table, stored in (
-                ("lemma", dict.fromkeys(variants)),
-                ("folded", folded),
-            ):
-                _ = connection.executemany(
-                    f"INSERT INTO search_{table}_record VALUES (?,?,?,?,?,?)",  # nosec B608
-                    ((line, language, form, start, end, word_id) for form in stored),
-                )
+            _ = connection.executemany(
+                "INSERT INTO search_lemma_record VALUES (?,?,?,?,?,?)",
+                (
+                    (line, language, form, start, end, word_id)
+                    for form in dict.fromkeys(variants)
+                ),
+            )
+            _ = connection.executemany(
+                "INSERT INTO search_folded_record VALUES (?,?,?,?,?,?)",
+                ((line, language, start, end, form, word_id) for form in folded),
+            )
 
 
 def _store_owners(connection: sqlite3.Connection, owners_sql: str) -> None:

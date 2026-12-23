@@ -295,11 +295,11 @@ CREATE TABLE search_lemma_record (
 CREATE TABLE search_folded_record (
     line INTEGER NOT NULL,
     language TEXT NOT NULL,
-    folded TEXT NOT NULL CHECK (length(folded) BETWEEN 1 AND 64),
     from_version INTEGER NOT NULL,
     to_version INTEGER NOT NULL,
+    folded TEXT NOT NULL CHECK (length(folded) BETWEEN 1 AND 64),
     word_id INTEGER NOT NULL REFERENCES search_word_record(id),
-    PRIMARY KEY (line, language, folded, from_version, to_version, word_id)
+    PRIMARY KEY (line, language, from_version, to_version, folded, word_id)
 ) STRICT, WITHOUT ROWID;
 
 CREATE VIRTUAL TABLE search_document_fts USING fts5(
