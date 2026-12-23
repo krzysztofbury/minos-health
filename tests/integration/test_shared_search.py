@@ -514,6 +514,7 @@ def _statement_costs(
     """Exact operations of every call of each statement."""
     costs: dict[tuple[str, str], list[int]] = {}
     count = [0]
+    found: list[int] = []
 
     def step() -> int:
         count[0] += 1
@@ -523,9 +524,13 @@ def _statement_costs(
     for text in COSTED:
         for filename, parameters in _direct(connection, release, "pl", text):
             count[0] = 0
-            _ = search._rows(connection, filename, parameters)  # pyright: ignore[reportPrivateUsage]
+            rows: list[tuple[object, ...]] = search._rows(  # pyright: ignore[reportPrivateUsage]
+                connection, filename, parameters
+            )
+            found.append(len(rows))
             costs.setdefault((filename, text), []).append(count[0])
     connection.set_progress_handler(None, 0)
+    assert any(found)
     return costs
 
 

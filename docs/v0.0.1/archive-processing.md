@@ -463,14 +463,13 @@ stand-in ICD-10 `016` with one changed title adds 66 MiB, 63 of them in search
 tables, against 91 before. Its history check took 21.5 seconds with a 71 MiB peak
 RSS. Nothing was timed on the host.
 
-With search rows shared as well (#497, 2026-12-23, same setup), a full build took
-522 seconds against 661 for the build above repeated beside it, one run each.
-Process memory peaked at 212 and 213 MiB, no OOM. The database is 490.0 MiB,
-95 of them search tables instead of 358, and a build outside the limits gave the
-same digest. A stand-in ICD-10 `016` with one changed title adds 2.7 MiB. Its
-history check took 33.5 seconds with a 139 MiB peak RSS, more than before because
-each document number is compared as the text it names. Nothing was timed on the
-host.
+With search rows shared as well (#497, 2026-12-23, same limits), a full build took
+457 seconds, one run, against 626 and 661 in two earlier runs of the build above.
+Anonymous memory peaked at 190 MiB, no OOM. The database is 490.4 MiB, 95 of them
+search tables instead of 358, and a build outside the limits gave the same digest.
+A stand-in ICD-10 `016` with one changed title adds 2.7 MiB. Its history check took
+27.0 seconds with a 122 MiB peak, more than before because each document number is
+compared as the text it names. Nothing was timed on the host.
 
 First production runs (2026-10-21, after the c0e564b API release and
 `processor.yml`): the first stopped on Python 3.12 syntax in the runner (fixed
