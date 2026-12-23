@@ -377,6 +377,31 @@ def test_a_name_index_column_added_later_is_compared(pair: Pair) -> None:
         live.rollback()
 
 
+def test_a_column_added_later_to_a_shared_table_is_refused(pair: Pair) -> None:
+    shared = sorted(pair.stored & {*_SHARED_ROWS, "release_version"})
+    if not shared:
+        pytest.skip("schema 13 has no shared tables")
+    with (
+        closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
+        closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
+    ):
+        refusals: dict[str, str | None] = {}
+        for table in shared:
+            layout = (
+                f"BEGIN; ALTER TABLE {table} ADD COLUMN probe TEXT DEFAULT 'served'"
+            )
+            _ = live.executescript(layout)
+            _ = built.executescript(layout)
+            _ = built.execute(f"UPDATE {table} SET probe = 'changed'")
+            refusals[table] = _refusal(built, live, pair.change)
+            built.rollback()
+            live.rollback()
+        assert _refusal(built, live, pair.change) is None
+    assert refusals == dict.fromkeys(
+        [*sorted(_SHARED_ROWS), "release_version"], "shared_column_not_compared"
+    )
+
+
 def test_a_line_of_releases_keeps_its_number(pair: Pair) -> None:
     with (
         closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,

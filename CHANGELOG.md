@@ -24,7 +24,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   list instead of a full copy; search tables still add about 63 MiB, which is the
   next step. `python -m scripts.compare_reference_bundles OLD NEW` compares every
   row two bundles serve across the two formats. The history check covers the new
-  tables, a later table keyed by `id` alone and later columns of `name_index`.
+  tables, a later table keyed by `id` alone and later columns of `name_index`,
+  and refuses a later column of a shared table until it compares that column.
 - An unattended data update is refused when it would change any content the live
   bundle serves (Refs #497). The history check now compares the rows of every
   table; before, it compared contents for five terminology tables, conditions

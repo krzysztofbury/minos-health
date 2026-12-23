@@ -5,9 +5,10 @@ so a table added later is covered without a change here. Rows of a terminology
 release are read per release; every other table must be equal as a whole. From
 schema 14 releases share their records, so each release is read through the
 views that put it back together. A shared table that no view shows would be
-compared as a whole and refused, never skipped. Only
-what adding a release has to change is allowed for: row numbers shift, the
-previous release gets its end date and synonyms pinned to it lose the pin.
+compared as a whole and refused, never skipped, and a column added to one later
+is refused until this check compares it. Only what adding a release has to
+change is allowed for: row numbers shift, the previous release gets its end date
+and synonyms pinned to it lose the pin.
 """
 
 import json
@@ -40,16 +41,35 @@ _VIEW_KEYS = {
     "reference_node_attribute": ("node_ordinal", "name"),
     "reference_relation": ("child_ordinal", "parent_ordinal", "relation_type"),
 }
-_SHOWN_BY_VIEWS = frozenset(
-    (
-        "attribute_record",
-        "description_record",
-        "node_position",
-        "node_record",
-        "relation_record",
-        "terminology_item",
-    )
-)
+_SHOWN_BY_VIEWS = {
+    "attribute_record": frozenset(
+        ("item_id", "name", "from_version", "to_version", "source_order", "source_text")
+    ),
+    "description_record": frozenset(
+        (
+            "item_id",
+            "language",
+            "description_type",
+            "from_version",
+            "to_version",
+            "source_text",
+            "normalized_text",
+        )
+    ),
+    "node_position": frozenset(("version_id", "ordinal", "item_id")),
+    "node_record": frozenset(
+        ("item_id", "from_version", "to_version", "kind", "source_code", "source_text")
+    ),
+    "relation_record": frozenset(
+        ("parent_id", "child_id", "relation_type", "from_version", "to_version")
+    ),
+    "terminology_item": frozenset(("id", "line", "lookup_code")),
+}
+# Why: a column outside these sets reaches no comparison, so its table is refused.
+_COMPARED_COLUMNS = {
+    **_SHOWN_BY_VIEWS,
+    "release_version": frozenset(("id", "release_id", "line", "version")),
+}
 
 type _Row = tuple[object, ...]
 type _Spans = dict[tuple[str, str], tuple[int, int]]
@@ -92,6 +112,10 @@ def require_unchanged_history(
     tables = _tables(served)
     if _tables(built) != tables:
         raise CandidateRejected("history", "bundle_layout_changed")
+    for table in tables:
+        columns = frozenset(table.columns)
+        if columns - _COMPARED_COLUMNS.get(table.name, columns):
+            raise CandidateRejected("history", "shared_column_not_compared")
     left, right = _Side.of(built, tables), _Side.of(served, tables)
     for table in tables:
         if table.name in _SHOWN_BY_VIEWS:

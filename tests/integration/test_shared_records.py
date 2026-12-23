@@ -3,11 +3,11 @@
 import json
 import shutil
 import sqlite3
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,10 +21,11 @@ from minos.domain.reference import (
     ReferenceRelation,
     SourceHeader,
 )
+from minos.domain.search import SearchHit, SearchRequest, prepare_query
 from minos.http.app import create_app
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest, SourceManifest
-from minos.store import shared_records
+from minos.store import search, shared_records
 from minos.store.artifact import DATABASE_NAME
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from minos.store.reference_build import (
@@ -468,6 +469,76 @@ def test_both_formats_give_the_same_answers(bundles: dict[str, Path]) -> None:
     answered = {path.split("/")[-2] for path, status, _ in copied if status == 200}
     assert {item.release_id for item in _canonical(bundles["copied"])} <= answered
     assert shared == copied
+
+
+@pytest.mark.parametrize(
+    ("text", "index", "filename"),
+    [
+        ("arian", "auto", "search_substring.sql"),
+        ("róbn", "auto", "search_substring.sql"),
+        ("ruga kategoria prób", "auto", "search_substring.sql"),
+        ("zolc probna", "auto", "search_folded.sql"),
+        ("probna", "auto", "search_folded.sql"),
+        ("prob", "auto", "search_folded.sql"),
+        ("wariant", "portable", "search_portable.sql"),
+        ("próbn", "portable", "search_portable.sql"),
+        ("E11", "portable", "search_portable.sql"),
+    ],
+    ids=[
+        "fragment",
+        "fragment-ranked-by-code",
+        "whole-middle-word",
+        "folded-words",
+        "folded",
+        "folded-ranked-by-code",
+        "word",
+        "prefix",
+        "code",
+    ],
+)
+def test_each_search_stage_finds_the_same_rows_in_both_formats(
+    bundles: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    text: str,
+    index: Literal["auto", "portable"],
+    filename: str,
+) -> None:
+    stages: list[tuple[str, list[tuple[int, int]]]] = []
+    stage_rows = search.stage_rows
+
+    def recorded(
+        connection: sqlite3.Connection,
+        name: str,
+        parameters: Mapping[str, object],
+        *,
+        cap: int | None = None,
+    ) -> list[tuple[int, int]]:
+        rows = stage_rows(connection, name, parameters, cap=cap)
+        stages.append((name, rows))
+        return rows
+
+    def answers(bundle: Path) -> tuple[list[object], list[SearchHit]]:
+        stages.clear()
+        hits: list[SearchHit] = []
+        with open_reference_bundle(bundle) as (connection, _):
+            for source in _canonical(bundle):
+                if source.system == "icd10-pl":
+                    request = SearchRequest(
+                        source.system,
+                        prepare_query(text),
+                        release_id=source.release_id,
+                        index=index,
+                    )
+                    hits += search.search_reference(connection, request).hits
+        return [*stages], hits
+
+    monkeypatch.setattr(search, "stage_rows", recorded)
+    copied = answers(bundles["copied"])
+    if filename == "search_portable.sql":
+        assert "prefix_tokens" in {hit.match_type for hit in copied[1]}
+    else:
+        assert [rows for name, rows in stages if name == filename and rows]
+    assert answers(bundles["shared"]) == copied
 
 
 def _canonical(bundle: Path) -> list[SourceManifest]:
