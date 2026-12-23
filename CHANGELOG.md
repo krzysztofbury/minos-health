@@ -15,6 +15,16 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- A bundle can store each fact of the code lists once instead of once per
+  release (Refs #497). The dataset manifest turns this on with
+  `"record_storage": "shared"` (reference schema 14); the reviewed production
+  manifest does not yet, so the next bundle stays schema 13. On the live dataset
+  the code lists take 56 MiB instead of 173 and the database 753 MiB instead of
+  871, with the same rows and answers. A new ICD-10 release adds 1 MiB of code
+  list instead of a full copy; search tables still add about 63 MiB, which is the
+  next step. `python -m scripts.compare_reference_bundles OLD NEW` compares every
+  row two bundles serve across the two formats. The history check covers the new
+  tables, a later table keyed by `id` alone and later columns of `name_index`.
 - An unattended data update is refused when it would change any content the live
   bundle serves (Refs #497). The history check now compares the rows of every
   table; before, it compared contents for five terminology tables, conditions

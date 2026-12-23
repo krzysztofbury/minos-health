@@ -9,7 +9,7 @@ from minos.domain.reference import QueryLimitError
 from minos.domain.search import SearchInputError
 from minos.store.hierarchy_walk import walk_hierarchy
 from minos.store.query_budget import query_budget
-from minos.store.reference_build import reference_sql
+from minos.store.reference_build import reference_sql, release_sql
 
 STRUCTURAL_KINDS: Final = frozenset(("range", "classification"))
 MAX_CHILDREN: Final = 400
@@ -92,7 +92,7 @@ def tree_roots(
     rows = cast(
         list[Row],
         connection.execute(
-            reference_sql("queries/tree_roots.sql"),
+            release_sql(connection, "tree_roots.sql"),
             {"release_id": hierarchy.hierarchy_release_id, "row_limit": MAX_CHILDREN},
         ).fetchall(),
     )
@@ -133,7 +133,7 @@ def tree_node(
         row = cast(
             tuple[int, str, str, str, str | None] | None,
             connection.execute(
-                reference_sql("queries/tree_node.sql"),
+                release_sql(connection, "tree_node.sql"),
                 {"release_id": hierarchy.hierarchy_release_id, "ordinal": ordinal},
             ).fetchone(),
         )
@@ -251,7 +251,7 @@ def _children(
     return cast(
         list[Row],
         connection.execute(
-            reference_sql("queries/tree_children.sql"),
+            release_sql(connection, "tree_children.sql"),
             {
                 "release_id": release_id,
                 "parents": json.dumps(parents),

@@ -2,7 +2,10 @@
 
 Contents are compared, not row counts, for every table the live database lists,
 so a table added later is covered without a change here. Rows of a terminology
-release are read per release; every other table must be equal as a whole. Only
+release are read per release; every other table must be equal as a whole. From
+schema 14 releases share their records, so each release is read through the
+views that put it back together. A shared table that no view shows would be
+compared as a whole and refused, never skipped. Only
 what adding a release has to change is allowed for: row numbers shift, the
 previous release gets its end date and synonyms pinned to it lose the pin.
 """
@@ -27,6 +30,26 @@ _NUMBERED = {
     ("search_owner", "document_id"): "search_document",
     ("search_token", "document_id"): "search_document",
 }
+
+# Why: a view has no key of its own, and rows compare in a fixed order.
+_VIEW_KEYS = {
+    "concept": ("node_ordinal",),
+    "concept_description": ("node_ordinal", "language", "description_type"),
+    "reference_line": ("ordinal",),
+    "reference_node": ("ordinal",),
+    "reference_node_attribute": ("node_ordinal", "name"),
+    "reference_relation": ("child_ordinal", "parent_ordinal", "relation_type"),
+}
+_SHOWN_BY_VIEWS = frozenset(
+    (
+        "attribute_record",
+        "description_record",
+        "node_position",
+        "node_record",
+        "relation_record",
+        "terminology_item",
+    )
+)
 
 type _Row = tuple[object, ...]
 type _Spans = dict[tuple[str, str], tuple[int, int]]
@@ -55,8 +78,8 @@ class _Side:
     spans: _Spans
 
     @classmethod
-    def of(cls, connection: sqlite3.Connection) -> _Side:
-        return cls(connection, _spans(connection))
+    def of(cls, connection: sqlite3.Connection, tables: tuple[_Table, ...]) -> _Side:
+        return cls(connection, _spans(connection, tables))
 
     def first(self, numbering: str, release: str) -> int:
         return self.spans.get((numbering, release), (0, 0))[0]
@@ -69,8 +92,10 @@ def require_unchanged_history(
     tables = _tables(served)
     if _tables(built) != tables:
         raise CandidateRejected("history", "bundle_layout_changed")
-    left, right = _Side.of(built), _Side.of(served)
+    left, right = _Side.of(built, tables), _Side.of(served, tables)
     for table in tables:
+        if table.name in _SHOWN_BY_VIEWS:
+            continue
         special = _SPECIAL.get(table.name)
         if special is not None:
             same = special(left, right, change)
@@ -89,12 +114,18 @@ def require_unchanged_history(
 
 
 def _tables(connection: sqlite3.Connection) -> tuple[_Table, ...]:
-    """Ordinary tables; the build checks each full-text index against its rows."""
+    """Ordinary tables, and the views that show shared records.
+
+    The build checks each full-text index against its rows.
+    """
     names = cast(
         list[tuple[str]],
         connection.execute(
             """SELECT name FROM pragma_table_list WHERE schema = 'main'
-            AND type = 'table' AND name NOT LIKE 'sqlite~_%' ESCAPE '~' ORDER BY name"""
+            AND (type = 'table' AND name NOT LIKE 'sqlite~_%' ESCAPE '~'
+                OR type = 'view' AND name IN (SELECT value FROM json_each(?)))
+            ORDER BY name""",
+            (json.dumps(list(_VIEW_KEYS)),),
         ).fetchall(),
     )
     tables: list[_Table] = []
@@ -106,14 +137,16 @@ def _tables(connection: sqlite3.Connection) -> tuple[_Table, ...]:
             ).fetchall(),
         )
         key = tuple(column for column, pk in sorted(rows, key=lambda row: row[1]) if pk)
-        tables.append(_Table(name, tuple(column for column, _ in rows), key))
+        columns = tuple(column for column, _ in rows)
+        tables.append(_Table(name, columns, key or _VIEW_KEYS.get(name, columns)))
     return tuple(tables)
 
 
-def _spans(connection: sqlite3.Connection) -> _Spans:
+def _spans(connection: sqlite3.Connection, tables: tuple[_Table, ...]) -> _Spans:
     """First and last id of each release in the tables that number rows."""
     spans: _Spans = {}
-    for table in sorted(set(_NUMBERED.values())):
+    numbering = {table.name for table in tables if "id" in table.columns}
+    for table in sorted(numbering.intersection(_NUMBERED.values())):
         rows = cast(
             list[tuple[str, int, int]],
             connection.execute(
@@ -148,7 +181,7 @@ def _release_rows(side: _Side, table: _Table, release: str) -> sqlite3.Cursor:
             values.append(side.first(numbering, release))
     where = f"{_RELEASE} = ?"
     values.append(release)
-    if (table.name, "id") in _NUMBERED:
+    if "id" in table.columns and (table.name, "id") in _NUMBERED:
         # Why: reading the id range beats sorting a release found through an index.
         where = f"+{where} AND id BETWEEN ? AND ?"
         values += side.spans.get((table.name, release), (0, 0))
@@ -183,6 +216,17 @@ def _by_id(cursor: sqlite3.Cursor) -> dict[str, dict[str, object]]:
     values = cast(list[_Row], cursor.fetchall())
     rows = [dict(zip(names, row, strict=True)) for row in values]
     return {cast(str, row["id"]): row for row in rows}
+
+
+def _same_versions(built: _Side, served: _Side, change: Transition) -> bool:
+    """Numbers shift with an added release; lines and the order in them do not."""
+    query = """SELECT release_id, line FROM release_version
+        WHERE release_id NOT IN (SELECT value FROM json_each(?))
+        ORDER BY line, version"""
+    added = (json.dumps(change.added),)
+    return _same_rows(
+        built.connection.execute(query, added), served.connection.execute(query, added)
+    )
 
 
 def _same_synonyms(built: _Side, served: _Side, change: Transition) -> bool:
@@ -257,6 +301,7 @@ def _positions(documents: bytes | None, first: int) -> list[int] | None:
 _SPECIAL: dict[str, Callable[[_Side, _Side, Transition], bool]] = {
     "build_metadata": _same_metadata,
     "name_index": _same_name_indexes,
+    "release_version": _same_versions,
     "search_synonym": _same_synonyms,
     "source_release": _same_sources,
 }

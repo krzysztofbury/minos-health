@@ -176,7 +176,12 @@ change is allowed for:
 - `build_metadata` says how a bundle was built, so only the supporting sources
   that touch a live release are compared.
 
-The two full-text indexes are not read: each build checks them against the rows
+From schema 14 releases share their terminology records, so each live release is
+read through the views that show it complete, uncoded lines with their identity
+included. The order of releases within a dictionary is compared as well. A shared
+table that no view shows would be compared whole and refused, not skipped.
+
+The full-text indexes are not read: each build checks them against the rows
 this check compares. Until #497, contents were compared for five terminology
 tables only, conditions and catalogs by row count, and search tables not at all.
 

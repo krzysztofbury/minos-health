@@ -295,8 +295,9 @@ an explicit error, never a silent fallback to latest.
 
 ### Bitemporality
 
-Rule-bearing rows carry `valid_from`/`valid_to` (reporting periods, valid
-time) and ingestion identity (knowledge time). Publication and effective dates
+Every rule-bearing row has `valid_from`/`valid_to` (reporting periods, valid
+time) and ingestion identity (knowledge time), read from the source document it
+came from and not repeated on the row. Publication and effective dates
 are stored separately because amendments apply retroactively. Two queries must
 always be answerable: "which rules govern service date X" and "what did we
 believe about X on date Y".
@@ -305,6 +306,12 @@ believe about X on date Y".
 
 A concept is identified by `(source_release, code)`, not by code alone. It
 retains source status and source ordering when available.
+
+From reference schema 14 releases of one dictionary share their stored records:
+a line, title, attribute or relation is stored once with the first release that
+carries it and the release that no longer does. Views under the earlier table
+names show each release complete, so identity stays per release (see
+[decisions](decisions.md#terminology-records-shared-between-releases-497-2026-12-23)).
 
 ### Description
 
