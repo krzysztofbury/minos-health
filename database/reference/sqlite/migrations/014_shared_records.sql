@@ -301,6 +301,9 @@ CREATE TABLE search_folded_record (
     word_id INTEGER NOT NULL REFERENCES search_word_record(id),
     PRIMARY KEY (line, language, from_version, to_version, folded, word_id)
 ) STRICT, WITHOUT ROWID;
+CREATE INDEX search_folded_record_form ON search_folded_record (
+    line, language, folded, from_version, to_version, word_id
+);
 
 CREATE VIRTUAL TABLE search_document_fts USING fts5(
     token_text, content='search_document_record', content_rowid='id',

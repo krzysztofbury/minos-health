@@ -139,7 +139,7 @@ QUERIES = (
     "zlaman zebra",
     "zlamanie kosci zebra",
     "zlamanie nerka zebra",
-    "zlamanie kosci zebr",
+    "zlaman kosci zebra",
     "zapalenie goraczki be",
     "peknieciem zebrami",
     "a.0",
