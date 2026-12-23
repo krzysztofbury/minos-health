@@ -108,6 +108,7 @@ _SHOWN_BY_VIEWS = {
             "characters",
             "from_version",
             "to_version",
+            "covered_to",
         )
     ),
     "terminology_item": frozenset(("id", "line", "lookup_code")),

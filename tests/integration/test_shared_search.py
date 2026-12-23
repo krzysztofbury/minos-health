@@ -139,6 +139,8 @@ QUERIES = (
     "zlaman zebra",
     "zlamanie kosci zebra",
     "zlamanie nerka zebra",
+    "zlamanie kosci zebr",
+    "zapalenie goraczki be",
     "peknieciem zebrami",
     "a.0",
     "d1",
@@ -752,6 +754,14 @@ def _faulty(statement: str) -> str:
                 ("to_version", "to_version + 5"),
             )
         ),
+        (
+            "UPDATE search_word_record SET covered_to = 2 WHERE covered_to = 0",
+            "search_word_record",
+        ),
+        (
+            "UPDATE search_word_record SET covered_to = 0 WHERE covered_to > 0",
+            "search_word_record",
+        ),
         ("DELETE FROM search_life WHERE from_version = 2", "search_life"),
         ("INSERT INTO search_life VALUES (1, 'pl', 5, 6)", "search_life"),
         (
@@ -824,27 +834,16 @@ def test_two_owners_of_one_note_both_find_it() -> None:
 
 
 def test_a_name_index_orders_the_texts_of_one_line_by_kind() -> None:
-    """Whatever number each has, or two builds of one release could disagree."""
-    kinds = """SELECT id, description_type FROM search_document_record
-        WHERE language = 'pl' AND item_id =
-            (SELECT id FROM terminology_item WHERE lookup_code = 'H') ORDER BY id"""
-    connection, _ = _stored(SHARED, {"v1": FIRST})
+    lines = (_code("H", "Nerka lewa", alternate="Zapalenie nerki"), _code("I", "Nerka"))
+    connection, _ = _stored(SHARED, {"v1": lines})
     with closing(connection):
-        _ = connection.execute("COMMIT")
-        _ = connection.execute("PRAGMA foreign_keys=OFF")
-        [(first, _), (second, _)] = connection.execute(kinds).fetchall()[:2]
-        before = name_dictionary.build_dictionary(connection, "v1", "pl")
-        _ = connection.executescript(
-            f"""UPDATE search_document_record SET id = -1 WHERE id = {first};
-            UPDATE search_document_record SET id = {first} WHERE id = {second};
-            UPDATE search_document_record SET id = {second} WHERE id = -1;"""
-        )
-        after = name_dictionary.build_dictionary(connection, "v1", "pl")
-    order = list(before.documents)
-    position = order.index(first)
-    assert order[position + 1] == second
-    order[position : position + 2] = [second, first]
-    assert list(after.documents) == order
+        named = _names(connection, "v1")
+        index = name_dictionary.build_dictionary(connection, "v1", "pl")
+    assert [named[document] for document in index.documents] == [
+        (1, "pl", "alternate"),
+        (1, "pl", "preferred"),
+        (2, "pl", "preferred"),
+    ]
 
 
 def test_a_stored_name_index_reads_back_shared_documents(

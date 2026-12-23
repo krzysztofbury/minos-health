@@ -4,7 +4,9 @@ A document is one searchable text of a terminology record and lives exactly as
 long as that record. A word is one record for each life its documents have, so a
 search tests the release on the word it starts from, reads nothing of a life
 that word never had, and tests no release after it. A word form repeats the life
-of its word for the same reason.
+of its word for the same reason. ``covered_to`` is the release up to which an
+earlier record of the same word already shows it, so a list of a release's words
+takes the first record that shows each and needs no search for repeats.
 """
 
 import sqlite3
@@ -95,12 +97,14 @@ def _store_words(connection: sqlite3.Connection) -> None:
             if language == "pl"
             else ()
         )
+        covered = 0
         for (start, end), tokens in groupby(group, key=lambda row: row[3:5]):
             word_id += 1
             _ = connection.execute(
-                "INSERT INTO search_word_record VALUES (?,?,?,?,?,?,?)",
-                (word_id, line, language, word, len(word), start, end),
+                "INSERT INTO search_word_record VALUES (?,?,?,?,?,?,?,?)",
+                (word_id, line, language, word, len(word), start, end, covered),
             )
+            covered = max(covered, end)
             _ = connection.executemany(
                 "INSERT INTO search_token_record VALUES (?,?)",
                 ((word_id, row[5]) for row in tokens),

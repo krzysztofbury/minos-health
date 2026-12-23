@@ -269,10 +269,11 @@ CREATE TABLE search_word_record (
     characters INTEGER NOT NULL CHECK (characters = length(word)),
     from_version INTEGER NOT NULL CHECK (from_version >= 1),
     to_version INTEGER NOT NULL CHECK (to_version > from_version AND to_version <= 1000000),
+    covered_to INTEGER NOT NULL,
     UNIQUE (line, language, word, from_version, to_version)
 ) STRICT;
 CREATE INDEX search_word_record_length ON search_word_record (
-    line, language, from_version, to_version, characters, word
+    line, language, from_version, to_version, characters, word, covered_to
 );
 
 CREATE TABLE search_token_record (
@@ -332,10 +333,11 @@ JOIN node_position AS position ON position.version_id = release.id
     AND position.item_id = coalesce(owner.owner_id, iif(item.lookup_code IS NULL, NULL, item.id));
 
 CREATE VIEW search_word AS
-SELECT DISTINCT release.release_id AS source_release_id, word.language, word.word, word.characters
+SELECT release.release_id AS source_release_id, word.language, word.word, word.characters
 FROM release_version AS release
 JOIN search_word_record AS word ON word.line = release.line
-    AND word.from_version <= release.version AND word.to_version > release.version;
+    AND word.from_version <= release.version AND word.to_version > release.version
+    AND word.covered_to <= release.version;
 
 CREATE VIEW search_token AS
 SELECT release.release_id AS source_release_id, word.language, word.word, token.document_id
@@ -345,18 +347,20 @@ JOIN search_word_record AS word ON word.line = release.line
 JOIN search_token_record AS token ON token.word_id = word.id;
 
 CREATE VIEW search_word_lemma AS
-SELECT DISTINCT release.release_id AS source_release_id, form.language, form.lemma, word.word
+SELECT release.release_id AS source_release_id, form.language, form.lemma, word.word
 FROM release_version AS release
 JOIN search_lemma_record AS form ON form.line = release.line
     AND form.from_version <= release.version AND form.to_version > release.version
-JOIN search_word_record AS word ON word.id = form.word_id;
+JOIN search_word_record AS word ON word.id = form.word_id
+    AND word.covered_to <= release.version;
 
 CREATE VIEW search_word_folded AS
-SELECT DISTINCT release.release_id AS source_release_id, form.language, form.folded, word.word
+SELECT release.release_id AS source_release_id, form.language, form.folded, word.word
 FROM release_version AS release
 JOIN search_folded_record AS form ON form.line = release.line
     AND form.from_version <= release.version AND form.to_version > release.version
-JOIN search_word_record AS word ON word.id = form.word_id;
+JOIN search_word_record AS word ON word.id = form.word_id
+    AND word.covered_to <= release.version;
 
 INSERT INTO schema_migration SELECT version, sha256 FROM previous_schema_migration;
 DROP TABLE previous_schema_migration;

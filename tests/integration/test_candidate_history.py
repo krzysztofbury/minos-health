@@ -430,7 +430,7 @@ SELECT document + kind.key + 1, line, item_id, version, version + 1,
 FROM place, json_each('[["aa","preferred"],["bb","preferred"],["aa","alternate"]]') AS kind;
 INSERT INTO search_life SELECT line, language.value, version, version + 1
 FROM place, json_each('["aa","bb"]') AS language;
-INSERT INTO search_word_record SELECT word, line, 'aa', 'x', 1, version, version + 1 FROM place;
+INSERT INTO search_word_record SELECT word, line, 'aa', 'x', 1, version, version + 1, 0 FROM place;
 INSERT INTO search_token_record SELECT word, document + 1 FROM place;"""
 
 

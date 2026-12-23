@@ -704,7 +704,7 @@ def _broad_notes(release: str, *, shared: bool) -> str:
         INSERT INTO search_document_record SELECT id, line, item_id, version, 1000000,
             'pl', 'context', NULL, 'broad', 'broad', 'broad' FROM added, place;
         INSERT INTO search_word_record SELECT (SELECT max(id) FROM search_word_record) + 1,
-            line, 'pl', 'broad', 5, version, 1000000 FROM place;
+            line, 'pl', 'broad', 5, version, 1000000, 0 FROM place;
         INSERT INTO search_token_record
         SELECT (SELECT max(id) FROM search_word_record), id FROM added;
         INSERT OR IGNORE INTO search_life

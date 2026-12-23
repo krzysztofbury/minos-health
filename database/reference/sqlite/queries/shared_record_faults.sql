@@ -68,6 +68,10 @@ WHERE (word.from_version, word.to_version, word.line, word.language)
 UNION ALL
 SELECT 'search_word_record' FROM search_word_record AS word
 WHERE NOT EXISTS (SELECT 1 FROM search_token_record AS token WHERE token.word_id = word.id)
+   OR word.covered_to <> (
+    SELECT coalesce(max(earlier.to_version), 0) FROM search_word_record AS earlier
+    WHERE earlier.line = word.line AND earlier.language = word.language AND earlier.word = word.word
+      AND (earlier.from_version, earlier.to_version) < (word.from_version, word.to_version))
 UNION ALL
 SELECT 'search_lemma_record' FROM search_lemma_record AS form
 CROSS JOIN search_word_record AS word ON word.id = form.word_id
