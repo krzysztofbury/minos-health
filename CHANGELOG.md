@@ -15,6 +15,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- A failed watcher run now says why in `docker logs` (Refs #455). The `Watcher
+  run failed`, `expired` and `finalization failed` lines name the source, run
+  ID, phase, step, error class, HTTP status, host and attempt, and the
+  `reconciliation failed` line names the source, run ID and phase. Before, the
+  fields were bound but never printed. Production gets this with a later watcher
+  release.
 - Fifteen Python dependencies are updated together (Refs #487), among them
   `rapidfuzz` 3.14.7 to 4.0.1, `fastapi` 0.168.3, `uvicorn` 0.58.0, `mcp` 2.4.0
   and `boto3` 1.45.5. Search answers are unchanged: 5,288 queries, most of them
