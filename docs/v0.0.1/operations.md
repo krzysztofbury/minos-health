@@ -778,8 +778,10 @@ calls `dane.gov.pl` directly, as local runs and tests do.
   `all shards failed` error document, the search behind the listing is broken and
   the watcher treats it as the same outage; the incident then shows
   `http_status` 400 (#520). Another 400 fails the NFZ run at once. When the
-  search works, a wrong page or page size gets 422 and an unknown sort field
-  200, never this document (checked on 2026-12-24).
+  search works, page 0, a non-numeric page or a bad page size gets 422 and an
+  unknown sort field 200, but a page far past the end (`page=100000`) gets this
+  same document. The watcher cannot ask for that page: the client and the Worker
+  stop at page 20 (checked on 2026-12-24).
 
 When that incident opens while the proxy is configured, run the smoke below
 and read `x-minos-colo`. If it is outside `ALLOWED_COLOS`, Cloudflare moved the
