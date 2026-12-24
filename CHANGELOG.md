@@ -15,6 +15,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The NFZ watcher reports a page only when its content changed: the title, date,
+  body text, attached files or links of the article (Refs #346). Before, any byte
+  of the site template opened an incident, about 20 at a time. A page without a
+  complete article fails the run. `minos watcher review-incidents nfz` shows the
+  old and new text of the open page incidents. The first run after the release
+  records every page without comparing it and opens at most one
+  `nfz_content_baseline` incident, which lists the pages whose bytes changed since
+  the run before. The control database schema and the cursor format are unchanged,
+  so the previous watcher image still runs on the same database.
 - An RSK outage no longer stops the NFZ watcher (Refs #510). RSK answers
   addresses outside Poland with an HTML page since 2026-12-24, and the NFZ run
   needs RSK only to cross-check the ICD-9 version. It now goes on without that

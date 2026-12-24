@@ -628,6 +628,33 @@ docker compose --project-name minos --file /opt/minos/compose.yaml \
   exec --no-TTY watcher /app/.venv/bin/minos watcher status rsk --json
 ```
 
+The NFZ watcher opens `nfz_detail_changed` (an order),
+`nfz_signal_bytes_changed` (news or a draft order) and `nfz_jgp_detail_changed`
+(a JGP notice) only when the content of the page changed
+([what counts](data-sources.md#nfz-grouper-algorithm-and-operational-guidance)).
+Show the old and new text behind the ten newest open ones, optionally of one
+`--category`:
+
+```sh
+docker compose --project-name minos --file /opt/minos/compose.yaml \
+  exec --no-TTY watcher /app/.venv/bin/minos watcher review-incidents nfz
+```
+
+The command reads the database read-only and prints one line per removed (`-`)
+or added (`+`) title, date, file, link or sentence. The text comes from the control
+database, which keeps a page's content only when it is first seen or changes: at
+most 64 KiB per page and 768 KiB per run, and the command says when a page was
+cut. Incidents, status, logs, alerts and the public projection hold no page text.
+
+The first run of a watcher that compares content has no earlier text. It records
+the content of every page without an incident per page, and opens one
+`nfz_content_baseline` incident with the addresses of the pages whose bytes
+changed since the run before: check those by hand once. Incidents from before that
+run have no stored text and are not listed; close them with `--created-before`
+that run. The cursor format did not change, so an older watcher runs on the same
+database after a rollback. It compares whole pages again, and the next newer
+watcher still reports content that changed in between.
+
 An incident stays open until the owner closes it after review. Close one
 source's open incidents of one category, oldest first and at most 1000 per call,
 optionally only those created at or before a UTC time; `--dry-run` reports what

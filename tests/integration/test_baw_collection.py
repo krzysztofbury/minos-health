@@ -13,6 +13,7 @@ from typing import cast, final
 import httpx
 import pytest
 
+from minos.cli.main import main
 from minos.ingest.watchers.aotmit.client import create_aotmit_client
 from minos.ingest.watchers.archive import BlobStagingArea, FilesystemBlobArchive
 from minos.ingest.watchers.baw.client import create_baw_client
@@ -110,6 +111,13 @@ def _zip_file() -> bytes:
         entry = zipfile.ZipInfo("document.xml", date_time=(2026, 1, 1, 0, 0, 0))
         archive.writestr(entry, "<act />")
     return data.getvalue()
+
+
+def _nfz_page(title: str, body: str) -> bytes:
+    return (
+        f'<html><body><div class="news-module"><h3 class="title">{title}</h3>'
+        f'<div class="date">29-07-2026</div>{body}</div></body></html>'
+    ).encode()
 
 
 _REDIRECT_BODY = b"<html><body>Object moved</body></html>"
@@ -682,10 +690,11 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
         "zawierania i realizacji umów w rodzaju leczenie szpitalne oraz leczenie "
         "szpitalne - świadczenia wysokospecjalistyczne</div></div></div>"
     ).encode()
-    detail = (
+    baw_link = (
         f'<a href="https://baw.nfz.gov.pl/NFZ/document/{document_id}/'
         'Zarzadzenie-74_2026_DSOZ">Zarządzenie nr 74/2026/DSOZ</a>'
-    ).encode()
+    )
+    detail = _nfz_page("Zarządzenie nr 74/2026/DSOZ", baw_link)
     unrelated_listing = (
         '<div class="news row collapse"><div>'
         '<h3 class="title"><a href="/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/'
@@ -730,11 +739,12 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
         "Opis algorytmu JGP",
         "Algorytm 1.1.2026",
     )
-    jgp_detail = (
+    jgp_detail = _nfz_page(
+        "Opis algorytmu JGP",
         '<ul class="files-list"><li class="files-item"><a class="files-link" href="'
         + jgp_file_path
-        + '">opis_algorytmu_grupera_2026.docx</a></li></ul>'
-    ).encode()
+        + '">opis_algorytmu_grupera_2026.docx</a></li></ul>',
+    )
 
     def jgp_docx(*, changed: bool) -> bytes:
         output = io.BytesIO()
@@ -773,7 +783,11 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
             listing_pages.append(page)
             body = listing if page == hospital_page[0] else unrelated_listing
         elif "zarzadzenia-prezesa-nfz" in path:
-            body = detail + (b"<!-- changed -->" if revised_detail else b"")
+            body = (
+                _nfz_page("Zarządzenie nr 74/2026/DSOZ", baw_link + "<p>Errata</p>")
+                if revised_detail
+                else detail
+            )
         elif path.startswith(news_prefix):
             body = (
                 news_cards
@@ -784,13 +798,13 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
                     "Koszty DGL",
                 )
                 if path.endswith("2,strona.html")
-                else b"74/2026 1ae JGP"
+                else _nfz_page("Komunikat JGP", "<p>74/2026 1ae JGP</p>")
             )
         elif path.startswith(project_prefix):
             body = (
                 project_cards
                 if path == project_prefix
-                else b"Projekt leczenie szpitalne"
+                else _nfz_page("Projekt", "<p>Projekt leczenie szpitalne</p>")
             )
         elif path.startswith(jgp_prefix):
             body = jgp_cards if path == jgp_prefix else jgp_detail
@@ -1708,6 +1722,341 @@ def test_baw_invalid_source_cannot_advance(
         assert not (tmp_path / "public" / "baw" / "current").exists()
     finally:
         store.close()
+
+
+_NFZ_ORDER = (
+    "/zarzadzenia-prezesa/zarzadzenia-prezesa-nfz/zarzadzenie-nr-742026dsoz,7850.html"
+)
+_NFZ_NOTICE = (
+    "/aktualnosci/aktualnosci-centrali/komunikat-dla-swiadczeniodawcow,8987.html"
+)
+_NFZ_PROJECT = (
+    "/zarzadzenia-prezesa/projekty-zarzadzen/projekt-zarzadzenia-leczenie,7007.html"
+)
+_NFZ_JGP = (
+    "/dla-swiadczeniodawcy/jednorodne-grupy-pacjentow/komunikaty-jgp/"
+    "informacja-dotyczaca-publikacji-opisu-algorytmu-jgp,54.html"
+)
+_NFZ_JGP_FILES = "/download/gfx/nfz/pl/defaultaktualnosci/354/54/1/"
+_NFZ_ICD9 = "/download/gfx/nfz/pl/defaultstronaopisowa/782/1/2/icd-9_pl_cm_v_5.90.xlsx"
+
+
+def _nfz_articles() -> dict[str, tuple[str, str]]:
+    return {
+        _NFZ_ORDER: (
+            "Zarządzenie nr 74/2026/DSOZ",
+            '<a href="https://baw.nfz.gov.pl/NFZ/document/43942/'
+            + 'Zarzadzenie-74_2026_DSOZ">Zarządzenie nr 74/2026/DSOZ</a>',
+        ),
+        _NFZ_NOTICE: ("Komunikat", "<p>74/2026 1ae JGP. Termin to 1 sierpnia.</p>"),
+        _NFZ_PROJECT: ("Projekt", "<p>Uwagi do 1 sierpnia.</p>"),
+        _NFZ_JGP: (
+            "Opis algorytmu JGP",
+            f'<ul class="files-list"><li><a class="files-link" href="{_NFZ_JGP_FILES}'
+            + 'opis_2026.docx">Opis</a></li></ul>',
+        ),
+    }
+
+
+def _nfz_site(
+    articles: dict[str, tuple[str, str]], template: list[str]
+) -> httpx.MockTransport:
+    """An NFZ site whose articles and page template change apart from each other."""
+
+    def office(name: str) -> bytes:
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w") as document:
+            for entry in ("[Content_Types].xml", name):
+                document.writestr(
+                    zipfile.ZipInfo(entry, date_time=(2026, 1, 1, 0, 0, 0)), "<x/>"
+                )
+        return output.getvalue()
+
+    def listing(path: str, summary: str, date: str = "29.07.2026") -> str:
+        return (
+            f'<div class="news row collapse"><h3 class="title"><a href="{path}">'
+            f'{articles[path][0]}</a></h3><div class="date">{date}</div>'
+            f'<div class="desc">{summary}</div></div>'
+        )
+
+    hospital = (
+        "zmieniające zarządzenie w sprawie określenia warunków zawierania i "
+        "realizacji umów w rodzaju leczenie szpitalne oraz leczenie szpitalne - "
+        "świadczenia wysokospecjalistyczne"
+    )
+    notice = listing(_NFZ_NOTICE, "74/2026 DSOZ 1ae")
+    pages = {
+        _NFZ_ORDER.rsplit("/", 1)[0] + "/1,strona.html": listing(
+            _NFZ_ORDER, hospital, "23.07.2026"
+        ),
+        _NFZ_NOTICE.rsplit("/", 1)[0] + "/": notice,
+        _NFZ_NOTICE.rsplit("/", 1)[0] + "/2,strona.html": notice,
+        _NFZ_PROJECT.rsplit("/", 1)[0] + "/": listing(_NFZ_PROJECT, "szpitalne"),
+        _NFZ_JGP.rsplit("/", 1)[0] + "/": listing(_NFZ_JGP, "Algorytm"),
+        "/dla-swiadczeniodawcy/slowniki/pliki-icd-9-pl/": (
+            f'<a class="files-link" href="{_NFZ_ICD9}">ICD-9 5.90</a>'
+        ),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        headers = {"content-type": "text/html"}
+        if path in articles:
+            body = _nfz_page(*articles[path]) + template[0].encode()
+        elif path.endswith((".docx", ".xlsx")):
+            headers = {"content-type": "application/octetstream"}
+            body = office(
+                "word/document.xml" if path.endswith("docx") else "xl/workbook.xml"
+            )
+        else:
+            body = pages[path].encode()
+        return httpx.Response(200, content=body, headers=headers)
+
+    return httpx.MockTransport(handler)
+
+
+def _open_page_incidents(database: Path) -> list[tuple[object, ...]]:
+    return _query(
+        database,
+        "SELECT incident_category, count(*) FROM incidents WHERE source_id = 'nfz' "
+        + "AND incident_category IN ('nfz_detail_changed', 'nfz_content_baseline', "
+        + "'nfz_signal_bytes_changed', 'nfz_jgp_detail_changed') "
+        + "GROUP BY 1 ORDER BY 1",
+    )
+
+
+@pytest.mark.parametrize("template_changed", [False, True])
+def test_nfz_pages_recorded_before_content_was_kept_open_one_incident_at_most(
+    tmp_path: Path, template_changed: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    articles, template = _nfz_articles(), ["<!-- 1 -->"]
+    store, orchestrator, _calls, database = _setup(
+        tmp_path, nfz_transport=_nfz_site(articles, template)
+    )
+
+    def run() -> None:
+        claim = store.claim_manual("nfz")
+        _ = orchestrator.run_claim(claim, claim.retry_policy)
+
+    with store:
+        run()
+        _ = _query(
+            database,
+            "UPDATE observations SET metadata_json = json_remove(metadata_json, '$.content')",
+        )
+        before = store.load_source_state("nfz").cursor
+        if template_changed:
+            template[0] = "<!-- 2 -->"
+        run()
+        expected = [("nfz_content_baseline", 1)] if template_changed else []
+        assert _open_page_incidents(database) == expected
+        cursor = store.load_source_state("nfz").cursor
+        assert cursor.keys() == before.keys()
+        assert (cursor == before) == (not template_changed)
+        for pages in ("details", "signals"):
+            old, new = (
+                cast(dict[str, str], state[pages]) for state in (before, cursor)
+            )
+            assert old.keys() == new.keys()
+            assert all((old[key] != new[key]) == template_changed for key in old)
+        assert len(store.load_recorded_pages("nfz")) == len(articles)
+        if template_changed:
+            assert json.loads(
+                cast(
+                    str,
+                    _query(
+                        database,
+                        "SELECT details_json FROM incidents "
+                        + "WHERE incident_category = 'nfz_content_baseline'",
+                    )[0][0],
+                )
+            ) == {
+                "unverified_pages": [
+                    "https://www.nfz.gov.pl" + path
+                    for path in (_NFZ_ORDER, _NFZ_NOTICE, _NFZ_PROJECT, _NFZ_JGP)
+                ]
+            }
+            main(["watcher", "review-incidents", "nfz", "--database", str(database)])
+            output = capsys.readouterr().out
+            assert output.startswith("open page changes: 1\n")
+            assert output.count("\npage: https://www.nfz.gov.pl/") == len(articles)
+        template[0] = "<!-- 3 -->"
+        run()
+        assert _open_page_incidents(database) == expected
+
+
+def test_nfz_page_changes_open_reviewable_incidents_and_template_changes_do_not(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    articles, template = _nfz_articles(), ["<!-- 1 -->"]
+    store, orchestrator, _calls, database = _setup(
+        tmp_path, nfz_transport=_nfz_site(articles, template)
+    )
+
+    def run() -> None:
+        claim = store.claim_manual("nfz")
+        _ = orchestrator.run_claim(claim, claim.retry_policy)
+
+    def review(*options: str) -> str:
+        main(
+            [
+                "watcher",
+                "review-incidents",
+                "nfz",
+                "--database",
+                str(database),
+                *options,
+            ]
+        )
+        return capsys.readouterr().out
+
+    with store:
+        run()
+        unchanged = store.load_recorded_pages("nfz")
+        template[0] = '<div class="public-register">Metryka</div>'
+        run()
+        assert _open_page_incidents(database) == []
+        assert store.load_recorded_pages("nfz") == unchanged
+        assert review() == "open page changes: 0\n"
+        assert _query(
+            database,
+            "SELECT count(DISTINCT response_sha256) FROM observations "
+            + "WHERE observation_kind = 'nfz_signal_detail'",
+        ) == [(4,)]
+
+        original = dict(articles)
+        title, body = articles[_NFZ_ORDER]
+        articles[_NFZ_ORDER] = (title, body + "<p>Sprostowanie.\x1b[2J</p>")
+        articles[_NFZ_NOTICE] = (
+            "Komunikat",
+            "<p>74/2026 1ae JGP. Termin to 15 sierpnia.</p>",
+        )
+        articles[_NFZ_JGP] = (
+            "Opis algorytmu JGP",
+            original[_NFZ_JGP][1].replace("opis_2026.docx", "opis_2026_v2.docx"),
+        )
+        run()
+        run()
+        assert _open_page_incidents(database) == [
+            ("nfz_detail_changed", 1),
+            ("nfz_jgp_detail_changed", 1),
+            ("nfz_signal_bytes_changed", 1),
+        ]
+        files = "https://www.nfz.gov.pl" + _NFZ_JGP_FILES
+        output = review()
+        assert output.startswith("open page changes: 3\n")
+        for page, changed in (
+            (_NFZ_ORDER, ["+ text: Sprostowanie.\\x1b[2J"]),
+            (
+                _NFZ_NOTICE,
+                ["- text: Termin to 1 sierpnia.", "+ text: Termin to 15 sierpnia."],
+            ),
+            (
+                _NFZ_JGP,
+                [
+                    f"- file: Opis <{files}opis_2026.docx>",
+                    f"+ file: Opis <{files}opis_2026_v2.docx>",
+                ],
+            ),
+        ):
+            section = output.split(f"page: https://www.nfz.gov.pl{page}\n")[1]
+            shown = section.split("\n\n")[0].strip().splitlines()
+            assert shown == changed
+        assert review("--category", "nfz_detail_changed").count("page: ") == 1
+
+        details = _query(
+            database,
+            "SELECT group_concat(details_json) FROM incidents UNION ALL "
+            + "SELECT group_concat(details_json) FROM audit_events",
+        )
+        main(["watcher", "status", "nfz", "--database", str(database), "--json"])
+        for kept_out in (str(details), capsys.readouterr().out):
+            assert "sierpnia" not in kept_out
+            assert "Sprostowanie" not in kept_out
+        public = tmp_path / "public/nfz/current/api/v1/provenance/nfz.json"
+        assert "sierpnia" not in public.read_text()
+
+        resolved = store.resolve_incidents("nfz", "nfz_signal_bytes_changed")
+        assert resolved.resolved == 1
+        assert _NFZ_NOTICE not in review()
+        articles.update(original)
+        run()
+        assert _open_page_incidents(database) == [
+            ("nfz_detail_changed", 2),
+            ("nfz_jgp_detail_changed", 2),
+            ("nfz_signal_bytes_changed", 2),
+        ]
+
+
+def test_nfz_content_changed_under_an_older_watcher_is_still_reported(
+    tmp_path: Path,
+) -> None:
+    articles, template = _nfz_articles(), [""]
+    store, orchestrator, _calls, database = _setup(
+        tmp_path, nfz_transport=_nfz_site(articles, template)
+    )
+
+    def run() -> None:
+        claim = store.claim_manual("nfz")
+        _ = orchestrator.run_claim(claim, claim.retry_policy)
+
+    with store:
+        run()
+        first = store.load_recorded_pages("nfz")
+        articles[_NFZ_PROJECT] = ("Projekt", "<p>Uwagi do 15 sierpnia.</p>")
+        run()
+        _ = _query(
+            database,
+            "UPDATE observations SET metadata_json = json_remove(metadata_json, "
+            + "'$.content') WHERE state_revision = (SELECT max(state_revision) "
+            + "FROM observations)",
+        )
+        assert store.load_recorded_pages("nfz") == first
+        run()
+        assert _open_page_incidents(database) == [("nfz_signal_bytes_changed", 2)]
+        run()
+        assert _open_page_incidents(database) == [("nfz_signal_bytes_changed", 2)]
+
+
+def test_nfz_page_without_its_article_stops_the_run_and_keeps_the_state(
+    tmp_path: Path,
+) -> None:
+    articles, template = _nfz_articles(), [""]
+    site = _nfz_site(articles, template)
+    broken: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        response = site.handle_request(request)
+        if request.url.path not in broken:
+            return response
+        content = response.content.replace(b"news-module", b"article-module")
+        return httpx.Response(
+            200, content=content, headers={"content-type": "text/html"}
+        )
+
+    store, orchestrator, _calls, database = _setup(
+        tmp_path, nfz_transport=httpx.MockTransport(handler)
+    )
+    with store:
+        claim = store.claim_manual("nfz")
+        _ = orchestrator.run_claim(claim, claim.retry_policy)
+        cursor = store.load_source_state("nfz").cursor
+        for path, step in (
+            (_NFZ_ORDER, "nfz:order_detail"),
+            (_NFZ_NOTICE, "nfz:signal_detail"),
+            (_NFZ_JGP, "nfz:jgp_detail"),
+        ):
+            broken[:] = [path]
+            claim = store.claim_manual("nfz")
+            with pytest.raises(SourceDriftWatcherError):
+                _ = orchestrator.run_claim(claim, claim.retry_policy)
+            assert store.load_source_state("nfz").cursor == cursor
+            assert _query(
+                database,
+                "SELECT json_extract(details_json, '$.step'), "
+                + "json_extract(details_json, '$.error_class') FROM incidents "
+                + f"WHERE run_id = '{claim.identity.run_id}'",
+            ) == [(step, "parse_error")]
 
 
 def _query(database: Path, sql: str) -> list[tuple[object, ...]]:

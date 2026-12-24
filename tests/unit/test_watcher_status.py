@@ -236,6 +236,75 @@ def test_resolve_incidents_closes_what_status_lists_and_previews_first(
     assert capsys.readouterr().err == "minos: watcher command failed\n"
 
 
+def test_review_incidents_shows_ten_changes_and_names_cut_or_missing_content(
+    status_database: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def write(*statements: tuple[str, tuple[object, ...]]) -> None:
+        connection = sqlite3.connect(status_database)
+        try:
+            for statement, parameters in statements:
+                _ = connection.execute(statement, parameters)
+            connection.commit()
+        finally:
+            connection.close()
+
+    def content(index: int, text: str, truncated: bool) -> tuple[str, tuple[str, str]]:
+        metadata = {"content": {"lines": [f"text: {text}"], "truncated": truncated}}
+        return (
+            "UPDATE observations SET metadata_json = ? WHERE observation_id = ?",
+            (json.dumps(metadata), f"observation-{index:05d}"),
+        )
+
+    def incident(index: int) -> tuple[str, tuple[object, ...]]:
+        details = {
+            "old_observation_id": "observation-00000",
+            "new_observation_id": "observation-00001",
+        }
+        return (
+            "INSERT INTO incidents (incident_id, source_id, incident_category, "
+            + "details_json, state_revision, created_at_ms) "
+            + "VALUES (?, 'alpha', 'page_changed', ?, 45, ?)",
+            (f"page-incident-{index:02d}", json.dumps(details), 7000 + index),
+        )
+
+    command = ["watcher", "review-incidents", "alpha"]
+    database = ["--database", str(status_database)]
+
+    write(
+        content(0, "Old.", False),
+        content(1, "New.", False),
+        *(incident(index) for index in range(10)),
+    )
+    main([*command, *database])
+    output = capsys.readouterr().out
+    assert output.startswith("open page changes: 10\n\nincident: page-incident-09\n")
+    assert output.count("- text: Old.\n+ text: New.") == 10
+    assert "Only the start" not in output
+
+    write(incident(10), content(0, "Old.", True))
+    main([*command, *database])
+    output = capsys.readouterr().out
+    assert output.startswith("open page changes: 10+\n")
+    assert "page-incident-00" not in output
+    assert output.count("Only the start of this page's content is stored") == 10
+
+    write(content(0, "Old.", False), content(1, "New.", True))
+    main([*command, *database])
+    assert capsys.readouterr().out.count("Only the start") == 10
+
+    for broken, arguments in (
+        (("UPDATE observations SET metadata_json = '{}'", ()), command),
+        (content(0, "Old.", False), [*command[:2], "missing"]),
+    ):
+        write(broken)
+        with pytest.raises(SystemExit) as refused:
+            main([*arguments, *database])
+        assert refused.value.code == 1
+        captured = capsys.readouterr()
+        assert (captured.out, captured.err) == ("", "minos: watcher command failed\n")
+
+
 def test_status_filters_source_and_uses_database_environment(
     status_database: Path,
     monkeypatch: pytest.MonkeyPatch,

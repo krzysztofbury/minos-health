@@ -4,6 +4,8 @@ import re
 import sqlite3
 import time
 from datetime import UTC, datetime, timedelta
+from difflib import unified_diff
+from itertools import islice
 from pathlib import Path
 from typing import cast
 
@@ -150,6 +152,123 @@ def read_status_projection_input(database: Path) -> tuple[JsonObject, JsonObject
                 connection.close()
             except sqlite3.Error:
                 raise WatcherRuntimeError("watcher status is unavailable") from None
+
+
+def review_page_changes(
+    database: Path, source_id: str, incident_category: str | None = None
+) -> str:
+    """Show the old and new content behind a source's open page incidents.
+
+    Reads the newest incidents first, at most as many as the status lists. The
+    text goes only to the caller: incidents, status and logs hold its digests.
+    """
+    connection: _StatusConnection | None = None
+    try:
+        connection = _open_read_only(database)
+        connection.max_executes += 2 * _MAX_OPEN_INCIDENTS
+        _ = _execute(connection, "BEGIN")
+        _ = _validate_snapshot(connection)
+        if _fetch_rows(
+            connection, "SELECT 1 FROM sources WHERE source_id = ?", (source_id,)
+        ) != [(1,)]:
+            raise WatcherRuntimeError("watcher source does not exist")
+        rows = _fetch_rows(
+            connection,
+            """
+            SELECT incident_id, incident_category, created_at_ms, details_json
+            FROM incidents
+            WHERE source_id = ? AND resolved_at_ms IS NULL
+              AND (? IS NULL OR incident_category = ?)
+              AND (json_type(details_json, '$.old_observation_id') = 'text'
+                   OR json_type(details_json, '$.unverified_pages') = 'array')
+            ORDER BY created_at_ms DESC, incident_id DESC
+            LIMIT ?
+            """,
+            (
+                source_id,
+                incident_category,
+                incident_category,
+                _MAX_OPEN_INCIDENTS + 1,
+            ),
+        )
+        shown = rows[:_MAX_OPEN_INCIDENTS]
+        count = f"{len(shown)}+" if len(rows) > len(shown) else str(len(shown))
+        lines = [f"open page changes: {count}"]
+        for row in shown:
+            lines.extend(_page_change(connection, source_id, row))
+        return "\n".join(lines)
+    except WatcherRuntimeError:
+        raise
+    except OSError, sqlite3.Error, TypeError, ValueError, OverflowError:
+        raise WatcherRuntimeError("watcher page changes are unavailable") from None
+    finally:
+        if connection is not None:
+            try:
+                connection.close()
+            except sqlite3.Error:
+                raise WatcherRuntimeError(
+                    "watcher page changes are unavailable"
+                ) from None
+
+
+def _page_change(
+    connection: _StatusConnection, source_id: str, row: tuple[object, ...]
+) -> list[str]:
+    details = cast(dict[str, object], json.loads(_text(row[3])))
+    lines = [
+        "",
+        f"incident: {_display(_text(row[0]))}",
+        f"category: {_display(_text(row[1]))}",
+        f"created at: {_timestamp(_timestamp_integer(row[2]))}",
+    ]
+    unverified = details.get("unverified_pages")
+    if isinstance(unverified, list):
+        lines.append("Changed since the last run, with no earlier text to compare:")
+        lines.extend(
+            f"page: {_display(_text(url))}" for url in cast(list[object], unverified)
+        )
+        return lines
+    _, old, old_truncated = _page_content(
+        connection, source_id, _text(details.get("old_observation_id"))
+    )
+    url, new, new_truncated = _page_content(
+        connection, source_id, _text(details.get("new_observation_id"))
+    )
+    lines.append(f"page: {_display(url)}")
+    for line in islice(unified_diff(old, new, n=0, lineterm=""), 2, None):
+        if not line.startswith("@@"):
+            lines.append(f"{line[0]} {_display(line[1:])}")
+    if old_truncated or new_truncated:
+        lines.append(
+            "Only the start of this page's content is stored: "
+            + "compare the archived pages for the rest."
+        )
+    return lines
+
+
+def _page_content(
+    connection: _StatusConnection, source_id: str, observation_id: str
+) -> tuple[str, list[str], bool]:
+    row = _fetch_row(
+        connection,
+        """
+        SELECT source_identity, metadata_json FROM observations
+        WHERE observation_id = ? AND source_id = ?
+        """,
+        (observation_id, source_id),
+    )
+    if row is None:
+        raise WatcherRuntimeError("watcher page content is missing")
+    metadata = cast(dict[str, object], json.loads(_text(row[1])))
+    content = metadata.get("content")
+    if not isinstance(content, dict):
+        raise WatcherRuntimeError("watcher page content is missing")
+    stored = cast(dict[str, object], content)
+    lines = stored.get("lines")
+    truncated = stored.get("truncated")
+    if not isinstance(lines, list) or type(truncated) is not bool:
+        raise WatcherRuntimeError("watcher page content is invalid")
+    return _text(row[0]), [_text(line) for line in cast(list[object], lines)], truncated
 
 
 def _read_snapshot(
