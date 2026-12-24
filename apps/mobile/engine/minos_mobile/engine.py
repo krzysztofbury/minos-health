@@ -121,7 +121,7 @@ def _take_time() -> None:
         (budget, "monotonic", _PatientClock.monotonic),
     )
     for module, name, value in replaced:
-        cast(dict[str, object], vars(module))[name] = value
+        cast(dict[str, object], cast(object, vars(module)))[name] = value
 
 
 def _application(bundle: Path) -> Application:

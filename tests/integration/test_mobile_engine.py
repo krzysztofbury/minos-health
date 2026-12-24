@@ -158,7 +158,7 @@ def test_golden_cases_keep_the_same_answer_and_trace(
     ]
     assert cases
     for case in cases:
-        # A fresh engine per case: the admission limiter is not under test here.
+        # Why: a fresh engine per case, since the admission limiter is not under test here.
         call: Call = ("POST", "/api/v1/group", case["request"])
         [(status, _media, content)] = _on_phone(installed, [call])
         with TestClient(create_app(bundle)) as client:
@@ -198,7 +198,7 @@ def test_the_word_table_covers_every_inflection_that_could_match() -> None:
     lemmas = {lemma for word in words for lemma in analyzer.variants(word)}
     for form in ("zapaleniem", "płuc", "przepukliny", "leczeniu", "sercowych"):
         assert table[form] == analyzer.variants(form)
-    # A word left out of the table must have no lemma in common with the bundle.
+    # Why: a word left out of the table must have no lemma in common with the bundle.
     for word in ("nerki", "krzesłami", "operacja", "złamań", "wątroby"):
         assert word not in table
         assert lemmas.isdisjoint(analyzer.variants(word))
