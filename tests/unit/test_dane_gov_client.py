@@ -21,6 +21,9 @@ from minos.ingest.watchers.worker_proxy import WorkerProxy
 CAPTURED = (
     Path(__file__).parents[1] / "fixtures/dane_gov/resources-2581.json"
 ).read_bytes()
+SEARCH_FAILED = (
+    Path(__file__).parents[1] / "fixtures/dane_gov/search-failed-400.json"
+).read_bytes()
 MEDIA = {"content-type": "application/vnd.api+json"}
 RENAMED = "https://api.dane.gov.pl/media/resources/20261120/raport_JGP_2026_9.xml"
 
@@ -292,6 +295,108 @@ def test_a_busy_api_is_retried_later(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(time, "sleep", _no_sleep)
     with pytest.raises(DaneGovRetryableError):
         _ = _fetch(httpx.Response(503))
+
+
+@pytest.mark.parametrize("broken_page", [1, 2])
+def test_a_broken_publisher_search_is_retried_and_a_recovery_is_read(
+    monkeypatch: pytest.MonkeyPatch, broken_page: int
+) -> None:
+    monkeypatch.setattr(time, "sleep", _no_sleep)
+    failures = 2
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal failures
+        page = cast(str, request.url.params.get("page", "1"))
+        if page == str(broken_page) and failures:
+            failures -= 1
+            return httpx.Response(400, content=SEARCH_FAILED, headers=MEDIA)
+        return httpx.Response(200, content=CAPTURED, headers=MEDIA)
+
+    transport = httpx.MockTransport(handler)
+    with create_dane_gov_client(transport=transport) as client:
+        assert fetch_newest_report(client).report.month == "2026-08"
+        failures = 3
+        with pytest.raises(DaneGovRetryableError) as caught:
+            _ = fetch_newest_report(client)
+    assert failures == 0
+    assert "shards" not in str(caught.value)
+
+
+def _search_failed(**changes: object) -> bytes:
+    document = cast(dict[str, list[dict[str, object]]], json.loads(SEARCH_FAILED))
+    document["errors"][0].update(changes)
+    return json.dumps(document).encode()
+
+
+def _search_failed_times(count: int) -> bytes:
+    document = cast(dict[str, list[object]], json.loads(SEARCH_FAILED))
+    document["errors"] *= count
+    return json.dumps(document).encode()
+
+
+def test_the_broken_search_document_is_read_up_to_its_byte_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "sleep", _no_sleep)
+    for size, error in ((4096, DaneGovRetryableError), (4097, DaneGovSourceError)):
+        body = SEARCH_FAILED.ljust(size)
+        with pytest.raises(error):
+            _ = _fetch(httpx.Response(400, content=body, headers=MEDIA))
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "headers"),
+    [
+        (400, b"", {}),
+        (400, b"", MEDIA),
+        (400, b"not json", MEDIA),
+        (400, b"{}", MEDIA),
+        (400, _search_failed_times(0), MEDIA),
+        (400, _search_failed_times(2), MEDIA),
+        (400, _search_failed(detail="Niepoprawny rozmiar strony."), MEDIA),
+        (400, _search_failed(detail="all shards failed: page"), MEDIA),
+        (400, _search_failed(code="422_unprocessable_entity"), MEDIA),
+        (400, _search_failed(status="422 Unprocessable Entity"), MEDIA),
+        (400, SEARCH_FAILED, {"content-type": "text/html"}),
+        (400, gzip.compress(SEARCH_FAILED), {**MEDIA, "content-encoding": "gzip"}),
+        (403, SEARCH_FAILED, MEDIA),
+        (422, SEARCH_FAILED, MEDIA),
+        (200, SEARCH_FAILED, MEDIA),
+    ],
+    ids=[
+        "empty",
+        "empty json",
+        "malformed",
+        "no errors key",
+        "no error",
+        "two errors",
+        "other detail",
+        "longer detail",
+        "other code",
+        "other status text",
+        "html type",
+        "gzip",
+        "forbidden",
+        "unprocessable",
+        "ok status",
+    ],
+)
+def test_any_other_rejected_request_fails_at_once(
+    status: int, body: bytes, headers: dict[str, str]
+) -> None:
+    attempts = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(status, content=body, headers=headers)
+
+    with (
+        create_dane_gov_client(transport=httpx.MockTransport(handler)) as client,
+        pytest.raises(DaneGovSourceError),
+    ):
+        _ = fetch_newest_report(client)
+    assert attempts == 1
 
 
 @pytest.mark.parametrize("status", [522, 524])

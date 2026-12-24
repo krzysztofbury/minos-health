@@ -652,11 +652,14 @@ which leaves through a Finnish address, gets no answer (#344). While the
 listing is unreachable the NFZ run goes on without it: the statistics state
 keeps its month and report, records when the outage began and raises one
 `jgp_statistics_unreachable` incident. After 7 days the run fails, so the
-owner hears of it. A listing that answers with a changed shape still fails the
-run at once. Meanwhile the public NFZ provenance has no statistics entry, so a
-pending monthly report is not reported until the listing answers again. A
-watcher image older than this rule refuses a cursor that records an outage:
-roll forward, or clear that entry, rather than roll back.
+owner hears of it. The same holds when the publisher's own search is broken: it
+then answers HTTP 400 with an error document whose `detail` is
+`all shards failed` (seen on 2026-12-24, #520). Any other 400, and a listing that
+answers with a changed shape, still fails the run at once. Meanwhile the public
+NFZ provenance has no statistics entry, so a pending monthly report is not
+reported until the listing answers again. A watcher image older than this rule
+refuses a cursor that records an outage: roll forward, or clear that entry,
+rather than roll back.
 
 The production watcher therefore reads the listing through `minos-dane-gov`, a
 Cloudflare Worker (#349). A Worker runs in the Cloudflare location the
