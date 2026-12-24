@@ -16,7 +16,7 @@ from minos.cli.watcher_status import (
     format_watcher_status,
     read_watcher_status,
     resolve_status_database,
-    review_page_changes,
+    review_open_incidents,
 )
 
 if TYPE_CHECKING:
@@ -121,10 +121,13 @@ def build_parser() -> ArgumentParser:
     _ = status.add_argument("--json", action="store_true", dest="status_json")
     review = watcher_commands.add_parser(
         "review-incidents",
-        help="Show the old and new text behind one source's open page incidents.",
+        help="Show one source's open incidents, oldest first, with changed page text.",
     )
     _ = review.add_argument("source_id")
     _ = review.add_argument("--category")
+    _ = review.add_argument(
+        "--offset", type=int, default=0, help="Skip this many of the oldest incidents."
+    )
     _ = review.add_argument("--database", type=Path)
     resolve = watcher_commands.add_parser(
         "resolve-incidents",
@@ -296,12 +299,13 @@ def main(
             return
         if raw_arguments.get("watcher_command") == "review-incidents":
             print(
-                review_page_changes(
+                review_open_incidents(
                     resolve_status_database(
                         cast(Path | None, raw_arguments.get("database"))
                     ),
                     cast(str, raw_arguments.get("source_id")),
                     cast(str | None, raw_arguments.get("category")),
+                    cast(int, raw_arguments.get("offset")),
                 )
             )
             return

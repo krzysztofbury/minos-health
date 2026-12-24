@@ -222,11 +222,11 @@ The bytes of an NFZ page change every few days while its article stays the same:
 asset versions, social media tags, menu links and the "Metryka" revision table
 come and go with the site template. The watcher therefore compares the content of
 an order, notice, news or draft page (#346): the title, date, body text, attached
-files and links inside its `news-module` element. Formatting, scripts, pictures
-and everything outside the element do not count. The whole page is still archived
-on every run. A page without exactly one complete article, or with a file listed
-outside it, fails the run as a `parse_error`; it never counts as unchanged. The
-links are part of the content because NFZ also attaches files as plain links.
+files and links inside its `news-module` element. Formatting, scripts, pictures,
+videos and everything outside the element do not count. The whole page is still
+archived on every run. A page without exactly one complete article, or with a file
+listed outside it, fails the run as a `parse_error`; it never counts as unchanged.
+The links are part of the content because NFZ also attaches files as plain links.
 
 ## ICD-9 PL
 

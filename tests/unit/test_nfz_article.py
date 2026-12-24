@@ -191,11 +191,15 @@ def test_a_page_in_another_encoding_is_refused() -> None:
     "body",
     [
         '<img src="/plakat.png">',
+        '<iframe src="https://www.youtube.com/embed/a"></iframe>',
+        '<video src="/film.mp4"></video>',
         '<a class="files-link" href="/a.pdf">A</a>',
         '<a href="/a.pdf"></a>',
     ],
 )
-def test_a_notice_of_only_a_picture_a_file_or_a_link_is_an_article(body: str) -> None:
+def test_a_notice_of_only_a_picture_a_video_a_file_or_a_link_is_an_article(
+    body: str,
+) -> None:
     assert _parse(_page(_article(body))).text == ""
 
 

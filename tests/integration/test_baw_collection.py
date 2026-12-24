@@ -1840,6 +1840,7 @@ def test_nfz_pages_recorded_before_content_was_kept_open_one_incident_at_most(
 
     with store:
         run()
+        _ = store.resolve_incidents("nfz", "czs_rsk_icd9_disagreement")
         _ = _query(
             database,
             "UPDATE observations SET metadata_json = json_remove(metadata_json, '$.content')",
@@ -1878,7 +1879,7 @@ def test_nfz_pages_recorded_before_content_was_kept_open_one_incident_at_most(
             }
             main(["watcher", "review-incidents", "nfz", "--database", str(database)])
             output = capsys.readouterr().out
-            assert output.startswith("open page changes: 1\n")
+            assert output.startswith("open incidents: 1, showing 1-1\n")
             assert output.count("\npage: https://www.nfz.gov.pl/") == len(articles)
         template[0] = "<!-- 3 -->"
         run()
@@ -1912,12 +1913,13 @@ def test_nfz_page_changes_open_reviewable_incidents_and_template_changes_do_not(
 
     with store:
         run()
+        _ = store.resolve_incidents("nfz", "czs_rsk_icd9_disagreement")
         unchanged = store.load_recorded_pages("nfz")
         template[0] = '<div class="public-register">Metryka</div>'
         run()
         assert _open_page_incidents(database) == []
         assert store.load_recorded_pages("nfz") == unchanged
-        assert review() == "open page changes: 0\n"
+        assert review() == "open incidents: 0\n"
         assert _query(
             database,
             "SELECT count(DISTINCT response_sha256) FROM observations "
@@ -1944,7 +1946,7 @@ def test_nfz_page_changes_open_reviewable_incidents_and_template_changes_do_not(
         ]
         files = "https://www.nfz.gov.pl" + _NFZ_JGP_FILES
         output = review()
-        assert output.startswith("open page changes: 3\n")
+        assert output.startswith("open incidents: 3, showing 1-3\n")
         for page, changed in (
             (_NFZ_ORDER, ["+ text: Sprostowanie.\\x1b[2J"]),
             (

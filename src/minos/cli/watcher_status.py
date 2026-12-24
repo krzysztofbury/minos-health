@@ -154,64 +154,73 @@ def read_status_projection_input(database: Path) -> tuple[JsonObject, JsonObject
                 raise WatcherRuntimeError("watcher status is unavailable") from None
 
 
-def review_page_changes(
-    database: Path, source_id: str, incident_category: str | None = None
+def review_open_incidents(
+    database: Path,
+    source_id: str,
+    incident_category: str | None = None,
+    offset: int = 0,
 ) -> str:
-    """Show the old and new content behind a source's open page incidents.
+    """Show a source's open incidents, with the old and new content of its pages.
 
-    Reads the newest incidents first, at most as many as the status lists. The
-    text goes only to the caller: incidents, status and logs hold its digests.
+    Lists them in the order in which `resolve-incidents` closes them, one bounded
+    page per call, so each one can be read before it is closed. The text goes only
+    to the caller: incidents, status and logs hold its digests.
     """
+    if offset < 0:
+        raise WatcherRuntimeError("incident offset is invalid")
     connection: _StatusConnection | None = None
     try:
         connection = _open_read_only(database)
-        connection.max_executes += 2 * _MAX_OPEN_INCIDENTS
+        connection.max_executes += 1 + 2 * _MAX_OPEN_INCIDENTS
         _ = _execute(connection, "BEGIN")
         _ = _validate_snapshot(connection)
         if _fetch_rows(
             connection, "SELECT 1 FROM sources WHERE source_id = ?", (source_id,)
         ) != [(1,)]:
             raise WatcherRuntimeError("watcher source does not exist")
+        predicate = """source_id = ? AND resolved_at_ms IS NULL
+            AND (? IS NULL OR incident_category = ?)"""
+        parameters = (source_id, incident_category, incident_category)
+        count_row = _fetch_row(
+            connection,
+            f"SELECT count(*) FROM incidents WHERE {predicate}",  # nosec B608 - fixed text.
+            parameters,
+        )
+        total = _integer(count_row[0] if count_row else None, minimum=0)
         rows = _fetch_rows(
             connection,
-            """
+            f"""
             SELECT incident_id, incident_category, created_at_ms, details_json
             FROM incidents
-            WHERE source_id = ? AND resolved_at_ms IS NULL
-              AND (? IS NULL OR incident_category = ?)
-              AND (json_type(details_json, '$.old_observation_id') = 'text'
-                   OR json_type(details_json, '$.unverified_pages') = 'array')
-            ORDER BY created_at_ms DESC, incident_id DESC
-            LIMIT ?
-            """,
-            (
-                source_id,
-                incident_category,
-                incident_category,
-                _MAX_OPEN_INCIDENTS + 1,
-            ),
+            WHERE {predicate}
+            ORDER BY created_at_ms, incident_id
+            LIMIT ? OFFSET ?
+            """,  # nosec B608 - fixed text.
+            (*parameters, _MAX_OPEN_INCIDENTS, offset),
         )
-        shown = rows[:_MAX_OPEN_INCIDENTS]
-        count = f"{len(shown)}+" if len(rows) > len(shown) else str(len(shown))
-        lines = [f"open page changes: {count}"]
-        for row in shown:
-            lines.extend(_page_change(connection, source_id, row))
+        end = offset + len(rows)
+        if total == 0:
+            return "open incidents: 0"
+        shown = f"{offset + 1}-{end}" if rows else "none"
+        lines = [f"open incidents: {total}, showing {shown}"]
+        for row in rows:
+            lines.extend(_open_incident(connection, source_id, row))
+        if end < total:
+            lines.extend(("", f"Show the next ones with --offset {end}"))
         return "\n".join(lines)
     except WatcherRuntimeError:
         raise
     except OSError, sqlite3.Error, TypeError, ValueError, OverflowError:
-        raise WatcherRuntimeError("watcher page changes are unavailable") from None
+        raise WatcherRuntimeError("watcher incidents are unavailable") from None
     finally:
         if connection is not None:
             try:
                 connection.close()
             except sqlite3.Error:
-                raise WatcherRuntimeError(
-                    "watcher page changes are unavailable"
-                ) from None
+                raise WatcherRuntimeError("watcher incidents are unavailable") from None
 
 
-def _page_change(
+def _open_incident(
     connection: _StatusConnection, source_id: str, row: tuple[object, ...]
 ) -> list[str]:
     details = cast(dict[str, object], json.loads(_text(row[3])))
@@ -228,8 +237,12 @@ def _page_change(
             f"page: {_display(_text(url))}" for url in cast(list[object], unverified)
         )
         return lines
+    old_observation_id = details.get("old_observation_id")
+    if old_observation_id is None:
+        lines.append("No page text is stored for this incident.")
+        return lines
     _, old, old_truncated = _page_content(
-        connection, source_id, _text(details.get("old_observation_id"))
+        connection, source_id, _text(old_observation_id)
     )
     url, new, new_truncated = _page_content(
         connection, source_id, _text(details.get("new_observation_id"))

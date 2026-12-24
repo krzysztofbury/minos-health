@@ -236,7 +236,7 @@ def test_resolve_incidents_closes_what_status_lists_and_previews_first(
     assert capsys.readouterr().err == "minos: watcher command failed\n"
 
 
-def test_review_incidents_shows_ten_changes_and_names_cut_or_missing_content(
+def test_review_incidents_shows_changes_and_names_cut_or_missing_content(
     status_database: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -268,32 +268,26 @@ def test_review_incidents_shows_ten_changes_and_names_cut_or_missing_content(
             (f"page-incident-{index:02d}", json.dumps(details), 7000 + index),
         )
 
-    command = ["watcher", "review-incidents", "alpha"]
+    command = ["watcher", "review-incidents", "alpha", "--category", "page_changed"]
     database = ["--database", str(status_database)]
 
     write(
         content(0, "Old.", False),
         content(1, "New.", False),
-        *(incident(index) for index in range(10)),
+        *(incident(index) for index in range(2)),
     )
     main([*command, *database])
     output = capsys.readouterr().out
-    assert output.startswith("open page changes: 10\n\nincident: page-incident-09\n")
-    assert output.count("- text: Old.\n+ text: New.") == 10
+    assert output.count("- text: Old.\n+ text: New.") == 2
     assert "Only the start" not in output
 
-    write(incident(10), content(0, "Old.", True))
-    main([*command, *database])
-    output = capsys.readouterr().out
-    assert output.startswith("open page changes: 10+\n")
-    assert "page-incident-00" not in output
-    assert output.count("Only the start of this page's content is stored") == 10
-
-    write(content(0, "Old.", False), content(1, "New.", True))
-    main([*command, *database])
-    assert capsys.readouterr().out.count("Only the start") == 10
+    for old_cut, new_cut in ((True, False), (False, True)):
+        write(content(0, "Old.", old_cut), content(1, "New.", new_cut))
+        main([*command, *database])
+        assert capsys.readouterr().out.count("Only the start of this page's") == 2
 
     for broken, arguments in (
+        (content(0, "Old.", False), [*command, "--offset", "-1"]),
         (("UPDATE observations SET metadata_json = '{}'", ()), command),
         (content(0, "Old.", False), [*command[:2], "missing"]),
     ):
@@ -303,6 +297,64 @@ def test_review_incidents_shows_ten_changes_and_names_cut_or_missing_content(
         assert refused.value.code == 1
         captured = capsys.readouterr()
         assert (captured.out, captured.err) == ("", "minos: watcher command failed\n")
+
+
+def test_review_incidents_lists_everything_resolve_incidents_would_close(
+    status_database: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    connection = sqlite3.connect(status_database)
+    try:
+        for index in range(20):
+            _ = connection.execute(
+                "INSERT INTO incidents (incident_id, source_id, incident_category, "
+                + "details_json, state_revision, created_at_ms) "
+                + "VALUES (?, 'alpha', 'page_changed', '{}', 45, ?)",
+                (f"page-incident-{19 - index:02d}", 7000 + index // 15),
+            )
+        connection.commit()
+    finally:
+        connection.close()
+    database = ["--database", str(status_database)]
+
+    def review(*options: str) -> tuple[str, list[str], str]:
+        main(["watcher", "review-incidents", "alpha", *options, *database])
+        lines = capsys.readouterr().out.splitlines()
+        listed = [
+            line.removeprefix("incident: ")
+            for line in lines
+            if line.startswith("incident: ")
+        ]
+        return lines[0], listed, lines[-1]
+
+    category = ("--category", "page_changed")
+    first = review(*category)
+    second = review(*category, "--offset", "10")
+    assert (first[0], first[2]) == (
+        "open incidents: 20, showing 1-10",
+        "Show the next ones with --offset 10",
+    )
+    assert second[0] == "open incidents: 20, showing 11-20"
+    assert second[2] == "No page text is stored for this incident."
+    first_run = [f"page-incident-{index:02d}" for index in range(5, 20)]
+    second_run = [f"page-incident-{index:02d}" for index in range(5)]
+    assert first[1] + second[1] == first_run + second_run
+
+    resolve = ["watcher", "resolve-incidents", "alpha", *category, *database]
+    main([*resolve, "--created-before", "1970-01-01T00:00:07.000Z"])
+    assert json.loads(capsys.readouterr().out)["resolved"] == len(first_run)
+    assert review(*category)[:2] == ("open incidents: 5, showing 1-5", second_run)
+
+    assert review()[:2] == (
+        "open incidents: 6, showing 1-6",
+        ["open-incident-01", *second_run],
+    )
+    assert review("--offset", "5")[:2] == (
+        "open incidents: 6, showing 6-6",
+        second_run[-1:],
+    )
+    assert review("--offset", "6")[:2] == ("open incidents: 6, showing none", [])
+    assert review("--category", "unknown")[:2] == ("open incidents: 0", [])
 
 
 def test_status_filters_source_and_uses_database_environment(
