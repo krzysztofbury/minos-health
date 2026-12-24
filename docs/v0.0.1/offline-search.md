@@ -129,7 +129,7 @@ subcategory title together with its coded parent's. English lookup remains liter
 Source-word analysis is cached only during a bounded build; queries are never
 persistently cached. An incompatible/missing analyzer or dictionary fails closed.
 
-On zero matches, RapidFuzz 4.0.1 (MIT) scores the source-derived release/language
+On zero matches, RapidFuzz (MIT) scores the source-derived release/language
 vocabulary using Levenshtein distance. There is no custom fuzzy algorithm,
 trigram index, provider call or ICD-specific spelling dictionary. Words shorter
 than four characters, numeric/code-shaped input, and protected qualifiers are
