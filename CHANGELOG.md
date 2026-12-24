@@ -15,6 +15,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- An RSK outage no longer stops the NFZ watcher (Refs #510). RSK answers
+  addresses outside Poland with an HTML page since 2026-12-24, and the NFZ run
+  needs RSK only to cross-check the ICD-9 version. It now goes on without that
+  check for up to 7 days and records one `rsk_icd9_crosscheck_unreachable`
+  incident, then fails. An HTML page in place of RSK data is reported as
+  `source_refused` ("refused (HTML page)" in the alert) and retried, no longer
+  as `parse_error`. RSK itself stays unread from production until it has a
+  Polish route.
 - A bundle can store each fact of the code lists once instead of once per
   release (Refs #497). The dataset manifest turns this on with
   `"record_storage": "shared"` (reference schema 14). The reviewed production

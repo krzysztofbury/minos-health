@@ -656,13 +656,13 @@ fields:
 | --- | --- |
 | `phase` | Where the run stopped: `collect`, `archive`, `commit`, `load_state`, `retry_deadline`, `retry_wait` or `collector_dispatch` |
 | `step` | The endpoint group the collector was calling, `<collector>:<group>`, for example `nfz:listing`, `nfz:baw_order_detail`, `nfz:dane_gov_listing`, `baw:file_download` or `rsk:product_download`; `<source>:<phase>` when no group was marked yet |
-| `error_class` | `timeout`, `connection_refused`, `connection_failed`, `tls`, `http_status`, `parse_error` (the answer broke the source contract), `archive`, `state` (control database), `deadline` (claim retry budget) or `runtime` |
+| `error_class` | `timeout`, `connection_refused`, `connection_failed`, `tls`, `http_status`, `source_refused` (an HTML page where RSK serves only data: a block or load balancer page, not a changed format), `parse_error` (the answer broke the source contract), `archive`, `state` (control database), `deadline` (claim retry budget) or `runtime` |
 | `http_status` | The rejected HTTP status code when `error_class` is `http_status`, else null; only the step's latest response counts, so a 503 followed by a successful retry never names a later parse, archive or state failure |
 | `host` | The host name of the failing request, never a path, query or Worker host; null when unknown |
 | `attempt`, `max_attempts` | The in-run attempt that failed and the run's retry policy limit |
 
-A `timeout`, refused connection, TLS failure or 408, 429 and 5xx status is
-retried inside the run, so it usually reports `attempt <max>/<max>`; a
+A `timeout`, refused connection, TLS failure, `source_refused` or 408, 429 and
+5xx status is retried inside the run, so it usually reports `attempt <max>/<max>`; a
 `parse_error` or another status fails on `attempt 1`. The durable schedule then
 retries the run later, so one outage is several failed runs.
 
@@ -672,7 +672,8 @@ fields above; null fields for a run recorded before #425) and `open_outage`:
 null after a successful run, otherwise `began_at`, when the first failed run
 since the last success started, and `failed_runs`, how many runs have failed
 since. A `jgp_statistics_unreachable` incident also records the
-`error_class`, `http_status` and `host` of the dane.gov.pl read it tolerated.
+`error_class`, `http_status` and `host` of the dane.gov.pl read it tolerated,
+and a `rsk_icd9_crosscheck_unreachable` incident those of the RSK read.
 
 Read a bounded recent log window from the host-local Docker log store:
 

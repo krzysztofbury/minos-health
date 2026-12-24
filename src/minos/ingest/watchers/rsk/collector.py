@@ -39,6 +39,7 @@ from minos.ingest.watchers.rsk.capture_models import (
     MAX_PRODUCT_BYTES,
 )
 from minos.ingest.watchers.rsk.client import (
+    RSK_RETRYABLE_STATUS_CODES,
     RskDeadlineExceededError,
     RskProtocolError,
     RskSourceDriftError,
@@ -61,7 +62,6 @@ from minos.ingest.watchers.rsk.public_models import (
     public_timestamp,
 )
 
-_RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
 _PRODUCT_MEDIA_TYPES = frozenset(
     {"application/octet-stream", "application/xml", "text/xml"}
 )
@@ -167,7 +167,7 @@ class RskSourceCollector:
         except httpx.TransportError:
             raise RetryableWatcherError("transient RSK collection failure") from None
         except httpx.HTTPStatusError as error:
-            if error.response.status_code in _RETRYABLE_STATUS_CODES:
+            if error.response.status_code in RSK_RETRYABLE_STATUS_CODES:
                 raise RetryableWatcherError(
                     "transient RSK collection failure"
                 ) from None

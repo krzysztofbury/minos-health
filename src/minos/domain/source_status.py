@@ -22,16 +22,16 @@ STATUS_PROJECTION_FORMAT_VERSION = 1
 _TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z"
 )
-_PUBLIC_ERROR_CLASSES = frozenset(
-    {
-        "connection_failed",
-        "connection_refused",
-        "http_status",
-        "parse_error",
-        "timeout",
-        "tls",
-    }
-)
+# Why: a deployed API refuses a file with a class it does not know, so a new one is renamed.
+_PUBLIC_ERROR_CLASSES = {
+    "connection_failed": "connection_failed",
+    "connection_refused": "connection_refused",
+    "http_status": "http_status",
+    "parse_error": "parse_error",
+    "source_refused": "connection_refused",
+    "timeout": "timeout",
+    "tls": "tls",
+}
 _WATCHER_NODE = "watcher"
 
 type StatusValue = (
@@ -262,8 +262,8 @@ def _failing(failure: _Failure) -> StatusObject:
 def _reason(details: Mapping[str, StatusValue]) -> StatusObject:
     error_class = details.get("error_class")
     return {
-        "error_class": error_class
-        if isinstance(error_class, str) and error_class in _PUBLIC_ERROR_CLASSES
+        "error_class": _PUBLIC_ERROR_CLASSES.get(error_class)
+        if isinstance(error_class, str)
         else None,
         "http_status": _bounded(details.get("http_status"), 100, 599),
         "attempt": _bounded(details.get("attempt"), 1, 100),

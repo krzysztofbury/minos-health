@@ -1662,6 +1662,23 @@ and dropping the listing (no automatic detection of a new month).
   installs it on the live host because the Ansible playbook does not run over
   the live deployment.
 
+### An HTML Page Is A Refusal, Not A Format Change (#510, 2026-12-24)
+
+RSK blocks foreign addresses with an HTML page under status 200. The watcher
+gives that page its own failure class, `source_refused`, and retries the run,
+because the page says nothing about the format of the data.
+
+- Only HTML counts as a refusal. Any other unexpected type, size or shape is
+  still source drift, and no page is ever archived or read as an empty catalog.
+- A page in place of a product file is recognised before its length is compared
+  with the metadata; otherwise it would read as a changed file.
+- The public status file writes the class as `connection_refused`: a deployed API
+  refuses the whole file when it names a class it does not know, and the watcher
+  is released separately.
+- The NFZ run tolerates an unreachable RSK for the same 7 days as
+  `dane.gov.pl`, because only the ICD-9 cross-check needs it. The incident does not
+  mark the RSK publisher failing on `/zrodla`; the RSK watcher's own run does.
+
 ## Infrastructure Ownership
 
 - The Cloudflare dashboard and API own the zones, tunnel routing and the R2

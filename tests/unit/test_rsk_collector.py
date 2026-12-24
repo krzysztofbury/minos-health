@@ -40,6 +40,7 @@ from minos.ingest.watchers.protocols import (
     FailureReason,
     RetryableWatcherError,
     SourceDriftWatcherError,
+    SourceRefusedError,
     WatcherRuntimeError,
 )
 from minos.ingest.watchers.recovery import PublishedRecoveryImage, RecoveryClass
@@ -643,9 +644,6 @@ def test_global_duplicate_uuid_and_missing_00cd10_fail_before_download(
     [
         _RskSource(catalog_body=b"{}"),
         _RskSource(product_body=b'<?xml version="1.0"?><synthetic>'),
-        _RskSource(
-            product_body=b"<html>failure</html>", product_media_type="text/html"
-        ),
         _RskSource(product_media_type="application/pdf"),
     ],
 )
@@ -656,6 +654,31 @@ def test_malformed_metadata_and_product_corruption_are_source_drift(
     with pytest.raises(SourceDriftWatcherError):
         _ = _collect(tmp_path, source)
     assert list((tmp_path / "staging").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "archived"),
+    [
+        (_RskSource(catalog_body=b"<!DOCTYPE html><title>404</title>"), 0),
+        (
+            _RskSource(
+                product_body=b"<html>failure</html>", product_media_type="text/html"
+            ),
+            3,
+        ),
+    ],
+    ids=["catalog", "product"],
+)
+def test_an_html_page_fails_the_run_as_a_refusal_and_is_never_archived(
+    tmp_path: Path, source: _RskSource, archived: int
+) -> None:
+    with pytest.raises(SourceRefusedError):
+        _ = _collect(tmp_path, source)
+
+    archive = tmp_path / "archive"
+    blobs = [path for path in archive.rglob("*") if path.is_file()]
+    assert len(blobs) == archived
+    assert not any(b"<html" in path.read_bytes().lower() for path in blobs)
 
 
 def test_oversized_metadata_is_rejected_before_archive(tmp_path: Path) -> None:

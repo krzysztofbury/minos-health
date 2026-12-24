@@ -16,7 +16,10 @@ from loguru import logger
 from pydantic import Field, TypeAdapter
 
 from minos.ingest.watchers.failure import note_rejected_response
-from minos.ingest.watchers.protocols import SourceDriftWatcherError
+from minos.ingest.watchers.protocols import (
+    SourceDriftWatcherError,
+    SourceRefusedError,
+)
 
 from ..config import RskSettings
 from ..models import DownloadResult, HttpObservation
@@ -29,11 +32,12 @@ from .models import (
 )
 
 _ARCHIVED_HEADER_NAMES = tuple(RSK_ARCHIVED_HEADER_VALUE_LIMITS)
-_RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
+RSK_RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
 _ROLE_CATALOG_ADAPTER: TypeAdapter[list[RskRoleUriModel]] = TypeAdapter(
     Annotated[list[RskRoleUriModel], Field(max_length=128)]
 )
 _HCD_PATTERN = re.compile(r"[0-9A-Z]{6}")
+_HOST = "rsk3.ezdrowie.gov.pl"
 _XML_ROOT_PATTERN = re.compile(rb"<([a-z_][a-z0-9_.:-]*)")
 
 
@@ -51,6 +55,11 @@ class RskSourceDriftError(RskProtocolError):
 
 class RskDeadlineExceededError(TimeoutError):
     pass
+
+
+class RskRefusedError(SourceRefusedError):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, host=_HOST)
 
 
 class RskDownloadDestination(Protocol):
@@ -243,18 +252,19 @@ def _download_once(
             raise RskProtocolError("RSK returned an unexpected partial response")
         _validate_identity_encoding(response)
         _reject_html_response(response)
+        chunks = _deadline_chunks(response.iter_raw(), deadline)
         declared_size_bytes = _content_length(response.headers)
         if (
             declared_size_bytes is not None
             and declared_size_bytes != expected_size_bytes
         ):
+            # Why: a block page has its own length, and it is not a changed file.
+            _reject_html_body(_read_prefix(chunks))
             raise RskSizeMismatchError(
                 f"RSK Content-Length does not match metadata size: {declared_size_bytes} != {expected_size_bytes}"
             )
 
-        for chunk in _validated_file_chunks(
-            _deadline_chunks(response.iter_raw(), deadline), expected_extension
-        ):
+        for chunk in _validated_file_chunks(chunks, expected_extension):
             _check_deadline(deadline)
             next_size_bytes = received_bytes + len(chunk)
             if next_size_bytes > expected_size_bytes:
@@ -316,6 +326,7 @@ def _get_json_body_once(
     ) as response:
         _ = response.raise_for_status()
         _require_ok_status(response)
+        _reject_html_response(response)
         declared_size_bytes = _content_length(response.headers)
         if declared_size_bytes is not None and declared_size_bytes > max_bytes:
             raise RskSizeMismatchError("RSK metadata exceeds configured size limit")
@@ -325,6 +336,7 @@ def _get_json_body_once(
                 raise RskSizeMismatchError("RSK metadata exceeds configured size limit")
             body.extend(chunk)
 
+        _reject_html_body(body)
         headers = _selected_headers(response.headers)
 
     if declared_size_bytes is not None and len(body) != declared_size_bytes:
@@ -396,7 +408,7 @@ def _with_retries[ResultT](
 
 def _is_retryable(error: httpx.TransportError | httpx.HTTPStatusError) -> bool:
     return isinstance(error, httpx.TransportError) or (
-        error.response.status_code in _RETRYABLE_STATUS_CODES
+        error.response.status_code in RSK_RETRYABLE_STATUS_CODES
     )
 
 
@@ -512,7 +524,21 @@ def _reject_html_response(response: httpx.Response) -> None:
     content_type = cast(str, response.headers.get("content-type", ""))
     media_type = content_type.partition(";")[0].lower()
     if media_type in {"text/html", "application/xhtml+xml"}:
-        raise RskProtocolError("RSK returned HTML instead of a file")
+        raise RskRefusedError("RSK returned an HTML page instead of data")
+
+
+def _reject_html_body(content: bytes | bytearray) -> None:
+    if _looks_like_html(content):
+        raise RskRefusedError("RSK returned an HTML page instead of data")
+
+
+def _read_prefix(chunks: Iterator[bytes]) -> bytes:
+    prefix = bytearray()
+    for chunk in chunks:
+        prefix.extend(chunk[:512])
+        if len(prefix) >= 512:
+            break
+    return bytes(prefix)
 
 
 def _deadline_chunks(chunks: Iterator[bytes], deadline: float) -> Iterator[bytes]:
@@ -549,9 +575,8 @@ def _validated_file_chunks(
 def _validate_file_prefix(content: bytes | bytearray, expected_extension: str) -> None:
     if expected_extension != RSK_XML_EXTENSION:
         raise RskProtocolError("RSK file extension is not allowlisted")
+    _reject_html_body(content)
     prefix = bytes(content).removeprefix(b"\xef\xbb\xbf").lstrip().lower()
-    if prefix.startswith(b"<!doctype html") or prefix.startswith(b"<html"):
-        raise RskProtocolError("RSK returned HTML instead of a file")
     if not prefix.startswith(b"<?xml"):
         raise RskProtocolError("RSK file does not have the expected XML signature")
     declaration_end = prefix.find(b"?>")
@@ -561,11 +586,11 @@ def _validate_file_prefix(content: bytes | bytearray, expected_extension: str) -
     if root_match is None:
         raise RskProtocolError("RSK XML root element is missing from the prefix")
     if root_match.group(1).split(b":")[-1] == b"html":
-        raise RskProtocolError("RSK returned HTML instead of an XML artifact")
+        raise RskRefusedError("RSK returned an HTML page instead of data")
 
 
 def _looks_like_html(content: bytes | bytearray) -> bool:
-    prefix = bytes(content[:512]).lstrip().lower()
+    prefix = bytes(content[:512]).removeprefix(b"\xef\xbb\xbf").lstrip().lower()
     return prefix.startswith(b"<!doctype html") or prefix.startswith(b"<html")
 
 
