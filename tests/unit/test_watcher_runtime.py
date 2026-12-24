@@ -732,7 +732,8 @@ def test_publication_failure_leaves_retryable_heartbeat_pending_run(
         assert "heartbeat_success" not in events
         assert lifecycle_logger.records[-1] == (
             "error",
-            "Watcher run reconciliation failed",
+            "Watcher run reconciliation failed: source_id=rsk "
+            + f"run_id={claim.identity.run_id} phase=reconcile",
             {
                 "event": "watcher_run_reconciliation_failed",
                 "source_id": "rsk",
@@ -991,7 +992,9 @@ def test_archive_failure_records_incident_without_advancing_cursor(
         assert events[-1] == "heartbeat_failure:archive_failure"
         assert lifecycle_logger.records[-1] == (
             "error",
-            "Watcher run failed",
+            "Watcher run failed: source_id=rsk "
+            + f"run_id={claim.identity.run_id} phase=archive step=rsk:archive "
+            + "error_class=archive http_status=- host=- attempt=1/3",
             {
                 "event": "watcher_run_failed",
                 "source_id": "rsk",
@@ -1058,7 +1061,9 @@ def test_expired_collection_failure_logs_only_allowlisted_fields(
         assert _query(database, "SELECT status FROM watcher_runs") == [("expired",)]
         assert lifecycle_logger.records[-1] == (
             "error",
-            "Watcher run expired",
+            "Watcher run expired: source_id=rsk "
+            + f"run_id={claim.identity.run_id} phase=archive step=rsk:archive "
+            + "error_class=archive http_status=- host=- attempt=1/1",
             {
                 "event": "watcher_run_expired",
                 "source_id": "rsk",
@@ -1121,7 +1126,9 @@ def test_abort_failure_log_does_not_claim_persistence(
 
         assert lifecycle_logger.records[-1] == (
             "error",
-            "Watcher run finalization failed",
+            "Watcher run finalization failed: source_id=rsk "
+            + f"run_id={claim.identity.run_id} phase=archive step=rsk:archive "
+            + "error_class=archive http_status=- host=- attempt=1/1",
             {
                 "event": "watcher_run_finalization_failed",
                 "source_id": "rsk",

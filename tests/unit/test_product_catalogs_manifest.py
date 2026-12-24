@@ -22,7 +22,9 @@ MANIFEST = Path(__file__).parents[2] / "manifests/sources/product-catalogs.json"
 
 def _act() -> dict[str, Any]:
     """The reviewed pins of act 46/2026 after amendment 102."""
-    acts = json.loads(MANIFEST.read_text(encoding="utf-8"))["product_catalogs"]
+    acts: list[dict[str, Any]] = json.loads(MANIFEST.read_text(encoding="utf-8"))[
+        "product_catalogs"
+    ]
     return next(a for a in acts if a["baw_document_id"] == 44042)
 
 

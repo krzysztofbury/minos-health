@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, final
+from urllib.parse import quote
 
 from minos.domain.wards import WARDS
 from minos.http.pages import not_found_content
@@ -30,6 +31,16 @@ type Mode = Literal["maintenance", "validation"]
 PLAUSIBLE = (
     '    <script defer src="/plausible-init.js"></script>\n'
     + '    <script async src="https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js"></script>\n'
+)
+OPINION_SCRIPT = '    <script defer src="/opinion.js"></script>\n'
+OPINION_MAILTO = html.escape(
+    "mailto:kontakt@minoshealth.pl?subject="
+    + quote("Opinia o Minos Health")
+    + "&body="
+    + quote(
+        "Czego brakuje?\r\n\r\n\r\nDo czego tego używasz?\r\n\r\n\r\n"
+        + "Nie wpisuj danych pacjentów."
+    )
 )
 FONT_PRELOAD = (
     '    <link rel="preload" href="/fonts/atkinson-next-400.woff2" as="font"'
@@ -402,7 +413,7 @@ def render_page(page: Page, mode: Mode) -> str:
     )
     if page.source in ("privacy.html", "terms.html"):
         content = _legal_contents(content)
-    scripts = PLAUSIBLE
+    scripts = PLAUSIBLE + (OPINION_SCRIPT if mode == "validation" else "")
     if page.script:
         if page.script in ("/search.js", "/dictionary.js", "/grouper.js"):
             scripts += '    <script defer src="/request.js"></script>\n'
@@ -426,6 +437,7 @@ def render_page(page: Page, mode: Mode) -> str:
             else "summary",
             "nav": _nav(mode, page.nav),
             "footer_nav": _footer_nav(mode),
+            "opinion_mailto": OPINION_MAILTO,
             "content": content.rstrip("\n"),
         },
     )
@@ -548,6 +560,7 @@ def render_site(mode: Mode) -> dict[str, bytes]:
             "jgp.js",
             "grouper.js",
             "not-found.js",
+            "opinion.js",
         ):
             files[name] = (WEB / name).read_bytes()
         for name in FONTS:
@@ -691,13 +704,14 @@ def render_page_shell(nav: str = "/slowniki", body_class: str = "page-code") -> 
             "robots": "{{robots}}",
             "path": "{{path}}",
             "preload": FONT_PRELOAD,
-            "scripts": PLAUSIBLE,
+            "scripts": PLAUSIBLE + OPINION_SCRIPT,
             "body_class": page.body_class,
             "head_extra": "{{head_extra}}",
             "social_image": SOCIAL_IMAGE,
             "twitter_card": "summary_large_image",
             "nav": _nav("validation", page.nav),
             "footer_nav": _footer_nav("validation"),
+            "opinion_mailto": OPINION_MAILTO,
             "content": "{{content}}",
         },
     )

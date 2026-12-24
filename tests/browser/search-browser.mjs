@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { jsLiteral } from "./js-literal.mjs";
 import { launchChrome } from "./launch-chrome.mjs";
 
 const [, , executable, url, output] = process.argv;
@@ -68,7 +69,7 @@ try {
     const searches = () => requests.filter(request => new URL(request.url).pathname === "/api/v1/search").length;
     for (const [text, asks] of [["us", false], ["usg", true], ["i1", true]]) {
       const before = searches();
-      await evaluate(`(() => { const query = document.querySelector("#query"); query.focus(); query.value = ${JSON.stringify(text)}; query.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      await evaluate(`(() => { const query = document.querySelector("#query"); query.focus(); query.value = ${jsLiteral(text)}; query.dispatchEvent(new Event("input", { bubbles: true })); })()`);
       await new Promise((resolve) => setTimeout(resolve, 700));
       assert.equal(searches() > before, asks, `suggestions start at three letters or two code characters: ${text}`);
     }

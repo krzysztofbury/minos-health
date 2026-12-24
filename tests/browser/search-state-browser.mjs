@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { jsLiteral } from "./js-literal.mjs";
 import { launchChrome } from "./launch-chrome.mjs";
 
 const [, , executable, url, output, query = "kolonoskopia"] = process.argv;
@@ -85,7 +86,7 @@ try {
     await wait(settled);
     await evaluate("document.fonts.ready.then(() => true)");
   };
-  const chooseWard = slug => evaluate(`(() => { const select = document.querySelector("#ward-select"); select.focus(); select.value = ${JSON.stringify(slug)}; select.dispatchEvent(new Event("change", { bubbles: true })); return select.value; })()`);
+  const chooseWard = slug => evaluate(`(() => { const select = document.querySelector("#ward-select"); select.focus(); select.value = ${jsLiteral(slug)}; select.dispatchEvent(new Event("change", { bubbles: true })); return select.value; })()`);
   const rawAnswerFor = text => evaluate(`fetch("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit", body: JSON.stringify({ system: "jgp", query: ${JSON.stringify(text)}, limit: 10 }) }).then(response => response.json())`);
   const shown = () => evaluate(String.raw`(() => {
     const section = document.querySelector("#results-jgp");
@@ -250,7 +251,7 @@ try {
   assert.ok(bigWard, "some offered ward splits the groups in hand");
   await open(); await ready(); await search(bigCode);
   await chooseWard(bigWard);
-  const bigRow = await evaluate(`(() => { const row = [...document.querySelectorAll("#results-jgp .procedure")].find(node => node.querySelector(".result .code-chip").textContent.trim() === ${JSON.stringify(bigCode)}); const fold = row.querySelector(".procedure-more"); return { summary: fold.querySelector("summary").textContent.trim(), all: fold.querySelector(".procedure-all").textContent.trim(), first: row.querySelectorAll(":scope > .procedure-groups:not(.procedure-more *) > li").length }; })()`);
+  const bigRow = await evaluate(`(() => { const row = [...document.querySelectorAll("#results-jgp .procedure")].find(node => node.querySelector(".result .code-chip").textContent.trim() === ${jsLiteral(bigCode)}); const fold = row.querySelector(".procedure-more"); return { summary: fold.querySelector("summary").textContent.trim(), all: fold.querySelector(".procedure-all").textContent.trim(), first: row.querySelectorAll(":scope > .procedure-groups:not(.procedure-more *) > li").length }; })()`);
   const inHand = big.groups.filter(inWard(bigWard)).length;
   const rest = inHand + big.group_count - big.groups.length - preview(inHand);
   assert.deepEqual(bigRow, { summary: "Pozostałe " + rest + " " + (rest === 1 ? "grupa" : [2, 3, 4].includes(rest % 10) && ![12, 13, 14].includes(rest % 100) ? "grupy" : "grup"), all: "Wszystkie " + big.group_count + " " + (big.group_count % 10 >= 2 && big.group_count % 10 <= 4 && (big.group_count % 100 < 12 || big.group_count % 100 > 14) ? "grupy" : "grup") + " na stronie procedury", first: preview(inHand) }, "groups past the answer's twenty count as the rest whatever their ward, behind the code page link");
@@ -382,7 +383,7 @@ try {
   await wait(settled);
   const folds = await evaluate('[...document.querySelectorAll("#results-jgp details.procedure-more")].map(node => node.id)');
   assert.ok(folds.length >= 2 && new Set(folds).size === folds.length && folds.every(Boolean), "every fold has its own id");
-  await evaluate(`(() => { for (const id of ${JSON.stringify([folds[0], folds.at(-1)])}) document.getElementById(id).open = true; return true; })()`);
+  await evaluate(`(() => { for (const id of ${jsLiteral([folds[0], folds.at(-1)])}) document.getElementById(id).open = true; return true; })()`);
   await evaluate('document.querySelectorAll("#results-jgp .procedure-list a.result")[3].scrollIntoView({ block: "center" }); window.__before = true; true');
   await new Promise(resolve => setTimeout(resolve, 600));
   const left = await place();

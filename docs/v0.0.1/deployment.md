@@ -463,7 +463,8 @@ The tunnel terminates public ingress without exposing Mikr.us application ports.
 Cloudflare access logging and analytics that could retain URLs, IP addresses, or
 medical search terms remain disabled. The site uses the reviewed direct
 Plausible script for sanitized pageviews and aggregate engagement duration and
-scroll depth, without cookies or custom properties; no URL sent to a server may
+scroll depth, and the seven opinion box events (#462), without cookies or
+custom properties; no URL sent to a server may
 carry a medical query (the home search's URL fragment is never sent).
 
 ## Secrets

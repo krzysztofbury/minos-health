@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { jsLiteral } from "./js-literal.mjs";
 import { launchChrome } from "./launch-chrome.mjs";
 
 const [, , executable, url, output, bodyFile, expected, product = "5.52.01.0001363", optionsJson = "{}"] = process.argv;
@@ -49,8 +50,8 @@ try {
   const wait = async expression => { for (let i = 0; i < 400; i++) { if (await evaluate(expression)) return; await new Promise(r => setTimeout(r, 50)); } throw new Error("Grouping browser timed out: " + expression); };
   const pause = ms => new Promise(r => setTimeout(r, ms));
   const shot = async (name, full = true) => { const image = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: full }); await writeFile(path.join(output, name + ".png"), Buffer.from(image.data, "base64")); };
-  const q = selector => JSON.stringify(selector);
-  const set = async (selector, value) => evaluate(`(() => { const e=document.querySelector(${q(selector)}); e.focus(); e.value=${JSON.stringify(value)}; e.dispatchEvent(new Event('input',{bubbles:true})); e.blur(); })()`);
+  const q = jsLiteral;
+  const set = async (selector, value) => evaluate(`(() => { const e=document.querySelector(${q(selector)}); e.focus(); e.value=${jsLiteral(value)}; e.dispatchEvent(new Event('input',{bubbles:true})); e.blur(); })()`);
   const click = async selector => evaluate(`document.querySelector(${q(selector)}).click()`);
   const key = async name => { const code = { ArrowDown: 40, Enter: 13, Escape: 27, Tab: 9 }[name]; await send("Input.dispatchKeyEvent", { type: "keyDown", key: name, windowsVirtualKeyCode: code }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, windowsVirtualKeyCode: code }); };
   // Why: a clerk types one character at a time, which exercises the masks and the settle delay.
@@ -59,6 +60,7 @@ try {
   const pl = iso => iso.split("-").reverse().join(".");
   const settled = "document.querySelector('.result-lead') && !document.getElementById('group-result').classList.contains('is-stale')";
   const leadTop = "Math.round(document.querySelector('.lead-points strong').getBoundingClientRect().top + scrollY)";
+  const opinionLink = "document.querySelector('.opinion-open').checkVisibility()";
   async function pick(selector, query, chip) {
     await type(selector + " input[role=combobox]", query);
     await wait(`document.querySelector(${q(selector + " [role=option]")}) !== null`);
@@ -372,7 +374,7 @@ try {
     await wait("document.querySelectorAll('#products .fact-row').length === 1 && !document.getElementById('product-list').hidden");
     await set("#products .fact-row input", product);
     await set("#products .fact-row .date-pl", pl(e.admitted_on));
-    await evaluate(`(() => { const e=document.querySelectorAll('#products .fact-row .date-pl')[1]; e.value=${JSON.stringify(pl(e.admitted_on))}; e.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await evaluate(`(() => { const e=document.querySelectorAll('#products .fact-row .date-pl')[1]; e.value=${jsLiteral(pl(e.admitted_on))}; e.dispatchEvent(new Event('input',{bubbles:true})); })()`);
     await wait(`(document.querySelector('.product-effects') || {textContent: ''}).textContent.includes(${JSON.stringify(product)}) && ${settled}`);
     await shot("grouping-products-" + name);
     // Why: a missing product could exclude procedures, so an incomplete report is refused before any request.
@@ -381,6 +383,7 @@ try {
     await wait("document.getElementById('result-head').textContent.includes('Raport produktów jest niepełny')");
     assert.equal(await evaluate("document.querySelectorAll('.verdict-group').length"), 0);
     assert.equal(grouped.length, sent);
+    assert.equal(await evaluate(opinionLink), false, "an incomplete report shows no opinion link");
     await click("#result-head .result-actions .button:not(.button-quiet)");
     await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
     assert.equal(await evaluate("document.querySelector('input[name=product-report]:checked').value"), "empty");
@@ -389,7 +392,7 @@ try {
       // Why: one IP can be a whole ward, and the edge refuses the 11th request in 10 s, so a busy answer must not bring a hidden retry.
       busy = true;
       const first = grouped.length;
-      let sawBusy = false;
+      let sawBusy = false, linkWhileBusy = false;
       const focused = [];
       for (let i = 0; i < 17; i++) {
         await set("#age", String(e.age_completed_years + 2 + (i % 2)));
@@ -397,6 +400,7 @@ try {
         if (retried !== null) focused.push(retried);
         await pause(700);
         sawBusy = sawBusy || await evaluate("document.getElementById('group-status').textContent.includes('zajęty') && !document.getElementById('result-head').textContent.includes('zajęty')");
+        linkWhileBusy = linkWhileBusy || await evaluate(`document.querySelector('#result-head .result-error') !== null && ${opinionLink}`);
       }
       busy = false;
       const times = grouped.slice(first).map(request => request.at);
@@ -405,13 +409,24 @@ try {
       assert.ok(Math.min(...gaps) >= 1000, "requests stay spaced under 429: " + gaps.map(Math.round).join(","));
       assert.ok(times.every(start => times.filter(at => at >= start && at < start + 10000).length <= 10), "at most 10 requests in any 10 s");
       assert.ok(sawBusy, "the page says the grouper is busy, once");
+      assert.equal(linkWhileBusy, false, "an error shows no opinion link");
       assert.ok(focused.length && focused.every(Boolean), "a retry leaves focus on the result head");
       await set("#age", String(e.age_completed_years));
       await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
     }
 
+    const typed = "JSON.stringify([location.href, document.getElementById('group-answer').textContent, Array.from(document.querySelectorAll('#group-form input, #group-form select')).map(control => [control.value, control.checked])])";
+    const entered = await evaluate(typed), asked = grouped.length;
+    await click(".opinion-open");
+    await wait("document.getElementById('opinion').open && document.activeElement === document.querySelector('#opinion > summary')");
+    await pause(700);
+    assert.equal(await evaluate(typed), entered, "opening the opinion box keeps the entered case");
+    assert.equal(grouped.length, asked, "opening the opinion box asks the grouper nothing");
+    await shot("grouping-opinion-" + name, false);
+
     await click("#clear-case");
     await wait("document.querySelector('.needs-item') !== null");
+    assert.equal(await evaluate(opinionLink), false);
     assert.equal(await evaluate("document.querySelector('#principal input').value + document.getElementById('admitted').value"), "");
     assert.equal(await evaluate("document.querySelectorAll('.verdict-group').length"), 0);
   }

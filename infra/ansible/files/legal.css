@@ -283,6 +283,21 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .site-footer-inner { display: grid; gap: 0.5rem; padding-block: 1.5rem; }
 .footer-note { color: var(--muted); font-size: var(--text-sm); text-wrap: balance; }
 .footer-note strong { color: var(--ink-soft); font-weight: 600; white-space: nowrap; }
+.site-footer .opinion > summary { display: flex; align-items: center; gap: 0.5rem; width: fit-content; min-height: 44px; color: var(--accent); font-size: var(--text-sm); font-weight: 600; cursor: pointer; list-style: none; }
+.opinion > summary::-webkit-details-marker { display: none; }
+.opinion > summary .chevron { border-color: currentColor; }
+@media (hover: hover) and (pointer: fine) { .site-footer .opinion > summary:hover { color: var(--accent-strong); text-decoration: underline; } }
+.opinion-body { display: grid; justify-items: start; gap: 0.5rem; max-width: 36rem; padding-block: 0.25rem 1rem; color: var(--ink-soft); font-size: var(--text-sm); }
+.opinion-question { color: var(--ink); font-size: var(--text-md); font-weight: 600; }
+.opinion-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+.opinion-choices .button[aria-disabled="true"] { color: var(--muted); background: var(--surface); cursor: default; transform: none; }
+.opinion-choices .button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-tint); }
+.opinion-status { min-height: 1lh; margin-top: 0.35rem; }
+.opinion-address { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; min-height: 44px; }
+.opinion-address > #opinion-address { color: var(--ink); font-weight: 600; user-select: all; }
+#opinion-copy { min-width: 6.5rem; }
+.opinion-open { margin: 0.75rem 0 0 -0.2rem; }
+#group-answer:empty + .opinion-open { display: none; }
 .footer-nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; font-size: var(--text-sm); }
 .footer-nav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-soft); }
 
@@ -295,8 +310,8 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .breadcrumbs a::after, a.code-chip::after { position: absolute; inset: -0.5rem -0.15rem; content: ""; }
 .tip::after { position: absolute; inset: -1rem -0.7rem -0.35rem; content: ""; }
 /* Controls answer the press itself, not the release. */
-.button, .dictionary-tab, .link-button, .suggestion-button, .source-tabs button, .picker-nav, .picker-cell, .tip, .search-submit, .menu-toggle { transition: transform 120ms var(--ease-out), background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
-.button:active, .dictionary-tab:active, .link-button:active, .suggestion-button:active, .source-tabs button:active, .search-submit:active, .menu-toggle:active, .picker-nav:active, .picker-cell:active, .tip:active, .filter:active { transform: scale(0.97); }
+.button, .dictionary-tab, .link-button, .suggestion-button, .source-tabs button, .picker-nav, .picker-cell, .tip, .search-submit, .menu-toggle, .opinion > summary { transition: transform 120ms var(--ease-out), background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
+.button:active, .dictionary-tab:active, .link-button:active, .suggestion-button:active, .source-tabs button:active, .search-submit:active, .menu-toggle:active, .opinion > summary:active, .picker-nav:active, .picker-cell:active, .tip:active, .filter:active { transform: scale(0.97); }
 .result:active, .start-link:active, a.dictionary-card:active, .tree-row:active, .jgp-row:active, .suggestion:active { background: var(--canvas); }
 .button-quiet { color: var(--accent); background: var(--surface); border-color: var(--line-strong); }
 @media (hover: hover) and (pointer: fine) { .button-quiet:hover { color: var(--accent-strong); background: var(--accent-tint); } }
@@ -1054,10 +1069,10 @@ details[open] > summary > .chevron { transform: rotate(45deg); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
 @media (forced-colors: active) {
   .filter, .result-group, .tree-pane, .detail, .source-card, .controls, .dictionary-card { border: 1px solid CanvasText; }
-  .filter:has(input:checked), [role="treeitem"][aria-selected="true"] > .tree-row { outline: 2px solid Highlight; }
+  .filter:has(input:checked), [role="treeitem"][aria-selected="true"] > .tree-row, .opinion-choices .button[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
 @media print {
-  .site-header, .site-footer, .search-form, .filters, .tree-search { display: none; }
+  .site-header, .site-footer, .search-form, .filters, .tree-search, .opinion-open { display: none; }
   body { background: #fff; }
 }
 /* Source-backed JGP comparisons share the catalog shell and remain readable

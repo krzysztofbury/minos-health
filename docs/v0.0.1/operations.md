@@ -588,6 +588,9 @@ description and the tools of the live `tools/list`.
 Watcher lifecycle and RSK transport events use allowlisted Loguru fields. Docker
 retains stdout and stderr with its bounded `local` driver; a dedicated production
 JSON sink and application-wide logging configuration remain future work.
+Loguru's default format prints only the message, so a bound field reaches
+Docker's log only when the message text names it, as the failed run lines under
+[reading a watcher failure](#reading-a-watcher-failure) do.
 Libraries and domain code must not serialize arbitrary request, response, or
 exception objects.
 
@@ -597,6 +600,8 @@ Application logs may contain:
 - request, run, or trace ID;
 - route template, watcher source ID, and run mode;
 - status class or bounded error category;
+- for a failed watcher run, its phase, step, error class, HTTP status code,
+  upstream host name and attempt number;
 - bounded duration and result count;
 - dataset, application, and watcher release identities.
 
@@ -612,8 +617,8 @@ Docker uses the bounded `local` log driver. The initial limit is three 10 MB
 files per service and must be verified after representative watcher and API
 traffic. Cloudflare access logging and analytics remain disabled until a privacy
 review addresses client identifiers and medical terms in URLs. Direct Plausible
-pageviews and their aggregate engagement duration and scroll depth are the only
-active public analytics. They use no cookies or custom properties; custom events
+pageviews, their aggregate engagement duration and scroll depth, and the seven
+opinion box events (#462) are the only active public analytics. They use no cookies or custom properties; custom events
 require an explicit event and property allowlist.
 
 CloudWatch is not used for the Mikr.us runtime. A future external error service
@@ -685,8 +690,17 @@ without changing anything.
 
 A failed run (#425) records one reason in three places: the `Watcher run
 failed` log line (or `Watcher run expired`, `Watcher run finalization failed`),
-the run's incident details and the Kuma down push. All three carry the same
-fields:
+the run's incident details and the Kuma down push. The log line also names the
+source and run ID, and writes an unknown `http_status` or `host` as `-` (#455).
+One line from `docker logs` output, here from a run without network access:
+
+```text
+2026-12-24 10:08:22.150 +00:00 | ERROR    | minos.ingest.watchers.orchestrator:_abort_running_claim:456 - Watcher run failed: source_id=nfz run_id=854e9c0bdce5463c9f7d093f8a1c5a6c phase=collect step=nfz:listing error_class=connection_failed http_status=- host=www.nfz.gov.pl attempt=3/3
+```
+
+A `Watcher run reconciliation failed` line (a committed run whose publication
+or recovery step failed) names only the source, run ID and phase. All three
+places carry these fields of a failed run:
 
 | Field | Meaning |
 | --- | --- |
@@ -1249,8 +1263,9 @@ monthly and a monitor held down would hide a real failure for days. A failure
 during that one window, about six hours, sends no second alert. Kuma only notifies
 on a change, so a report arriving while the monitor is already down sends none
 either; the heartbeat history in Kuma's signed-in UI still shows the pending
-message. `check_monitoring` cannot see it, because the public status page
-omits push messages (#457). Re-pin it in
+message. `check_monitoring` does not report it, because the public status page
+omits push messages (#457); on the host, the processor's summary line carries it
+as `pending_statistics` (`journalctl -u minos-processor.service`). Re-pin it in
 `manifests/sources/jgp-statistics.json` with `scripts/extract_jgp_statistics.py`
 and release; the message clears on the next run.
 
@@ -1259,9 +1274,9 @@ and release; the message clears on the next run.
 its database takes 70% of the size limit or more, or the next ICD-9 update or
 JGP act would not fit the manifest. Updates still work; at the limit itself every
 new candidate fails to build. Each limit alerts once, then stays visible as
-`pending ...` with the monitor up, and like `manual statistics` it sends no
-second alert if the monitor was already down. It clears on the first run after a
-live bundle leaves room. Raising a limit or dropping a release is an owner
+`pending ...` with the monitor up (`pending_capacity` in the processor's summary
+line), and like `manual statistics` it sends no second alert if the monitor was
+already down. It clears on the first run after a live bundle leaves room. Raising a limit or dropping a release is an owner
 decision: each loaded release also takes API memory.
 
 `rejected <system> history/live_release_rows_changed` or

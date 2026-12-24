@@ -25,6 +25,20 @@ signed-release and deployment-acceptance gates remain #41/#27.
   `nfz_content_baseline` incident, which lists the pages whose bytes changed since
   they were last read. The control database schema and the cursor format are
   unchanged, so the previous watcher image still runs on the same database.
+- A failed watcher run now says why in `docker logs` (Refs #455). The `Watcher
+  run failed`, `expired` and `finalization failed` lines name the source, run
+  ID, phase, step, error class, HTTP status, host and attempt, and the
+  `reconciliation failed` line names the source, run ID and phase. Before, the
+  fields were bound but never printed. Production gets this with a later watcher
+  release.
+- Fifteen Python dependencies are updated together (Refs #487), among them
+  `rapidfuzz` 3.14.7 to 4.0.1, `fastapi` 0.168.3, `uvicorn` 0.58.0, `mcp` 2.4.0
+  and `boto3` 1.45.5. Search answers are unchanged: 5,288 queries, most of them
+  misspelled, over every dictionary and JGP return the same hits, order,
+  scores and corrections on the schema 14 bundle. At 0.25 CPU, API start and
+  search latency stay within run-to-run noise, page trees take about 0.15 s
+  longer to build at start and memory after load is about 6 MiB higher. No
+  package or licence is added.
 - An RSK outage no longer stops the NFZ watcher (Refs #510). RSK answers
   addresses outside Poland with an HTML page since 2026-12-24, and the NFZ run
   needs RSK only to cross-check the ICD-9 version. It now goes on without that
@@ -130,6 +144,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- Every page asks "Czego brakuje w Minos Health?" in a closed box above the
+  footer links, and a link under search and grouper results opens it
+  (Refs #462). A visitor can tap a role and write an e-mail with two prefilled
+  questions; nothing is stored on the server and the grouper case stays. Seven
+  Plausible events without properties count openings, roles and uses of the
+  e-mail button. They leave the bounce rate alone, and none is sent with Do Not
+  Track or Global Privacy Control on. The privacy policy describes them.
 - The API counts MCP sessions and tool calls per day and tool name, with errors
   (#463). Arguments, answers, addresses and client names are not stored. The
   counts live in one file on the host that survives restarts and colour
@@ -373,6 +394,17 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The browser checks escape every value they join into page code (Refs #436).
+  CodeQL reported nine `js/bad-code-sanitization` alerts in the grouping, search
+  and search state checks. None was exploitable: the values go to the headless
+  page under test, never into HTML or the Node process. What each check asserts
+  is unchanged.
+- `check_monitoring` no longer has a `message` field or a `pending` list
+  (Refs #457). Both were read from the public Uptime Kuma status page, which
+  sends every heartbeat with an empty message, so a `pending statistics` report
+  was never listed. A monitor that is not up is still named in `problems`; why
+  is in the Telegram alert (and, for a watcher, `minos watcher status`), and
+  `pending ...` items are in the processor's summary line in the host journal.
 - A healthy release no longer fails `deploy_validation verify` because
   `/site.css` arrives late (Refs #493). The rank browser check waited for the
   page content and the font status, neither of which waits for the stylesheet;

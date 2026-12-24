@@ -1750,7 +1750,8 @@ analytics transform drops, so a copied link reproduces a search without the
 query reaching a server; the query is then in the address bar, the browser
 history and every copy of the link. Automatic
 form, download, and outbound-link tracking remain disabled; any custom event
-requires a documented property allowlist and privacy review.
+requires a documented property allowlist and privacy review. The only custom
+events are the seven of the opinion box below; none has a property.
 
 `plausible-init.js` records the canonical path the server wrote into the page,
 never the typed address, and only when it matches the public route allowlist:
@@ -1768,6 +1769,33 @@ never the typed address, and only when it matches the public route allowlist:
   route there; `tests/js/plausible.test.mjs` and the site audit list them.
 - The referrer is cut to its origin, which tells search engines and linking
   sites apart without their paths or queries.
+
+The opinion box (#462, owner decision of 2026-12-24) is a closed `<details>`
+in the footer of every page, and a link under search and grouper results opens
+the same box. It is not a pop-up and stores nothing: free text goes only into
+the visitor's own e-mail, whose prefilled subject and body never include the
+query, the case or the page address. `plausible-init.js` lets through exactly
+these events and drops every other name:
+
+- `Opinia: otwarcie`
+- `Opinia: rola kodowanie`, `Opinia: rola lekarz`, `Opinia: rola rozliczenia`,
+  `Opinia: rola programowanie`, `Opinia: rola inna`
+- `Opinia: e-mail`, a use of the e-mail button; whether a message was sent is
+  not measurable
+
+Privacy review of these events:
+
+- The answer is the event name, so there are no properties. The address is cut
+  to the site section (`/slowniki`, never a code) and there is no referrer.
+- A page sends each event at most once per load and keeps no record of it.
+- Every event is sent as non-interactive (`interactive: false`), so using the
+  box does not change the bounce rate Plausible reports.
+- With Do Not Track or Global Privacy Control on, no event is sent. The role
+  question is then hidden, as it is when `plausible-init.js` did not load, so
+  nobody answers a question whose answer goes nowhere. Pageviews do not change.
+- The maintenance edge does not serve `opinion.js`. Its box has the e-mail and
+  the address, the same as any page without JavaScript, and sends no events.
+- A new event needs an entry here, in the allowlist and in the privacy policy.
 
 Loguru emits allowlisted structured events to stdout for collection by the
 active platform. It is not the incident model or an external error tracker.

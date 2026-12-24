@@ -1,3 +1,4 @@
+import html
 import json
 import re
 import shutil
@@ -7,6 +8,7 @@ from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import cast, override
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -99,6 +101,21 @@ def test_the_privacy_policy_gives_mcp_counts_their_own_retention(mode: Mode) -> 
     ) in retention
 
 
+@pytest.mark.parametrize("mode", ["maintenance", "validation"])
+def test_the_privacy_policy_names_every_opinion_event_group(mode: Mode) -> None:
+    page = " ".join(render_site(mode)["privacy-policy.html"].decode().split())
+    analytics = page.split("4. Analityka Plausible</h2>")[1].split("</section>")[0]
+
+    for told in (
+        "otwarcie ramki",
+        "wybraną rolę",
+        "Napisz e-mail",
+        "Do Not Track",
+        "Global Privacy Control",
+    ):
+        assert told in analytics, told
+
+
 def test_the_agents_page_states_the_counts_as_the_only_thing_kept_beside_logs() -> None:
     page = " ".join(render_site("validation")["agents.html"].decode().split())
 
@@ -188,7 +205,7 @@ def test_the_edge_404_is_the_designed_page_with_a_served_script() -> None:
     assert "location = /not-found.js {" in _routes()
 
 
-def test_every_page_template_loads_analytics_once_in_the_head() -> None:
+def _every_page() -> dict[str, str]:
     pages = {
         f"{mode} {name}": content.decode()
         for mode in ("maintenance", "validation")
@@ -201,6 +218,81 @@ def test_every_page_template_loads_analytics_once_in_the_head() -> None:
         for shell in (ROOT / "src/minos/http").glob("page_shell*.html")
     }
     pages["generated shell"] = render_page_shell()
+    return pages
+
+
+def test_every_page_offers_the_opinion_box_closed_above_the_footer_links() -> None:
+    for name, page in _every_page().items():
+        footer = page.split('<footer class="site-footer">')[1]
+        box = footer.split("<details")[1].split("</details>")[0]
+        assert page.count('id="opinion"') == 1, name
+        assert " open" not in box.split(">")[0], name
+        assert footer.index("</details>") < footer.index('class="footer-nav"'), name
+        assert "Nie wpisuj danych pacjentów." in box, name
+        assert ">kontakt@minoshealth.pl<" in box, name
+
+
+def test_the_opinion_email_carries_two_questions_and_nothing_about_the_visit() -> None:
+    for name, page in _every_page().items():
+        box = page.split('id="opinion"')[1].split("</details>")[0]
+        link = urlsplit(html.unescape(box.split('href="')[1].split('"')[0]))
+        assert (link.scheme, link.path) == ("mailto", "kontakt@minoshealth.pl"), name
+        assert "+" not in link.query, name
+        assert parse_qs(link.query, strict_parsing=True) == {
+            "subject": ["Opinia o Minos Health"],
+            "body": [
+                "Czego brakuje?\r\n\r\n\r\nDo czego tego używasz?\r\n\r\n\r\n"
+                + "Nie wpisuj danych pacjentów."
+            ],
+        }, name
+
+
+def test_the_opinion_box_uses_exactly_the_events_analytics_lets_through() -> None:
+    script = (ROOT / "infra/ansible/files/plausible-init.js").read_text()
+    allowed = cast(list[str], re.findall(r'"(Opinia: [^"]+)"', script))
+    assert len(allowed) == len(set(allowed)) == 7
+    for name, page in _every_page().items():
+        used = cast(list[str], re.findall(r'data-event="([^"]+)"', page))
+        assert sorted(used) == sorted(allowed), name
+
+
+def test_each_opinion_control_counts_under_the_event_its_label_names() -> None:
+    for name, page in _every_page().items():
+        controls = cast(
+            list[tuple[str, str]],
+            re.findall(
+                r'data-event="([^"]+)">\s*(?:<summary><span[^>]*></span>)?([^<]+)<',
+                page,
+            ),
+        )
+        assert [(label, event) for event, label in controls] == [
+            ("Czego brakuje w Minos Health?", "Opinia: otwarcie"),
+            ("Kodowanie", "Opinia: rola kodowanie"),
+            ("Lekarz / lekarka", "Opinia: rola lekarz"),
+            ("Rozliczenia", "Opinia: rola rozliczenia"),
+            ("Programowanie", "Opinia: rola programowanie"),
+            ("Inna rola", "Opinia: rola inna"),
+            ("Napisz e-mail", "Opinia: e-mail"),
+        ], name
+
+
+def test_only_the_edge_that_serves_the_opinion_script_loads_it() -> None:
+    from scripts.build_validation_edge import (
+        _routes,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    tag = '<script defer src="/opinion.js"></script>'
+    for name, page in _every_page().items():
+        head = page.split("</head>")[0]
+        assert head.count(tag) == (0 if name.startswith("maintenance") else 1), name
+        if tag in head:
+            assert head.index("/plausible-init.js") < head.index(tag), name
+    assert "opinion.js" in render_site("validation")
+    assert "location = /opinion.js {" in _routes()
+
+
+def test_every_page_template_loads_analytics_once_in_the_head() -> None:
+    pages = _every_page()
     assert {"page_shell.html", "page_shell_jgp.html", "page_shell_sources.html"} < set(
         pages
     )

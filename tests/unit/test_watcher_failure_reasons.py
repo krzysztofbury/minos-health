@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from pathlib import Path
-from typing import cast, final
+from typing import TYPE_CHECKING, cast, final
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -58,6 +58,9 @@ from minos.ingest.watchers.recovery import PublishedRecoveryImage, RecoveryClass
 from minos.ingest.watchers.rsk.client import RskRefusedError
 from minos.ingest.watchers.uptime_kuma import UptimeKumaClient, UptimeKumaTargets
 
+if TYPE_CHECKING:
+    from loguru import Message
+
 _TOKEN = "A" * 32
 _PRIVATE = ("szukaj", "?", "http:", "https:", ".pl/", "cookie", "secret", "zarzadzenia")
 
@@ -90,6 +93,7 @@ class _Harness:
     ) -> None:
         self.kuma_messages: list[tuple[str, str]] = []
         self.logs: list[dict[str, object]] = []
+        self.lines: list[str] = []
         self.database = tmp_path / "control.sqlite3"
         self.store = ControlStore.open(
             self.database,
@@ -127,10 +131,12 @@ class _Harness:
 
     def run_failing(self) -> None:
         claim = self.store.claim_manual("nfz")
-        sink = logger.add(
-            lambda message: self.logs.append(dict(message.record["extra"])),
-            level="ERROR",
-        )
+
+        def capture(message: Message) -> None:
+            self.logs.append(dict(message.record["extra"]))
+            self.lines.append(str(message).removesuffix("\n"))
+
+        sink = logger.add(capture, level="ERROR")
         try:
             with pytest.raises(WatcherRuntimeError):
                 _ = self.orchestrator.run_claim(claim, RetryPolicy(2, 0.01, 0.01))
@@ -223,6 +229,15 @@ def test_failed_run_names_step_class_and_attempt_everywhere(
         ]
         assert len(failed_logs) == 1
         assert {key: failed_logs[0][key] for key in reason} == reason
+        [line] = harness.lines
+        assert line.endswith(
+            f" - Watcher run failed: source_id=nfz run_id={failed_logs[0]['run_id']} "
+            + f"phase=collect step=nfz:listing error_class={error_class} "
+            + f"http_status={http_status or '-'} host={host or '-'} "
+            + f"attempt={attempts}/2"
+        )
+        assert len(line) <= 400
+        assert str(tmp_path) not in line
         message = f"collect failed: nfz:listing {description}, attempt {attempts}/2"
         assert harness.kuma_messages == [("down", message)]
         snapshot = read_watcher_status(harness.database, "nfz")
@@ -231,7 +246,9 @@ def test_failed_run_names_step_class_and_attempt_everywhere(
         assert {key: failure[key] for key in reason} == reason
         assert failure["error_category"] in ("collection_failure", "source_drift")
         assert cast(dict[str, object], source["open_outage"])["failed_runs"] == 1
-        serialized = json.dumps([harness.logs, harness.kuma_messages, failure])
+        serialized = json.dumps(
+            [harness.lines, harness.logs, harness.kuma_messages, failure]
+        )
         for private in _PRIVATE:
             assert private not in serialized
     finally:
