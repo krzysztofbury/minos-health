@@ -1,4 +1,4 @@
-"""Both shared-procedure queries against a plain model of dated memberships (#497)."""
+"""The shared-procedure query against a plain model of dated memberships (#497)."""
 
 import json
 import random
@@ -73,8 +73,7 @@ def model(request: pytest.FixtureRequest) -> tuple[sqlite3.Connection, set[Membe
         CREATE TABLE jgp_member_record
             (line, from_version, to_version, procedure, code, group_code);
         CREATE TABLE group_procedure_set (set_id, code);
-        CREATE TABLE group_procedure_record (sheet_id, group_code, set_id);
-        CREATE TABLE search_jgp_member (release_id, catalog, system, code, group_code);"""
+        CREATE TABLE group_procedure_record (sheet_id, group_code, set_id);"""
     )
     codes = sorted({item.code for item in members if item.procedure == 1})
     for release, prefix in (("icd9", "Name"), ("icd9-old", "Old name")):
@@ -114,20 +113,6 @@ def model(request: pytest.FixtureRequest) -> tuple[sqlite3.Connection, set[Membe
                     for name, listed in owned.items()
                 ],
             )
-            _ = connection.executemany(
-                "INSERT INTO search_jgp_member VALUES (?, ?, ?, ?, ?)",
-                [
-                    (
-                        f"act-{version}",
-                        catalog,
-                        "icd9-pl" if item.procedure else "icd10-pl",
-                        item.code,
-                        item.group,
-                    )
-                    for item in sorted(members)
-                    if item.line == line and item.start <= version < item.end
-                ],
-            )
     _ = connection.executemany(
         "INSERT INTO group_procedure_set VALUES (?, ?)",
         [(number, code) for listed, number in sets.items() for code in listed],
@@ -135,12 +120,11 @@ def model(request: pytest.FixtureRequest) -> tuple[sqlite3.Connection, set[Membe
     return connection, members
 
 
-@pytest.mark.parametrize("query", ["", "shared/"], ids=["copied", "shared"])
 def test_shared_procedures_are_ranked_filtered_and_bounded(
-    model: tuple[sqlite3.Connection, set[Member]], query: str
+    model: tuple[sqlite3.Connection, set[Member]],
 ) -> None:
     connection, members = model
-    sql = reference_sql(f"queries/{query}jgp_shared_procedures.sql")
+    sql = reference_sql("queries/jgp_shared_procedures.sql")
     full = 0
     for line, catalog in CATALOGS.items():
         for version in VERSIONS:
@@ -161,9 +145,6 @@ def test_shared_procedures_are_ranked_filtered_and_bounded(
                     (name, label, cast(list[str], json.loads(groups)))
                     for name, label, groups in rows
                 ]
-                if not query:
-                    # Why: only the key order of a real bundle sorts these groups.
-                    found = [(name, label, sorted(item)) for name, label, item in found]
                 assert found == _expected(members, line, version, code)
                 full += len(found) == LIMIT
     assert full

@@ -1,11 +1,14 @@
-WITH RECURSIVE attribution(document_id, source_release_id, ordinal, depth) AS (
-    SELECT id, source_release_id, node_ordinal, 0 FROM search_document
+WITH RECURSIVE above(item_id, owner_id, depth) AS (
+    SELECT DISTINCT item_id, item_id, 0 FROM search_document_record
     UNION
-    SELECT walk.document_id, walk.source_release_id, relation.parent_ordinal, walk.depth + 1
-    FROM attribution AS walk CROSS JOIN reference_relation AS relation
-    ON relation.source_release_id = walk.source_release_id AND relation.child_ordinal = walk.ordinal
-    WHERE relation.relation_type = 'contains' AND walk.depth < 65
-      AND NOT EXISTS (SELECT 1 FROM concept WHERE source_release_id = walk.source_release_id AND node_ordinal = walk.ordinal)
+    SELECT above.item_id, relation.parent_id, above.depth + 1
+    FROM above
+    CROSS JOIN terminology_item AS item ON item.id = above.owner_id AND item.lookup_code IS NULL
+    CROSS JOIN relation_record AS relation
+      ON relation.child_id = above.owner_id AND relation.relation_type = 'contains'
+    WHERE above.depth < 65
 )
-SELECT document_id, source_release_id, ordinal, min(depth)
-FROM attribution GROUP BY document_id, source_release_id, ordinal;
+SELECT above.item_id, above.owner_id, min(above.depth)
+FROM above CROSS JOIN terminology_item AS item ON item.id = above.owner_id
+WHERE above.depth > 0 AND (item.lookup_code IS NOT NULL OR above.depth >= 65)
+GROUP BY above.item_id, above.owner_id;

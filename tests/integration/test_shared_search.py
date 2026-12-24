@@ -1,4 +1,4 @@
-"""Search finds the same rows whether releases copy or share their documents (#497)."""
+"""Search finds in a release what it finds when that release is stored alone (#497)."""
 
 import json
 import sqlite3
@@ -38,15 +38,15 @@ from minos.store.reference_build import (
     finalize_reference,
     import_release,
     initialize_reference,
-    release_sql,
+    reference_sql,
 )
 from minos.store.shared_records import (
     begin_sharing,
-    end_sharing,
     share_release,
     stage_release,
     validate_shared_records,
 )
+from tests.fixtures.records import import_lines
 from tests.integration.test_candidate_history import (
     _live,  # pyright: ignore[reportPrivateUsage]
 )
@@ -55,7 +55,6 @@ from tests.integration.test_name_index import (
 )
 from tests.integration.test_shared_records import SHARED, SOURCE
 
-COPIED = SHARED.model_copy(update={"record_storage": None, "name_index": "stored"})
 COUNTS = {"D10": 7, "A": 2, "C": 5, "G": 9}
 SEARCH_TABLES = {
     "search_document": "node_ordinal, language, description_type, attribute_name, normalized_text, folded_text",
@@ -217,39 +216,34 @@ def _source(number: int, lines: Sequence[Line]) -> tuple[SourceManifest, list[Ev
 
 
 def _stored(
-    manifest: DatasetManifest, releases: Mapping[str, Sequence[Line]]
+    releases: Mapping[str, Sequence[Line]],
 ) -> tuple[sqlite3.Connection, DatasetManifest]:
     connection = sqlite3.connect(":memory:", autocommit=True)
     _ = connection.execute("PRAGMA foreign_keys=ON")
     _ = connection.execute("BEGIN")
-    shared = manifest.record_storage is not None
-    initialize_reference(connection, manifest)
-    if shared:
-        begin_sharing(connection)
-    sources: list[SourceManifest] = []
-    for number, lines in enumerate(releases.values(), 1):
-        source, events = _source(number, lines)
-        if shared:
-            stage_release(connection)
-        import_release(connection, source, events)
-        if shared:
-            share_release(connection, source.release_id, 1, number)
-        sources.append(source)
-    if shared:
-        end_sharing(connection)
+    initialize_reference(connection, SHARED)
+    built = [_source(int(name[1:]), lines) for name, lines in releases.items()]
+    import_lines(connection, built)
     _ = finalize_reference(connection)
-    complete = manifest.model_copy(update={"sources": tuple(sources)})
-    if shared:
-        validate_shared_records(connection, complete)
+    complete = SHARED.model_copy(update={"sources": tuple(item[0] for item in built)})
+    validate_shared_records(connection, complete)
     return connection, complete
 
 
 @pytest.fixture(scope="module")
-def formats() -> Iterator[dict[str, sqlite3.Connection]]:
-    copied, _ = _stored(COPIED, RELEASES)
-    shared, _ = _stored(SHARED, RELEASES)
-    with closing(copied), closing(shared):
-        yield {"copied": copied, "shared": shared}
+def together() -> Iterator[sqlite3.Connection]:
+    connection, _ = _stored(RELEASES)
+    with closing(connection):
+        yield connection
+
+
+@pytest.fixture(scope="module")
+def alone() -> Iterator[dict[str, sqlite3.Connection]]:
+    """Each release in a database of its own, where nothing is shared."""
+    stored = {name: _stored({name: lines})[0] for name, lines in RELEASES.items()}
+    yield stored
+    for connection in stored.values():
+        connection.close()
 
 
 def _search_rows(
@@ -268,13 +262,13 @@ def _search_rows(
 
 
 @pytest.mark.parametrize("table", SEARCH_TABLES)
-def test_every_release_shows_the_search_rows_it_had_as_a_copy(
-    formats: dict[str, sqlite3.Connection], table: str
+def test_every_release_shows_the_search_rows_it_has_alone(
+    together: sqlite3.Connection, alone: dict[str, sqlite3.Connection], table: str
 ) -> None:
     for release in RELEASES:
-        rows = _search_rows(formats["copied"], table, release)
+        rows = _search_rows(alone[release], table, release)
         assert rows
-        assert _search_rows(formats["shared"], table, release) == rows, release
+        assert _search_rows(together, table, release) == rows, release
 
 
 def _names(
@@ -291,10 +285,12 @@ def _names(
 
 
 def _statements(
-    connection: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+    connection: sqlite3.Connection,
+    releases: Sequence[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[dict[tuple[str, ...], object], dict[str, int]]:
     """Every search's hits and the rows of each statement, documents by name."""
-    names = {release: _names(connection, release) for release in RELEASES}
+    names = {release: _names(connection, release) for release in releases}
     run = search._rows  # pyright: ignore[reportPrivateUsage]
     found: dict[tuple[str, ...], object] = {}
     filled: dict[str, int] = {}
@@ -324,7 +320,7 @@ def _statements(
     with monkeypatch.context() as patched:
         patched.setattr(search, "_rows", recorded)
         patched.setattr(search, "membership_counts", counts)
-        for release in RELEASES:
+        for release in releases:
             for language, queries in (("pl", QUERIES), ("en", ENGLISH)):
                 for index in cast(tuple[IndexMode, ...], ("auto", "portable")):
                     for text in queries:
@@ -348,11 +344,15 @@ def _statements(
     return found, filled
 
 
-def test_every_search_statement_finds_the_same_rows_in_both_formats(
-    formats: dict[str, sqlite3.Connection], monkeypatch: pytest.MonkeyPatch
+def test_every_search_finds_in_a_release_what_it_finds_there_alone(
+    together: sqlite3.Connection,
+    alone: dict[str, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    copied, filled = _statements(formats["copied"], monkeypatch)
-    shared, _ = _statements(formats["shared"], monkeypatch)
+    beside, filled = _statements(together, tuple(RELEASES), monkeypatch)
+    expected: dict[tuple[str, ...], object] = {}
+    for release, connection in alone.items():
+        expected |= _statements(connection, (release,), monkeypatch)[0]
     assert filled.keys() == {
         "search_exact_code.sql",
         "search_exact_description.sql",
@@ -367,7 +367,8 @@ def test_every_search_statement_finds_the_same_rows_in_both_formats(
         "search_token_frequency.sql",
     }
     assert min(filled.values()) > 0, filled
-    assert [key for key in copied if shared[key] != copied[key]] == []
+    assert beside.keys() == expected.keys()
+    assert [key for key in beside if beside[key] != expected[key]] == []
 
 
 def _direct(
@@ -425,11 +426,14 @@ def _direct(
 
 @pytest.mark.parametrize("release", RELEASES)
 @pytest.mark.parametrize("language", ["pl", "en"])
-def test_every_statement_ranks_the_same_rows_in_both_formats(
-    formats: dict[str, sqlite3.Connection], release: str, language: str
+def test_every_statement_ranks_the_rows_it_ranks_in_a_release_alone(
+    together: sqlite3.Connection,
+    alone: dict[str, sqlite3.Connection],
+    release: str,
+    language: str,
 ) -> None:
     found: dict[str, list[tuple[str, dict[str, object], object]]] = {}
-    for name, connection in formats.items():
+    for name, connection in {"alone": alone[release], "beside": together}.items():
         documents = _names(connection, release)
         found[name] = []
         for text in (*QUERIES, *ENGLISH):
@@ -444,7 +448,7 @@ def test_every_statement_ranks_the_same_rows_in_both_formats(
                 found[name].append((filename, parameters, named))
     differ = [
         (old[0], old[1]["text"], old[2], new[2])
-        for old, new in zip(found["copied"], found["shared"], strict=True)
+        for old, new in zip(found["alone"], found["beside"], strict=True)
         if old != new
     ]
     assert differ[:1] == []
@@ -452,38 +456,35 @@ def test_every_statement_ranks_the_same_rows_in_both_formats(
 
 @pytest.mark.parametrize("release", RELEASES)
 def test_a_document_is_read_only_in_a_release_that_has_it(
-    formats: dict[str, sqlite3.Connection], release: str
+    together: sqlite3.Connection, alone: dict[str, sqlite3.Connection], release: str
 ) -> None:
     texts: dict[str, list[tuple[object, ...]]] = {}
-    for name, connection in formats.items():
+    for name, connection in {"alone": alone[release], "beside": together}.items():
         [(last,)] = cast(
             list[tuple[int]],
             connection.execute("SELECT max(id) FROM search_document").fetchall(),
         )
         rows = connection.execute(
-            release_sql(connection, "search_documents.sql"),
+            reference_sql("queries/search_documents.sql"),
             {
                 "release_id": release,
                 "documents": json.dumps([*range(1, last + 1)]),
             },
         ).fetchall()
         texts[name] = sorted(row[1:] for row in cast(list[tuple[object, ...]], rows))
-    assert texts["copied"]
-    assert texts["shared"] == texts["copied"]
+    assert texts["alone"]
+    assert texts["beside"] == texts["alone"]
 
 
-@pytest.mark.parametrize("storage", ["copied", "shared"])
 @pytest.mark.parametrize("index", ["auto", "portable"])
 def test_a_line_is_shown_by_its_best_ranked_document(
-    formats: dict[str, sqlite3.Connection], storage: str, index: IndexMode
+    together: sqlite3.Connection, index: IndexMode
 ) -> None:
     def matched(release: str) -> dict[str | None, str]:
         request = SearchRequest(
             "icd11-pl", prepare_query("zapalenie"), release, index=index
         )
-        hits: tuple[SearchHit, ...] = search.search_reference(
-            formats[storage], request
-        ).hits
+        hits: tuple[SearchHit, ...] = search.search_reference(together, request).hits
         return {hit.code: hit.matched_text for hit in hits}
 
     first, second = matched("v1"), matched("v2")
@@ -545,12 +546,11 @@ def test_a_statement_costs_the_same_beside_seven_other_releases(
     release: str, changed: int, share: float, fixed: int
 ) -> None:
     releases = _repeated(changed)
-    beside, _ = _stored(SHARED, releases)
-    alone, _ = _stored(SHARED, {"v1": releases[release]})
+    beside, _ = _stored(releases)
+    alone, _ = _stored({release: releases[release]})
     with closing(beside), closing(alone):
         dearer, expected = (
-            _statement_costs(beside, release),
-            _statement_costs(alone, "v1"),
+            _statement_costs(connection, release) for connection in (beside, alone)
         )
     assert {
         key: (sum(costs), sum(expected[key]))
@@ -579,12 +579,11 @@ def _renamed_and_ended() -> dict[str, tuple[Line, ...]]:
 @pytest.mark.parametrize("release", ["v1", "v4", "v8"])
 def test_names_cost_the_same_beside_seven_other_releases(release: str) -> None:
     releases = _renamed_and_ended()
-    beside, _ = _stored(SHARED, releases)
-    alone, _ = _stored(SHARED, {"v1": releases[release]})
-    copied, _ = _stored(COPIED, releases)
+    beside, _ = _stored(releases)
+    alone, _ = _stored({release: releases[release]})
 
     def read(
-        connection: sqlite3.Connection, name: str, code: str = ""
+        connection: sqlite3.Connection, code: str
     ) -> tuple[int, list[tuple[object, ...]]]:
         count = [0]
 
@@ -599,33 +598,39 @@ def test_names_cost_the_same_beside_seven_other_releases(release: str) -> None:
             WHERE source_release_id = ?1 AND (?2 = '' OR node_ordinal = (
                 SELECT node_ordinal FROM concept
                 WHERE source_release_id = ?1 AND lookup_code = ?2))""",
-            (name, code),
+            (release, code),
         ).fetchall()
         connection.set_progress_handler(None, 0)
         return count[0], sorted(cast(list[tuple[object, ...]], rows))
 
     # Why: a line renamed in every release takes a few steps over each earlier name.
     allowed = {"": 10 * 3 * 7 * 25, "A0": 3 * 7 * 25, "A25": 20}
-    with closing(beside), closing(alone), closing(copied):
+    with closing(beside), closing(alone):
         for code, more in allowed.items():
-            cost, names = read(beside, release, code)
+            cost, names = read(beside, code)
             assert len(names) == (3 if code else 450)
-            assert names == read(copied, release, code)[1]
-            assert cost <= read(alone, "v1", code)[0] + more, code
+            expected, same = read(alone, code)
+            assert names == same
+            assert cost <= expected + more, code
 
 
 @pytest.mark.parametrize("changed", [0, 20], ids=["repeated", "renamed"])
-def test_a_search_among_eight_releases_costs_no_more_than_with_copies(
-    changed: int,
+@pytest.mark.parametrize("release", ["v4", "v8"])
+def test_a_search_costs_the_same_beside_seven_other_releases(
+    changed: int, release: str
 ) -> None:
+    releases = _repeated(changed)
     costs: dict[str, list[int]] = {}
-    for name, manifest in (("copied", COPIED), ("shared", SHARED)):
-        connection, _ = _stored(manifest, _repeated(changed))
+    for name, stored in {
+        "beside": releases,
+        "alone": {release: releases[release]},
+    }.items():
+        connection, _ = _stored(stored)
         costs[name] = []
         with closing(connection):
-            # Why: the first search also loads the name index of every release.
+            # Why: the first search also loads the name index of the release.
             cache = BundleCache()
-            for release in ("v4", "v4", "v8"):
+            for _ in range(2):
                 with query_budget(connection) as budget:
                     for text in COSTED:
                         request = SearchRequest(
@@ -633,24 +638,20 @@ def test_a_search_among_eight_releases_costs_no_more_than_with_copies(
                         )
                         _ = search.search_reference(connection, request, cache=cache)
                     costs[name].append(budget.operations)
-    # Why: finding the lives takes a fixed few hundred operations, visible only here.
-    assert costs["shared"][1] <= costs["copied"][1] * 1.02
-    assert costs["shared"][2] <= costs["copied"][2] * 1.02
+    assert costs["beside"][1] <= costs["alone"][1] * 1.02
 
 
 def test_a_word_has_one_record_for_each_life_of_its_texts(
-    formats: dict[str, sqlite3.Connection],
+    together: sqlite3.Connection,
 ) -> None:
     def lives(word: str) -> list[tuple[int, int]]:
         return cast(
             list[tuple[int, int]],
-            formats["shared"]
-            .execute(
+            together.execute(
                 """SELECT from_version, to_version FROM search_word_record
                 WHERE word = ? AND language = 'pl' ORDER BY from_version""",
                 (word,),
-            )
-            .fetchall(),
+            ).fetchall(),
         )
 
     assert lives("ostre") == [(1, 2), (3, 1_000_000)]
@@ -667,7 +668,7 @@ def test_a_release_with_one_changed_title_adds_its_words_and_no_others() -> None
     )
     counts: list[tuple[int, ...]] = []
     for releases in ({"v1": FIRST}, {"v1": FIRST, "v2": changed}):
-        connection, _ = _stored(SHARED, releases)
+        connection, _ = _stored(releases)
         with closing(connection):
             counts.append(
                 tuple(
@@ -694,11 +695,11 @@ def test_the_build_bounds_what_a_source_can_make_it_store(
     deep = [_code("A", "Tytuł")]
     monkeypatch.setattr(search_records_build, "_MAX_DOCUMENTS", 1)
     with pytest.raises(ArtifactError, match="document count exceeds limit"):
-        _ = _stored(SHARED, {"v1": (*deep, _note("Uwaga", "A"))})
+        _ = _stored({"v1": (*deep, _note("Uwaga", "A"))})
     monkeypatch.undo()
     monkeypatch.setattr(search_records_build, "_MAX_OWNERS", 0)
     with pytest.raises(ArtifactError, match="attribution count exceeds limit"):
-        _ = _stored(SHARED, {"v1": (*deep, _note("Uwaga", "A"))})
+        _ = _stored({"v1": (*deep, _note("Uwaga", "A"))})
 
 
 @pytest.mark.parametrize(("notes", "refused"), [(63, False), (70, True)])
@@ -738,7 +739,7 @@ def test_notes_nested_past_the_depth_limit_are_refused(
 
 
 def _faulty(statement: str) -> str:
-    connection, manifest = _stored(SHARED, RELEASES)
+    connection, manifest = _stored(RELEASES)
     with closing(connection):
         _ = connection.execute("COMMIT")
         _ = connection.execute("PRAGMA foreign_keys=OFF")
@@ -956,7 +957,7 @@ def test_two_owners_of_one_note_both_find_it() -> None:
 
 def test_a_name_index_orders_the_texts_of_one_line_by_kind() -> None:
     lines = (_code("H", "Nerka lewa", alternate="Zapalenie nerki"), _code("I", "Nerka"))
-    connection, _ = _stored(SHARED, {"v1": lines})
+    connection, _ = _stored({"v1": lines})
     with closing(connection):
         _ = connection.execute("COMMIT")
         _ = connection.execute("PRAGMA foreign_keys=OFF")
@@ -977,13 +978,12 @@ def test_a_name_index_orders_the_texts_of_one_line_by_kind() -> None:
 
 
 def test_a_stored_name_index_reads_back_shared_documents(
-    formats: dict[str, sqlite3.Connection],
+    together: sqlite3.Connection,
 ) -> None:
-    shared = formats["shared"]
     orders: list[bool] = []
     for release in RELEASES:
-        stored = name_dictionary._stored_dictionary(shared, release, "pl")  # pyright: ignore[reportPrivateUsage]
-        built = name_dictionary.build_dictionary(shared, release, "pl")
+        stored = name_dictionary._stored_dictionary(together, release, "pl")  # pyright: ignore[reportPrivateUsage]
+        built = name_dictionary.build_dictionary(together, release, "pl")
         assert stored.rows() == built.rows()
         assert (stored.shared, stored.codes) == (built.shared, built.codes)
         orders.append(list(stored.documents) == sorted(stored.documents))
@@ -996,7 +996,7 @@ def test_startup_refuses_a_document_of_the_neighbouring_line(
     tmp_path_factory: pytest.TempPathFactory, step: int
 ) -> None:
     root = tmp_path_factory.mktemp("lines")
-    bundle = _live(root, "shared")
+    bundle = _live(root)
     dataset = read_artifact_manifest(bundle).dataset
     with closing(sqlite3.connect(bundle / DATABASE_NAME)) as connection:
         spans = {

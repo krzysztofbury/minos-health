@@ -82,15 +82,15 @@ def test_case_identities_and_evidence_levels_are_consistent() -> None:
         )
 
 
-@pytest.fixture(scope="module", params=["copied", "shared"])
+@pytest.fixture(scope="module", params=["one-act", "three-acts"])
 def synthetic_bundle(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Path:
     root = tmp_path_factory.mktemp("golden")
-    if request.param == "copied":
+    if request.param == "one-act":
         return grouping_bundle(root, products=True)
     dataset = cast(dict[str, object], json.loads(_dataset(root)))
-    return build_acts(root, dataset | {"name_index": "stored"}, "shared")
+    return build_acts(root, dataset)
 
 
 def _check(client: TestClient, case: Case) -> None:

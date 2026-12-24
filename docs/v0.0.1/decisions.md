@@ -655,7 +655,7 @@ official name from pinned legal acts, through the reviewed manifest path.
   parsing dependency is added; the ELI HTML is not used because it merges rows.
 - Children's codes derived by paragraph 9 section 4 are offered and marked as
   derived; exact codes outside the annex remain accepted.
-- Schema 9 stores the dictionaries; `GET /api/v1/grouping/dictionaries` serves
+- The bundle stores the dictionaries; `GET /api/v1/grouping/dictionaries` serves
   them read-only.
 
 ### Settlement Product Exclusions (2026-10-09)
@@ -1189,8 +1189,7 @@ conditions. How conditions are interpreted does not change.
   cost, repeating one proof), trusting the build without a receipt (loses the
   version-skew check and the only full check of an unattended candidate), and a
   hand-kept rules version (a forgotten bump would serve old conditions silently).
-- **No schema change.** Older images ignore the row and check in full; older
-  bundles have no row and are checked in full. A release that changes the
+- **No schema change.** A release that changes the
   deciding code starts at the old speed until the next bundle is built, and
   `conditions_check` in the `api_startup` log shows it.
 - **Accepted limits.** The digest covers Minos code, not Python or library
@@ -1201,7 +1200,7 @@ conditions. How conditions are interpreted does not change.
 
 The owner approved the plan of #472 (2026-12-22). The bundle build makes the
 word index of each searchable dictionary and JGP catalog once and stores it in
-`minos.db` as reference schema 13; the API loads it instead of tokenising every
+`minos.db`; the API loads it instead of tokenising every
 name at each start. Ranking, matching and answers do not change.
 
 - **Inside the database, not beside it.** The table is covered by the database
@@ -1213,7 +1212,7 @@ name at each start. Ranking, matching and answers do not change.
   bounded and checked on load; never pickle or another executable format. Only
   what tokenising yields is stored. What follows from it in milliseconds is
   computed on load, so stored values cannot disagree with it.
-- **Refused, never rebuilt.** On schema 13 an index that is missing, malformed,
+- **Refused, never rebuilt.** An index that is missing, malformed,
   out of bounds or of another version stops startup. A silent rebuild would hide
   a broken build and bring the cost back unnoticed.
 - **Its own version.** `NAME_INDEX_VERSION` goes up with any change to the
@@ -1222,13 +1221,6 @@ name at each start. Ranking, matching and answers do not change.
   fixture fails when that fixture's bytes change under the same version. It
   guards only what the fixture exercises, so it does not replace raising the
   version by hand.
-- **Opt-in by the dataset manifest** (`"name_index": "stored"`), as every schema
-  before it, so automatic candidates copy it from the live manifest. The
-  reviewed production manifest sets it since #478. Bundles up to schema 12 still
-  open and build their indexes at startup.
-- **Rollback.** An image from before this change refuses a schema 13 bundle, so
-  the two are released, and rolled back, together: the retained Compose file
-  names both the previous image and the previous bundle.
 
 Startup work that is not a word index, such as the list memberships, stays at
 startup. The conditions check is decided separately (#477).
@@ -1924,9 +1916,9 @@ No release that the live bundle serves is removed without the owner's decision.
 
 ### Terminology Records Shared Between Releases (#497, 2026-12-23)
 
-Second step of the owner-approved storage plan in #497. Reference schema 14
-stores each fact of the code lists once, however many releases carry it. Until
-now every release was a full copy. Served answers do not change.
+Second step of the owner-approved storage plan in #497. The bundle stores each
+fact of the code lists once, however many releases carry it. Before, every
+release was a full copy. Served answers do not change.
 
 - **Records with a first and an ending release.** `release_version` numbers the
   releases of one dictionary and origin from the oldest. A record holds
@@ -1941,28 +1933,20 @@ now every release was a full copy. Served answers do not change.
 - **No dates and no deleted flag on a record.** Dates come from the source
   document. `terminology_record` shows them for each record, and
   `terminology_change` lists what a release introduced, changed and ended.
-- **Views keep the earlier names.** SQLite reads such a view whole when it is on
-  the right of a `LEFT JOIN`, so the queries concerned have a second version in
-  `database/reference/sqlite/queries/shared/`. Record ids are internal to one
-  bundle and never appear in an answer.
+- **Views show each release.** SQLite reads such a view whole when it is on
+  the right of a `LEFT JOIN`, so the queries concerned read the records
+  themselves. Record ids are internal to one bundle and never appear in an answer.
 - **Checked while building.** Each release is read back through the views and
   must equal what its source gave. The build also fails on overlapping records,
   on a release without its reviewed counts and on a search or condition row that
-  names a missing line, which foreign keys covered while these were tables.
-- **Dropped in schema 14:** the full-text index over descriptions, the
-  description ids and one description index. No query used them.
-- **Opt-in by the dataset manifest** (`"record_storage": "shared"`). The reviewed
-  production manifest sets it since the sixth step (below), and older
-  bundles still open. `014_shared_records.sql` may change until a released bundle
-  uses it and is frozen after that. An image from before this change refuses a
-  schema 14 bundle, so the two are released and rolled back together.
+  names a missing line, which no foreign key can cover on a view.
 
 Search rows are shared too, and so are the texts, code lists and memberships of
 the JGP acts, as described next.
 
 ### Search Rows Shared Between Releases (#497, 2026-12-23)
 
-Third step of the same plan. Schema 14 stores each searchable text, and the
+Third step of the same plan. The bundle stores each searchable text, and the
 words found in it, once for all releases of a dictionary.
 
 - **A search document lives as long as its record.** It is one title, note or
@@ -1982,8 +1966,8 @@ words found in it, once for all releases of a dictionary.
 - **What added releases cost, measured.** The real ICD-10 `015` and the ICD-11
   release were each placed fifth among nine, once with equal copies and once with
   150 (ICD-10) or 300 (ICD-11) other titles renamed in each. In 16,484 searches
-  none was refused, cut short or answered worse than on schema 13. For searches of
-  100,000 operations or more, the median cost against schema 13 was 0.99 for ICD-10
+  none was refused, cut short or answered worse than on full copies. For searches of
+  100,000 operations or more, the median cost against full copies was 0.99 for ICD-10
   and 0.90 (equal) or 0.91 (renamed) for ICD-11; the 99th percentile was 1.05 and
   1.01 with equal copies, 1.08 and 1.02 with renamed titles.
   `test_a_statement_costs_the_same_beside_seven_other_releases` holds each
@@ -1995,35 +1979,27 @@ words found in it, once for all releases of a dictionary.
 - **A coded line owns itself.** Only the coded lines above an uncoded one are
   stored (`search_owner_item`). They hold for every release, because an uncoded
   line is the same line only while everything above it stays the same.
-- **Equal ranks keep their order.** Schema 13 broke a tie by the document number,
-  which followed the source order. A shared document has one number in all
-  releases, so schema 14 sorts by the line's position and the kind of text.
-- **Stored name indexes name shared documents.** Their numbers are no longer
-  ascending in a release that moved its lines. At startup the lowest and the
-  highest number must belong to the dictionary; before schema 14 they must belong
-  to the release. The build and the history check compare each number with the
-  text it names.
+- **Equal ranks follow the source order.** A shared document has one number in all
+  releases, so a tie is broken by the line's position and the kind of text.
+- **Stored name indexes name shared documents.** Their numbers do not ascend in a
+  release that moved its lines. At startup the lowest and the highest number must
+  belong to the dictionary. The build and the history check compare each number with
+  the text it names.
 - **The build refuses** a search row whose life, text, owner or word disagrees
   with the record it comes from, a list of lives that differs from those of the
   texts, and a release that lost a searchable text.
-- **What a view leaves out is checked by the build.** The history check and the
-  comparison script read records through the views, and some views do not show
-  every record. The lists of words and word forms show only the first of several
+- **What a view leaves out is checked by the build.** The history check reads
+  records through the views, and some views do not show every record. The lists of words and word forms show only the first of several
   records of a word, so the build refuses a word whose records hold different
   lemma or folded forms. The terminology views show a record only where its line
   has a position, so the build also refuses a record in force in a release that
   does not hold its line, one that starts or ends at a version no release has,
   a line placed in a release of another dictionary, and a relation between lines
   of two dictionaries.
-- **Some answers are fuller than in schema 13.** A search stage stops when its
-  share of the 2,000,000 operations runs out, and its matches are then missing.
-  Schema 14 needs fewer operations, so some broad searches that schema 13 refuses
-  or cuts short now finish. No limit changed, and no search was found that schema
-  14 refuses or cuts short and schema 13 does not.
 
 ### JGP Memberships And Lists Shared Between Acts (#497, 2026-12-23)
 
-Fourth step of the same plan. Schema 14 stores a JGP membership, a code list and an
+Fourth step of the same plan. The bundle stores a JGP membership, a code list and an
 evidence text once for all acts. Every grouping, group page, comparison and JGP
 search answer stays the same.
 
@@ -2054,7 +2030,7 @@ search answer stays the same.
 - **A read costs what its own act costs.** It seeks only the lives that exist
   (`jgp_life`), at most 20 for one of eight acts. Procedures that share
   groups with a diagnosis start from the group instead
-  (`queries/shared/jgp_shared_procedures.sql`): each group of an act names its set
+  (`queries/jgp_shared_procedures.sql`): each group of an act names its set
   of procedures (`group_procedure_record`), and equal sets are stored once
   (`group_procedure_set`). An index of memberships by group would also step over
   every code that an earlier act ended.
@@ -2065,7 +2041,7 @@ search answer stays the same.
 
 ### Statistics, The ICD-11 Map And Names Under Short Keys (#497, 2026-12-23)
 
-Fifth step of the same plan, for what was left in schema 14. Every answer stays the
+Fifth step of the same plan, for what was left. Every answer stays the
 same. The database takes 167 MiB instead of 232, and the prototype of the plan took
 194. Of those 26 MiB, statistics are 2 and map titles stored once about 5. The rest is
 probably in the JGP acts: the plan estimated 8 to 12 MiB for each new act, and the
@@ -2077,7 +2053,7 @@ stand-in adds 3.8. The prototype's sizes by table were not published to confirm 
   it, and one more report adds 0.3 MiB.
 - **A map row names its two codes by number.** Each code is stored once with its
   title, as the map itself prints them. A lookup starts from the tables of the map in
-  use, so it has its own text in `queries/shared/map_from_icd10.sql` and
+  use, so it has its own text in `queries/map_from_icd10.sql` and
   `map_from_icd11.sql`.
 - **A name is stored where its line does not hold it.** A preferred name is the text
   of its line (`node_record`) and a translation is its `EN` attribute, so
@@ -2092,24 +2068,19 @@ stand-in adds 3.8. The prototype's sizes by table were not published to confirm 
   index, a line renamed in every release cost each of them a step over the names of
   the others. `test_names_cost_the_same_beside_seven_other_releases` holds this.
 - **The finished file is packed.** Rows arrive in an order that leaves pages half
-  empty. A schema 14 build writes a packed copy (`VACUUM INTO`), checks it and puts it
-  in place of the first file, so it needs free disk for both for a moment. Schema 13
-  files stay as they are.
+  empty. The build writes a packed copy (`VACUUM INTO`), checks it and puts it
+  in place of the first file, so it needs free disk for both for a moment.
 - **Left as they are:** the search rows of NFZ workbook names (about 3 MiB), which
   are the only copy of the normalized form; four small tables with text keys (0.7 MiB
   together); and `search_document_record_exact`, which two search stages read. Every
   index that is left is used by the API, the build or the processor.
 
-### Release Of Schema 14 And Its Way Back (#497, 2026-12-24)
+### The Way Back Through Data Updates (#497, 2026-12-24)
 
-Sixth step of the same plan. The reviewed production manifest builds schema 14. The
-release itself is the owner's, by the checklist in
-[validation-deploy.md](../validation/validation-deploy.md#release-to-schema-14-497).
+Sixth step of the same plan: what a cleanup on the host keeps.
 
 - **A merge changes nothing that is live.** An unattended update copies the manifest
-  of the live bundle, its format included, so it builds schema 13 until a schema 14
-  bundle is released and schema 14 after that. The API image does not carry the
-  source manifests.
+  of the live bundle. The API image does not carry the source manifests.
 - **A cleanup keeps code releases, not steps.** `prune --keep 1` counted every step
   back, and the processor runs it after each data update. The first update after a
   release therefore deleted the bundle and images of the release before, and a
@@ -2117,10 +2088,39 @@ release itself is the owner's, by the checklist in
   updates to the release before the last code release. Keeping only that last target
   was not enough: a rollback goes back one step at a time and needs each bundle.
 - **What it costs.** Each data update keeps its bundle until the cleanup after the
-  next code release, about 170 MiB on schema 14 and up to 1 GiB on schema 13, where
-  the size bound allows at most three more. The 4 GiB floor for free disk is
+  next code release, about 170 MiB each. The 4 GiB floor for free disk is
   unchanged, so a long row of updates without a code release would stop updates and
   report it, not remove a rollback target.
+
+### One Bundle Format (#497, 2026-12-24)
+
+Last step of the same plan. The owner confirmed on 2026-12-24 that the bundle with a
+full copy of every release is no longer needed for a rollback, so the code that built,
+read and compared it is gone. Reference schema 14 is the only format.
+
+- **The build has one path.** It applies all 14 migrations to every dataset, and a
+  table without data stays empty. The migrations are frozen, `014_shared_records.sql`
+  included: a bundle stores their digests, and the live bundle must still open. A
+  change of format is a new migration.
+- **Three manifest fields no longer choose anything.** `record_storage`, `name_index`
+  and `search_profile` are part of the identity of the live dataset, and the module
+  that defines them is part of the conditions receipt inside the bundle. Removing them
+  would change both, so the same inputs would no longer build the same file. They stay
+  as labels. The production API still requires `search_profile`.
+- **Refused by number, before anything else is read.** A manifest of schema 2 to 13
+  still parses, so the reader can say `reference bundle has schema 13, but this version
+  reads only schema 14`. The CLI and `deploy_validation plan` print it, the API logs the
+  error class `UnsupportedSchemaError`, and the processor reports `failed: live_schema`,
+  apart from `live_bundle` for a manifest it cannot read. A few messages stay general on
+  purpose: the JSON answers of `minos group` have a fixed set of codes.
+- **The cleanup does not read the format.** `prune` follows the deployment records, so
+  an old bundle neither stops it nor stays because of its schema.
+- **The way back.** One rollback restores the image before this change with the same
+  bundle, since both read schema 14. The bundle with full copies and its images leave the
+  host with the first cleanup after the release of this change. After that a return to
+  that format needs its old revision, a rebuild from the archive and a release of both.
+- **Rejected:** removing the fields and rebuilding the bundle (a release of data that
+  changes no answer), and keeping a reader for old bundles only to report on them.
 
 ## Open Gates
 

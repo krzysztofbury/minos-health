@@ -307,17 +307,20 @@ believe about X on date Y".
 A concept is identified by `(source_release, code)`, not by code alone. It
 retains source status and source ordering when available.
 
-From reference schema 14 releases of one dictionary share their stored records:
+Releases of one dictionary share their stored records:
 a line, title, attribute, relation, searchable text or word is stored once with
-the first release that carries it and the release that no longer does. Views under the earlier table
-names show each release complete, so identity stays per release (see
+the first release that carries it and the release that no longer does. Views
+show each release complete, so identity stays per release (see
 [decisions](decisions.md#terminology-records-shared-between-releases-497-2026-12-23)).
+This is the only bundle format: the build writes it for every dataset, and a
+bundle of another schema is refused by its number (see
+[decisions](decisions.md#one-bundle-format-497-2026-12-24)).
 
 ### Description
 
 Descriptions retain exact source text and type. Search normalization is stored
 separately. Alternate source labels must not be invented from normalization.
-From reference schema 14 a preferred name or translation is read from its line, which
+A preferred name or translation is read from its line, which
 holds the same text, and only an alternate label is stored on its own.
 
 ### Relation
@@ -333,7 +336,7 @@ settlement mode with validity periods. Grouping conditions are typed rows:
 directional diagnosis lists, directional procedure lists, procedure-count
 requirements, procedure ranks, age brackets, length-of-stay thresholds, and
 discharge modes. Conditions preserve source rule identity so the trace can
-cite them. From reference schema 14 the statement that a group lists a code is
+cite them. The statement that a group lists a code is
 stored once, with the act that introduced it and the act that ended it (see
 [decisions](decisions.md#jgp-memberships-and-lists-shared-between-acts-497-2026-12-23)).
 Facts extracted from legal prose (correction coefficients) are

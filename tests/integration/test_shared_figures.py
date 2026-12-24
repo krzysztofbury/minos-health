@@ -1,19 +1,17 @@
-"""Schema 14 keeps NFZ figures and the WHO map under short keys (#497)."""
+"""A bundle keeps NFZ figures and the WHO map under short keys (#497)."""
 
 import json
 import shutil
 import sqlite3
+from collections import Counter
 from collections.abc import Callable, Iterator
-from contextlib import closing, nullcontext
-from datetime import UTC, datetime
+from contextlib import closing
 from pathlib import Path
 from typing import cast, override
 
 import pytest
-from fastapi.testclient import TestClient
 
 from minos.domain.reference import ArtifactError, QueryLimitError
-from minos.http.app import create_app
 from minos.ingest import reference_artifact
 from minos.ingest.icd11_maps_manifest import Icd11Maps
 from minos.ingest.jgp_statistics import AGES, LEVELS, month_before
@@ -32,13 +30,11 @@ from minos.store.shared_figures import (
     validate_figure_records,
 )
 from minos.store.shared_records import validate_shared_records
-from scripts.compare_reference_bundles import compare
 from tests.integration.test_candidate_history import (
     _live,  # pyright: ignore[reportPrivateUsage]
 )
 from tests.integration.test_shared_records import PRODUCTION, SHARED
 
-COPIED = SHARED.model_copy(update={"record_storage": None, "name_index": "stored"})
 MONTHS = tuple(f"2026-{number:02}" for number in range(1, 9))
 PINNED = DatasetManifest.model_validate_json(PRODUCTION.read_bytes())
 STATISTICS = cast(JgpStatistics, PINNED.jgp_statistics)
@@ -114,18 +110,15 @@ def _sections(month: str) -> Iterator[tuple[object, ...]]:
                 )
 
 
-def _with_figures(
-    manifest: DatasetManifest, months: tuple[str, ...]
-) -> sqlite3.Connection:
+def _with_figures(months: tuple[str, ...]) -> sqlite3.Connection:
     connection = sqlite3.connect(":memory:", autocommit=True, factory=Counted)
     _ = connection.execute("BEGIN")
-    initialize_reference(connection, manifest)
+    initialize_reference(connection, SHARED)
     _ = connection.execute(
         "INSERT INTO jgp_statistics_release VALUES ('statistics', ?)",
         (canonical_json(STATISTICS).decode(),),
     )
-    shared = manifest.record_storage is not None
-    with sharing_statistics(connection) if shared else nullcontext():
+    with sharing_statistics(connection):
         for month in months:
             _ = connection.execute(
                 "INSERT INTO jgp_statistics_report VALUES ('statistics', ?, ?, ?)",
@@ -139,8 +132,7 @@ def _with_figures(
                 f"INSERT INTO jgp_section_statistic VALUES ({','.join('?' * 11)})",
                 _sections(month),
             )
-    if shared:
-        validate_figure_records(connection)
+    validate_figure_records(connection)
     _ = connection.execute("ANALYZE")
     return connection
 
@@ -152,43 +144,56 @@ def _all(
 
 
 @pytest.fixture(scope="module")
-def eight() -> Iterator[dict[str, Counted]]:
-    with (
-        closing(_with_figures(COPIED, MONTHS)) as copied,
-        closing(_with_figures(SHARED, MONTHS)) as shared,
-    ):
-        yield {"copied": cast(Counted, copied), "shared": cast(Counted, shared)}
+def eight() -> Iterator[Counted]:
+    with closing(_with_figures(MONTHS)) as connection:
+        yield cast(Counted, connection)
 
 
 @pytest.mark.parametrize("table", ["jgp_group_statistic", "jgp_section_statistic"])
-def test_eight_reports_show_the_figures_they_had_as_copies(
-    eight: dict[str, Counted], table: str
+def test_eight_reports_show_the_figures_they_were_given(
+    eight: Counted, table: str
 ) -> None:
-    columns = ", ".join(
-        cast(str, name)
-        for (name,) in _all(
-            eight["copied"], "SELECT name FROM pragma_table_info(?)", (table,)
-        )
-    )
-    query = f"SELECT {columns} FROM {table} ORDER BY {columns}"
-    rows = _all(eight["copied"], query)
+    given = _figures if table == "jgp_group_statistic" else _sections
+    rows = [row for month in MONTHS for row in given(month)]
     assert len(rows) > 20
-    assert _all(eight["shared"], query) == rows
+    assert Counter(_all(eight, f"SELECT * FROM {table}")) == Counter(rows)
 
 
-@pytest.mark.parametrize("code", ["A01", "A02", "A03", "A04", "Z99"])
-def test_a_group_reads_the_figures_it_had_without_a_scan(
-    eight: dict[str, Counted], code: str
+def _expected_months(code: str) -> list[tuple[str, str, int, int | None]]:
+    """Each covered month, the newest report about it and that report's figures."""
+    newest = {
+        month_before(month, age): (month, age) for month in MONTHS for age in AGES
+    }
+    found: list[tuple[str, str, int, int | None]] = []
+    for covered, (month, age) in sorted(newest.items()):
+        rows = [row for row in _figures(month) if row[1] == code and row[5] == age]
+        counts = [cast(int, row[7]) for row in rows if row[7] is not None]
+        points = [cast(int | None, row[9]) for row in rows]
+        total = None if None in points else sum(cast(list[int], points))
+        least = sum(counts) + sum(cast(int, row[8]) for row in rows)
+        found.append((covered, month, least, total))
+    return found
+
+
+@pytest.mark.parametrize("code", ["A01", "A02", "A03", "A04"])
+def test_a_group_reads_the_figures_of_the_newest_report(
+    eight: Counted, code: str
 ) -> None:
-    copied, shared = (
-        eight[name].cost(lambda connection: group_statistics(connection, code))
-        for name in ("copied", "shared")
-    )
-    answer = cast(dict[str, object], copied[1])
-    assert bool(answer["months"]) is (code != "Z99")
-    assert shared[1] == answer
-    # Why: a row costs three lookups by number more; reading every group's rows costs ten times that.
-    assert shared[0] <= copied[0] * 3
+    answer = cast(dict[str, object], group_statistics(eight, code))
+    assert [
+        (
+            item["month"],
+            item["report_month"],
+            cast(dict[str, int], item["hospitalizations"])["min"],
+            item["points_ten_thousandths"],
+        )
+        for item in cast(list[dict[str, object]], answer["months"])
+    ] == _expected_months(code)
+
+
+def test_a_group_no_report_names_has_no_months(eight: Counted) -> None:
+    answer = cast(dict[str, object], group_statistics(eight, "Z99"))
+    assert not answer["months"]
 
 
 @pytest.mark.parametrize("reports", [1, 8])
@@ -196,7 +201,7 @@ def test_a_group_costs_nothing_for_the_groups_beside_it(reports: int) -> None:
     def read(connection: sqlite3.Connection) -> object:
         return group_statistics(connection, "A02")
 
-    with closing(_with_figures(SHARED, MONTHS[:reports])) as opened:
+    with closing(_with_figures(MONTHS[:reports])) as opened:
         # Why: the first read on a connection also loads the schema.
         _ = read(opened)
         before, _ = cast(Counted, opened).cost(read)
@@ -212,25 +217,24 @@ def test_a_group_costs_nothing_for_the_groups_beside_it(reports: int) -> None:
     assert after == before
     # Why: this group left the reports after the third, so later ones add no row.
     if reports == 8:
-        with closing(_with_figures(SHARED, MONTHS[:3])) as opened:
+        with closing(_with_figures(MONTHS[:3])) as opened:
             _ = read(opened)
             third, _ = cast(Counted, opened).cost(read)
         assert before <= third + 200
 
 
-def test_the_name_search_ranks_by_the_same_settlements(
-    eight: dict[str, Counted],
+def test_the_name_search_ranks_by_the_settlements_of_every_report(
+    eight: Counted,
 ) -> None:
-    copied, shared = (
-        eight[name].cost(name_search._settled)  # pyright: ignore[reportPrivateUsage]
-        for name in ("copied", "shared")
-    )
+    read = name_search._settled  # pyright: ignore[reportPrivateUsage]
+    cost, answer = eight.cost(read)
     # Why: A03 has only suppressed counts and still ranks as a settled group.
-    settled = cast(dict[str, int], copied[1])
+    settled = cast(dict[str, int], answer)
     assert settled["A01"] == 2 * sum(range(101, 109))
     assert (settled["A02"], settled["A03"]) == (21, 0)
-    assert shared[1] == settled
-    assert shared[0] <= copied[0] * 1.1
+    with closing(_with_figures(MONTHS[:1])) as opened:
+        once, _ = cast(Counted, opened).cost(read)
+    assert cost <= once * 8 * 1.1
 
 
 ROWS: tuple[Mapped, ...] = (
@@ -261,17 +265,11 @@ def _maps(release: int, *, changed: bool) -> Iterator[tuple[object, ...]]:
                f"5B{release}", "u/9", "New")  # fmt: skip
 
 
-def _with_maps(
-    manifest: DatasetManifest, releases: range, *, changed: bool = True
-) -> sqlite3.Connection:
+def _with_maps(releases: range, *, changed: bool = True) -> sqlite3.Connection:
     connection = sqlite3.connect(":memory:", autocommit=True, factory=Counted)
     _ = connection.execute("BEGIN")
-    initialize_reference(connection, manifest)
-    with (
-        sharing_maps(connection)
-        if manifest.record_storage is not None
-        else nullcontext()
-    ):
+    initialize_reference(connection, SHARED)
+    with sharing_maps(connection):
         for release in releases:
             _ = connection.executemany(
                 f"INSERT INTO icd11_map_row VALUES ({','.join('?' * 8)})",
@@ -300,34 +298,31 @@ def test_the_map_lists_the_rows_of_a_code_by_table_and_row() -> None:
         ("icd11-pl", "E11"): [],
         ("icd9-pl", "E11"): [],
     }
-    for manifest in (COPIED, SHARED):
-        with closing(_with_maps(manifest, range(1, 9), changed=False)) as connection:
-            for (system, code), rows in expected.items():
-                found = cast(list[dict[str, object]], _map(2, system, code)(connection))
-                assert [tuple(row.values()) for row in found] == rows
+    with closing(_with_maps(range(1, 9), changed=False)) as connection:
+        for (system, code), rows in expected.items():
+            found = cast(list[dict[str, object]], _map(2, system, code)(connection))
+            assert [tuple(row.values()) for row in found] == rows
 
 
 @pytest.mark.parametrize("changed", [False, True], ids=["repeated", "changed"])
 def test_a_map_costs_the_same_beside_seven_other_releases(*, changed: bool) -> None:
-    with (
-        closing(_with_maps(COPIED, range(1, 9), changed=changed)) as copied,
-        closing(_with_maps(SHARED, range(1, 9), changed=changed)) as shared,
-    ):
+    with closing(_with_maps(range(1, 9), changed=changed)) as beside:
         for release in (1, 4, 8):
             only = range(release, release + 1)
-            with closing(_with_maps(SHARED, only, changed=changed)) as alone:
+            with closing(_with_maps(only, changed=changed)) as alone:
                 for system, code in CODES:
                     read = _map(release, system, code)
-                    cost, answer = cast(Counted, shared).cost(read)
+                    cost, answer = cast(Counted, beside).cost(read)
+                    expected, own = cast(Counted, alone).cost(read)
                     assert answer
-                    assert answer == cast(Counted, copied).cost(read)[1]
+                    assert answer == own
                     # Why: a title that eight releases rename is eight entries of one code.
                     allowed = 200 if changed else 5
-                    assert cost <= cast(Counted, alone).cost(read)[0] + allowed
+                    assert cost <= expected + allowed
 
 
 def test_a_code_costs_the_same_however_many_others_the_map_has() -> None:
-    with closing(_with_maps(SHARED, range(1, 2), changed=False)) as opened:
+    with closing(_with_maps(range(1, 2), changed=False)) as opened:
         connection = cast(Counted, opened)
         reads = [_map(1, system, code) for system, code in CODES]
         # Why: the first read on a connection also loads the schema.
@@ -352,13 +347,12 @@ def test_a_code_costs_the_same_however_many_others_the_map_has() -> None:
 def test_a_code_with_too_many_map_rows_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for manifest in (COPIED, SHARED):
-        with closing(_with_maps(manifest, range(1, 2), changed=False)) as connection:
-            monkeypatch.setattr(icd11_maps, "MAX_ROWS_PER_CODE", 5)
-            assert _map(1, "icd10-pl", "E11")(connection)
-            monkeypatch.setattr(icd11_maps, "MAX_ROWS_PER_CODE", 4)
-            with pytest.raises(QueryLimitError, match="exceed bound"):
-                _ = _map(1, "icd10-pl", "E11")(connection)
+    with closing(_with_maps(range(1, 2), changed=False)) as connection:
+        monkeypatch.setattr(icd11_maps, "MAX_ROWS_PER_CODE", 5)
+        assert _map(1, "icd10-pl", "E11")(connection)
+        monkeypatch.setattr(icd11_maps, "MAX_ROWS_PER_CODE", 4)
+        with pytest.raises(QueryLimitError, match="exceed bound"):
+            _ = _map(1, "icd10-pl", "E11")(connection)
 
 
 @pytest.mark.parametrize(
@@ -392,9 +386,7 @@ def test_the_build_refuses_an_entry_unnamed_or_stored_twice(
     statement: str, fault: str
 ) -> None:
     connection = (
-        _with_maps(SHARED, range(1, 3))
-        if "icd11" in statement
-        else _with_figures(SHARED, MONTHS[:2])
+        _with_maps(range(1, 3)) if "icd11" in statement else _with_figures(MONTHS[:2])
     )
     with closing(connection):
         validate_figure_records(connection)
@@ -404,10 +396,10 @@ def test_the_build_refuses_an_entry_unnamed_or_stored_twice(
 
 
 def test_a_build_checks_the_figures_with_its_other_records(
-    bundles: dict[str, Path], tmp_path: Path
+    bundle: Path, tmp_path: Path
 ) -> None:
-    manifest = read_artifact_manifest(bundles["shared"]).dataset
-    database = shutil.copy(bundles["shared"] / DATABASE_NAME, tmp_path)
+    manifest = read_artifact_manifest(bundle).dataset
+    database = shutil.copy(bundle / DATABASE_NAME, tmp_path)
     with closing(sqlite3.connect(database)) as connection:
         validate_shared_records(connection, manifest)
         _ = connection.execute("INSERT INTO icd11_map_icd10 (code) VALUES ('Z')")
@@ -416,11 +408,11 @@ def test_a_build_checks_the_figures_with_its_other_records(
 
 
 def test_a_section_only_its_own_figures_name_is_kept(
-    eight: dict[str, Counted],
+    eight: Counted,
 ) -> None:
-    validate_figure_records(eight["shared"])
+    validate_figure_records(eight)
     assert _all(
-        eight["shared"],
+        eight,
         "SELECT count(*) FROM jgp_section_statistic WHERE section = 'D Tylko sekcja'",
     ) == [(4 * 2 * len(AGES),)]
 
@@ -455,38 +447,35 @@ def test_figures_and_rows_the_records_do_not_reproduce_are_refused(
     }
     with pytest.raises(ArtifactError, match=f"do not reproduce {named[table]}$"):
         if table == "map":
-            _ = _with_maps(SHARED, range(1, 2))
+            _ = _with_maps(range(1, 2))
         else:
-            _ = _with_figures(SHARED, MONTHS[:2])
+            _ = _with_figures(MONTHS[:2])
 
 
 @pytest.fixture(scope="module")
-def bundles(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    root = tmp_path_factory.mktemp("figures")
-    shared = _live(root, "shared")
-    dataset = read_artifact_manifest(shared).dataset
-    copied = root / "copied"
-    _ = build_reference_artifact(
-        dataset.model_copy(update={"record_storage": None}), root, copied
-    )
-    return {"copied": copied, "shared": shared}
+def bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return _live(tmp_path_factory.mktemp("figures"))
 
 
-def test_a_shared_bundle_is_packed_and_leaves_no_other_file(
-    bundles: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_bundle_is_packed_and_leaves_no_other_file(
+    bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def unpacked(_connection: sqlite3.Connection, _database: Path) -> None:
         return
 
     monkeypatch.setattr(reference_artifact, "_pack", unpacked)
     loose = tmp_path / "loose"
-    manifest = read_artifact_manifest(bundles["shared"])
-    root = bundles["shared"].parent
+    manifest = read_artifact_manifest(bundle)
+    root = bundle.parent
     _ = build_reference_artifact(manifest.dataset, root, loose)
     size = read_artifact_manifest(loose).database_size_bytes
     assert manifest.database_size_bytes < size
-    assert compare(loose, bundles["shared"])[1] == []
-    assert {item.name for item in bundles["shared"].iterdir()} == {
+    with (
+        closing(sqlite3.connect(loose / DATABASE_NAME)) as before,
+        closing(sqlite3.connect(bundle / DATABASE_NAME)) as after,
+    ):
+        assert Counter(after.iterdump()) == Counter(before.iterdump())
+    assert {item.name for item in bundle.iterdir()} == {
         DATABASE_NAME,
         "manifest.json",
         "review.txt",
@@ -504,55 +493,12 @@ def test_a_damaged_packed_file_is_refused(tmp_path: Path) -> None:
             reference_artifact._pack(connection, database)  # pyright: ignore[reportPrivateUsage]
 
 
-def test_pages_of_figures_and_the_map_are_the_same_in_both_formats(
-    bundles: dict[str, Path],
+def test_a_build_refuses_a_synonym_its_dictionary_does_not_name(
+    bundle: Path, tmp_path: Path
 ) -> None:
-    answers: dict[str, list[tuple[str, int, str]]] = {}
-    with closing(sqlite3.connect(bundles["copied"] / DATABASE_NAME)) as connection:
-        groups = _all(connection, "SELECT DISTINCT code FROM jgp_group_statistic")
-        codes = _all(
-            connection,
-            """SELECT source.system, concept.source_release_id, concept.lookup_code
-            FROM concept JOIN source_release AS source
-              ON source.id = concept.source_release_id
-            WHERE source.system <> 'icd9-pl'""",
-        )
-    day = datetime(2026, 8, 15, tzinfo=UTC).date()
-    paths = [f"/api/v1/jgp/{day}/groups/{code}" for (code,) in groups]
-    paths += [f"/jgp/{day}/{code}" for (code,) in groups]
-    for system, release, code in codes:
-        page = cast(str, system).removesuffix("-pl").replace("icd", "icd-")
-        paths += [
-            f"/api/v1/concepts/{system}/{release}/{code}",
-            f"/slowniki/{page}/{code}",
-        ]
-    for name, bundle in bundles.items():
-        manifest = read_artifact_manifest(bundle)
-        with TestClient(create_app(bundle)) as client:
-            identity = cast(str, client.get("/api/v1/releases").json()["dataset_id"])
-            answers[name] = [
-                (
-                    path,
-                    answer.status_code,
-                    answer.text.replace(manifest.database_sha256, "database").replace(
-                        identity, "dataset"
-                    ),
-                )
-                for path in paths
-                for answer in (client.get(path),)
-            ]
-    assert [text for _, _, text in answers["copied"] if '"rows":[{' in text]
-    assert answers["shared"] == answers["copied"]
-
-
-def test_a_shared_build_refuses_a_synonym_its_dictionary_does_not_name(
-    bundles: dict[str, Path], tmp_path: Path
-) -> None:
-    dataset = read_artifact_manifest(bundles["shared"]).dataset
+    dataset = read_artifact_manifest(bundle).dataset
     [synonym] = dataset.search_synonyms
     absent = synonym.model_copy(update={"source_wording": "brak takiego opisu"})
     wrong = dataset.model_copy(update={"search_synonyms": (absent,)})
     with pytest.raises(ArtifactError, match="wording is absent"):
-        _ = build_reference_artifact(
-            wrong, bundles["shared"].parent, tmp_path / "wrong"
-        )
+        _ = build_reference_artifact(wrong, bundle.parent, tmp_path / "wrong")

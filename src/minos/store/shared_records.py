@@ -195,7 +195,7 @@ def validate_shared_records(
     )
     if fault is not None:
         raise ArtifactError(f"shared records are inconsistent: {fault[0]}")
-    sources = reference_sql("queries/shared/search_sources.sql").rstrip().rstrip(";")
+    sources = reference_sql("queries/search_sources.sql").rstrip().rstrip(";")
     lost = cast(
         tuple[int],
         connection.execute(

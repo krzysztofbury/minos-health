@@ -17,6 +17,7 @@ from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.artifact import canonical_json
 from minos.store.reference import open_reference_bundle
 from tests.fixtures.jgp_catalog import catalog_workbook, default_sheets, stage_catalog
+from tests.fixtures.records import freeze_views
 from tests.integration.test_komunikat_reference import rank_manifest
 
 
@@ -35,7 +36,6 @@ def test_catalog_build_stores_rows_values_and_scopes_beside_ranks(
 ) -> None:
     manifest = catalog_manifest(tmp_path)
     built = build_reference_artifact(manifest, tmp_path, tmp_path / "bundle")
-    assert built.schema_version == 4
     assert built.row_counts["procedure_rank"] == 4
     assert built.row_counts["group_definition"] == 7
     assert built.row_counts["catalog_scope"] == 136
@@ -138,6 +138,7 @@ def test_open_time_invariants_mirror_parser_rules(
     copy = tmp_path / "tampered.db"
     _ = copy.write_bytes((tmp_path / "bundle/minos.db").read_bytes())
     with closing(sqlite3.connect(copy)) as connection:
+        freeze_views(connection)
         validate_catalog_bindings(connection, manifest)
         _ = connection.executescript(tamper)
         with pytest.raises(ArtifactError, match=message):
@@ -151,8 +152,8 @@ def test_schema_ties_each_measure_to_its_unit(tmp_path: Path) -> None:
     _ = copy.write_bytes((tmp_path / "bundle/minos.db").read_bytes())
     with closing(sqlite3.connect(copy)) as connection:
         for statement in (
-            "UPDATE group_base_value SET unit = 'points_hundredths' WHERE measure = 'financed_stay'",
-            "UPDATE group_base_value SET unit = 'days' WHERE measure = 'hospitalization'",
+            "UPDATE group_base_value_record SET unit = 'points_hundredths' WHERE measure = 'financed_stay'",
+            "UPDATE group_base_value_record SET unit = 'days' WHERE measure = 'hospitalization'",
         ):
             with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
                 _ = connection.execute(statement)
@@ -297,6 +298,7 @@ def test_open_time_invariants_cover_row_windows(
     copy = tmp_path / "tampered.db"
     _ = copy.write_bytes((tmp_path / "bundle/minos.db").read_bytes())
     with closing(sqlite3.connect(copy)) as connection:
+        freeze_views(connection)
         _ = connection.executescript(tamper)
         with pytest.raises(ArtifactError, match=message):
             validate_catalog_bindings(connection, manifest)

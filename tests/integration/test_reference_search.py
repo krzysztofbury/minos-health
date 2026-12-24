@@ -15,6 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 from minos.domain.reference import (
+    ArtifactError,
     ConceptDescription,
     ReferenceNode,
     ReferenceRelation,
@@ -31,18 +32,19 @@ from minos.ingest.icd10 import parse_icd10
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest
 from minos.ingest.search_synonyms import SearchSynonym
-from minos.store import search
+from minos.store import reference, search, search_synonyms
 from minos.store.query_budget import query_budget
 from minos.store.reference import open_reference_connection
 from minos.store.reference_build import (
     finalize_reference,
-    import_release,
     initialize_reference,
 )
 from minos.store.search import RESERVED_OPERATIONS, search_reference, stage_rows
 from scripts.evaluate_search import EvaluationError, GoldSet, evaluate
 from scripts.evaluate_search_safety import SafetySet
 from scripts.evaluate_search_safety import evaluate as evaluate_safety
+from tests.fixtures.records import import_lines
+from tests.integration.test_conditions_receipt import reseal
 from tests.integration.test_reference_artifact import stage_source
 
 ROOT = Path(__file__).parents[2]
@@ -123,7 +125,7 @@ def test_folded_fallback_is_labelled_portable_and_keeps_qualifiers_literal(
         )
 
 
-def test_folded_profile_keeps_exact_precedence_and_legacy_bundle_compatibility(
+def test_folded_profile_keeps_exact_precedence_with_and_without_its_label(
     folded_search_bundle: Path, search_bundle: Path
 ) -> None:
     for bundle in (search_bundle, folded_search_bundle):
@@ -137,12 +139,11 @@ def test_folded_profile_keeps_exact_precedence_and_legacy_bundle_compatibility(
                 connection, SearchRequest("icd10-pl", prepare_query("Testowy wariant"))
             )
             assert description.hits[0].match_type == "exact_description"
-    with open_reference_connection(search_bundle) as connection:
-        legacy = search_reference(
-            connection, SearchRequest("icd10-pl", prepare_query("niewydolnosc"))
-        )
-        assert [hit.match_type for hit in legacy.hits] == ["corrected_tokens"]
-        assert legacy.corrections == (Correction("niewydolnosc", "niewydolności"),)
+            folded = search_reference(
+                connection, SearchRequest("icd10-pl", prepare_query("niewydolnosc"))
+            )
+            assert [hit.match_type for hit in folded.hits] == ["folded_tokens"]
+            assert folded.corrections == ()
 
 
 @pytest.mark.parametrize(
@@ -159,8 +160,9 @@ def test_search_allows_slow_results_with_one_bounded_deadline(
     from minos.domain.reference import QueryTimeoutError
 
     clock = iter((0.0,))
-    monkeypatch.setattr(time, "monotonic", lambda: next(clock, elapsed_seconds))
     with open_reference_connection(search_bundle) as connection:
+        # Why: opening a bundle has a deadline of its own.
+        monkeypatch.setattr(time, "monotonic", lambda: next(clock, elapsed_seconds))
         if refused:
             with pytest.raises(QueryTimeoutError, match="elapsed deadline"):
                 _ = search_reference(
@@ -240,6 +242,36 @@ def test_synonym_rewrite_requires_review_keeps_qualifiers_and_preserves_source_e
         assert any(hit.match_type == "synonym_tokens" for hit in qualified.hits) == (
             reviewed and not whole_query_only
         )
+
+
+def test_synonyms_are_checked_once_per_process_and_never_skipped(
+    tmp_path: Path, search_source: DatasetManifest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle = tmp_path / "bundle"
+    _ = build_reference_artifact(search_source, tmp_path, bundle)
+    checks: list[int] = []
+    real = search_synonyms.validate_search_synonyms
+
+    def counted(
+        connection: sqlite3.Connection, entries: tuple[SearchSynonym, ...]
+    ) -> None:
+        checks.append(len(entries))
+        real(connection, entries)
+
+    monkeypatch.setattr(search_synonyms, "validate_search_synonyms", counted)
+    monkeypatch.setattr(reference, "_VALIDATED_POLICIES", set[tuple[str, str]]())
+    for _ in range(2):
+        with open_reference_connection(bundle):
+            pass
+    assert checks == [0]
+    reseal(
+        bundle,
+        """INSERT INTO search_synonym (id, system, term, source_wording, entry_json)
+        VALUES ('unreviewed', 'icd10-pl', 'alias', 'wording', '{}')""",
+    )
+    with pytest.raises(ArtifactError, match="synonym"):
+        with open_reference_connection(bundle):
+            pytest.fail("a bundle with an unreviewed synonym was opened")
 
 
 def test_synonym_hits_leave_room_for_literal_matches(
@@ -736,7 +768,7 @@ def test_multiple_parent_context_and_attribution_do_not_collapse_to_one_tree(
         _ = connection.execute("PRAGMA foreign_keys=ON")
         _ = connection.execute("BEGIN")
         initialize_reference(connection, search_source)
-        import_release(connection, source, events)
+        import_lines(connection, [(source, events)])
         _ = finalize_reference(connection)
         _ = connection.execute("COMMIT")
         result = search_reference(
@@ -956,7 +988,6 @@ def test_search_and_spelling_use_generic_reference_records_not_icd10_code_rules(
         _ = connection.execute("PRAGMA foreign_keys=ON")
         _ = connection.execute("BEGIN")
         initialize_reference(connection, search_source)
-        import_release(connection, source, (SourceHeader((), ()), node))
         second = source.model_copy(update={"release_id": "generic-second"})
         other_description = ConceptDescription(
             "pl", "preferred", "Przezroczysty", "przezroczysty"
@@ -964,7 +995,13 @@ def test_search_and_spelling_use_generic_reference_records_not_icd10_code_rules(
         other_node = ReferenceNode(
             1, code, "Przezroczysty", (), "classification", code, (other_description,)
         )
-        import_release(connection, second, (SourceHeader((), ()), other_node))
+        import_lines(
+            connection,
+            [
+                (source, (SourceHeader((), ()), node)),
+                (second, (SourceHeader((), ()), other_node)),
+            ],
+        )
         _ = finalize_reference(connection)
         _ = connection.execute("COMMIT")
         exact = search_reference(
@@ -1046,7 +1083,7 @@ def test_negation_remains_a_literal_word_in_morphology_and_substring_fallback(
         _ = connection.execute("PRAGMA foreign_keys=ON")
         _ = connection.execute("BEGIN")
         initialize_reference(connection, search_source)
-        import_release(connection, source, events)
+        import_lines(connection, [(source, events)])
         _ = finalize_reference(connection)
         _ = connection.execute("COMMIT")
         for query, expected in (("bez", ["Q3"]), ("nie", ["Q4"]), ("bez riant", [])):
@@ -1091,7 +1128,7 @@ def labelled(manifest: DatasetManifest, labels: tuple[str, ...]) -> sqlite3.Conn
     _ = connection.execute("PRAGMA foreign_keys=ON")
     _ = connection.execute("BEGIN")
     initialize_reference(connection, manifest)
-    import_release(connection, source, events)
+    import_lines(connection, [(source, events)])
     _ = finalize_reference(connection)
     _ = connection.execute("COMMIT")
     return connection

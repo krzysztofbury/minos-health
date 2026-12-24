@@ -207,7 +207,7 @@ and exit code:
 | 5 | `no_ruleset_for_date` | no reviewed release covers the date as known |
 | 6 | `ambiguous_ruleset` | reviewed releases overlap without supersession |
 | 7 | `known_on_beyond_bundle` | the knowledge date is after the bundle's horizon |
-| 8 | `no_jgp_catalog` | a schema 2 or 3 bundle without catalogs |
+| 8 | `no_jgp_catalog` | the bundle holds no catalogs |
 
 Default dates use one clock reading in Europe/Warsaw, never UTC. The HTTP
 routes are described in [the API reference](../api.md).
@@ -226,8 +226,8 @@ or appear in both catalogs.
 
 ## Storage
 
-Schema 4 is used only for catalog-bearing builds and contains everything in
-schema 3, so schema 2 and 3 bundles stay valid. Tables:
+Every bundle has these tables or views; without catalogs they are empty. Acts
+share stored texts and lists (#497), and the views below show each act complete:
 
 | Table | Content |
 | --- | --- |
@@ -240,9 +240,7 @@ schema 3, so schema 2 and 3 bundles stay valid. Tables:
 
 SPEC's `tariff_value` is named `group_base_value` here so stored values cannot
 be mistaken for final tariffs. Validity is held on the release and the row:
-values belong to a row, so they share its window. Migration 004 was amended in
-place for #18 because no schema-4 artifact had been published; schema 2 and 3
-bundles are unaffected. A singleton `catalog_knowledge` table holds the
+values belong to a row, so they share its window. A singleton `catalog_knowledge` table holds the
 reviewed horizon, and date columns carry format CHECKs. Opening a bundle
 compares every release's temporal columns and the horizon with the manifest,
 then re-derives each row's window, evidence and note confirmation from the

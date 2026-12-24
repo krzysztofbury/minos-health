@@ -128,7 +128,7 @@ def _points(rows: list[GroupRow]) -> int | None:
 
 
 def group_statistics(connection: sqlite3.Connection, code: str) -> Json | None:
-    """Monthly NFZ settlement figures of one group, or None before schema 12.
+    """Monthly NFZ settlement figures of one group, or None without any report.
 
     A report covers its month, the previous month and the same month a year
     earlier, and lists a group only where it was settled. So every covered
@@ -137,9 +137,6 @@ def group_statistics(connection: sqlite3.Connection, code: str) -> Json | None:
     figure. The figures do not depend on a service date.
     """
     with query_budget(connection):
-        version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())
-        if version[0] < 12:
-            return None
         release = cast(
             tuple[str, str] | None,
             connection.execute(

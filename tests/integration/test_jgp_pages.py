@@ -235,8 +235,10 @@ def test_bundles_without_catalogs_have_no_jgp_pages(tmp_path: Path) -> None:
     _ = build_reference_artifact(rank_manifest(tmp_path), tmp_path, tmp_path / "bundle")
     with TestClient(create_app(tmp_path / "bundle")) as client:
         response = client.get("/jgp/2026-07-10/PZD02")
+        sitemap = client.get("/sitemap-jgp.xml")
     assert response.status_code == 404
     assert "Nie znaleziono strony" in response.text
+    assert (sitemap.status_code, sitemap.json()["error"]["code"]) == (404, "not_found")
 
 
 @pytest.mark.parametrize("path", PAGE_CORPUS)

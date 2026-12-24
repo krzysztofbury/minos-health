@@ -1,4 +1,4 @@
-"""JGP catalogs, modifiers, conditions and memberships as schema 14 keeps them (#497).
+"""JGP catalogs, modifiers, conditions and memberships as shared records (#497).
 
 An act is staged (`record_staging`) and then moved into tables keyed by the
 number of its sheet. Texts and the codes of a list are stored once for all acts,

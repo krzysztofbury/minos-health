@@ -12,6 +12,7 @@ from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.artifact import canonical_json, file_identity
 from minos.store.jgp_modifiers_build import validate_modifier_rows
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
+from tests.fixtures.records import freeze_views
 from tests.integration.test_canonical_reference import canonical_manifest
 from tests.unit.test_jgp_modifiers import XML
 
@@ -60,7 +61,6 @@ def test_modifier_bundle_persists_exact_rows_empty_inactive_record_and_provenanc
     manifest = modifier_dataset(tmp_path)
     bundle = tmp_path / "bundle"
     built = build_reference_artifact(manifest, tmp_path, bundle)
-    assert built.schema_version == 6
     assert built.row_counts["tariff_modifier"] == 4
     assert built.row_counts["modifier_group"] == 5
     assert built.row_counts["modifier_candidate"] == 0
@@ -77,7 +77,7 @@ def test_modifier_bundle_persists_exact_rows_empty_inactive_record_and_provenanc
         ]
         assert opened.dataset.modifiers[0].xml.sha256 == hashlib.sha256(XML).hexdigest()
         with pytest.raises(sqlite3.OperationalError, match="readonly"):
-            _ = connection.execute("DELETE FROM tariff_modifier")
+            _ = connection.execute("DELETE FROM tariff_modifier_record")
     second = build_reference_artifact(manifest, tmp_path, tmp_path / "second")
     assert built.database_sha256 == second.database_sha256
     assert (
@@ -104,6 +104,7 @@ def test_bundle_open_refuses_modifier_row_tampering_after_checksums_are_recomput
     with open_reference_bundle(bundle):
         pass
     with sqlite3.connect(bundle / "minos.db") as connection:
+        freeze_views(connection)
         _ = connection.execute(tamper)
     checksum, size = file_identity(bundle / "minos.db")
     changed = read_artifact_manifest(bundle).model_copy(

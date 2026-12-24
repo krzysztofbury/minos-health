@@ -1,8 +1,8 @@
 """Free-text names to dictionary codes, JGP groups and base points (#403).
 
 Every index here comes from one verified bundle and enters the pool's
-BundleCache once, before readiness; from schema 13 the word indexes are stored
-in the bundle. A request analyses only its own words; no query is cached or
+BundleCache once, before readiness; the word indexes are stored in the bundle.
+A request analyses only its own words; no query is cached or
 logged.
 """
 
@@ -33,13 +33,12 @@ from minos.store.name_dictionary import (
     Candidate,
     Dictionary,
     dictionary_for,
-    has_table,
     name_query,
     prepare_dictionaries,
     rank_query,
     spelling_answer,
 )
-from minos.store.name_index import load_index, stores_name_indexes
+from minos.store.name_index import load_index
 from minos.store.query_budget import QueryBudget, query_budget
 from minos.store.search_jgp import conditions_on
 from minos.store.word_index import WordIndex
@@ -107,12 +106,8 @@ class GroupLists:
     under_18: frozenset[str]
 
 
-def _catalog(
-    connection: sqlite3.Connection, release: str, analyzer: PolishMorphology
-) -> Catalog:
+def _catalog(connection: sqlite3.Connection, release: str) -> Catalog:
     groups = catalog_groups(connection, release)
-    if not stores_name_indexes(connection):
-        return Catalog(catalog_names(groups, analyzer), groups)
     names = WordIndex(load_index(connection, "catalog", release, "pl").columns)
     if names.size != len(groups):
         raise ArtifactError("stored name index has mismatched lengths")
@@ -350,8 +345,6 @@ def _shared(members: Mapping[str, set[str]]) -> dict[str, tuple[str, ...]]:
 
 def _settled(connection: sqlite3.Connection) -> Mapping[str, int]:
     """Stays NFZ settled per group in the bundle's monthly reports."""
-    if not has_table(connection, "jgp_group_statistic"):
-        return {}
     rows = cast(
         list[tuple[str, int]],
         connection.execute(
@@ -448,11 +441,8 @@ def _catalog_for(
     connection: sqlite3.Connection,
     cache: BundleCache,
     release: str,
-    analyzer: PolishMorphology,
 ) -> Catalog:
-    return cache.get(
-        ("group_names", release), lambda: _catalog(connection, release, analyzer)
-    )
+    return cache.get(("group_names", release), lambda: _catalog(connection, release))
 
 
 def _lists_for(
@@ -468,43 +458,36 @@ def _settled_for(
 
 
 def offered_wards(
-    connection: sqlite3.Connection, cache: BundleCache, analyzer: PolishMorphology
+    connection: sqlite3.Connection, cache: BundleCache
 ) -> tuple[str, ...]:
     """Wards at least one group of the bundle's catalog falls in, in picker
     order; a ward no group falls in would only hide everything."""
-    if not has_table(connection, "group_definition"):
-        return ()
     named: set[str] = set()
     for (catalog,) in cast(
         list[tuple[str]],
         connection.execute("SELECT id FROM catalog_release ORDER BY id").fetchall(),
     ):
-        for group in _catalog_for(connection, cache, catalog, analyzer).groups:
+        for group in _catalog_for(connection, cache, catalog).groups:
             named.update(group.wards)
     return tuple(ward.slug for ward in WARDS if ward.slug in named)
 
 
-def prepare(
-    connection: sqlite3.Connection, cache: BundleCache, analyzer: PolishMorphology
-) -> None:
+def prepare(connection: sqlite3.Connection, cache: BundleCache) -> None:
     """Ready every name index of the bundle's searchable releases up front."""
     prepare_dictionaries(connection, cache)
     _ = _settled_for(connection, cache)
-    if not has_table(connection, "group_definition"):
-        return
     for (catalog,) in cast(
         list[tuple[str]],
         connection.execute("SELECT id FROM catalog_release ORDER BY id").fetchall(),
     ):
-        _ = _catalog_for(connection, cache, catalog, analyzer)
-    if has_table(connection, "search_jgp_member"):
-        for (conditions,) in cast(
-            list[tuple[str]],
-            connection.execute(
-                "SELECT id FROM characteristics_release ORDER BY id"
-            ).fetchall(),
-        ):
-            _ = _lists_for(connection, cache, conditions)
+        _ = _catalog_for(connection, cache, catalog)
+    for (conditions,) in cast(
+        list[tuple[str]],
+        connection.execute(
+            "SELECT id FROM characteristics_release ORDER BY id"
+        ).fetchall(),
+    ):
+        _ = _lists_for(connection, cache, conditions)
 
 
 def _labels(
@@ -570,14 +553,11 @@ class Evidence:
 def _day(
     connection: sqlite3.Connection,
     cache: BundleCache,
-    analyzer: PolishMorphology,
     ruleset: Mapping[str, object],
     day: date,
 ) -> Day:
     date_text = day.isoformat()
-    catalog = _catalog_for(
-        connection, cache, cast(str, ruleset["release_id"]), analyzer
-    )
+    catalog = _catalog_for(connection, cache, cast(str, ruleset["release_id"]))
     in_force = {
         group.code: group
         for group in catalog.groups
@@ -593,7 +573,7 @@ def _day(
         _settled_for(connection, cache),
         conditions,
         None
-        if conditions is None or not has_table(connection, "search_jgp_member")
+        if conditions is None
         else _lists_for(connection, cache, conditions.release_id),
     )
 
@@ -818,9 +798,7 @@ def answer_name(
     if not 1 <= limit <= 20:
         raise ValueError("invalid name search limit")
     answer = search_groups(connection, index, query, day, analyzer, limit=20)
-    today = _day(
-        connection, cache, analyzer, cast(dict[str, object], answer["ruleset"]), day
-    )
+    today = _day(connection, cache, cast(dict[str, object], answer["ruleset"]), day)
     evidence = Evidence((), (), {}, {}, False)
     limited = False
     if not query.code_like:

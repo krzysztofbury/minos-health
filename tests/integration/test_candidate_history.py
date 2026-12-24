@@ -19,7 +19,7 @@ from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.artifact import DATABASE_NAME
 from minos.store.reference import read_artifact_manifest
-from minos.store.reference_build import tables_for
+from minos.store.reference_build import TABLES
 from tests.fixtures.jgp_acts import ACTS, conditions_of
 from tests.integration import test_icd9_candidate as icd9
 from tests.integration import test_icd10_candidate as icd10
@@ -149,17 +149,11 @@ class Pair(NamedTuple):
 
     @property
     def stored(self) -> set[str]:
-        """Every table that holds rows; schema 14 shows some names as views."""
-        schema = read_artifact_manifest(self.live).schema_version
-        views = _VIEWS | _CONDITION_VIEWS if schema >= 14 else set[str]()
-        return {*tables_for(schema), "schema_migration"} - views
-
-    @property
-    def tokens(self) -> str:
-        return ({"search_token", "search_token_record"} & self.stored).pop()
+        """Every table that holds rows; the other names are views."""
+        return {*TABLES, "schema_migration"} - _VIEWS - _CONDITION_VIEWS
 
 
-def _live(root: Path, storage: str | None) -> Path:
+def _live(root: Path) -> Path:
     """Rows in every table, and a synonym pinned to the ICD-10 release."""
     (root / "modifiers").mkdir()
     value = cast(
@@ -184,7 +178,6 @@ def _live(root: Path, storage: str | None) -> Path:
         )
     ]
     value["name_index"] = "stored"
-    value["record_storage"] = storage
     value["search_synonyms"] = [{**_SYNONYM, "release_id": icd10_source["release_id"]}]
     bundle = root / "history-live"
     _ = build_reference_artifact(
@@ -214,22 +207,13 @@ def _candidate(root: Path, live: DatasetManifest, system: str) -> DatasetManifes
     )
 
 
-@pytest.fixture(
-    scope="module",
-    params=[
-        ("icd9-pl", None),
-        ("icd10-pl", None),
-        ("icd9-pl", "shared"),
-        ("icd10-pl", "shared"),
-    ],
-    ids=["icd9-pl", "icd10-pl", "icd9-pl-shared", "icd10-pl-shared"],
-)
+@pytest.fixture(scope="module", params=["icd9-pl", "icd10-pl"])
 def pair(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Pair:
-    system, storage = cast(tuple[str, str | None], request.param)
+    system = cast(str, request.param)
     root = tmp_path_factory.mktemp("history")
-    live = _live(root, storage)
+    live = _live(root)
     before = read_artifact_manifest(live).dataset
     dataset = _candidate(root, before, system)
     candidate = root / "history-candidate"
@@ -239,15 +223,6 @@ def pair(
         before, dataset, (system, origin)
     )
     return Pair(live, candidate, change)
-
-
-def test_a_candidate_is_built_in_the_storage_format_of_the_live_bundle(
-    pair: Pair,
-) -> None:
-    live, candidate = map(read_artifact_manifest, (pair.live, pair.candidate))
-
-    assert live.schema_version == (14 if live.dataset.record_storage else 13)
-    assert candidate.schema_version == live.schema_version
 
 
 def _refusal(
@@ -339,7 +314,7 @@ def test_one_changed_value_or_missing_row_in_any_live_table_is_refused(
     changes = {change for change, _ in refusals}
     tested = {table for table, _, _ in changes}
     assert pair.stored - tested == {"modifier_candidate"}
-    for table in ("source_release", pair.tokens, "name_index"):
+    for table in ("source_release", "search_token_record", "name_index"):
         assert (table, "(row)", pair.change.closed) in changes
     assert ("name_index", "(row)", "jgp-catalog-synthetic") in changes
     unnoticed = {change for change, code in refusals if code is None}
@@ -387,7 +362,7 @@ def test_a_live_row_missing_from_the_candidate_is_refused(
     tested = {table for table, _ in drops}
     assert pair.stored - tested == {"modifier_candidate"}
     assert {("source_release", item) for item in pair.change.live} <= drops
-    for table in (pair.tokens, "name_index"):
+    for table in ("search_token_record", "name_index"):
         assert (table, pair.change.closed) in drops
     assert ("name_index", "jgp-catalog-synthetic") in drops
     assert [drop for drop, code in refusals if code is None] == []
@@ -456,8 +431,6 @@ def test_a_name_index_column_added_later_is_compared(pair: Pair) -> None:
 
 def test_a_column_added_later_to_a_shared_table_is_refused(pair: Pair) -> None:
     shared = sorted(pair.stored & {*_SHARED_ROWS, "release_version"})
-    if not shared:
-        pytest.skip("schema 13 has no shared tables")
     with (
         closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
         closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
@@ -482,7 +455,7 @@ def test_a_column_added_later_to_a_shared_table_is_refused(pair: Pair) -> None:
 def test_a_column_added_later_to_an_act_or_its_figures_is_compared(pair: Pair) -> None:
     acts = sorted(
         pair.stored
-        & {name for name in tables_for(14) if name.startswith(_ACT_TABLES)}
+        & {name for name in TABLES if name.startswith(_ACT_TABLES)}
         - {"modifier_candidate"}
     )
     assert len(acts) > 20
@@ -526,8 +499,6 @@ INSERT INTO search_token_record SELECT word, document + 1 FROM place;"""
 def test_a_live_word_moved_to_another_text_of_its_line_is_refused(
     pair: Pair, other: int
 ) -> None:
-    if "search_token_record" not in pair.stored:
-        pytest.skip("schema 13 compares the numbers of documents")
     with (
         closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
         closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
@@ -552,8 +523,6 @@ def test_a_line_of_releases_keeps_its_number(pair: Pair) -> None:
         closing(sqlite3.connect(pair.candidate / DATABASE_NAME)) as built,
         closing(sqlite3.connect(pair.live / DATABASE_NAME)) as live,
     ):
-        if "release_version" not in pair.stored:
-            pytest.skip("schema 13 has no lines")
         # Why: both sides move, so every view still shows the rows it did.
         for table in ("release_version", "terminology_item"):
             assert built.execute(f"UPDATE {table} SET line = line + 90").rowcount > 0

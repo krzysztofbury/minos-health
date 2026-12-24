@@ -15,6 +15,7 @@ from minos.ingest.reference_artifact import build_reference_artifact
 from minos.store.concept_detail import MAX_NEIGHBOURS, concept_detail
 from minos.store.reference import open_reference_bundle
 from scripts.smoke_reference_web import fixture
+from tests.fixtures.records import freeze_views
 from tests.integration.test_jgp_condition_consumers import consumer_bundle
 from tests.integration.test_reference_http import bundle as legacy_bundle
 
@@ -251,6 +252,7 @@ def test_store_bounds_refuse_incomplete_answers(bundle: Path, boundary: str) -> 
         closing(sqlite3.connect(":memory:")) as connection,
     ):
         source.backup(connection)
+        freeze_views(connection)
         release = "icd9-czs-synthetic-v1"
         ordinal = 3
         if boundary == "descriptions":
@@ -265,7 +267,7 @@ def test_store_bounds_refuse_incomplete_answers(bundle: Path, boundary: str) -> 
             )
         elif boundary == "children":
             _ = connection.executemany(
-                "INSERT INTO reference_node VALUES (?,?,?,'child','text')",
+                "INSERT INTO reference_line VALUES (?,?,?,'child','text',NULL)",
                 [(release, i + 100, "") for i in range(MAX_NEIGHBOURS + 1)],
             )
             _ = connection.executemany(

@@ -28,6 +28,7 @@ from minos.store.reference import open_reference_bundle
 from tests.fixtures.jgp_catalog import catalog_workbook, default_sheets, stage_catalog
 from tests.fixtures.jgp_conditions import manifest as source_manifest
 from tests.fixtures.jgp_conditions import workbook
+from tests.fixtures.records import freeze_views
 from tests.integration.test_jgp_conditions_reference import conditions_manifest
 from tests.integration.test_reference_pages import (
     assert_designed_not_found,
@@ -288,7 +289,9 @@ def writable_database(root: Path, *, uninterpreted_groups: bool) -> sqlite3.Conn
     bundle = consumer_bundle(root, uninterpreted_groups=uninterpreted_groups)
     _ = shutil.copy(bundle / "minos.db", database)
     database.chmod(0o600)
-    return sqlite3.connect(database)
+    connection = sqlite3.connect(database)
+    freeze_views(connection)
+    return connection
 
 
 def linked_labels(connection: sqlite3.Connection, code: str) -> list[object]:

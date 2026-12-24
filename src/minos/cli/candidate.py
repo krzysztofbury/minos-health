@@ -113,8 +113,8 @@ def execute_candidate(arguments: dict[str, object]) -> int:
             )
         except CandidateRejected as error:
             report = rejected(error)
-    except ReferenceError, ValidationError, OSError:
-        return reference_data_error(output_json=True)
+    except (ReferenceError, ValidationError, OSError) as error:
+        return reference_data_error(True, error)
     print(report.model_dump_json(exclude_none=True))
     return 0 if _accepted(report) else REJECTED_EXIT_CODE
 

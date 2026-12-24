@@ -10,7 +10,7 @@ from minos.ingest.icd11_maps import parse_icd11_map
 from minos.ingest.icd11_maps_manifest import Icd11Maps
 from minos.store.artifact import canonical_json
 from minos.store.query_budget import query_budget
-from minos.store.reference_build import release_sql
+from minos.store.reference_build import reference_sql
 
 # The widest published fan-out is a few dozen rows for one code.
 MAX_ROWS_PER_CODE = 200
@@ -70,7 +70,6 @@ def map_rows(
     connection: sqlite3.Connection, maps: Icd11Maps, system: str, code: str
 ) -> list[dict[str, object]]:
     """Published rows naming ``code`` on its side, table by table, in row order."""
-    # Why: an old bundle without planner statistics scans half the table unless these queries name their index (#228).
     queries = {"icd10-pl": "map_from_icd10.sql", "icd11-pl": "map_from_icd11.sql"}
     if system not in queries:
         return []
@@ -79,7 +78,7 @@ def map_rows(
             tuple[str, int, str | None, str | None, str | None, str | None, str | None]
         ],
         connection.execute(
-            release_sql(connection, queries[system]),
+            reference_sql(f"queries/{queries[system]}"),
             {
                 "release_id": maps.release_id,
                 "code": code,

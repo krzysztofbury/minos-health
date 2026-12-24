@@ -112,6 +112,7 @@ def test_group_page_data_and_provenance_come_from_one_call(client: TestClient) -
     assert body["points_kind"] == "catalog_base_points_without_modifiers"
     assert body["points_label"] == "punkty bazowe wg katalogu, bez modyfikatorów"
     assert cast(Json, ruleset["modifiers"])["binding"] == "unbound"
+    assert "review_candidate" not in cast(Json, ruleset["modifiers"])
     assert not {"points", "final_points", "tariff"} & set(body)
 
 
@@ -218,6 +219,14 @@ def test_unsuperseded_overlap_is_a_conflict(tmp_path: Path) -> None:
     with TestClient(create_app(tmp_path / "bundle")) as conflict:
         status, body = get(conflict, "/api/v1/jgp/2026-07-10/groups/PZD02")
     assert (status, cast(Json, body["error"])["code"]) == (409, "ambiguous_ruleset")
+
+
+def test_a_bundle_without_conditions_has_no_lists(client: TestClient) -> None:
+    status, body = get(client, "/api/v1/jgp/2026-07-10/lists/1a/1/pages/1")
+    assert (status, cast(Json, body["error"])["code"]) == (404, "not_found")
+    page = client.get("/jgp/2026-07-10/listy/1a/1/1")
+    assert page.status_code == 404
+    assert "Nie znaleziono strony" in page.text
 
 
 def test_bundles_without_catalogs_say_so(tmp_path: Path) -> None:

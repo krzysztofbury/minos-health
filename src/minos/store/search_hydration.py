@@ -17,7 +17,7 @@ from typing import cast, final
 
 from minos.domain.reference import ArtifactError, NodeKind, QueryLimitError
 from minos.domain.search import ContextNode, MatchType, SearchHit, SupportingContext
-from minos.store.reference_build import reference_sql, release_sql
+from minos.store.reference_build import reference_sql
 
 MAX_OUTPUT_CHARACTERS = 512 * 1024
 _MAX_DEPTH = 64
@@ -117,7 +117,7 @@ def _documents(
     for document, ordinal, language, description_type, text in cast(
         Iterable[tuple[int, int, str, str, str]],
         connection.execute(
-            release_sql(connection, "search_documents.sql"),
+            reference_sql("queries/search_documents.sql"),
             {"release_id": release, "documents": json.dumps(documents)},
         ),
     ):
@@ -192,7 +192,7 @@ def _contexts(
     for release, ordinal, code, source_code, label, kind in cast(
         Iterable[tuple[str, int, str | None, str, str, str]],
         connection.execute(
-            release_sql(connection, "search_context_nodes.sql"),
+            reference_sql("queries/search_context_nodes.sql"),
             {"nodes": json.dumps(sorted(wanted))},
         ),
     ):

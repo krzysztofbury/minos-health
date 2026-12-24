@@ -1,9 +1,9 @@
 SELECT count(*) FROM (
     SELECT 1
     FROM json_each(:alternatives) AS alternative
-    CROSS JOIN search_word_lemma AS mapping ON mapping.source_release_id = :release_id
-      AND mapping.language = :language AND mapping.lemma = alternative.value
-    CROSS JOIN search_token AS token ON token.source_release_id = mapping.source_release_id
-      AND token.language = mapping.language AND token.word = mapping.word
+    CROSS JOIN search_lemma_record AS form ON form.line = :line
+      AND form.language = :language AND form.lemma = alternative.value
+      AND form.from_version <= :version AND form.to_version > :version
+    CROSS JOIN search_token_record AS token ON token.word_id = form.word_id
     LIMIT :cap
 );

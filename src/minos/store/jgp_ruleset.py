@@ -87,20 +87,18 @@ def resolve_ruleset(
         known_on,
     )
     modifiers: dict[str, object] = dict(unbound_modifiers())
-    if connection.execute("PRAGMA user_version").fetchone()[0] >= 6:
-        from minos.store.jgp_modifier_candidate import modifier_review_candidate
+    from minos.store.jgp_modifier_candidate import modifier_review_candidate
 
-        candidate = modifier_review_candidate(connection, governing.release_id, cache)
-        if candidate is not None:
-            modifiers["review_candidate"] = candidate
-    if connection.execute("PRAGMA user_version").fetchone()[0] >= 7:
-        from minos.store.jgp_modifier_binding_read import modifier_binding
+    candidate = modifier_review_candidate(connection, governing.release_id, cache)
+    if candidate is not None:
+        modifiers["review_candidate"] = candidate
+    from minos.store.jgp_modifier_binding_read import modifier_binding
 
-        binding = modifier_binding(
-            connection, governing.release_id, service_date, known_on, cache
-        )
-        if binding is not None:
-            modifiers = binding
+    binding = modifier_binding(
+        connection, governing.release_id, service_date, known_on, cache
+    )
+    if binding is not None:
+        modifiers = binding
     return {
         "service_date": service_date.isoformat(),
         "known_on": known_on.isoformat(),

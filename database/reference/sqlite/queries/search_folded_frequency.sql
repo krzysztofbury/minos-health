@@ -1,14 +1,17 @@
+WITH wanted(position, lower, upper) AS MATERIALIZED (
+    SELECT json_extract(value, '$.position'), json_extract(value, '$.lower'),
+           iif(json_extract(value, '$.prefix'), json_extract(value, '$.upper'),
+               json_extract(value, '$.lower') || char(1))
+    FROM json_each(:folded_ranges)
+)
 SELECT count(*) FROM (
     SELECT 1
-    FROM json_each(:folded_ranges) AS requested
-    CROSS JOIN search_word_folded AS folded
-    CROSS JOIN search_token AS token
-    WHERE json_extract(requested.value, '$.position') = :position
-      AND folded.source_release_id = :release_id AND folded.language = :language
-      AND folded.folded >= json_extract(requested.value, '$.lower')
-      AND folded.folded < json_extract(requested.value, '$.upper')
-      AND (json_extract(requested.value, '$.prefix') OR folded.folded = json_extract(requested.value, '$.lower'))
-      AND token.source_release_id = folded.source_release_id
-      AND token.language = folded.language AND token.word = folded.word
+    FROM wanted
+    CROSS JOIN search_folded_record AS form INDEXED BY search_folded_record_form
+    CROSS JOIN search_token_record AS token ON token.word_id = form.word_id
+    WHERE wanted.position = :position
+      AND form.line = :line AND form.language = :language
+      AND form.from_version <= :version AND form.to_version > :version
+      AND form.folded >= wanted.lower AND form.folded < wanted.upper
     LIMIT :cap
 );

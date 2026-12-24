@@ -50,7 +50,6 @@ def test_real_build_query_api_page_and_cli_keep_ranks_separate_from_catalog(
     manifest = rank_manifest(tmp_path)
     bundle = tmp_path / "bundle"
     built = build_reference_artifact(manifest, tmp_path, bundle)
-    assert built.schema_version == 3
     assert built.row_counts["procedure_rank"] == 4
     assert built.row_counts["department_specialty"] == 3
     selected = manifest.sources[1].release_id
@@ -134,14 +133,13 @@ def test_real_build_query_api_page_and_cli_keep_ranks_separate_from_catalog(
     assert repeated.database_sha256 == built.database_sha256
 
 
-def test_schema_two_bundles_stay_readable_and_rank_evidence_is_explicitly_absent(
+def test_rank_evidence_is_explicitly_absent_without_a_rank_list(
     tmp_path: Path,
 ) -> None:
     manifest = canonical_manifest(tmp_path)
     assert "komunikaty" not in manifest.model_dump(mode="json")
-    bundle = tmp_path / "legacy"
-    built = build_reference_artifact(manifest, tmp_path, bundle)
-    assert built.schema_version == 2
+    bundle = tmp_path / "bundle"
+    _ = build_reference_artifact(manifest, tmp_path, bundle)
     with open_reference_bundle(bundle) as (connection, _):
         assert procedure_rank_evidence(
             connection, manifest, manifest.sources[1].release_id, "A01"

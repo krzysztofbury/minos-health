@@ -1,56 +1,59 @@
-WITH driver(document_id) AS MATERIALIZED (
+WITH driver(document_id) AS (
     SELECT DISTINCT token.document_id
     FROM json_each(json_extract(:variants, '$[0]')) AS alternative
-    CROSS JOIN search_word_lemma AS mapping ON mapping.source_release_id = :release_id
-      AND mapping.language = :language AND mapping.lemma = alternative.value
-    CROSS JOIN search_token AS token ON token.source_release_id = mapping.source_release_id
-      AND token.language = mapping.language AND token.word = mapping.word
-), second(document_id) AS MATERIALIZED (
-    SELECT DISTINCT token.document_id
+    CROSS JOIN search_lemma_record AS form ON form.line = :line
+      AND form.language = :language AND form.lemma = alternative.value
+      AND form.from_version <= :version AND form.to_version > :version
+    CROSS JOIN search_token_record AS token ON token.word_id = form.word_id
+), second(document_id) AS (
+    SELECT token.document_id
     FROM json_each(json_extract(:variants, '$[1]')) AS alternative
-    CROSS JOIN search_word_lemma AS mapping ON mapping.source_release_id = :release_id
-      AND mapping.language = :language AND mapping.lemma = alternative.value
-    CROSS JOIN search_token AS token ON token.source_release_id = mapping.source_release_id
-      AND token.language = mapping.language AND token.word = mapping.word
-), matching(document_id) AS (
-    SELECT driver.document_id FROM driver
-    WHERE (json_array_length(:variants) < 2 OR driver.document_id IN second) AND NOT EXISTS (
+    CROSS JOIN search_lemma_record AS form ON form.line = :line
+      AND form.language = :language AND form.lemma = alternative.value
+      AND form.from_version <= :version AND form.to_version > :version
+    CROSS JOIN search_token_record AS token ON token.word_id = form.word_id
+), candidates(item_id, document_id, title_rank, prefix_rank, ordinal, description_type) AS (
+    SELECT coalesce(owner.owner_id, document.item_id), document.id,
+           document.description_type = 'context',
+           substr(document.normalized_text, 1, length(:text)) <> :text,
+           place.ordinal, document.description_type
+    FROM driver CROSS JOIN search_document_record AS document ON document.id = driver.document_id
+    LEFT JOIN search_owner_item AS owner ON owner.item_id = document.item_id
+    CROSS JOIN node_position AS place
+      ON place.version_id = :version_id
+     AND place.item_id = document.item_id
+    WHERE (json_array_length(:variants) < 2 OR driver.document_id IN second)
+      AND NOT EXISTS (
         SELECT 1 FROM json_each(:variants) AS requested
-        WHERE requested.key > 0 AND NOT EXISTS (
-            SELECT 1 FROM json_each(requested.value) AS alternative
-            CROSS JOIN search_word_lemma AS mapping ON mapping.source_release_id = :release_id
-              AND mapping.language = :language AND mapping.lemma = alternative.value
-            CROSS JOIN search_token AS token ON token.source_release_id = mapping.source_release_id
-              AND token.language = mapping.language AND token.word = mapping.word
-              AND token.document_id = driver.document_id
+        WHERE requested.key > 1 AND NOT EXISTS (
+            SELECT 1
+            FROM json_each(requested.value) AS alternative
+            CROSS JOIN search_lemma_record AS form ON form.line = :line
+              AND form.language = :language AND form.lemma = alternative.value
+              AND form.from_version = document.from_version AND form.to_version = document.to_version
+            CROSS JOIN search_token_record AS token ON token.word_id = form.word_id
+              AND token.document_id = document.id
         )
     )
-), candidates(ordinal, document_id, title_rank, prefix_rank) AS (
-    SELECT coalesce(owner.concept_ordinal, document.node_ordinal), document.id,
-           CASE WHEN document.description_type <> 'context'
-                AND document.node_ordinal = coalesce(owner.concept_ordinal, document.node_ordinal)
-           THEN 0 ELSE 1 END,
-           CASE WHEN substr(document.normalized_text, 1, length(:text)) = :text THEN 0 ELSE 1 END
-    FROM matching CROSS JOIN search_document AS document ON document.id = matching.document_id
-    LEFT JOIN search_owner AS owner ON owner.source_release_id = document.source_release_id AND owner.document_id = document.id
-    WHERE document.source_release_id = :release_id
 ), ranked AS (
-    SELECT candidates.ordinal, candidates.document_id, candidates.title_rank,
-           candidates.prefix_rank,
-            CASE WHEN :supplementary_prefix <> ''
-                  AND substr(concept.lookup_code, 1, 1) = :supplementary_prefix
-            THEN 1 ELSE 0 END AS supplementary,
-            coalesce(length(replace(concept.lookup_code, '.', '')), 99) AS code_depth,
-            coalesce(json_extract(:jgp_counts, '$."' || concept.lookup_code || '"'), 0) AS jgp_count,
+    SELECT item_id, document_id, title_rank, prefix_rank,
            row_number() OVER (
-               PARTITION BY candidates.ordinal
-               ORDER BY candidates.title_rank, candidates.prefix_rank, candidates.document_id
+               PARTITION BY item_id ORDER BY title_rank, prefix_rank, ordinal, description_type
            ) AS position
     FROM candidates
-    LEFT JOIN concept
-      ON concept.source_release_id = :release_id AND concept.node_ordinal = candidates.ordinal
-    WHERE candidates.ordinal NOT IN (SELECT value FROM json_each(:excluded))
 )
--- Why: the ranking is lexical and structural, never clinical.
-SELECT ordinal, document_id FROM ranked WHERE position = 1
-ORDER BY supplementary, title_rank, prefix_rank, code_depth, jgp_count DESC, ordinal LIMIT :row_limit;
+SELECT place.ordinal, ranked.document_id
+FROM ranked
+CROSS JOIN node_position AS place
+  ON place.version_id = :version_id
+ AND place.item_id = ranked.item_id
+CROSS JOIN terminology_item AS concept ON concept.id = ranked.item_id
+WHERE ranked.position = 1 AND place.ordinal NOT IN (SELECT value FROM json_each(:excluded))
+ORDER BY CASE WHEN :supplementary_prefix <> ''
+               AND substr(concept.lookup_code, 1, 1) = :supplementary_prefix
+         THEN 1 ELSE 0 END,
+         ranked.title_rank, ranked.prefix_rank,
+         coalesce(length(replace(concept.lookup_code, '.', '')), 99),
+         coalesce(json_extract(:jgp_counts, '$."' || concept.lookup_code || '"'), 0) DESC,
+         place.ordinal
+LIMIT :row_limit;

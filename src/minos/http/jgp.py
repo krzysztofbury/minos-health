@@ -85,7 +85,7 @@ def with_display(answer: dict[str, object]) -> dict[str, object]:
 def with_statistics(
     connection: sqlite3.Connection, code: str, answer: dict[str, object]
 ) -> dict[str, object]:
-    """Add NFZ settlement statistics (#283); bundles before schema 12 have none."""
+    """Add NFZ settlement statistics (#283), if the bundle has any."""
     statistics = group_statistics(connection, code)
     return answer if statistics is None else {**answer, "statistics": statistics}
 
@@ -101,7 +101,7 @@ def register_jgp_routes(
         except ValueError:
             return failure(404, "not_found")
         pool = cast(ReferencePool, app.state.pool)
-        if pool.manifest.schema_version < 4:
+        if not pool.manifest.dataset.catalogs:
             return failure(404, "no_jgp_catalog")
         try:
             with pool.borrow() as lease:
@@ -162,7 +162,7 @@ def register_jgp_routes(
             catalog not in ("1a", "1ae")
             or not re.fullmatch(r"[1-9][0-9]{0,3}", identity)
             or not POSITION.fullmatch(page)
-            or cast(ReferencePool, app.state.pool).manifest.schema_version < 5
+            or not cast(ReferencePool, app.state.pool).manifest.dataset.characteristics
         ):
             return failure(404, "not_found")
         selected_catalog: Literal["1a", "1ae"] = "1a" if catalog == "1a" else "1ae"
@@ -294,7 +294,7 @@ def register_jgp_pages(app: FastAPI, *, cache_control: str) -> None:
         except ValueError:
             return error(404, "not_found")
         pool = cast(ReferencePool, app.state.pool)
-        if pool.manifest.schema_version < 4:
+        if not pool.manifest.dataset.catalogs:
             return error(404, "not_found")
         # Read first, so date-specific errors can still offer the date bar.
         calendar: list[str] | None = None
@@ -439,7 +439,7 @@ def register_jgp_pages(app: FastAPI, *, cache_control: str) -> None:
             catalog not in ("1a", "1ae")
             or not re.fullmatch(r"[1-9][0-9]{0,3}", identity)
             or not POSITION.fullmatch(page_number)
-            or cast(ReferencePool, app.state.pool).manifest.schema_version < 5
+            or not cast(ReferencePool, app.state.pool).manifest.dataset.characteristics
         ):
             return error(404, "not_found")
         selected_catalog: Literal["1a", "1ae"] = "1a" if catalog == "1a" else "1ae"

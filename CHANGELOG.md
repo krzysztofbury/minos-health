@@ -15,6 +15,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Reference schema 14 is the only bundle format (Refs #497). The build writes it for
+  every dataset, and the code, queries and tests for bundles with a full copy of each
+  release are gone, `scripts.compare_reference_bundles` included. A bundle of schema 2
+  to 13 is refused with `reference bundle has schema 13, but this version reads only
+  schema 14`; the API logs `UnsupportedSchemaError` and the data processor reports
+  `failed: live_schema`. Answers, addresses and limits are the same on the live bundle,
+  and a rebuild from the same inputs gives the same database. Rebuild a local bundle of
+  an earlier schema with `minos data build`. The way back is the previous image with the
+  same bundle; the cleanup of this release removes the schema 13 bundle from the host.
 - The NFZ watcher reports a page only when its content changed: the title, date,
   body text, attached files or links of the article (Refs #346). Before, any byte
   of the site template opened an incident, about 20 at a time. A page without a

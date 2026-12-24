@@ -645,10 +645,9 @@ The word indexes, catalog name indexes, list memberships and settlement counts
 are ready before the API is and are kept per pool (`prepare`). A request never
 builds one.
 
-From reference schema 13 the bundle build makes the word index of every
+The bundle build makes the word index of every
 searchable dictionary and every JGP catalog once and stores it in the
-`name_index` table (#476). The dataset manifest turns this on with
-`"name_index": "stored"`, on top of a schema 12 dataset. A row holds plain
+`name_index` table (#476). A row holds plain
 values: words and lemmas as newline-separated UTF-8, and posting runs, document
 norms, document ids and owners as little-endian 32-bit integers and 64-bit
 floats. The inverse document frequencies, folded words, numbers and
@@ -669,9 +668,7 @@ fixture exercises: it fails when that fixture's bytes change under the same
 version. A rule the fixture does not exercise can change unnoticed, so whoever
 changes one raises the version and adds the case to the fixture.
 
-A bundle up to schema 12 has no stored index, so the API builds them from its
-rows before readiness, as before. The CLI and the evaluators ready the indexes
-of the searched system on each run.
+The CLI and the evaluators load the indexes of the searched system on each run.
 
 Every step of a request runs under the request's one query budget (2.4 s,
 2,000,000 SQLite operations), and the Python ranking checks it every 256
@@ -985,10 +982,8 @@ piersi" by its words before the expansion reaches C50.
 
 - Words under four letters never match alone; negation reaches only the next
   word; the preposition "z" is read as "with" even where it means "from".
-- On a bundle up to schema 12 the CLI builds its dictionaries on every call
-  (about 1.4 s for ICD-11); schema 13 stores them. The per-pool cache holds 64
-  entries, about two per release, so a bundle of more than about 30 releases
-  would rebuild inside requests.
+- The per-pool cache holds 64 entries, about two per release, so a bundle of
+  more than about 30 releases would load indexes inside requests.
 - A broad query costs far more than on `main`: four concurrent broad ICD-11
   queries take about 250 ms at p95, accepted against a 300 ms target (above).
   The API load check must still pass before a release.

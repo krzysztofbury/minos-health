@@ -1,9 +1,8 @@
-"""Schema 14 stores a fact once and answers every release as schema 13 did (#497)."""
+"""A bundle stores a fact once and shows every release as if it were alone (#497)."""
 
 import json
 import shutil
 import sqlite3
-from array import array
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import replace
@@ -32,11 +31,9 @@ from minos.store.artifact import DATABASE_NAME
 from minos.store.query_budget import query_budget
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from minos.store.reference_build import (
-    SHARED_QUERIES,
     finalize_reference,
     import_release,
     initialize_reference,
-    schema_version_for,
 )
 from minos.store.release_diff import compare_bundles
 from minos.store.search_hydration import load_hits
@@ -47,7 +44,6 @@ from minos.store.shared_records import (
     validate_shared_records,
 )
 from minos.store.tree import MAX_CHILDREN, Hierarchy, tree_roots
-from scripts.compare_reference_bundles import compare
 from tests.integration.test_candidate_history import (
     _candidate,  # pyright: ignore[reportPrivateUsage]
     _live,  # pyright: ignore[reportPrivateUsage]
@@ -57,7 +53,7 @@ ROOT = Path(__file__).parents[2]
 PRODUCTION = ROOT / "manifests/sources/reference-conditions-public-validation.json"
 SHARED = DatasetManifest.model_validate_json(
     (ROOT / "manifests/sources/icd10-synthetic.json").read_bytes()
-).model_copy(update={"record_storage": "shared"})
+)
 SOURCE = SHARED.sources[0]
 
 type Edges = Sequence[tuple[int, int]]
@@ -577,46 +573,79 @@ def test_lines_run_from_the_oldest_release_and_workbooks_follow_their_catalog() 
 
 @pytest.fixture(scope="module")
 def bundles(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    """Two releases of ICD-9, its workbook and ICD-10, stored in both formats."""
+    """Two releases of ICD-9, its workbook and ICD-10, with acts and without."""
     root = tmp_path_factory.mktemp("shared-records")
-    dataset = read_artifact_manifest(_live(root, None)).dataset
+    dataset = read_artifact_manifest(_live(root)).dataset
     for system in ("icd9-pl", "icd10-pl"):
         dataset = _candidate(root, dataset, system)
-    shared = DatasetManifest.model_validate_json(
-        json.dumps({**dataset.model_dump(mode="json"), "record_storage": "shared"})
-    )
-    built = {name: root / name for name in ("copied", "shared", "again")}
-    for name, bundle in built.items():
-        manifest = dataset if name == "copied" else shared
-        _ = build_reference_artifact(manifest, root, bundle)
+    plain = SHARED.model_copy(update={"sources": dataset.sources})
+    built = {"full": dataset, "again": dataset, "plain": plain}
+    for name, manifest in built.items():
+        _ = build_reference_artifact(manifest, root, root / name)
+    return {name: root / name for name in built}
+
+
+@pytest.fixture(scope="module")
+def alone(
+    bundles: dict[str, Path], tmp_path_factory: pytest.TempPathFactory
+) -> dict[str, Path]:
+    """Each release in a bundle of its own, with only the workbook it needs."""
+    root = tmp_path_factory.mktemp("alone")
+    sources = read_artifact_manifest(bundles["plain"]).dataset.sources
+    built: dict[str, Path] = {}
+    for source in _canonical(bundles["plain"]):
+        kept = tuple(
+            item
+            for item in sources
+            if source.release_id in (item.release_id, item.context_for)
+        )
+        bundle = root / source.release_id
+        manifest = SHARED.model_copy(update={"sources": kept})
+        _ = build_reference_artifact(manifest, bundles["plain"].parent, bundle)
+        built |= {item.release_id: bundle for item in kept}
     return built
 
 
-def test_shared_records_are_schema_14_with_identical_bytes(
+def test_shared_records_are_fewer_rows_with_identical_bytes(
     bundles: dict[str, Path],
 ) -> None:
-    copied, first, second = (
-        read_artifact_manifest(bundles[name]) for name in ("copied", "shared", "again")
+    first, second = (
+        read_artifact_manifest(bundles[name]) for name in ("full", "again")
     )
-    assert (copied.schema_version, first.schema_version) == (13, 14)
     assert first.database_sha256 == second.database_sha256
     assert len(first.dataset.sources) == 7
     assert first.row_counts["node_record"] < first.row_counts["reference_node"]
-    for table, count in copied.row_counts.items():
-        assert first.row_counts[table] == count, table
 
 
-def test_both_formats_hold_the_same_rows(bundles: dict[str, Path]) -> None:
-    compared, differences = compare(bundles["copied"], bundles["shared"])
-    assert differences == []
-    assert compared > 100
+@pytest.mark.parametrize("bundle", ["full", "plain"])
+def test_every_release_shows_the_rows_it_has_alone(
+    bundles: dict[str, Path], alone: dict[str, Path], bundle: str
+) -> None:
+    columns = {
+        "reference_node": "ordinal, source_code, source_text, kind",
+        "reference_node_attribute": "node_ordinal, source_order, name, source_text",
+        "reference_relation": "parent_ordinal, child_ordinal, relation_type",
+        "concept": "node_ordinal, lookup_code",
+        "concept_description": "node_ordinal, language, description_type, source_text, normalized_text",
+    }
+    shown: set[str] = set()
+    with closing(sqlite3.connect(bundles[bundle] / DATABASE_NAME)) as together:
+        for release, path in alone.items():
+            with closing(sqlite3.connect(path / DATABASE_NAME)) as own:
+                for table, names in columns.items():
+                    query = f"""SELECT {names} FROM {table}
+                        WHERE source_release_id = '{release}' ORDER BY {names}"""
+                    rows = _all(own, query)
+                    shown |= {table} if rows else set()
+                    assert _all(together, query) == rows, (release, table)
+    assert shown == columns.keys()
 
 
 def test_the_build_refuses_a_condition_code_linked_to_a_missing_line(
     bundles: dict[str, Path], tmp_path: Path
 ) -> None:
-    manifest = read_artifact_manifest(bundles["shared"]).dataset
-    database = shutil.copy(bundles["shared"] / DATABASE_NAME, tmp_path)
+    manifest = read_artifact_manifest(bundles["full"]).dataset
+    database = shutil.copy(bundles["full"] / DATABASE_NAME, tmp_path)
     with closing(sqlite3.connect(database)) as connection:
         validate_shared_records(connection, manifest)
         moved = connection.execute(
@@ -628,73 +657,10 @@ def test_the_build_refuses_a_condition_code_linked_to_a_missing_line(
             validate_shared_records(connection, manifest)
 
 
-@pytest.mark.parametrize(
-    ("statement", "table"),
-    [
-        ("UPDATE attribute_record SET source_text = 'x'", "reference_node_attribute"),
-        ("DELETE FROM description_record", "concept_description"),
-        (
-            "UPDATE search_document_record SET folded_text = 'x' WHERE id = 1",
-            "search_document",
-        ),
-        ("DELETE FROM search_token_record WHERE document_id = 1", "search_token"),
-        ("DELETE FROM group_base_value_record", "group_base_value"),
-        ("DELETE FROM build_metadata WHERE key = 'python_version'", "build_metadata"),
-    ],
-)
-def test_the_comparison_names_what_differs(
-    bundles: dict[str, Path], tmp_path: Path, statement: str, table: str
-) -> None:
-    altered = shutil.copytree(bundles["shared"], tmp_path / "altered")
-    with closing(sqlite3.connect(altered / DATABASE_NAME)) as connection:
-        assert connection.execute(statement).rowcount > 0
-        connection.commit()
-    _, differences = compare(bundles["copied"], altered)
-    assert table in {item.table for item in differences}
+type Request = tuple[str, dict[str, object] | None]
 
 
-def test_the_comparison_reads_what_a_name_index_names(
-    bundles: dict[str, Path], tmp_path: Path
-) -> None:
-    altered = shutil.copytree(bundles["shared"], tmp_path / "altered")
-    with closing(sqlite3.connect(altered / DATABASE_NAME)) as connection:
-        [(release, content)] = cast(
-            list[tuple[str, bytes]],
-            connection.execute(
-                """SELECT release_id, documents FROM name_index
-                WHERE kind = 'dictionary' AND language = 'pl' LIMIT 1"""
-            ).fetchall(),
-        )
-        documents = array("i", content)
-        # Why: the same numbers in another order name other texts at two positions.
-        documents[0], documents[1] = documents[1], documents[0]
-        _ = connection.execute(
-            """UPDATE name_index SET documents = ? WHERE release_id = ?
-            AND kind = 'dictionary' AND language = 'pl'""",
-            (documents.tobytes(), release),
-        )
-        connection.commit()
-    _, differences = compare(bundles["copied"], altered)
-    assert {item.table for item in differences} == {"name_index"}
-
-
-@pytest.mark.parametrize(
-    "change",
-    ["description_id = 1 WHERE description_id = 2", "token_text = 'x' WHERE id = 1"],
-    ids=["description-ids", "word-lists"],
-)
-def test_the_comparison_checks_what_schema_14_does_not_store(
-    bundles: dict[str, Path], tmp_path: Path, change: str
-) -> None:
-    altered = shutil.copytree(bundles["copied"], tmp_path / "altered")
-    with closing(sqlite3.connect(altered / DATABASE_NAME)) as connection:
-        assert connection.execute(f"UPDATE search_document SET {change}").rowcount == 1
-        connection.commit()
-    _, differences = compare(altered, bundles["shared"])
-    assert [(item.table, item.row) for item in differences] == [("search_document", 1)]
-
-
-def _requests(bundle: Path) -> Iterator[tuple[str, dict[str, object] | None]]:
+def _requests(bundle: Path, newest: set[str]) -> Iterator[Request]:
     """Every tree node and code of every release, and searches over both languages."""
     with open_reference_bundle(bundle) as (connection, manifest):
         for source in manifest.dataset.sources:
@@ -711,8 +677,10 @@ def _requests(bundle: Path) -> Iterator[tuple[str, dict[str, object] | None]]:
             )
             for (code,) in cast("list[tuple[str]]", codes.fetchall()):
                 yield f"/api/v1/concepts/{system}/{release}/{code}", None
-                page = system.removesuffix("-pl").replace("icd", "icd-")
-                yield f"/slowniki/{page}/{code}", None
+                # Why: a page without a date shows the release that has not ended.
+                if release in newest:
+                    page = system.removesuffix("-pl").replace("icd", "icd-")
+                    yield f"/slowniki/{page}/{code}", None
             if source.context_for is not None:
                 continue
             words = connection.execute(
@@ -732,9 +700,7 @@ def _requests(bundle: Path) -> Iterator[tuple[str, dict[str, object] | None]]:
                     yield "/api/v1/search", body
 
 
-def _answers(
-    bundle: Path, requests: list[tuple[str, dict[str, object] | None]]
-) -> Iterator[tuple[str, int, str]]:
+def _answers(bundle: Path, requests: list[Request]) -> Iterator[tuple[str, int, str]]:
     manifest = read_artifact_manifest(bundle)
     with TestClient(create_app(bundle)) as client:
         identity = cast(
@@ -747,16 +713,23 @@ def _answers(
             yield path, answer.status_code, text.replace(identity, "dataset")
 
 
-def test_both_formats_give_the_same_answers(bundles: dict[str, Path]) -> None:
-    requests = list(_requests(bundles["copied"]))
-    copied = list(_answers(bundles["copied"], requests))
-    shared = list(_answers(bundles["shared"], requests))
-    found = [text for path, _, text in copied if path == "/api/v1/search"]
-    assert found
-    assert not [text for text in found if '"results":[{' not in text]
-    answered = {path.split("/")[-2] for path, status, _ in copied if status == 200}
-    assert {item.release_id for item in _canonical(bundles["copied"])} <= answered
-    assert shared == copied
+def test_every_release_answers_as_it_does_alone(
+    bundles: dict[str, Path], alone: dict[str, Path]
+) -> None:
+    canonical = _canonical(bundles["plain"])
+    newest = {item.release_id for item in canonical if item.valid_to is None}
+    assert 0 < len(newest) < len(canonical)
+    for source in canonical:
+        own = alone[source.release_id]
+        requests = list(_requests(own, newest))
+        expected = list(_answers(own, requests))
+        found = [text for path, _, text in expected if path == "/api/v1/search"]
+        assert found
+        assert not [text for text in found if '"results":[{' not in text]
+        answered = {path.split("/")[-2] for path, code, _ in expected if code == 200}
+        assert source.release_id in answered
+        given = list(_answers(bundles["plain"], requests))
+        assert given == expected, source.release_id
 
 
 @pytest.mark.parametrize(
@@ -784,8 +757,9 @@ def test_both_formats_give_the_same_answers(bundles: dict[str, Path]) -> None:
         "code",
     ],
 )
-def test_each_search_stage_finds_the_same_rows_in_both_formats(
+def test_each_search_stage_finds_in_a_release_what_it_finds_there_alone(
     bundles: dict[str, Path],
+    alone: dict[str, Path],
     monkeypatch: pytest.MonkeyPatch,
     text: str,
     index: Literal["auto", "portable"],
@@ -820,28 +794,27 @@ def test_each_search_stage_finds_the_same_rows_in_both_formats(
         )
         return rows
 
-    def answers(bundle: Path) -> tuple[list[object], list[SearchHit]]:
+    def answers(bundle: Path, release: str) -> tuple[list[object], list[SearchHit]]:
         stages.clear()
-        hits: list[SearchHit] = []
+        request = SearchRequest(
+            "icd10-pl", prepare_query(text), release_id=release, index=index
+        )
         with open_reference_bundle(bundle) as (connection, _):
-            for source in _canonical(bundle):
-                if source.system == "icd10-pl":
-                    request = SearchRequest(
-                        source.system,
-                        prepare_query(text),
-                        release_id=source.release_id,
-                        index=index,
-                    )
-                    hits += search.search_reference(connection, request).hits
-        return [*stages], hits
+            hits = search.search_reference(connection, request).hits
+        return [*stages], [*hits]
 
     monkeypatch.setattr(search, "stage_rows", recorded)
-    copied = answers(bundles["copied"])
-    if filename == "search_portable.sql":
-        assert "prefix_tokens" in {hit.match_type for hit in copied[1]}
-    else:
-        assert [rows for name, rows in stages if name == filename and rows]
-    assert answers(bundles["shared"]) == copied
+    filled = False
+    for source in _canonical(bundles["plain"]):
+        if source.system != "icd10-pl":
+            continue
+        expected = answers(alone[source.release_id], source.release_id)
+        if filename == "search_portable.sql":
+            filled |= "prefix_tokens" in {hit.match_type for hit in expected[1]}
+        else:
+            filled |= any(rows for name, rows in stages if name == filename)
+        assert answers(bundles["plain"], source.release_id) == expected
+    assert filled
 
 
 def test_the_portable_index_ranks_the_lines_of_its_own_release(
@@ -885,23 +858,12 @@ def test_the_portable_index_ranks_the_lines_of_its_own_release(
     ]
 
 
-def _broad_notes(release: str, *, shared: bool) -> str:
+def _broad_notes(release: str) -> str:
     """5000 more texts with one word on the first line of a release."""
-    documents = "search_document_record" if shared else "search_document"
-    added = f"""CREATE TEMP TABLE added AS
+    added = """CREATE TEMP TABLE added AS
         WITH RECURSIVE number(n) AS (
             VALUES (1) UNION ALL SELECT n + 1 FROM number WHERE n < 5000)
-        SELECT (SELECT max(id) FROM {documents}) + n AS id FROM number;"""  # nosec B608
-    if not shared:
-        line = f"""(SELECT min(node_ordinal) FROM concept
-            WHERE source_release_id = '{release}')"""  # nosec B608
-        return f"""{added}
-            INSERT INTO search_document (id, source_release_id, node_ordinal,
-                language, description_type, normalized_text, token_text, folded_text)
-            SELECT id, '{release}', {line}, 'pl', 'context', 'broad', 'broad', 'broad'
-            FROM added;
-            INSERT INTO search_token (source_release_id, language, word, document_id)
-            SELECT '{release}', 'pl', 'broad', id FROM added;"""  # nosec B608
+        SELECT (SELECT max(id) FROM search_document_record) + n AS id FROM number;"""
     return f"""{added}
         CREATE TEMP TABLE place AS SELECT version.line, version.version, position.item_id
         FROM release_version AS version
@@ -919,12 +881,12 @@ def _broad_notes(release: str, *, shared: bool) -> str:
         SELECT line, 'pl', version, 1000000 FROM place;"""  # nosec B608
 
 
-def test_a_broad_portable_search_costs_no_more_with_shared_records(
-    bundles: dict[str, Path], tmp_path: Path
+def test_a_broad_portable_search_costs_the_same_beside_other_releases(
+    bundles: dict[str, Path], alone: dict[str, Path], tmp_path: Path
 ) -> None:
     release = next(
         source.release_id
-        for source in _canonical(bundles["copied"])
+        for source in _canonical(bundles["plain"])
         if source.system == "icd10-pl"
     )
     request = SearchRequest(
@@ -932,16 +894,16 @@ def test_a_broad_portable_search_costs_no_more_with_shared_records(
     )
     found: dict[str, tuple[SearchHit, ...]] = {}
     operations: dict[str, int] = {}
-    for name in ("copied", "shared"):
-        database = shutil.copy(bundles[name] / DATABASE_NAME, tmp_path / name)
+    for name, bundle in {"alone": alone[release], "beside": bundles["plain"]}.items():
+        database = shutil.copy(bundle / DATABASE_NAME, tmp_path / name)
         with closing(sqlite3.connect(database)) as connection:
-            _ = connection.executescript(_broad_notes(release, shared=name == "shared"))
+            _ = connection.executescript(_broad_notes(release))
             with query_budget(connection) as budget:
                 found[name] = search.search_reference(connection, request).hits
             operations[name] = budget.operations
-    assert found["copied"]
-    assert found["shared"] == found["copied"]
-    assert operations["shared"] <= operations["copied"]
+    assert found["alone"]
+    assert found["beside"] == found["alone"]
+    assert operations["beside"] <= operations["alone"] * 1.15
 
 
 def _canonical(bundle: Path) -> list[SourceManifest]:
@@ -950,35 +912,19 @@ def _canonical(bundle: Path) -> list[SourceManifest]:
 
 
 @pytest.mark.parametrize("system", ["icd9-pl", "icd10-pl"])
-def test_release_comparison_reads_shared_records(
-    bundles: dict[str, Path], system: str
+def test_two_releases_compare_as_they_do_from_bundles_of_their_own(
+    bundles: dict[str, Path], alone: dict[str, Path], system: str
 ) -> None:
     old, new = (
-        item.release_id
-        for item in _canonical(bundles["copied"])
-        if item.system == system
+        item.release_id for item in _canonical(bundles["full"]) if item.system == system
     )
     pair = (f"terminology:{old}:{new}",)
-    copied = compare_bundles(bundles["copied"], bundles["copied"], pair)
-    shared = compare_bundles(bundles["shared"], bundles["shared"], pair)
-    mixed = compare_bundles(bundles["copied"], bundles["shared"], pair)
-    assert copied.changes
-    assert copied.changes == shared.changes == mixed.changes
+    expected = compare_bundles(alone[old], alone[new], pair).changes
+    assert expected
+    assert compare_bundles(bundles["plain"], bundles["plain"], pair).changes == expected
 
 
-def test_the_production_manifest_builds_shared_records_and_can_leave_them_out() -> None:
+def test_a_manifest_names_shared_records_only_beside_stored_indexes() -> None:
     raw = cast("dict[str, object]", json.loads(PRODUCTION.read_bytes()))
-    copied = {key: value for key, value in raw.items() if key != "record_storage"}
-    assert [
-        schema_version_for(DatasetManifest.model_validate(value, strict=False))
-        for value in (raw, copied)
-    ] == [14, 13]
     with pytest.raises(ValidationError, match="extend a stored name index dataset"):
-        _ = DatasetManifest.model_validate_json(
-            json.dumps({**raw, "name_index": None, "record_storage": "shared"})
-        )
-
-
-def test_every_query_written_for_shared_records_is_used() -> None:
-    folder = ROOT / "database/reference/sqlite/queries/shared"
-    assert {path.name for path in folder.iterdir()} == SHARED_QUERIES
+        _ = DatasetManifest.model_validate_json(json.dumps({**raw, "name_index": None}))

@@ -431,7 +431,7 @@ def render_code(
                     ),
                     current=service_date is None,
                 )
-                if dictionary.system == "icd10-pl" and pool.manifest.schema_version >= 8
+                if dictionary.system == "icd10-pl"
                 else ""
             )
             jgp = membership_panel(
@@ -614,7 +614,7 @@ def create_app(
                         "pool_ms": pool_ms,
                         "trees_ms": round((time.monotonic() - started) * 1000)
                         - pool_ms,
-                        "conditions_check": pool.conditions_check or "none",
+                        "conditions_check": pool.conditions_check,
                     }
                 )
             )
@@ -1041,7 +1041,7 @@ def create_app(
     def dictionary_sitemap(dictionary: str) -> Response:
         if dictionary == "jgp.xml":
             pool = cast(ReferencePool, app.state.pool)
-            if pool.manifest.schema_version < 4:
+            if not pool.manifest.dataset.catalogs:
                 return failure(404, "not_found")
             try:
                 today = today_in_poland()
