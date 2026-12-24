@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "minos-android"
-include(":app")
+include(":app", ":reference")
