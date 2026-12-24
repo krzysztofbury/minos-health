@@ -74,8 +74,7 @@ class Arguments(argparse.Namespace):
 
 
 def program() -> bytes:
-    # The host has only the standard library: bundle the checked-in modules
-    # and keep validation_host's refusal protocol and deployment lock.
+    # Why: the host has only the standard library, so the modules travel along.
     modules = {
         "validation_host": (ROOT / "scripts/validation_host.py").read_text(),
         "mobile_host": (ROOT / "scripts/mobile_host.py").read_text(),

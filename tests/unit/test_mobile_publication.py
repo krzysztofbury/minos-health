@@ -107,7 +107,7 @@ def call(
     payload = base64.urlsafe_b64encode(
         json.dumps({**(values or {}), "root": str(root)}).encode()
     ).decode()
-    # The free disk of the machine running the tests is not under test.
+    # Why: the free disk of the machine running the tests is not under test.
     source = program().replace(
         b"sys.exit(common", b"mobile.MIN_FREE_BYTES = 0\nsys.exit(common"
     )
@@ -149,7 +149,7 @@ def test_a_release_is_published_replaced_and_withdrawn(
     with zipfile.ZipFile(first) as source:
         for name in ("release.json", "release.sig"):
             assert (current / name).read_bytes() == source.read(name)
-    # The edge runs as another user and only reads.
+    # Why: the edge runs as another user and only reads.
     for path in (public / "mobile", public / "mobile/generations", current):
         assert path.stat().st_mode & 0o777 == 0o755
     assert (current / "data.zip").stat().st_mode & 0o777 == 0o444
@@ -354,7 +354,7 @@ def exercise_routes(
         assert " 200 " in head.splitlines()[0]
         assert body == content
         assert f"content-type: {media}" in head
-        # A withdrawn or replaced release must not live on in a shared cache.
+        # Why: a withdrawn release must not live on in a shared cache.
         assert "cache-control: no-store" in head
     head, body = _ask(port, "/mobile/v1/data.zip", "--range", "150000-")
     assert " 206 " in head.splitlines()[0]

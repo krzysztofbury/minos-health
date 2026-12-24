@@ -21,11 +21,11 @@ from scripts import validation_host as host
 TARGET = "/var/lib/minos/public"
 NAME = "mobile"
 PACKAGE = "data.zip"
-# What the app itself accepts; see Release.kt.
+# Why: Release.kt accepts no more than this.
 MAX_DESCRIPTOR_BYTES = 64 * 1024
 MAX_SIGNATURE_BYTES = 1024
 MAX_PACKAGE_BYTES = 1536 * 1024 * 1024
-# The processor's floor for free disk, so a package never stops data updates.
+# Why: the processor's own floor, so a package never stops data updates.
 MIN_FREE_BYTES = 4 * 1024**3
 BUILT_AT = re.compile(r"[0-9]{4}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}(\.[0-9]+)?Z")
 
@@ -129,7 +129,7 @@ def prepare(layout: host.Layout, params: dict[str, object]) -> dict[str, object]
     # Why: an interrupted upload leaves its file, and only one can be current.
     for leftover in target.parent.iterdir():
         leftover.unlink()
-    # The upload and its published copy exist side by side for a moment.
+    # Why: the upload and its published copy exist side by side for a moment.
     host.require(
         shutil.disk_usage(layout.root).free - 2 * cast(int, size) >= MIN_FREE_BYTES,
         "not enough free disk for the package",
@@ -195,7 +195,7 @@ def publish(layout: host.Layout, params: dict[str, object]) -> dict[str, object]
         link.unlink(missing_ok=True)
         link.symlink_to(f"generations/{digest}")
         _ = link.replace(root / "current")
-    # A download in progress keeps its open file; a resumed one starts again.
+    # Why: safe at once, a download in progress keeps its open file.
     for old in generations.iterdir():
         if old != target:
             shutil.rmtree(old)
