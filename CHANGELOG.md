@@ -363,6 +363,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The browser checks escape every value they join into page code (Refs #436).
+  CodeQL reported nine `js/bad-code-sanitization` alerts in the grouping, search
+  and search state checks. None was exploitable: the values go to the headless
+  page under test, never into HTML or the Node process. What each check asserts
+  is unchanged.
 - A healthy release no longer fails `deploy_validation verify` because
   `/site.css` arrives late (Refs #493). The rank browser check waited for the
   page content and the font status, neither of which waits for the stylesheet;
