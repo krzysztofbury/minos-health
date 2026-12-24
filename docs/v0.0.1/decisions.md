@@ -1771,6 +1771,8 @@ Privacy review of these events:
 - The answer is the event name, so there are no properties. The address is cut
   to the site section (`/slowniki`, never a code) and there is no referrer.
 - A page sends each event at most once per load and keeps no record of it.
+- Every event is sent as non-interactive (`interactive: false`), so using the
+  box does not change the bounce rate Plausible reports.
 - With Do Not Track or Global Privacy Control on, no event is sent. The role
   question is then hidden, as it is when `plausible-init.js` did not load, so
   nobody answers a question whose answer goes nowhere. Pageviews do not change.

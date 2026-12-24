@@ -125,8 +125,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   (Refs #462). A visitor can tap a role and write an e-mail with two prefilled
   questions; nothing is stored on the server and the grouper case stays. Seven
   Plausible events without properties count openings, roles and uses of the
-  e-mail button, and none is sent with Do Not Track or Global Privacy Control
-  on. The privacy policy describes them.
+  e-mail button. They leave the bounce rate alone, and none is sent with Do Not
+  Track or Global Privacy Control on. The privacy policy describes them.
 - The API counts MCP sessions and tool calls per day and tool name, with errors
   (#463). Arguments, answers, addresses and client names are not stored. The
   counts live in one file on the host that survives restarts and colour

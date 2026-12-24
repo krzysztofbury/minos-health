@@ -77,15 +77,15 @@ test("a referrer is cut to its origin", () => {
   assert.deepEqual(cases.map(([referrer]) => [referrer, record("/", { referrer }).r]), cases);
 });
 
-test("each opinion event carries only its name and the site section", () => {
+test("each opinion event carries only its name, the site section and that it is not interactive", () => {
   const cases = [
     ["/", "/"], ["/gruper", "/gruper"], ["/slowniki/icd-10/J18.9", "/slowniki"], ["/jgp/2026-07-01/A01", "/jgp"],
     ["/zrodla/rsk/00CD10", "/zrodla"], ["/slowniki/icd-10#kod=E11", "/slowniki"],
   ];
   for (const n of OPINION_EVENTS) {
     for (const [address, section] of cases) {
-      const sent = record(address, { referrer: "https://www.google.com/", event: { n, p: { kod: "J18.9" }, $: { amount: 1 } } });
-      assert.deepEqual({ ...sent }, { n, u: SITE + section, d: "minoshealth.pl", r: null });
+      const sent = record(address, { referrer: "https://www.google.com/", event: { n, i: false, p: { kod: "J18.9" }, $: { amount: 1 } } });
+      assert.deepEqual({ ...sent }, { n, i: false, u: SITE + section, d: "minoshealth.pl", r: null });
     }
   }
   assert.equal(recorded("/jan-kowalski", { canonical: "/404", event: { n: OPINION_EVENTS[0] } }), "/404");

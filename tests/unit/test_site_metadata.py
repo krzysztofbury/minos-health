@@ -256,6 +256,23 @@ def test_the_opinion_box_uses_exactly_the_events_analytics_lets_through() -> Non
         assert sorted(used) == sorted(allowed), name
 
 
+def test_each_opinion_control_counts_under_the_event_its_label_names() -> None:
+    for name, page in _every_page().items():
+        controls = cast(
+            list[tuple[str, str]],
+            re.findall(r'data-event="([^"]+)">\s*(?:<summary>)?([^<]+)<', page),
+        )
+        assert [(label, event) for event, label in controls] == [
+            ("Czego brakuje w Minos Health?", "Opinia: otwarcie"),
+            ("Kodowanie", "Opinia: rola kodowanie"),
+            ("Lekarz / lekarka", "Opinia: rola lekarz"),
+            ("Rozliczenia", "Opinia: rola rozliczenia"),
+            ("Programowanie", "Opinia: rola programowanie"),
+            ("Inna rola", "Opinia: rola inna"),
+            ("Napisz e-mail", "Opinia: e-mail"),
+        ], name
+
+
 def test_only_the_edge_that_serves_the_opinion_script_loads_it() -> None:
     from scripts.build_validation_edge import (
         _routes,  # pyright: ignore[reportPrivateUsage]

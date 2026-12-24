@@ -42,6 +42,12 @@ try {
     assert.ok(!result.exceptionDetails, expression);
     return result.result.value;
   };
+  const call = async (page, ...values) => {
+    const { result: { objectId } } = await send("Runtime.evaluate", { expression: "globalThis" });
+    const result = await send("Runtime.callFunctionOn", { objectId, functionDeclaration: String(page), arguments: values.map(value => ({ value })), returnByValue: true });
+    assert.ok(!result.exceptionDetails, values.join(" "));
+    return result.result.value;
+  };
   const wait = async expression => {
     for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await new Promise(resolve => setTimeout(resolve, 50)); }
     throw new Error("opinion browser condition timed out: " + expression);
@@ -54,7 +60,7 @@ try {
   };
   const size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
   const click = async selector => {
-    const at = await evaluate(`(() => { const node = document.querySelector(${JSON.stringify(selector)}); node.scrollIntoView({ block: "center" }); const box = node.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+    const at = await call(function (wanted) { const node = document.querySelector(wanted); node.scrollIntoView({ block: "center" }); const box = node.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; }, selector);
     for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
   };
   const key = async (name, code, text) => {
@@ -65,9 +71,9 @@ try {
     const image = await send("Page.captureScreenshot", { format: "png" });
     await writeFile(path.join(output, `opinion-${name}.png`), Buffer.from(image.data, "base64"));
   };
-  const visible = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).checkVisibility()`);
+  const visible = selector => call(function (wanted) { return document.querySelector(wanted).checkVisibility(); }, selector);
   const focused = () => evaluate("document.activeElement.textContent.trim()");
-  const events = () => evaluate(`(window.plausible.q || []).map(call => window.plausible.o.transformRequest({ n: call[0], u: location.href, d: "minoshealth.pl", r: document.referrer || null })).filter(Boolean).map(sent => sent.n + " " + new URL(sent.u).pathname)`);
+  const events = () => evaluate(`(window.plausible.q || []).map(call => window.plausible.o.transformRequest({ n: call[0], u: location.href, d: "minoshealth.pl", r: document.referrer || null, ...(call[1]?.interactive === false ? { i: false } : {}) })).filter(Boolean).map(sent => sent.n + " " + new URL(sent.u).pathname + (sent.i === false ? "" : " counts against bounces"))`);
   const isOpen = () => evaluate("document.getElementById('opinion').open");
 
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
@@ -106,6 +112,9 @@ try {
     await wait("!document.getElementById('opinion').open");
     await click("#opinion > summary");
     await wait("document.getElementById('opinion').open");
+    await evaluate("navigator.clipboard.writeText = () => { delete navigator.clipboard.writeText; return Promise.reject(new Error('denied')); }");
+    await click("#opinion-copy");
+    await wait("document.getElementById('opinion-copied').textContent === 'Zaznacz adres'");
     await click("#opinion-copy");
     await wait("document.getElementById('opinion-copied').textContent === 'Skopiowano'");
     await evaluate("document.querySelector('#opinion a').addEventListener('click', event => event.preventDefault())");
@@ -181,7 +190,7 @@ try {
   await shot("phone-no-js");
 
   assert.deepEqual(errors, []);
-  console.log("Opinion browser acceptance passed: every page family, three widths, keyboard, one count per event, search state kept, opt-out signals, blocked analytics and no JavaScript.");
+  console.log("Opinion browser acceptance passed: every page family, three widths, keyboard, one non-interactive count per event, refused copy, search state kept, opt-out signals, blocked analytics and no JavaScript.");
 } finally {
   if (socket) socket.close();
   await chrome.close();

@@ -10,7 +10,7 @@
     var name = source.dataset.event;
     if (sent[name]) return;
     sent[name] = true;
-    if (typeof window.plausible === "function") window.plausible(name);
+    if (typeof window.plausible === "function") window.plausible(name, { interactive: false });
   }
 
   box.addEventListener("toggle", function () { count(box); });
