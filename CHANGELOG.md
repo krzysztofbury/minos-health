@@ -15,6 +15,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- A failed watcher run now says why in `docker logs` (Refs #455). The `Watcher
+  run failed`, `expired` and `finalization failed` lines name the source, run
+  ID, phase, step, error class, HTTP status, host and attempt, and the
+  `reconciliation failed` line names the source, run ID and phase. Before, the
+  fields were bound but never printed. Production gets this with a later watcher
+  release.
 - An RSK outage no longer stops the NFZ watcher (Refs #510). RSK answers
   addresses outside Poland with an HTML page since 2026-12-24, and the NFZ run
   needs RSK only to cross-check the ICD-9 version. It now goes on without that

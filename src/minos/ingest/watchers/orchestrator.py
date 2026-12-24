@@ -453,7 +453,7 @@ class WatcherOrchestrator:
                 category=category,
                 persisted=True,
                 **reason.details(),
-            ).error(message)
+            ).error(_failed_run_line(message, claim, reason))
         self._deliver_monitor_event(
             "failure",
             claim.identity.source_id,
@@ -507,7 +507,7 @@ class WatcherOrchestrator:
             category=_failure_category(phase, error),
             persisted=False,
             **reason.details(),
-        ).error("Watcher run finalization failed")
+        ).error(_failed_run_line("Watcher run finalization failed", claim, reason))
 
     def _log_reconciliation_failure(
         self,
@@ -523,7 +523,10 @@ class WatcherOrchestrator:
             category="reconciliation_failure",
             phase=phase,
             persisted=persisted,
-        ).error("Watcher run reconciliation failed")
+        ).error(
+            f"Watcher run reconciliation failed: source_id={run.source_id} "
+            + f"run_id={run.run_id} phase={phase}"
+        )
 
     def _deliver_monitor_event(
         self,
@@ -561,6 +564,17 @@ class WatcherOrchestrator:
             logger.bind(event="watcher_status_projection_failed").warning(
                 "Watcher status projection failed"
             )
+
+
+# Why: the default Loguru format drops bound fields, so Docker's log gets only the text.
+def _failed_run_line(message: str, claim: RunClaim, reason: FailureReason) -> str:
+    status = "-" if reason.http_status is None else reason.http_status
+    return (
+        f"{message}: source_id={claim.identity.source_id} "
+        + f"run_id={claim.identity.run_id} phase={reason.phase} step={reason.step} "
+        + f"error_class={reason.error_class} http_status={status} "
+        + f"host={reason.host or '-'} attempt={reason.attempt}/{reason.max_attempts}"
+    )
 
 
 def _validate_collected_run(
