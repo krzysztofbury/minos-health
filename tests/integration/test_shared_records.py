@@ -1,6 +1,7 @@
 """A bundle stores a fact once and shows every release as if it were alone (#497)."""
 
 import json
+import re
 import shutil
 import sqlite3
 from collections.abc import Iterator, Mapping, Sequence
@@ -710,6 +711,9 @@ def _answers(bundle: Path, requests: list[Request]) -> Iterator[tuple[str, int, 
         for path, body in requests:
             answer = client.get(path) if body is None else client.post(path, json=body)
             text = answer.text.replace(manifest.database_sha256, "database")
+            # Why: this footer line names every dictionary of the bundle, not the release shown.
+            text, footers = re.subn(r">Dane: ICD-[^<]+</a>", ">Dane</a>", text)
+            assert footers == path.startswith("/slowniki/"), path
             yield path, answer.status_code, text.replace(identity, "dataset")
 
 
