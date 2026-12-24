@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from typing import cast
 
@@ -27,13 +28,18 @@ def beats(edge: dict[str, object], watcher: list[dict[str, object]]) -> object:
     }
 
 
+# Why: the public status page sends every beat with an empty msg, whatever was pushed.
 UP_EDGE: dict[str, object] = {
     "status": 1,
     "time": "2026-10-28 09:59:30.000",
-    "msg": "200 - OK",
+    "msg": "",
+    "ping": 196,
 }
 UP_WATCHER: list[dict[str, object]] = [
-    {"status": 1, "time": "2026-10-28 03:00:11.440", "msg": "OK"}
+    {"status": 1, "time": "2026-10-28 03:00:11.440", "msg": "", "ping": None}
+]
+DOWN_WATCHER: list[dict[str, object]] = [
+    {"status": 0, "time": "2026-10-28 09:00:00.000", "msg": "", "ping": None}
 ]
 
 
@@ -59,43 +65,39 @@ def answers(**changes: object) -> dict[str, object]:
 
 def test_all_monitors_up_and_fresh_is_healthy() -> None:
     result = check_monitoring.check(NOW, fetcher(answers()))
-    assert result["healthy"] is True and result["problems"] == []
-    assert result["monitors"] == [
-        {"name": "Minos public edge", "type": "http", "up": True,
-         "last_beat_age_s": 30, "uptime_24h": 0.999},
-        {"name": "RSK watcher", "type": "push", "up": True,
-         "last_beat_age_s": 25189, "uptime_24h": 1},
-    ]  # fmt: skip
+    assert result == {
+        "event": "monitoring_checked",
+        "healthy": True,
+        "problems": [],
+        "kuma_checking": True,
+        "readyz_ready": True,
+        "monitors": [
+            {"name": "Minos public edge", "type": "http", "up": True,
+             "last_beat_age_s": 30, "uptime_24h": 0.999},
+            {"name": "RSK watcher", "type": "push", "up": True,
+             "last_beat_age_s": 25189, "uptime_24h": 1},
+        ],
+    }  # fmt: skip
 
 
-def test_a_pending_report_is_listed_without_being_a_problem() -> None:
-    waiting = [{**UP_WATCHER[0], "msg": "pending statistics 2026-09"}]
+@pytest.mark.parametrize("watcher", [UP_WATCHER, DOWN_WATCHER], ids=["up", "down"])
+def test_heartbeat_text_never_reaches_the_output(
+    watcher: list[dict[str, object]],
+) -> None:
+    text = "pending statistics 2026-09 https://publisher.invalid/raw"
     result = check_monitoring.check(
-        NOW, fetcher(answers(heartbeats=beats(UP_EDGE, waiting)))
+        NOW,
+        fetcher(answers(heartbeats=beats(UP_EDGE, [{**watcher[0], "msg": text}]))),
     )
-    assert result["healthy"] is True and result["problems"] == []
-    assert result["pending"] == ["RSK watcher: pending statistics 2026-09"]
+    printed = json.dumps(result)
+    assert "pending" not in printed and "publisher.invalid" not in printed
 
 
 @pytest.mark.parametrize(
     ("change", "problem"),
     [
         # A watcher that reported failure, or stopped pushing (Kuma marks it down).
-        (
-            {
-                "heartbeats": beats(
-                    UP_EDGE,
-                    [
-                        {
-                            "status": 0,
-                            "time": "2026-10-28 09:00:00",
-                            "msg": "failed: download" + "x" * 300,
-                        }
-                    ],
-                )
-            },
-            "RSK watcher is not up",
-        ),  # fmt: skip
+        ({"heartbeats": beats(UP_EDGE, DOWN_WATCHER)}, "RSK watcher is not up"),
         ({"heartbeats": beats(UP_EDGE, [])}, "RSK watcher is not up"),
         # Kuma stopped checking: every monitor still looks up, but no alert is sent.
         (
@@ -115,4 +117,4 @@ def test_each_failure_is_named(change: dict[str, object], problem: str) -> None:
     assert result["healthy"] is False
     assert result["problems"] == [problem]
     for row in cast(list[dict[str, object]], result["monitors"]):
-        assert len(str(row.get("message") or "")) <= check_monitoring.MAX_MESSAGE
+        assert "message" not in row

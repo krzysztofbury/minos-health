@@ -44,7 +44,7 @@
     "packaging/standalone/hooks/hook-rapidfuzz.py": 1,
     "scripts/build_site.py": 16,
     "scripts/build_validation_edge.py": 1,
-    "scripts/check_monitoring.py": 8,
+    "scripts/check_monitoring.py": 6,
     "scripts/check_reference_web.py": 3,
     "scripts/check_search_budget.py": 2,
     "scripts/ci_scope.py": 9,

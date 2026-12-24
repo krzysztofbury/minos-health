@@ -6,6 +6,10 @@ This reads the same monitors from the public status page, plus `/readyz`
 directly, so an agent can answer "is production healthy?" without SSH. It also
 catches the one failure Kuma cannot report about itself: a Kuma that stopped
 checking, seen as a stale edge heartbeat, means no alert reaches Telegram.
+
+The public status page omits heartbeat messages, so this names a monitor that is
+not up but not why, and does not see work that waits while a monitor stays up
+(#457); docs/v0.0.1/operations.md says where both are.
 """
 
 import argparse
@@ -27,7 +31,6 @@ MAX_BYTES = 1024 * 1024
 # The edge monitor beats every 60 seconds; this many seconds without one means
 # Kuma itself stopped, and with it every Telegram alert.
 STALE_EDGE_S = 600
-MAX_MESSAGE = 120
 
 type Fetch = Callable[[str], object]
 
@@ -53,7 +56,6 @@ class Beat(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
     status: int
     time: str
-    msg: str | None = None
 
 
 class Beats(BaseModel):
@@ -86,7 +88,6 @@ def check(now: datetime, get: Fetch = fetch) -> dict[str, object]:
     beats = Beats.model_validate(get(HEARTBEATS))
     monitors: list[dict[str, object]] = []
     problems: list[str] = []
-    pending: list[str] = []
     for monitor in (m for group in page.publicGroupList for m in group.monitorList):
         history = beats.heartbeatList.get(str(monitor.id), [])
         last = history[-1] if history else None
@@ -97,14 +98,8 @@ def check(now: datetime, get: Fetch = fetch) -> dict[str, object]:
             "last_beat_age_s": None if last is None else age_s(last, now),
             "uptime_24h": beats.uptimeList.get(f"{monitor.id}_24"),
         }
-        if last is None or last.status != 1:
+        if not row["up"]:
             problems.append(f"{monitor.name} is not up")
-            # Watcher pushes carry only a bounded failure category.
-            row["message"] = (last.msg or "")[:MAX_MESSAGE] if last else None
-        elif "pending " in (last.msg or ""):
-            # Review work for the owner, with the monitor up: not a problem.
-            row["message"] = (last.msg or "")[:MAX_MESSAGE]
-            pending.append(f"{monitor.name}: {row['message']}")
         monitors.append(row)
     edges = [row for row in monitors if row["type"] == "http"]
     stale = not edges or any(
@@ -124,7 +119,6 @@ def check(now: datetime, get: Fetch = fetch) -> dict[str, object]:
         "event": "monitoring_checked",
         "healthy": not problems,
         "problems": problems,
-        "pending": pending,
         "kuma_checking": not stale,
         "readyz_ready": ready,
         "monitors": monitors,

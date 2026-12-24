@@ -371,6 +371,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- `check_monitoring` no longer has a `message` field or a `pending` list
+  (Refs #457). Both were read from the public Uptime Kuma status page, which
+  sends every heartbeat with an empty message, so a `pending statistics` report
+  was never listed. A monitor that is not up is still named in `problems`; why
+  is in the Telegram alert (and, for a watcher, `minos watcher status`), and
+  `pending ...` items are in the processor's summary line in the host journal.
 - A healthy release no longer fails `deploy_validation verify` because
   `/site.css` arrives late (Refs #493). The rank browser check waited for the
   page content and the font status, neither of which waits for the stylesheet;
