@@ -2139,6 +2139,9 @@ better defaults, order and wording before hiding anything.
   comparison page included, and keeps a real one.
 - **The age badge comes from one rule.** `groups_under_18` serves the search and the
   code pages, so both mark the same groups.
+- **An empty search is one line.** Cards that hold no result, suggestion or notice
+  are dropped only when every section answered with nothing, so a failure or a day
+  not covered is never hidden behind "Nic nie znaleziono".
 
 ## Open Gates
 

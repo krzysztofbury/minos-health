@@ -405,6 +405,11 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
   its dated code page, so the billable code is one step away. Like groups,
   three show (four when that is all) and the rest unfold in place; past the
   ten the answer carries, the fold links to the code page for the rest.
+- When no section found anything, one line replaces the empty cards (#519):
+  "Nic nie znaleziono dla „...”. Sprawdź pisownię albo otwórz: katalog JGP,
+  słownik ICD-10, słownik ICD-9." with a link to each searched dictionary. A
+  card stays when it holds a "Czy chodziło o" suggestion or a notice; a failed
+  section or a day not covered keeps all cards and its own status.
 - The sections' `spelling` answers become one correction in the status line
   above the sections. A spelling correction that replaced a typed word
   (`source` `spelling`, `typed_kept` false) is said there: "Pokazuję wyniki

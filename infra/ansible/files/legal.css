@@ -395,6 +395,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .results { padding-top: 0.5rem; }
 .results-status { margin-bottom: 0.75rem; color: var(--muted); font-size: var(--text-sm); }
 @media (max-width: 40rem) { .results-status { min-height: 2lh; } }
+.results-status.is-empty { padding: 0.9rem 1.1rem; border: 1px solid var(--line); border-radius: var(--radius-lg); color: var(--ink); background: var(--surface); font-size: var(--text-md); overflow-wrap: anywhere; }
 .results-status.is-error { padding: 0.75rem 1rem; border-radius: var(--radius); color: var(--bad); background: var(--bad-bg); }
 .result-group { margin-top: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
 .result-group-head { font-size: var(--text-lg); }
