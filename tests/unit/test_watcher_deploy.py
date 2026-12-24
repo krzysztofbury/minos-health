@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -615,9 +616,9 @@ def test_a_proxy_plan_names_a_bare_https_origin(
         _ = deploy_watcher.WorkerProxy(origin=origin, key_sha256="0" * 64)
 
 
-def test_two_proxies_are_installed_and_rolled_back_together(
+def _two_proxy_site(
     staged: tuple[Path, Path, Path],
-) -> None:
+) -> tuple[dict[str, object], dict[Path, bytes]]:
     root = staged[0]
     directory = root / "watcher-stage" / NEW_REVISION
     params = _proxy_site(watcher_host.DANE_GOV, staged)
@@ -632,12 +633,88 @@ def test_two_proxies_are_installed_and_rolled_back_together(
         root / "etc/watcher/dane-gov/proxy-key": _PROXY_KEY,
         root / "etc/watcher/rsk/proxy-key": other,
     }
+    return params, keys
+
+
+def test_two_proxies_are_installed_and_rolled_back_together(
+    staged: tuple[Path, Path, Path],
+) -> None:
+    params, keys = _two_proxy_site(staged)
 
     _ = call(staged, "activate", params)
     assert {path: path.read_bytes() for path in keys} == keys
 
     _ = call(staged, "rollback", params)
     assert not any(path.exists() for path in keys)
+
+
+def test_failed_activation_with_two_proxies_removes_both_new_keys(
+    staged: tuple[Path, Path, Path],
+) -> None:
+    params, keys = _two_proxy_site(staged)
+    state = docker_state(staged)
+    state["fail_after_watcher"] = 1
+    _ = (staged[2] / "docker-state.json").write_text(json.dumps(state))
+
+    with pytest.raises(DeployError, match="activation failed"):
+        _ = call(staged, "activate", params)
+
+    assert not any(path.exists() for path in keys)
+
+
+def test_stage_preflights_both_proxies_with_their_staged_keys(
+    staged: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = staged[0]
+    params, keys = _two_proxy_site(staged)
+    directory = root / "watcher-stage" / NEW_REVISION
+    shutil.rmtree(directory)
+    params["image"] = STALE_WATCHER
+    params["compose_sha256"] = validation_host.sha256_file(root / "compose.yaml")
+    uploads: dict[watcher_host.Route, Path] = {}
+    for route, content in zip(watcher_host.ROUTES, keys.values(), strict=True):
+        uploads[route] = root / f"upload.{route.secret}"
+        _ = uploads[route].write_bytes(content)
+        uploads[route].chmod(0o600)
+    preflights: list[dict[str, object]] = []
+
+    def upload(route: watcher_host.Route, _revision: str) -> Path:
+        return uploads[route]
+
+    def preflight(
+        _layout: validation_host.Layout,
+        candidate: dict[str, object],
+        _target: Path,
+    ) -> None:
+        preflights.append(candidate)
+
+    def healthy(*_arguments: object) -> list[list[str]]:
+        return []
+
+    def pulled(_arguments: list[str]) -> dict[str, object]:
+        return {"status": "completed"}
+
+    def inspected(_arguments: list[str], _timeout_s: float) -> str:
+        return f"linux/amd64 {NEW_REVISION}\n"
+
+    monkeypatch.setattr(watcher_host, "proxy_upload", upload)
+    monkeypatch.setattr(watcher_host, "isolated_preflight", preflight)
+    monkeypatch.setattr(watcher_host, "baseline", healthy)
+    monkeypatch.setattr(watcher_host, "checked", healthy)
+    monkeypatch.setattr(validation_host, "bounded_command", pulled)
+    monkeypatch.setattr(validation_host, "run", inspected)
+
+    _ = watcher_host.stage(validation_host.Layout(root, "minos"), params)
+
+    [seen] = preflights
+    _, candidate = validation_host.load_compose(directory / "candidate.json")
+    for route, (live, content) in zip(watcher_host.ROUTES, keys.items(), strict=True):
+        mounted = watcher_host.proxy_mount(route, watcher_host.service(seen))
+        assert mounted["source"] == str(directory / route.secret)
+        assert (directory / route.secret).read_bytes() == content
+        released = watcher_host.proxy_mount(route, watcher_host.service(candidate))
+        assert released["source"] == str(live)
+        assert not live.exists()
 
 
 class _RecordingHost:

@@ -878,8 +878,10 @@ differences.
 
 Reading a failure while the Worker is configured: `source_refused` means RSK
 refused the Worker's Warsaw address; `connection_failed` with the log line above
-means Cloudflare ran it elsewhere; `http_status` 403 means the two keys differ.
-In the first two cases run the smoke below. If RSK refuses Cloudflare's Warsaw
+means Cloudflare ran it elsewhere; `http_status` 403 means the two keys differ,
+or RSK answered 403 and the Worker passed it on. In all three cases run the smoke
+below. With a key the Worker takes, its `/other` call answers 404, so a 403 on
+the role catalog then comes from RSK. If RSK refuses Cloudflare's Warsaw
 addresses, it needs another exit in Poland, such as a small Polish server.
 
 Deploy or change the Worker only on the owner's request:
