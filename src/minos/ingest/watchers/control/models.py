@@ -227,6 +227,14 @@ class CommittedObservation:
 
 
 @dataclass(frozen=True, slots=True)
+class RecordedPage:
+    """The last content recorded for one page and the observation that holds it."""
+
+    sha256: str
+    observation_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class CommittedBlobEvidence:
     blob_role: str
     ordinal: int

@@ -1662,6 +1662,23 @@ and dropping the listing (no automatic detection of a new month).
   installs it on the live host because the Ansible playbook does not run over
   the live deployment.
 
+### NFZ Pages Compare By Content, Kept In Observations (#346, 2026-12-24)
+
+The NFZ watcher compares the article of a page, not its bytes. The last known
+content of each page lives in the metadata of the observation that recorded it,
+and the source cursor keeps the page digests it always had.
+
+- A content digest in the cursor was rejected: an older watcher refuses a cursor
+  it does not know, and after a committed run a rollback must work on the current
+  database. Now both versions read the same database in either order.
+- Content is written only when it differs from the last record, so the newest
+  record of a page is what the page last said, however long ago.
+- The text stays in the control database, bounded per page and per run, because
+  the watcher can write to the R2 archive but not read it back.
+- The first run cannot tell a real edit from a template change in a page whose
+  bytes differ. It names those pages in one incident instead of passing them as
+  unchanged.
+
 ### An HTML Page Is A Refusal, Not A Format Change (#510, 2026-12-24)
 
 RSK blocks foreign addresses with an HTML page under status 200. The watcher

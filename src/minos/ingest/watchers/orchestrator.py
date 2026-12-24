@@ -282,6 +282,9 @@ class WatcherOrchestrator:
                         self._store.list_retained_baw_roots()
                         if source.watcher_type == "baw"
                         else (),
+                        self._store.load_recorded_pages(source.source_id)
+                        if source.watcher_type == "nfz"
+                        else {},
                     )
                     with collector.collect(context) as collected:
                         receipts = collection_archive.seal()

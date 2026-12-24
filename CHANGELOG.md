@@ -15,6 +15,16 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The NFZ watcher reports a page only when its content changed: the title, date,
+  body text, attached files or links of the article (Refs #346). Before, any byte
+  of the site template opened an incident, about 20 at a time. A page without a
+  complete article fails the run. `minos watcher review-incidents nfz` lists
+  the open incidents in the order in which `resolve-incidents` closes them, with
+  the old and new text of the changed pages. The first run that reads a page after
+  the release records it without comparing it, and opens at most one
+  `nfz_content_baseline` incident, which lists the pages whose bytes changed since
+  they were last read. The control database schema and the cursor format are
+  unchanged, so the previous watcher image still runs on the same database.
 - A failed watcher run now says why in `docker logs` (Refs #455). The `Watcher
   run failed`, `expired` and `finalization failed` lines name the source, run
   ID, phase, step, error class, HTTP status, host and attempt, and the
