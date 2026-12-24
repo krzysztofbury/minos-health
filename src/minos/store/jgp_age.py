@@ -14,19 +14,21 @@ EIGHTEEN_YEARS: Final = {
     "elapsed_weeks": 939,
 }
 CHILDREN_SECTIONS: Final = frozenset({"P", "PZ"})
+NEWBORN: Final = "noworod"
 
 
 def groups_under_18(connection: sqlite3.Connection, release: str) -> frozenset[str]:
     """Every group of a characteristics release that is for patients below 18.
 
-    Either each alternative way into the group needs an age below 18, or one does
-    and NFZ lists the group in its sections of children's diseases.
+    Either every way into the group needs an age below 18, or one does and NFZ
+    lists the group in a section for children (P, PZ) or names a newborn in its
+    title.
     """
     rows = cast(
-        list[tuple[str, str, str, int, str | None, str]],
+        list[tuple[str, str, str, str, int, str | None, str]],
         connection.execute(
             """SELECT condition.catalog, condition.group_code, title.section,
-                condition.id, condition.kind,
+                title.source_text, condition.id, condition.kind,
                 json_extract(condition.payload_json,'$.payload')
             FROM group_condition AS condition
             JOIN characteristics_group AS owner ON owner.release_id=condition.release_id
@@ -43,11 +45,11 @@ def groups_under_18(connection: sqlite3.Connection, release: str) -> frozenset[s
     marked: set[str] = set()
     bounded: set[tuple[str, int]] = set()
     # Why: a sheet stores every child before its parent, so one pass settles the tree.
-    for catalog, group, section, identity, kind, text in rows:
+    for catalog, group, section, title, identity, kind, text in rows:
         payload = cast(dict[str, object], json.loads(text))
         if kind == "patient_age":
             needs = _below_18(payload)
-            if needs and section in CHILDREN_SECTIONS:
+            if needs and (section in CHILDREN_SECTIONS or NEWBORN in title.casefold()):
                 marked.add(group)
         else:
             needs = _needs_below_18(kind, payload, catalog, bounded)
@@ -64,10 +66,8 @@ def groups_under_18(connection: sqlite3.Connection, release: str) -> frozenset[s
     marked.update(
         group
         for catalog, group, identities in roots
-        if any(
-            (catalog, identity) in bounded
-            for identity in cast(list[int], json.loads(identities))
-        )
+        if (ways := cast(list[int], json.loads(identities)))
+        and all((catalog, way) in bounded for way in ways)
     )
     return frozenset(marked)
 

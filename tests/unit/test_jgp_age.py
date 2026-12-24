@@ -33,6 +33,7 @@ def sheet(
     roots: list[int] | None = None,
     release: str = "asked",
     catalog: str = "1a",
+    title: str = "Choroby",
 ) -> None:
     """One group whose nodes count from 1 in `nodes` and on through the sheet, the
     last one its root unless `roots` says otherwise."""
@@ -42,7 +43,7 @@ def sheet(
         CREATE TABLE IF NOT EXISTS characteristics_group
             (release_id, catalog, code, title_row, roots_json);
         CREATE TABLE IF NOT EXISTS characteristics_evidence
-            (release_id, catalog, row, section);"""
+            (release_id, catalog, row, section, source_text);"""
     )
     (row,) = cast(
         tuple[int],
@@ -72,12 +73,14 @@ def sheet(
             catalog,
             group,
             row,
-            json.dumps([before + root for root in roots or [len(nodes)]]),
+            json.dumps(
+                [before + root for root in ([len(nodes)] if roots is None else roots)]
+            ),
         ),
     )
     _ = connection.execute(
-        "INSERT INTO characteristics_evidence VALUES (?, ?, ?, ?)",
-        (release, catalog, row, section),
+        "INSERT INTO characteristics_evidence VALUES (?, ?, ?, ?, ?)",
+        (release, catalog, row, section, f"{group} {title}"),
     )
 
 
@@ -142,9 +145,35 @@ def test_a_group_is_marked_when_every_way_in_needs_an_age_below_18() -> None:
         *(age("lt", 26, "elapsed_weeks"), PROCEDURE, parent(None, 4, 5)),
         parent("any", 3, 6),
     ]
-    sheet(connection, "N24", "N", [*ways, PROCEDURE], roots=[8, 7])
+    sheet(connection, "N20", "N", ways)
+    sheet(connection, "N21", "N", [*ways, age("lt", 18)], roots=[8, 7])
     sheet(connection, "N99", "N", [age("lt", 18), parent("not", 1)])
     sheet(connection, "N98", "N", [age("lt", 18), PROCEDURE, parent("when", 2, 1)])
+
+    assert groups_under_18(connection, "asked") == {"N20", "N21"}
+
+
+@pytest.mark.parametrize("roots", [[1, 2], [2, 1], []])
+def test_a_root_without_an_age_is_a_way_in_for_an_adult(roots: list[int]) -> None:
+    connection = sqlite3.connect(":memory:")
+    sheet(connection, "A01", "N", [age("lt", 18), PROCEDURE], roots=roots)
+
+    assert groups_under_18(connection, "asked") == set()
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Noworodek wymagający szczególnej opieki",
+        "Ciężka patologia noworodka > 30 dni",
+    ],
+)
+def test_one_age_below_18_marks_a_group_whose_title_names_a_newborn(title: str) -> None:
+    connection = sqlite3.connect(":memory:")
+    newborn = age("lt", 8, "elapsed_weeks")
+    sheet(connection, "N24", "N", [newborn, PROCEDURE], roots=[1, 2], title=title)
+    sheet(connection, "N98", "N", [PROCEDURE], title=title)
+    sheet(connection, "N99", "N", [age("lt", 66), PROCEDURE], title=title)
 
     assert groups_under_18(connection, "asked") == {"N24"}
 

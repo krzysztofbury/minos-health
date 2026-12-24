@@ -2144,8 +2144,10 @@ better defaults, order and wording before hiding anything.
 - **The age badge comes from one rule.** `groups_under_18` serves the search and the
   code pages, so both mark the same groups. A group is marked when every way into it
   needs an age below 18, so a group an adult can get (F11F, B31, BU18G) is not. Some
-  rows of the children's groups leave the age out, so a group in NFZ's own sections
-  for children (P and PZ) is marked by one such condition.
+  rows of the children's groups leave the age out, so one such condition is enough
+  for a group in NFZ's own sections for children (P and PZ) or with a newborn in its
+  title ("Noworodek", "noworodka": N22 and N24 need it). Section N is no such sign,
+  because it holds the maternity groups too.
 - **An empty search is one line.** Cards that hold no result, suggestion or notice
   are dropped only when every section answered with nothing, so a failure or a day
   not covered is never hidden behind "Brak wyników dla „...”".
