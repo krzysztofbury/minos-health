@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -50,8 +52,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import java.io.IOException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import org.json.JSONException
 import pl.minoshealth.app.R
@@ -85,6 +85,7 @@ fun SearchScreen(lookup: Lookup, query: String, focus: Boolean, onQuery: (String
     val field = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var answers by remember { mutableStateOf<List<Hits>?>(null) }
+    var working by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(emptySet<Source>()) }
 
     LaunchedEffect(focus) { if (focus) field.requestFocus() }
@@ -92,24 +93,25 @@ fun SearchScreen(lookup: Lookup, query: String, focus: Boolean, onQuery: (String
     LaunchedEffect(query, choice.selected, expanded) {
         if (!searchable(query)) {
             answers = null
+            working = false
             return@LaunchedEffect
         }
+        working = true
         delay(SETTLE_MS)
-        answers = coroutineScope {
-            Source.entries.filter { it in choice.selected }.map { source ->
-                async {
-                    try {
-                        lookup.search(source, query.trim(), if (source in expanded) ALL else FIRST)
-                    } catch (error: LookupFailed) {
-                        Hits(source, emptyList(), false, null, failed = true)
-                    } catch (error: IOException) {
-                        Hits(source, emptyList(), false, null, failed = true)
-                    } catch (error: JSONException) {
-                        Hits(source, emptyList(), false, null, failed = true)
-                    }
-                }
-            }.map { it.await() }
+        val found = mutableListOf<Hits>()
+        for (source in Source.entries.filter { it in choice.selected }) {
+            found += try {
+                lookup.search(source, query.trim(), if (source in expanded) ALL else FIRST)
+            } catch (error: LookupFailed) {
+                Hits(source, emptyList(), false, null, failed = true)
+            } catch (error: IOException) {
+                Hits(source, emptyList(), false, null, failed = true)
+            } catch (error: JSONException) {
+                Hits(source, emptyList(), false, null, failed = true)
+            }
+            answers = found.toList()
         }
+        working = false
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -140,11 +142,12 @@ fun SearchScreen(lookup: Lookup, query: String, focus: Boolean, onQuery: (String
                 FilterChip(
                     selected = source in choice.selected,
                     onClick = { choice.toggle(source) },
-                    label = { Text("${source.label} ${source.detail}") },
+                    label = { Text(source.label) },
                     modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                 )
             }
         }
+        Box(Modifier.fillMaxWidth().height(4.dp)) { if (working) LinearProgressIndicator(Modifier.fillMaxWidth()) }
         val shown = answers
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (shown == null) {
@@ -157,7 +160,7 @@ fun SearchScreen(lookup: Lookup, query: String, focus: Boolean, onQuery: (String
                     )
                 }
             } else {
-                if (shown.all { it.items.isEmpty() && !it.failed }) {
+                if (!working && shown.all { it.items.isEmpty() && !it.failed }) {
                     item { Notice("Brak wyników. Sprawdź pisownię albo włącz inny słownik.") }
                 }
                 shown.filter { it.items.isNotEmpty() || it.failed }.forEach { hits ->

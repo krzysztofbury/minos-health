@@ -39,6 +39,8 @@ class EngineHost(
     private val mutable = MutableStateFlow<State>(State.Starting)
     val state: StateFlow<State> = mutable.asStateFlow()
     private val switching = Mutex()
+    // Why: Python runs one lookup at a time anyway, and a queued one whose query changed is dropped unstarted.
+    private val lane = Dispatchers.IO.limitedParallelism(1)
 
     @Volatile
     private var engine: PyObject? = null
@@ -91,16 +93,19 @@ class EngineHost(
                 answer[3].toJava(ByteArray::class.java),
             )
         } catch (error: PyException) {
+            android.util.Log.w("minos", "$path failed: " + error.message?.substringBefore(':'))
             throw IOException("engine request failed")
         }
     }
 
     suspend fun json(method: String, path: String, body: JSONObject? = null): JSONObject =
-        withContext(Dispatchers.IO) {
+        withContext(lane) {
             val answer = request(method, path, body?.toString()?.toByteArray() ?: ByteArray(0))
             val json = JSONObject(answer.body.toString(Charsets.UTF_8))
             if (answer.status != 200) {
-                throw LookupFailed(json.optJSONObject("error")?.optString("code") ?: "unavailable")
+                val code = json.optJSONObject("error")?.optString("code") ?: "unavailable"
+                android.util.Log.w("minos", "$path answered ${answer.status} $code")
+                throw LookupFailed(code)
             }
             json
         }

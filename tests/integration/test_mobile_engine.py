@@ -46,6 +46,17 @@ sys.addaudithook(refuse)
 from minos_mobile.engine import Engine
 
 engine = Engine(Path(sys.argv[1]))
+
+import time
+from minos.grouper.budget import evaluation_budget
+from minos.store.query_budget import QueryBudget
+
+# Why: a slow phone must take longer, never lose hits to a deadline set for a busy server.
+search = QueryBudget(seconds=0.05)
+with evaluation_budget(seconds=0.05):
+    time.sleep(0.2)
+search.check()
+
 answers = []
 for method, path, body in json.load(sys.stdin):
     answer = engine.request(method, path, b"" if body is None else json.dumps(body).encode())

@@ -7,6 +7,7 @@ phone and the site cannot disagree on a group, a point value or a trace.
 import asyncio
 import sys
 import threading
+import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, MutableMapping
 from concurrent.futures import Future
 from contextlib import asynccontextmanager
@@ -22,7 +23,8 @@ from minos_mobile.morphology import WordTable, install
 WORD_TABLE = "morphology.db"
 MAX_BODY_BYTES = 256 * 1024
 START_SECONDS = 300.0
-REQUEST_SECONDS = 30.0
+REQUEST_SECONDS = 60.0
+PATIENCE = 20.0
 STOP_SECONDS = 15.0
 
 type Message = MutableMapping[str, object]
@@ -95,11 +97,36 @@ class _AbsentCloudSdk(MetaPathFinder, Loader):
         vars(module)["__getattr__"] = absent
 
 
+@final
+class _PatientClock:
+    """Seconds that pass slower, so each time budget lasts `PATIENCE` times longer.
+
+    The site bounds a request to protect its other visitors, and a search stage
+    that runs out of time returns fewer hits. A phone serves one person, so a
+    slow processor must cost seconds, never results. Step and output limits stay.
+    """
+
+    @staticmethod
+    def monotonic() -> float:
+        return time.monotonic() / PATIENCE
+
+
+def _take_time() -> None:
+    from minos.grouper import budget
+    from minos.store import query_budget, reference
+
+    vars(query_budget)["time"] = _PatientClock
+    vars(reference)["time"] = _PatientClock
+    vars(budget)["monotonic"] = _PatientClock.monotonic
+
+
 def _application(bundle: Path) -> Application:
     _without_mcp()
     if not any(isinstance(finder, _AbsentCloudSdk) for finder in sys.meta_path):
         sys.meta_path.insert(0, _AbsentCloudSdk())
     from minos.http import app as http
+
+    _take_time()
 
     # Why: the server warms every rule sheet for its next visitor; a phone would spend battery and memory on it.
     http.WARM_SEARCHES = ()
@@ -108,7 +135,7 @@ def _application(bundle: Path) -> Application:
         bundle,
         required_search_profile="polish-folded-1",
         public_directory=bundle / "public",
-        pool_capacity=2,
+        pool_capacity=3,
     )
     application.state.grouping_prepared = None
     return cast(Application, application)

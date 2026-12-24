@@ -188,7 +188,7 @@ private fun Page(app: MinosApp, path: String, datasetId: String?, screen: Screen
     val context = LocalContext.current
     val root = screen.page == null
     var moves by remember { mutableIntStateOf(0) }
-    val executor = remember { Executors.newFixedThreadPool(2) }
+    val executor = remember { Executors.newSingleThreadExecutor() }
     // Why: a new bundle must not leave a page of the old one on screen.
     val view = remember(path, datasetId) {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)

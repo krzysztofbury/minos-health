@@ -45,7 +45,7 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (String) -> Unit
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) app.scope.launch { app.updates.import { context.contentResolver.openInputStream(uri) } }
     }
-    val busy = state.progress != null
+    val busy = state.progress != null || engine == EngineHost.State.Starting
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Dane w telefonie", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
         val active = state.active
