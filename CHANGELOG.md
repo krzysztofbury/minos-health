@@ -45,6 +45,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - A dictionary is one click away from every page, two taps on a phone (Refs #519).
   "Słowniki" in the header lists ICD-10, ICD-9 and ICD-11 on hover or keyboard focus
   and in the open menu.
+- "Kopiuj wynik" in the grouper copies the leading group, points, reasons, service
+  date, catalog date and the reference-result note as plain text (Refs #519). An
+  outdated result is not copied, and nothing leaves the browser.
 - The NFZ watcher reports a page only when its content changed: the title, date,
   body text, attached files or links of the article (Refs #346). Before, any byte
   of the site template opened an incident, about 20 at a time. A page without a

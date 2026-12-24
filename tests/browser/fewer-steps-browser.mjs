@@ -42,7 +42,7 @@ try {
   const send = (method, params = {}) => new Promise((resolve, reject) => { const value = ++id; pending.set(value, { resolve, reject }); socket.send(JSON.stringify({ id: value, method, params })); });
   const evaluate = async expression => {
     const result = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-    assert.ok(!result.exceptionDetails, expression);
+    assert.ok(!result.exceptionDetails, `${expression}: ${result.exceptionDetails?.exception?.description}`);
     return result.result.value;
   };
   const wait = async expression => {
@@ -451,6 +451,118 @@ try {
         await wait("location.pathname === '/slowniki/icd-11'");
       }
       await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    },
+    async "copy result"() {
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      const base = (total, more = {}) => ({ total_hundredths: total, base_hundredths: total, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa.", ...more });
+      const rule = (node, kind, verdict, more = {}) => ({ node, kind, verdict, parameters: {}, observed: {}, matched_codes: [], selector: null, explanation: "", ...more });
+      const title = "Operacje przepuklin jamy brzusznej z wszczepem, w tym wewnątrzbrzuszne i rewizyjne, z długą nazwą źródłową *";
+      const modifiers = [{ symbol: "17.18", outcome: "possible", source_citation: "", would_add_hundredths: 69139 }, { symbol: "manual-17-6a", outcome: "possible", source_citation: "46/2026/DSOZ, section 17(6a)", would_add_hundredths: 162680 }];
+      const group = (code, name, points, more = {}) => ({ catalog: "1a", group: code, title: name, status: "valid", conditions: "met", catalog_row: 208, product_code: "5.51.01.0006072", base_points: base(points), final_points: { total_hundredths: points, notes: [], modifiers: [] }, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [], ...more });
+      const first = group("F72", title, 412350, {
+        base_points: base(406700), final_points: { total_hundredths: 412350, notes: ["Uwaga do punktów."], modifiers }, roots: [1],
+        trace: [
+          rule(1, "all", "met", { parameters: { children: [2, 3] } }),
+          rule(2, "procedure_presence", "met", { selector: { list_labels: ["F72"] }, matched_codes: ["53.04"] }),
+          rule(3, "any", "met", { parameters: { children: [4, 5] } }),
+          rule(4, "patient_age", "met", { parameters: { unit: "completed_years", comparison: "ge", threshold: 18 }, observed: { completed_years: 54 } }),
+          rule(5, "discharge_mode", "not_met", { parameters: { allowed_reported_codes: [9] }, observed: { discharge_mode: null } }),
+        ],
+      });
+      const answer = groups => ({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: groups.map(({ catalog, group }) => ({ catalog, group })), near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-10-13" }, dataset_id: "x", database_sha256: "x" });
+      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+        const real = window.fetch, json = value => new Response(JSON.stringify(value));
+        window.asked = []; window.reply = ${JSON.stringify(answer([first, group("F73", "Inne operacje przepuklin", 300000)]))};
+        window.fetch = async (address, options) => {
+          window.asked.push(address);
+          if (address === "/api/v1/grouping/dictionaries") return json({ specialties: { entries: [{ code: "4500", name: "Oddział chirurgiczny ogólny", derived: false, section: "Oddziały szpitalne" }] }, discharge_modes: { entries: [] }, wards: [] });
+          if (address === "/api/v1/group") {
+            const confirmed = JSON.parse(options.body).declared_modifiers;
+            window.reply.groups.forEach(group => group.final_points && group.final_points.modifiers.forEach(item => { item.outcome = confirmed.includes(item.symbol) ? "applied" : "possible"; }));
+            return json(window.reply);
+          }
+          if (address !== "/api/v1/releases") return real(address, options);
+          return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
+        };
+      })()` });
+      const current = "document.querySelector('.result-lead') && !document.querySelector('.grouper-result.is-stale')", box = "document.querySelector('input[data-symbol=\"17.18\"]')";
+      const copy = "document.querySelector('#result-head .result-copy button')", said = "document.querySelector('#result-head .result-copy [role=status]').textContent";
+      const set = (selector, text) => evaluate(`(() => { const input = document.querySelector(${jsLiteral(selector)}); input.value = ${jsLiteral(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+      const fill = async () => {
+        await open("/gruper");
+        await wait("!document.getElementById('group-fields').disabled");
+        assert.equal(await evaluate(copy), null, "nothing to copy before a result");
+        for (const [selector, text] of [["#admitted", "01.12.2026"], ["#discharged", "05.12.2026"], ["#age", "54"], ["#wards input[role=combobox]", "4500"], ["#principal input", "K40.9"]]) await set(selector, text);
+        await wait(current);
+        await evaluate(`${box}.click()`);
+        await wait(`${current} && ${box}.checked && document.querySelector('.lead-basis').textContent === "z potwierdzonymi modyfikatorami"`);
+      };
+      const wanted = [
+        `Grupa JGP: F72 ${title}`,
+        "Punkty: 4 123,50 pkt, z potwierdzonymi modyfikatorami; bazowe 4 067 pkt",
+        "Zastosowano: modyfikator 17.18",
+        "Uwaga do punktów.",
+        "Katalog 1a, produkt 5.51.01.0006072",
+        "Najwyższa wartość z 2 spełniających grup; wybór należy do świadczeniodawcy.",
+        "Warunki spełnia też: F73 Inne operacje przepuklin (3 000 pkt)",
+        "",
+        "Dlaczego ta grupa:",
+        "- spełniony: Wszystkie poniższe warunki",
+        "  - spełniony: Procedura z listy F72 (w przypadku: 53.04)",
+        "  - spełniony: Co najmniej jeden z poniższych warunków",
+        "    - spełniony: Wiek ≥ 18 r.ż. (w przypadku: 54 lata)",
+        "    - niespełniony: Tryb wypisu 9 (w przypadku: brak danych)",
+        "",
+        "Dzień świadczenia: 05.12.2026",
+        "Katalog JGP według zarządzeń NFZ sprawdzonych do 13.10.2026",
+        "Wynik referencyjny, nie decyzja NFZ.",
+        "minoshealth.pl/gruper",
+      ].join("\n");
+      for (const [name, width, height] of WIDTHS) {
+        await size(width, height);
+        await fill();
+        assert.equal(await evaluate(`${copy}.textContent`), "Kopiuj wynik");
+        assert.ok(await evaluate(`${copy}.getBoundingClientRect().height >= 44`));
+        await fits(`with a result at ${width}`);
+        const before = await evaluate("[window.asked.length, document.querySelector('#group-answer').getBoundingClientRect().top - document.querySelector('#result-head').getBoundingClientRect().top]");
+        await evaluate(`navigator.clipboard.writeText("before").then(() => { ${copy}.focus(); ${copy}.scrollIntoView({ block: "center" }); })`);
+        await key("Enter");
+        await wait(`${said} === "Skopiowano"`);
+        assert.equal(await evaluate("navigator.clipboard.readText()"), wanted, `copied at ${width}`);
+        assert.deepEqual(await evaluate("[window.asked.length, document.querySelector('#group-answer').getBoundingClientRect().top - document.querySelector('#result-head').getBoundingClientRect().top]"), before, "nothing is sent and nothing moves");
+        assert.equal(await evaluate(`document.activeElement === ${copy}`), true, "focus stays");
+        await shot(`copy-${name}`);
+        await evaluate(`navigator.clipboard.writeText = () => { delete navigator.clipboard.writeText; return Promise.reject(new Error("denied")); }; ${copy}.click()`);
+        await wait(`${said} === "Nie udało się skopiować. Spróbuj ponownie."`);
+        await fits(`with a refused copy at ${width}`);
+        await set("#age", "");
+        await wait("document.querySelector('.grouper-result.is-stale')");
+        await evaluate(`navigator.clipboard.writeText("before").then(() => ${copy}.click())`);
+        await wait(`${said} === "Nie skopiowano: wynik jest nieaktualny."`);
+        assert.equal(await evaluate("navigator.clipboard.readText()"), "before", "an outdated result is never copied");
+        await set("#age", "54");
+        await wait("!document.querySelector('.grouper-result.is-stale')");
+        assert.equal(await evaluate(said), "", "the refusal goes when the result is current again");
+      }
+      await evaluate(`window.reply = ${JSON.stringify(answer([group("F73", "Inne operacje przepuklin", 300000, { roots: [1, 2], routing_trace: { reason: "routing_allowed" }, explanations: ["Ścieżka zabiegowa."], final_points: null, trace: [rule(1, "procedure_presence", "met", { selector: { list_labels: ["F73"] } }), rule(2, "diagnosis_presence", "undetermined", { selector: { list_labels: ["F73a"] }, explanation: "Brak daty." })] })]))}; true`);
+      await set("#age", "55");
+      await wait("document.querySelector('.result-lead .group-code').textContent === 'F73' && !document.querySelector('.grouper-result.is-stale')");
+      await evaluate(`${copy}.click()`);
+      await wait(`${said} === "Skopiowano"`);
+      const sole = await evaluate("navigator.clipboard.readText()");
+      assert.match(sole, /^Grupa JGP: F73 Inne operacje przepuklin\nPunkty: 3 000 pkt, punkty bazowe\nKatalog 1a, produkt 5\.51\.01\.0006072\nJedyna grupa, której obsługiwane warunki są spełnione\.\n\nDlaczego ta grupa:\n- spełniony: Jedna z alternatyw w źródle\n  - spełniony: Procedura z listy F73\n  - nierozstrzygnięty: Rozpoznanie z listy F73a \(Brak daty\.\)\nŚcieżka grupowania: Ścieżka zabiegowa\.\n\nDzień/);
+      await evaluate(`window.reply = ${JSON.stringify(answer([group("F74", "Bez warunków w źródle", 100000)]))}; true`);
+      await set("#age", "57");
+      await wait("document.querySelector('.result-lead .group-code').textContent === 'F74' && !document.querySelector('.grouper-result.is-stale')");
+      await evaluate(`${copy}.click()`);
+      await wait(`${said} === "Skopiowano"`);
+      assert.match(await evaluate("navigator.clipboard.readText()"), /Dlaczego ta grupa:\nBrak warunków do oceny w źródle\.\n\nDzień/);
+      await evaluate(`window.reply = ${JSON.stringify(answer([]))}; true`);
+      await set("#age", "56");
+      await wait("document.querySelector('.result-lead.is-empty')");
+      assert.equal(await evaluate(copy), null, "no group, nothing to copy");
+      await send("Emulation.setFocusEmulationEnabled", { enabled: false });
+      await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     },
   };
 

@@ -525,7 +525,10 @@
     if (!names.length) return "Wynik nieaktualny: popraw pola oznaczone błędem.";
     return "Wynik nieaktualny: uzupełnij " + names[0] + (names.length > 1 ? " i " + (names.length - 1) + " " + plural(names.length - 1, "inne pole", "inne pola", "innych pól") : "") + ".";
   }
-  function setStale(on) { result.classList.toggle("is-stale", on); peekBox.classList.toggle("is-stale", on); head.setAttribute("aria-busy", String(on)); answer.setAttribute("aria-busy", String(on)); }
+  function setStale(on) {
+    var said = head.querySelector(".result-copy [role=status]"); if (said) said.textContent = "";
+    result.classList.toggle("is-stale", on); peekBox.classList.toggle("is-stale", on); head.setAttribute("aria-busy", String(on)); answer.setAttribute("aria-busy", String(on));
+  }
   function say(text) { if (status.textContent !== text) status.textContent = text; }
   function peek(text) { if (peekText.textContent !== text) peekText.textContent = text; }
   // Why: the bar is a jump within the page, so it moves focus to the result without a history entry or a fragment in the address.
@@ -663,11 +666,12 @@
     } else roots.forEach(function (root) { var x = item(root, 0); if (x) tree.append(x); });
     return tree;
   }
+  function routingNote(group) { return group.routing_trace && group.routing_trace.reason !== "routing_not_restricted" ? "Ścieżka grupowania: " + (group.explanations[group.explanations.length - 1] || "") : ""; }
   function explain(parent, group, open) {
     var box = el("details", undefined, "explain"); box.open = !!open;
     box.append(el("summary", group.status === "valid" ? "Dlaczego ta grupa?" : "Pokaż warunki"));
     if (group.trace.length) box.append(ruleTree(group)); else box.append(el("p", "Brak warunków do oceny w źródle.", "group-help"));
-    if (group.routing_trace && group.routing_trace.reason !== "routing_not_restricted") box.append(el("p", "Ścieżka grupowania: " + (group.explanations[group.explanations.length - 1] || ""), "group-help"));
+    if (routingNote(group)) box.append(el("p", routingNote(group), "group-help"));
     var base = group.base_points;
     box.append(el("p", "Punkty bazowe: " + points(base.total_hundredths) + ". " + base.explanation + (group.catalog_row ? " Katalog " + group.catalog + ", wiersz " + group.catalog_row + "." : ""), "group-help"));
     parent.append(box);
@@ -704,6 +708,39 @@
     return reasons.length ? reasons[0][1] : "Część warunków nie ma obsługiwanej interpretacji.";
   }
 
+  // Why: read off the painted rule tree, so the copied reasons are the ones on the page.
+  function reasonLines(group) {
+    if (!group.trace.length) return ["Brak warunków do oceny w źródle."];
+    var tree = ruleTree(group);
+    return Array.prototype.map.call(tree.querySelectorAll(".rule"), function (rule) {
+      var verdict = Object.keys(SPOKEN).filter(function (name) { return rule.classList.contains("rule-" + name); })[0], detail = rule.querySelector(":scope > .rule-line > .rule-detail"), depth = 0;
+      for (var above = rule.parentElement.closest(".rule"); above; above = above.parentElement.closest(".rule")) depth++;
+      return "  ".repeat(depth) + "- " + SPOKEN[verdict] + rule.querySelector(".rule-text").textContent + (detail ? " (" + detail.textContent + ")" : "");
+    });
+  }
+  function worth(group) { return (group.final_points || group.base_points).total_hundredths; }
+  function resultText(data, valid, note) {
+    var top = valid[0], applied = top.final_points ? top.final_points.modifiers.filter(function (m) { return m.outcome === "applied"; }) : [];
+    var lines = ["Grupa JGP: " + top.group + " " + top.title,
+      "Punkty: " + points(worth(top)) + ", " + basis(top) + (worth(top) !== top.base_points.total_hundredths ? "; bazowe " + points(top.base_points.total_hundredths) : "")];
+    if (applied.length) lines.push("Zastosowano: " + applied.map(modifierName).join(", "));
+    lines = lines.concat(top.final_points ? top.final_points.notes : [], "Katalog " + top.catalog + (top.product_code ? ", produkt " + top.product_code : ""), note);
+    if (valid.length > 1) lines.push("Warunki spełnia też: " + valid.slice(1).map(function (group) { return group.group + " " + group.title + " (" + points(worth(group)) + ")"; }).join("; "));
+    lines = lines.concat("", "Dlaczego ta grupa:", reasonLines(top));
+    if (routingNote(top)) lines.push(routingNote(top));
+    lines.push("", "Dzień świadczenia: " + pl(data.service_date));
+    if (data.sources.catalog_knowledge_as_of) lines.push("Katalog JGP według zarządzeń NFZ sprawdzonych do " + pl(data.sources.catalog_knowledge_as_of));
+    return lines.concat(data.disclaimer, "minoshealth.pl/gruper").join("\n").replace(/\u00a0/g, " ");
+  }
+  function copyRow(text) {
+    var row = el("div", undefined, "result-copy"), said = el("span"); said.setAttribute("role", "status");
+    button(row, "Kopiuj wynik", "button button-quiet", function () {
+      if (result.classList.contains("is-stale")) { said.textContent = "Nie skopiowano: wynik jest nieaktualny."; return; }
+      navigator.clipboard.writeText(text()).then(function () { said.textContent = "Skopiowano"; }, function () { said.textContent = "Nie udało się skopiować. Spróbuj ponownie."; });
+    });
+    row.append(said); return row;
+  }
+
   var finalStatus = "";
   function render(data) {
     setStale(false); answer.replaceChildren();
@@ -719,13 +756,14 @@
     painted = n ? "result" : "none";
     var lead = el("div", undefined, "result-lead" + (n ? "" : " is-empty"));
     if (top) {
-      var shown = top.final_points ? top.final_points.total_hundredths : top.base_points.total_hundredths;
-      var worth = el("p", undefined, "lead-points"); worth.append(el("strong", points(shown)), el("span", basis(top), "lead-basis"));
+      var note = n > 1 ? "Najwyższa wartość z " + n + " spełniających grup; wybór należy do świadczeniodawcy." : "Jedyna grupa, której obsługiwane warunki są spełnione.";
+      var amount = el("p", undefined, "lead-points"); amount.append(el("strong", points(worth(top))), el("span", basis(top), "lead-basis"));
       var name = el("p", undefined, "lead-group"); name.append(el("span", top.group, "group-code"), el("span", top.title, "lead-title"));
-      lead.append(worth, name, el("p", n > 1 ? "Najwyższa wartość z " + n + " spełniających grup; wybór należy do świadczeniodawcy." : "Jedyna grupa, której obsługiwane warunki są spełnione.", "lead-note"));
+      lead.append(amount, name, el("p", note, "lead-note"));
+      if (navigator.clipboard) lead.append(copyRow(function () { return resultText(data, valid, note); }));
     } else lead.append(el("p", "Żadna grupa nie spełnia obsługiwanych warunków", "lead-none"), el("p", "Brak grupy w tej ocenie nie dowodzi braku możliwej grupy. Sprawdź kandydatów poniżej.", "lead-note"));
     head.replaceChildren(lead);
-    peek(top ? top.group + " · " + points(top.final_points ? top.final_points.total_hundredths : top.base_points.total_hundredths) : "Brak grupy");
+    peek(top ? top.group + " · " + points(worth(top)) : "Brak grupy");
     finalStatus = status.textContent = n ? "Gotowe: " + n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " obsługiwane warunki." : "Gotowe: żadna grupa nie spełnia obsługiwanych warunków.";
     if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? "punktów z potwierdzonymi modyfikatorami." : "punktów bazowych; brak powiązania taryfy dla tej daty."), "group-help"));
     if (data.preparation.products.length) {
@@ -755,8 +793,7 @@
       if (n === 1) { card.classList.add("is-sole"); name2.append(catalog); if (based) name2.append(based); top2.append(name2); }
       else {
         name2.append(el("span", group.group, "group-code"), el("span", group.title, "group-title"), catalog);
-        var value2 = group.final_points ? group.final_points.total_hundredths : group.base_points.total_hundredths;
-        worth2.append(el("strong", points(value2)), el("span", basis(group), "group-help"));
+        worth2.append(el("strong", points(worth(group))), el("span", basis(group), "group-help"));
         if (based) worth2.append(based);
         top2.append(name2, worth2);
       }

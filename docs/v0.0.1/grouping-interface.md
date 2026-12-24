@@ -168,6 +168,16 @@ then a plain-language condition checklist in catalog vernacular (list labels,
 `< 18 r.ż.`), documentation checks, other candidates with their first failing or
 unresolved condition, and technical details.
 
+"Kopiuj wynik" under the leading group copies that result as plain text (#519): group
+code and name, points and what they include, applied modifiers and notes, the catalog
+and product code, the other qualifying groups with their points, the condition
+checklist as painted, the service date, the day up to which NFZ acts were checked, and
+the API's own reference-result disclaimer. The text goes to the clipboard only; nothing
+is sent, stored or counted, and it holds no field of the case beyond what the
+checklist shows (matched codes, age, length of stay, discharge mode). A result that no
+longer matches the form is refused with "Nie skopiowano: wynik jest nieaktualny.", and
+no button appears without a qualifying group.
+
 The builder supports repeated diagnoses, procedure occurrences and ward stays.
 It does not collect a stay's optional `service_code` (the API and CLI accept it).
 The pinned SZP dictionary has 94 specialty codes, all in the 1xxx range, whose

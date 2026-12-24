@@ -2171,6 +2171,10 @@ better defaults, order and wording before hiding anything.
   hover and on keyboard focus, Escape closes them, and the phone menu lists them openly.
   A button that opens a menu would have added a click for everyone who wants the page
   that compares the dictionaries.
+- **A copied result carries its own limits.** "Kopiuj wynik" copies the reasons, both
+  dates, every other qualifying group and the reference-result sentence with the code,
+  so a group code pasted elsewhere cannot look like a decision. An outdated result is
+  refused in words rather than through a disabled button, which would not say why.
 
 ## Open Gates
 
