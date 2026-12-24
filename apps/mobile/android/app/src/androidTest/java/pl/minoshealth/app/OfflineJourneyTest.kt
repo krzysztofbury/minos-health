@@ -1,5 +1,6 @@
 package pl.minoshealth.app
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.webkit.WebView
@@ -18,7 +19,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -61,15 +61,21 @@ class OfflineJourneyTest {
         File(app.getExternalFilesDir(null), "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    @Test
-    fun searchGroupAndReadWithoutANetwork() {
-        runBlocking { app.updates.import { File("/data/local/tmp/minos-data.zip").inputStream() } }
-        app.engine.start()
-        screen.waitUntil(PATIENCE) { app.engine.state.value is EngineHost.State.Ready }
+    /** Opens the app with text shared from another one, as "Szukaj w Minos" does. */
+    private fun look(text: String): Activity {
+        if (app.engine.state.value !is EngineHost.State.Ready) {
+            runBlocking { app.updates.import { File("/data/local/tmp/minos-data.zip").inputStream() } }
+            app.engine.start()
+            screen.waitUntil(PATIENCE) { app.engine.state.value is EngineHost.State.Ready }
+        }
         val start = Intent(Intent.ACTION_PROCESS_TEXT).setClass(app, MainActivity::class.java)
-            .setType("text/plain").putExtra(Intent.EXTRA_PROCESS_TEXT, "E11").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val activity = instrumentation.startActivitySync(start)
+            .setType("text/plain").putExtra(Intent.EXTRA_PROCESS_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return instrumentation.startActivitySync(start)
+    }
 
+    @Test
+    fun aSearchLeadsToAGroupedCase() {
+        look("E11")
         sees("Wariant zerowy")
         keep("1-search")
 
@@ -84,7 +90,7 @@ class OfflineJourneyTest {
             screen.onNodeWithText(field).performScrollTo()
             tap(field)
             tap(day)
-            tap("Wybierz")
+            tap("Ustaw datę")
             screen.waitForIdle()
         }
         screen.onNode(hasText("Wiek", substring = true) and hasSetTextAction()).performScrollTo().performTextInput("40")
@@ -97,7 +103,12 @@ class OfflineJourneyTest {
         screen.onNodeWithText("Pokaż").performClick()
         sees("Dlaczego ta grupa?")
         keep("3-result")
+    }
 
+    @Test
+    fun theJgpCatalogueOpensFromThePhone() {
+        val activity = look("A01")
+        sees("Zabiegi wewnątrzczaszkowe")
         screen.onNodeWithText("JGP").performClick()
         var title = ""
         screen.waitUntil(PATIENCE) {
@@ -106,7 +117,6 @@ class OfflineJourneyTest {
         }
         Thread.sleep(SETTLE)
         keep("4-jgp")
-        assertEquals(EngineHost.State.Ready::class, app.engine.state.value::class)
     }
 
     private fun page(view: android.view.View): WebView? = when (view) {

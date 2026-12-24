@@ -158,7 +158,11 @@ class GrouperModel(private val engine: EngineHost, private val scope: CoroutineS
                     val code = ward.getString("specialty")
                     names[code]?.let { Ward(code, ward.getString("name"), it) }
                 }
-                wards = everyday + official.map { Ward(it.getString("code"), it.getString("name"), it.getString("name")) }
+                // Why: as on the website, hospital wards come before clinics and listed codes before derived ones.
+                val ranked = official.sortedBy {
+                    (if (it.getString("section").startsWith("Oddziały szpitalne")) 0 else 2) + (if (it.getBoolean("derived")) 1 else 0)
+                }
+                wards = everyday + ranked.map { Ward(it.getString("code"), it.getString("name"), it.getString("name")) }
                 dischargeModes = data.getJSONObject("discharge_modes").getJSONArray("entries").objects()
                     .map { Named(it.getInt("code"), it.getString("name")) }
             } catch (error: LookupFailed) {

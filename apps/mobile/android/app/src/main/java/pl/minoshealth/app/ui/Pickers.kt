@@ -200,7 +200,7 @@ fun DayPicker(value: LocalDate?, near: LocalDate?, clearable: Boolean, onPick: (
             TextButton(
                 onClick = { state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) } },
                 enabled = state.selectedDateMillis != null,
-            ) { Text("Wybierz") }
+            ) { Text("Ustaw datę") }
         },
         dismissButton = {
             if (clearable && value != null) TextButton(onClick = { onPick(null) }) { Text("Usuń datę") }
