@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from minos_mobile.engine import Engine
+from .engine import Engine
 
 
 def open_engine(bundle: str) -> Engine:

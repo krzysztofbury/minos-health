@@ -18,7 +18,7 @@ from types import ModuleType
 from typing import NamedTuple, cast, final
 from urllib.parse import unquote, urlsplit
 
-from minos_mobile.morphology import WordTable, install
+from .morphology import WordTable, install
 
 WORD_TABLE = "morphology.db"
 MAX_BODY_BYTES = 256 * 1024
@@ -115,9 +115,13 @@ def _take_time() -> None:
     from minos.grouper import budget
     from minos.store import query_budget, reference
 
-    vars(query_budget)["time"] = _PatientClock
-    vars(reference)["time"] = _PatientClock
-    vars(budget)["monotonic"] = _PatientClock.monotonic
+    replaced: tuple[tuple[ModuleType, str, object], ...] = (
+        (query_budget, "time", _PatientClock),
+        (reference, "time", _PatientClock),
+        (budget, "monotonic", _PatientClock.monotonic),
+    )
+    for module, name, value in replaced:
+        cast(dict[str, object], vars(module))[name] = value
 
 
 def _application(bundle: Path) -> Application:
