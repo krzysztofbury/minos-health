@@ -351,16 +351,27 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
   one "Źródła (3)" button that names how many sources are selected, and the
   note about patient data moves below the results; the ward picker keeps its
   row and its full width, so every children's ward still shows its "dla". At
-  360x740 the first points for "kolonoskopia" end at 716 px for a typed search
-  and 577 px for a linked one; the chips, the ward row and the notes had pushed
+  360x740 the first points for "kolonoskopia" end at 577 px, for a linked search
+  and, since #519, a typed one; the chips, the ward row and the notes had pushed
   them to 757 px, below the first screen. These measurements supersede the
   earlier first-screen figures in this document.
-- A search typed on the page keeps the heading above the search box, so the
-  box being typed in stays where it was; hiding the heading on the first
-  search moved the box up about 130 px. A page that opens with a search (a
-  link, a reload, Back from another page) starts without the heading, which
-  stays available to assistive technology, and gives its space to the
-  results. Back to the empty page brings the heading back.
+- A page with results has no visible heading (#519): it stays available to
+  assistive technology and gives its space to the results, whether the search was
+  typed here or came with the address. This replaces the earlier choice to keep the
+  heading for a typed search so that the box stayed still. The box now moves up once,
+  on submit, and the first result starts at about 430 px on a phone and 410 px at 1280
+  instead of 571 and 586 px. Back to the empty page brings the heading back.
+- With a mouse and keyboard the home page starts in the search field, once it is
+  enabled and unless the visitor already moved focus; a touch screen does not, since
+  its keyboard would cover the page. "/" focuses the search on every page: the one in
+  the page (home, not found), otherwise the one in the header, and never while typing
+  in a field, in an open calendar or panel, or with Ctrl, Alt or Meta. A key cap in
+  the empty field hints it where there is a mouse.
+- Every inner page has a search field in the header (#519). It hands the query to
+  the home page as `/#q=`, the address a shared link already uses, so the query
+  reaches no request URL. The field is disabled until `/site.js` runs, so no browser
+  submits it in a URL. On a phone it opens under the header from a "Szukaj" button.
+  The maintenance pages and the page shown while the API is away have no field.
 - A suggestion shows up to two lines of its name on wide screens. At 40rem
   and below its source tag moves to the code line and the name takes the whole
   width, uncut, so near-identical names (K40.3, K40.4 and K40.9 all start
@@ -586,10 +597,7 @@ a reload or Back from a newer search renders the search again with those
 settings, opens the folds (at most 100 ids and four raised sources are read back) without their animation and scrolls back once the
 search has settled and fonts have loaded. A wheel, touch or key press before
 then cancels the jump. The entry also keeps the result link that had focus, so
-Back from a procedure page returns focus to the link that opened it, and
-whether the heading was compact, so Back to a search typed on the page keeps
-its full heading and the results sit where they were left, not 130 to 140 px
-higher. Browser scroll restoration is manual on this page, as
+Back from a procedure page returns focus to the link that opened it. Browser scroll restoration is manual on this page, as
 the browser would restore the scroll before the results exist. The query still reaches the server
 only in POST bodies: no request URL or referrer carries the fragment, and the
 analytics transform (`plausible-init.js`) sends only the page path and

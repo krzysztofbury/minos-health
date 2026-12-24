@@ -43,6 +43,15 @@
           <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="7"/><path d="M7 24V8h4.6L16 16.4 20.4 8H25v16h-4.2v-9L16 23.6 11.2 15v9z"/></svg>
           <span class="brand-name">Minos <span>Health</span></span>
         </a>
+        <button class="find-toggle" id="find-toggle" type="button" aria-expanded="false" aria-controls="header-find" aria-label="Szukaj" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>
+        <form class="header-find" id="header-find" role="search" aria-label="Szukaj w całym serwisie" autocomplete="off" novalidate data-home-search>
+          <div class="header-find-box">
+            <label class="visually-hidden" for="header-query">Kod lub nazwa</label>
+            <input id="header-query" name="q" type="search" maxlength="120" spellcheck="false" enterkeyhint="search" autocapitalize="none" autocorrect="off" placeholder="Kod lub nazwa" aria-keyshortcuts="/" disabled>
+            <button type="submit" aria-label="Szukaj" disabled><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>
+            <kbd class="search-key" aria-hidden="true">/</kbd>
+          </div>
+        </form>
         <nav class="site-nav" aria-label="Główna nawigacja">
             <a href="/">Wyszukiwarka</a>
             <a href="/slowniki" aria-current="page">Słowniki</a>

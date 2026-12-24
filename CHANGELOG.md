@@ -32,6 +32,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
   nothing is picked unseen. Admission, discharge and age follow each other in the
   Tab order, ArrowDown opens the calendar from the field, and the dates are no longer
   cut off.
+- Search works from every page and its results start higher (Refs #519). Inner
+  pages have a search field in the header, "/" focuses the search everywhere, and
+  the home page starts in the search field on a computer. After a search the heading
+  gives its space to the results: the first one starts about 175 px higher at 1280 px
+  and 145 px higher on a phone. The four source chips share a row at 1280 px.
 - The NFZ watcher reports a page only when its content changed: the title, date,
   body text, attached files or links of the article (Refs #346). Before, any byte
   of the site template opened an incident, about 20 at a time. A page without a

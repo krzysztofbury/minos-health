@@ -462,7 +462,7 @@ try {
   await evaluate("history.back(); true");
   await wait('location.pathname === "/" && ' + settled);
   await near(leftTyped.y, "back to a typed search returns to the scroll");
-  assert.deepEqual(await evaluate(onScreen), leftTyped, "back to a typed search keeps its full heading, so the results sit where they were left");
+  assert.deepEqual(await evaluate(onScreen), leftTyped, "back to a typed search finds the results where they were left");
 
   await evaluate("localStorage.clear(); true");
   const layout = () => evaluate(String.raw`(() => {
@@ -477,8 +477,7 @@ try {
     const before = await layout();
     await search(query);
     const typed = await layout();
-    assert.equal(typed.query.top, before.query.top, name + ": a search typed on the page keeps the search box where it was");
-    assert.ok(typed.title, name + ": a typed search keeps the heading");
+    assert.ok(before.title && !typed.title && typed.query.top < before.query.top, name + ": a typed search gives the heading's space to the results");
     if (width < 500) {
       assert.deepEqual([typed.filters, typed.label, typed.expanded, typed.help, Boolean(typed.resultsHelp)], [null, "Źródła (3)", "false", null, true], name + ": with results the sources fold behind one button and the note moves below the results");
       assert.ok(typed.toggle.height >= 44, name + ": the sources button is a 44 px target");
@@ -493,7 +492,7 @@ try {
     await open(home + "#" + new URLSearchParams({ q: query }).toString());
     await wait(settled);
     const linked = await layout();
-    assert.equal(linked.title, false, name + ": a page opened with a search gives the heading's space to the results");
+    assert.deepEqual([linked.title, linked.query.top], [false, typed.query.top], name + ": a linked search starts where a typed one does");
     assert.ok(linked.points.bottom <= height, name + ": the first points of a linked search sit in the first screen");
   }
 
@@ -502,7 +501,7 @@ try {
   assert.ok(searches.length && searches.every(request => request.method === "POST"));
   assert.ok(requests.every(request => !new URL(request.url).search), "query URL observed");
   assert.ok(searches.every(request => !("ward" in JSON.parse(request.postData || "{}"))), "the ward never leaves the browser");
-  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, stays silent over an answer with no groups, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies; a search typed on the page leaves the box in place, a linked one gives the heading's space to the results, on a phone the sources fold behind one button with the note below the results, and Back from a procedure page, a reload or Back from a newer search return to the same scroll and open folds, and a fold opened without scrolling stays open after a reload.");
+  console.log("Search state browser passed: a ward picked by name narrows JGP groups in the browser, counts what it hid, shows all and back from the keyboard without motion, is remembered for 90 days and chosen before the first paint, painted points stay still, clears in place, refuses bad records, stays silent over an answer with no groups, 44 px targets, no overflow and a whole children's ward name at 430 and 360 px; the search lives in the URL fragment with one history entry per search, back and forward restore it, a shared link reproduces it without touching storage, hostile fragments fall back to defaults, and the query reaches no request URL, referrer or analytics, only search POST bodies; a typed or linked search gives the heading's space to the results, on a phone the sources fold behind one button with the note below the results, and Back from a procedure page, a reload or Back from a newer search return to the same scroll and open folds, and a fold opened without scrolling stays open after a reload.");
 } finally {
   if (socket) socket.close();
   await chrome.close();

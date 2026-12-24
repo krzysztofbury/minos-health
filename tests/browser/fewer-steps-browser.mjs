@@ -9,7 +9,9 @@ import { stylesheetsApplied } from "./stylesheets-applied.mjs";
 const [, , executable, url, output, only = ""] = process.argv;
 assert.ok(executable && url && output);
 const origin = new URL(url).origin;
-const args = ["--headless=new", "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"];
+// Why: a headless Chrome on Linux reports no mouse, so the pointer is named and touch emulation turns it off.
+const POINTER = "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
+const args = ["--headless=new", POINTER, "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"];
 if (new URL(url).protocol === "http:") args.unshift("--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", `--unsafely-treat-insecure-origin-as-secure=${origin}`);
 const chrome = launchChrome(executable, "fs-", args);
 const { browser, profile } = chrome;
@@ -220,6 +222,94 @@ try {
         await fits(`at ${width}`);
       }
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    },
+    async "search anywhere"() {
+      const pages = ["/slowniki", "/slowniki/icd-10", "/jgp", "/gruper", "/zrodla", "/dla-agentow", "/regulamin"];
+      const media = async fine => { await send("Emulation.setTouchEmulationEnabled", { enabled: !fine, maxTouchPoints: 1 }); };
+      const focus = () => evaluate("document.activeElement.id");
+      const field = "document.getElementById('header-query')", toggle = "document.getElementById('find-toggle')";
+      const long = "zapalenie płuc & <b> # ? " + "ż".repeat(95);
+      for (const [name, width, height] of [...WIDTHS, ["tablet", 768, 1024], ["menu edge", 1025, 800]]) {
+        await size(width, height); await media(width > 700);
+        for (const page of pages) {
+          await open(page);
+          assert.equal(await evaluate(`${field}.disabled`), false, page);
+          assert.equal(await evaluate(`${field}.checkVisibility()`), width > 640, `${page} at ${width}`);
+          assert.equal(await evaluate(`${toggle}.checkVisibility()`), width <= 640, `${page} at ${width}`);
+          assert.equal(await evaluate("document.querySelector('.site-header-inner').scrollWidth <= document.querySelector('.site-header-inner').clientWidth"), true, `the header fits on ${page} at ${width}`);
+          await fits(`on ${page} at ${width}`);
+          await evaluate("document.activeElement.blur()");
+          const hinted = await evaluate("document.querySelector('.header-find .search-key').checkVisibility()");
+          assert.equal(hinted, width > 700, `the / hint shows where there is a keyboard, at ${width}`);
+          await key("/");
+          assert.deepEqual([await focus(), await evaluate(`${field}.value`)], ["header-query", ""], `/ on ${page} at ${width}`);
+          assert.ok(await evaluate(`${field}.checkVisibility()`), page);
+          if (page === "/jgp") await shot(`header-${name.replace(" ", "-")}`);
+          await fits(`with the header search open on ${page} at ${width}`);
+        }
+        await key("/");
+        assert.equal(await evaluate(`${field}.value`), "/", "a / typed in a field is a /");
+        await evaluate(`${field}.value = ${jsLiteral(long)}`);
+        await key("Enter");
+        await wait("location.pathname === '/' && document.getElementById('query')?.disabled === false");
+        const asked = long.slice(0, 120).replace(/\s+/g, " ").trim();
+        assert.equal(await evaluate("document.getElementById('query').value"), long.replace(/\s+/g, " ").trim(), "the whole query arrives");
+        assert.equal(await evaluate("new URLSearchParams(location.hash.slice(1)).get('q')"), asked);
+        assert.equal(await evaluate("location.search"), "");
+      }
+
+      await size(390, 844); await media(false);
+      await open("/slowniki");
+      const before = await evaluate("document.querySelector('main').getBoundingClientRect().top");
+      await evaluate(`${toggle}.click()`);
+      assert.deepEqual([await focus(), await evaluate(`${toggle}.getAttribute('aria-expanded')`), await evaluate("document.querySelector('main').getBoundingClientRect().top")], ["header-query", "true", before], "one tap opens the field and moves nothing");
+      await key("Escape");
+      assert.deepEqual([await focus(), await evaluate(`${field}.checkVisibility()`)], ["find-toggle", false]);
+      await evaluate(`${toggle}.click(); document.querySelector('.menu').open = true`);
+      await wait(`!${field}.checkVisibility()`);
+      await evaluate(`${toggle}.click()`);
+      assert.equal(await evaluate("document.querySelector('.menu').open"), false, "the menu and the field never cover each other");
+      await evaluate(`${toggle}.click()`);
+      assert.equal(await evaluate(`${field}.checkVisibility()`), false);
+
+      await size(1280, 800); await media(true);
+      await open("/gruper");
+      await wait("document.querySelector('.grouper').hidden === false");
+      await evaluate("document.querySelector('.tip').focus()");
+      await key("/", { modifiers: 2 });
+      assert.notEqual(await focus(), "header-query", "Ctrl+/ is not ours");
+      await evaluate("document.getElementById('group-fields').disabled = false; document.querySelector('[data-input=admitted]').click()");
+      await key("/");
+      assert.notEqual(await focus(), "header-query", "an open calendar keeps the keyboard");
+      await open("/slowniki/icd-12/A01");
+      await key("/");
+      assert.equal(await focus(), "not-found-query", "the page's own search comes first");
+
+      for (const [width, height, fine] of [[1280, 800, true], [390, 844, false]]) {
+        await size(width, height); await media(fine);
+        await open("/");
+        await wait("!document.getElementById('query').disabled");
+        assert.equal(await focus(), fine ? "query" : "", "only a keyboard and mouse start in the field");
+        assert.equal(await evaluate("document.querySelector('.search-hero').classList.contains('is-compact')"), false);
+        const tops = await evaluate("[...document.querySelectorAll('.filter')].map(node => Math.round(node.getBoundingClientRect().top))");
+        if (fine) assert.equal(new Set(tops).size, 1, "all four source chips share a row at 1280");
+        await evaluate("window.realFetch = window.fetch; window.fetch = (address, options) => address === '/api/v1/search' ? Promise.resolve(new Response(JSON.stringify({ results: [{ code: 'J18', label: 'Zapalenie płuc', match_type: 'exact_code' }], truncated: false }))) : window.realFetch(address, options); document.getElementById('query').value = 'j18'; document.getElementById('search-form').requestSubmit(); true");
+        await wait(answered);
+        const first = await evaluate("Math.round(document.querySelector('.result-group').getBoundingClientRect().top + scrollY)");
+        assert.ok(first <= 420, `the first card starts at ${first} px at ${width}`);
+        assert.equal(await evaluate("document.querySelector('h1').getBoundingClientRect().height"), 1, "the heading stays for assistive technology");
+        assert.ok(await evaluate("[...document.querySelectorAll('.search-help')].some(note => note.checkVisibility() && note.textContent.includes('Nie wpisuj danych pacjentów'))"));
+        await shot(`compact-${width}`);
+      }
+      await size(1280, 800); await media(true);
+      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: "(() => { const real = window.fetch; window.fetch = async (address, options) => { if (address === '/api/v1/releases') await new Promise(resolve => { window.release = resolve; }); return real(address, options); }; })()" });
+      await open("/");
+      await wait("Boolean(window.release)");
+      await evaluate("document.querySelector('.brand').focus(); window.release()");
+      await wait("!document.getElementById('query').disabled");
+      assert.equal(await evaluate("document.activeElement.className"), "brand", "focus the visitor placed stays there");
+      await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+      await send("Emulation.setEmulatedMedia", { features: [] });
     },
   };
 

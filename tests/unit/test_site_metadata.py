@@ -188,21 +188,14 @@ def test_robots_keep_crawlers_on_the_indexable_pages() -> None:
         assert not _allowed(robots, path), path
 
 
-def test_the_edge_404_is_the_designed_page_with_a_served_script() -> None:
-    from scripts.build_validation_edge import (
-        _routes,  # pyright: ignore[reportPrivateUsage]
-    )
-
-    files = render_site("validation")
-    page = files["404.html"].decode()
+def test_the_edge_404_is_the_designed_page_with_a_working_search() -> None:
+    page = render_site("validation")["404.html"].decode()
     assert '<p class="not-found-label">Błąd 404</p>' in page
     assert '<form class="not-found-search" id="not-found-search" role="search"' in page
-    assert '<script defer src="/not-found.js"></script>' in page
+    search = page.split('id="not-found-search"')[1].split("</form>")[0]
+    assert search.count(" disabled>") == 2 and " data-home-search>" in search
     shortcuts = re.findall(r'<a class="start-link" href="([^"]+)"', page)
     assert shortcuts == ["/slowniki/icd-10", "/slowniki/icd-9", "/jgp", "/gruper"]
-    # Why: the edge serves only listed assets, so an unlisted script would 404.
-    assert "not-found.js" in files
-    assert "location = /not-found.js {" in _routes()
 
 
 def _every_page() -> dict[str, str]:
@@ -346,6 +339,20 @@ def test_the_dictionary_list_leaves_versions_to_the_live_data() -> None:
     assert not re.search(r"wersja \d", page)
 
 
+def test_every_inner_page_has_the_header_search_that_no_browser_submits() -> None:
+    without = {"validation index.html", "validation unavailable.html"}
+    for name, page in _every_page().items():
+        header = page.split('<header class="site-header">')[1].split("</header>")[0]
+        fields = re.findall(
+            r'<(?:input|button) [^>]*(?:id="header-query"|type="submit")[^>]*>', header
+        )
+        if name in without or name.startswith("maintenance"):
+            assert fields == [], name
+            continue
+        assert len(fields) == 2, name
+        assert all(field.endswith(" disabled>") for field in fields), name
+
+
 def test_every_validation_page_loads_the_shared_script_from_the_edge() -> None:
     from scripts.build_validation_edge import (
         _routes,  # pyright: ignore[reportPrivateUsage]
@@ -359,7 +366,7 @@ def test_every_validation_page_loads_the_shared_script_from_the_edge() -> None:
     assert "location = /site.js {" in _routes()
 
 
-@pytest.mark.parametrize("suite", ["not-found", "plausible", "site"])
+@pytest.mark.parametrize("suite", ["plausible", "site"])
 def test_page_script_suite(suite: str) -> None:
     node = shutil.which("node")
     if node is None:

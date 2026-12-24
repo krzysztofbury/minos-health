@@ -16,7 +16,7 @@ from typing import Literal, final
 from urllib.parse import quote
 
 from minos.domain.wards import WARDS
-from minos.http.pages import DATA_VERSIONS, not_found_content
+from minos.http.pages import DATA_VERSIONS, SEARCH_ICON, not_found_content
 from minos.http.source_flow_view import render_source_flow
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +44,24 @@ OPINION_MAILTO = html.escape(
         "Czego brakuje?\r\n\r\n\r\nDo czego tego używasz?\r\n\r\n\r\n"
         + "Nie wpisuj danych pacjentów."
     )
+)
+# Why: the field stays disabled until site.js runs, so no browser sends a query in a URL.
+HEADER_SEARCH = (
+    '        <button class="find-toggle" id="find-toggle" type="button"'
+    + ' aria-expanded="false" aria-controls="header-find" aria-label="Szukaj" hidden>'
+    + f"{SEARCH_ICON}</button>\n"
+    + '        <form class="header-find" id="header-find" role="search"'
+    + ' aria-label="Szukaj w całym serwisie" autocomplete="off" novalidate data-home-search>\n'
+    + '          <div class="header-find-box">\n'
+    + '            <label class="visually-hidden" for="header-query">Kod lub nazwa</label>\n'
+    + '            <input id="header-query" name="q" type="search" maxlength="120"'
+    + ' spellcheck="false" enterkeyhint="search" autocapitalize="none" autocorrect="off"'
+    + ' placeholder="Kod lub nazwa" aria-keyshortcuts="/" disabled>\n'
+    + '            <button type="submit" aria-label="Szukaj" disabled>'
+    + f"{SEARCH_ICON}</button>\n"
+    + '            <kbd class="search-key" aria-hidden="true">/</kbd>\n'
+    + "          </div>\n"
+    + "        </form>\n"
 )
 FONT_PRELOAD = (
     '    <link rel="preload" href="/fonts/atkinson-next-400.woff2" as="font"'
@@ -324,7 +342,6 @@ PAGES = (
         "noindex, nofollow",
         None,
         ("validation",),
-        script="/not-found.js",
         values={"not_found": not_found_content()},
     ),
     Page(
@@ -453,6 +470,11 @@ def render_page(page: Page, mode: Mode) -> str:
                 load=page.script not in ("/search.js", "/grouper.js", "/dictionary.js")
                 and page.output != "unavailable.html",
             ),
+            "header_search": HEADER_SEARCH
+            if mode == "validation"
+            and page.path != "/"
+            and page.output != "unavailable.html"
+            else "",
             "footer_nav": _footer_nav(mode),
             "opinion_mailto": OPINION_MAILTO,
             "content": content.rstrip("\n"),
@@ -576,7 +598,6 @@ def render_site(mode: Mode) -> dict[str, bytes]:
             "dictionary.js",
             "jgp.js",
             "grouper.js",
-            "not-found.js",
             "opinion.js",
             "site.js",
         ):
@@ -729,6 +750,7 @@ def render_page_shell(nav: str = "/slowniki", body_class: str = "page-code") -> 
             "twitter_card": "summary_large_image",
             "nav": _nav("validation", page.nav),
             "data_versions": _data_versions("validation"),
+            "header_search": HEADER_SEARCH,
             "footer_nav": _footer_nav("validation"),
             "opinion_mailto": OPINION_MAILTO,
             "content": "{{content}}",

@@ -38,4 +38,52 @@
       .then(showVersions)
       .catch(function () { /* Why: the line already links the sources page and names no version. */ });
   }
+
+  // Why: the query travels in the fragment, which never reaches the server or its logs.
+  function homeSearch(text) {
+    var query = String(text).replace(/\s+/g, " ").trim();
+    return query ? "/#" + new URLSearchParams({ q: query }).toString() : "/";
+  }
+  window.MinosHomeSearch = homeSearch;
+  document.querySelectorAll("form[data-home-search]").forEach(function (form) {
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      window.location.assign(homeSearch(form.elements.q.value));
+    });
+    Array.prototype.forEach.call(form.elements, function (control) { control.disabled = false; });
+  });
+
+  var find = document.getElementById("header-find");
+  var toggle = document.getElementById("find-toggle");
+  var menu = document.querySelector(".menu");
+  function showFind(open) {
+    find.classList.toggle("is-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    if (open && menu) menu.open = false;
+  }
+  if (find) {
+    toggle.hidden = false;
+    toggle.addEventListener("click", function () {
+      var open = toggle.getAttribute("aria-expanded") !== "true";
+      showFind(open);
+      if (open) find.elements.q.focus();
+    });
+    find.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape" || !toggle.checkVisibility()) return;
+      showFind(false);
+      toggle.focus();
+    });
+    if (menu) menu.addEventListener("toggle", function () { if (menu.open) showFind(false); });
+  }
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "/" || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target.closest && event.target.closest("input, textarea, select, dialog, [role=dialog]")) return;
+    var field = ["query", "not-found-query", "header-query"].map(function (id) { return document.getElementById(id); }).filter(Boolean)[0];
+    if (!field) return;
+    event.preventDefault();
+    if (field.form === find) showFind(true);
+    field.focus();
+    field.select();
+  });
 })();

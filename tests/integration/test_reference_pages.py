@@ -36,7 +36,8 @@ def assert_designed_not_found(response: Response) -> None:
     page = response.text
     assert '<p class="not-found-label">Błąd 404</p>' in page
     assert '<form class="not-found-search" id="not-found-search" role="search"' in page
-    assert '<script src="/not-found.js" defer></script>' in page
+    assert page.count(" data-home-search>") == 2
+    assert '<script defer src="/site.js"></script>' in page
     shortcuts = re.findall(r'<a class="start-link" href="([^"]+)"', page)
     assert shortcuts == ["/slowniki/icd-10", "/slowniki/icd-9", "/jgp", "/gruper"]
     assert "noindex" in page

@@ -2152,6 +2152,13 @@ better defaults, order and wording before hiding anything.
   Tab order (two presses instead of five) and the calendar and help buttons right
   after them. They keep their Tab stops instead of `tabindex="-1"`, so nobody needs
   to know the ArrowDown shortcut.
+- **One search handover.** The header field and the not-found page share one handler
+  in `/site.js`, which replaces `/not-found.js`, and use the existing `/#q=` address.
+  A field that searched in place on every page would have needed the result code and
+  its requests everywhere.
+- **The header menu starts at 64rem.** With the search field in the header the five
+  links no longer fit beside it below that width, so the menu button takes over there
+  instead of at 55rem.
 
 ## Open Gates
 

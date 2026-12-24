@@ -247,8 +247,7 @@
   viewSystems = pendingFragment && pendingFragment.systems;
   viewWard = pendingFragment ? pendingFragment.ward : storedWard;
   if (pendingFragment) input.value = pendingFragment.query;
-  var leftPlace = pendingFragment ? placeFor(normalize(pendingFragment.query)) : null;
-  hero.classList.toggle("is-compact", leftPlace ? leftPlace.compact : Boolean(pendingFragment));
+  hero.classList.toggle("is-compact", Boolean(pendingFragment));
   syncWard();
 
   // Visible dates read DD.MM.RRRR; requests and links keep ISO.
@@ -1101,7 +1100,7 @@
     if (restoring || results.hidden || !searchedQuery || !groups.childElementCount) return;
     var open = Array.from(groups.querySelectorAll("details[open][id]")).map(function (node) { return node.id; });
     var focused = document.activeElement, focus = focused && focused.tagName === "A" && groups.contains(focused) ? focused.getAttribute("href") : null;
-    window.history.replaceState({ place: { query: searchedQuery, y: Math.round(window.scrollY), open: open, outside: showOutside, raised: Array.from(raised), focus: focus, compact: hero.classList.contains("is-compact") } }, "", window.location.href);
+    window.history.replaceState({ place: { query: searchedQuery, y: Math.round(window.scrollY), open: open, outside: showOutside, raised: Array.from(raised), focus: focus } }, "", window.location.href);
   }
 
   function placeFor(query) {
@@ -1114,7 +1113,6 @@
       outside: place.outside === true,
       raised: place.raised.slice(0, ORDER.length).filter(function (system) { return ORDER.indexOf(system) >= 0; }),
       focus: typeof place.focus === "string" ? place.focus : null,
-      compact: place.compact !== false,
     };
   }
 
@@ -1163,6 +1161,7 @@
       input.focus();
       return;
     }
+    hero.classList.add("is-compact");
     recordSearch(query, systems, mode);
     searchController = new AbortController();
     start.hidden = true;
@@ -1269,13 +1268,6 @@
     filtersChanged();
     if (removed) preferenceStatus.textContent = "Przywrócono domyślne filtry i usunięto zapamiętany wybór.";
   });
-  document.addEventListener("keydown", function (event) {
-    var tag = document.activeElement && document.activeElement.tagName;
-    if (event.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
-      event.preventDefault();
-      input.focus();
-    }
-  });
 
   // A first submit must not race the exact release pins required by the API.
   input.disabled = true;
@@ -1302,6 +1294,8 @@
       var state = pendingFragment;
       pendingFragment = null;
       if (state) runSearch("none");
+      // Why: a finger would get an on-screen keyboard over the page, and focus the visitor already placed stays there.
+      else if (window.matchMedia("(hover: hover) and (pointer: fine)").matches && document.activeElement === document.body) input.focus({ preventScroll: true });
     })
     .catch(function () {
       setUnavailable("Nie udało się połączyć z wyszukiwarką. Odśwież stronę za chwilę.");

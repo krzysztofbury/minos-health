@@ -19,7 +19,7 @@ function open({ load = false, answer = RELEASES, ok = true } = {}) {
   const slots = ["icd10-pl", "icd9-pl", "icd10-gm"].map(version => ({ dataset: { version }, textContent: "" }));
   const asked = [];
   const window = { fetch: async url => { asked.push(url); return { ok, json: async () => answer }; } };
-  const document = { getElementById: id => id === "data-versions" ? line : null, querySelectorAll: () => slots, addEventListener() {} };
+  const document = { getElementById: id => id === "data-versions" ? line : null, querySelector: () => null, querySelectorAll: selector => selector === "[data-version]" ? slots : [], addEventListener() {} };
   vm.runInNewContext(source, { window, document, URLSearchParams });
   return { window, line, slots, asked, settled: () => new Promise(resolve => setTimeout(resolve, 0)) };
 }
@@ -49,4 +49,16 @@ test("a failed or empty answer leaves the plain link without a version", async (
     assert.equal(page.line.textContent, "Wersje słowników");
     assert.deepEqual(page.slots.map(slot => slot.textContent), ["", "", ""]);
   }
+});
+
+test("a search from any page opens the home search in the fragment", () => {
+  const { window } = open();
+  const cases = [
+    ["J18", "/#q=J18"],
+    ["  zapalenie   płuc ", "/#q=zapalenie+p%C5%82uc"],
+    ["a&q=b#c", "/#q=a%26q%3Db%23c"],
+    ["", "/"],
+    [" \t\n", "/"],
+  ];
+  assert.deepEqual(cases.map(([query]) => [query, window.MinosHomeSearch(query)]), cases);
 });

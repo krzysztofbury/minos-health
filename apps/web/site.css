@@ -276,6 +276,19 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .brand-mark path { fill: #fff; }
 .brand-name { font-size: 1.1875rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
 .brand-name span { color: var(--muted); font-weight: 400; }
+.find-toggle { display: none; place-items: center; width: 44px; height: 44px; margin-left: auto; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); background: var(--surface); cursor: pointer; }
+.find-toggle svg, .header-find button svg { width: 1.2rem; height: 1.2rem; fill: none; stroke: currentcolor; stroke-width: 2.4; stroke-linecap: round; }
+.header-find { flex: 1 1 14rem; max-width: 22rem; margin-inline: auto; }
+.header-find-box { position: relative; }
+.header-find input { width: 100%; min-height: 44px; padding: 0.4rem 2.9rem 0.4rem 0.8rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); font-size: 1rem; }
+.header-find input::placeholder { color: #707a86; }
+.header-find input:focus { border-color: var(--accent); outline: 3px solid var(--accent-tint); outline-offset: 0; }
+.header-find input::-webkit-search-cancel-button { display: none; }
+.header-find button { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius); color: var(--accent); background: none; cursor: pointer; }
+.header-find button:disabled { color: var(--line-strong); cursor: not-allowed; }
+.search-key { display: none; position: absolute; top: 50%; right: 2.9rem; min-width: 1.5rem; padding: 0.05rem 0.35rem; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--muted); background: var(--canvas); font: 600 var(--text-xs)/1.5 var(--font-code); text-align: center; transform: translateY(-50%); pointer-events: none; }
+.search-box > .search-key { right: 4.1rem; }
+@media (hover: hover) and (pointer: fine) { input:placeholder-shown:enabled:not(:focus) ~ .search-key { display: block; } }
 .site-nav, .menu-nav { display: flex; gap: 0.25rem; }
 .site-nav a, .menu-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0.5rem 0.85rem; border-radius: var(--radius); color: var(--ink-soft); font-weight: 600; text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .site-nav a:hover, .menu-nav a:hover { color: var(--ink); background: var(--canvas); } }
@@ -292,10 +305,17 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .menu[open] .menu-icon::after { top: 0; transform: rotate(-45deg); }
 .menu-nav { position: absolute; right: 0; top: calc(100% + 0.5rem); flex-direction: column; min-width: 14rem; padding: 0.5rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); }
 .menu-nav a { justify-content: flex-start; }
-@media (max-width: 55rem) {
+@media (max-width: 64rem) {
   .site-nav { display: none; }
   .menu { display: block; }
 }
+@media (max-width: 40rem) {
+  .site-header-inner { gap: 0.5rem; }
+  .find-toggle:not([hidden]) { display: grid; }
+  .header-find { display: none; position: absolute; top: 100%; right: 0; left: 0; max-width: none; padding: 0.6rem var(--gutter); border-block: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow); }
+  .header-find.is-open { display: block; }
+}
+@media (max-width: 22rem) { .find-toggle:not([hidden]) ~ .menu .menu-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 
 .site-footer { border-top: 1px solid var(--line); background: var(--surface); }
 .site-footer-inner { display: grid; gap: 0.5rem; padding-block: 1.5rem; }
@@ -350,7 +370,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .search-hero { padding-top: clamp(1.25rem, 6vh, 3.5rem); padding-bottom: 1rem; }
 .search-title { font-size: var(--text-2xl); }
 .search-lead { margin-top: 0.3rem; color: var(--ink-soft); font-size: var(--text-md); }
-/* Why: a page that opens with a search gives its results the heading's space; a search typed here keeps it, so the box being typed in never moves. */
+/* Why: once there are results they get the heading's space, whether the search was typed here or came with the address. */
 .search-hero.is-compact { padding-top: 1rem; padding-bottom: 0.5rem; }
 .search-hero.is-compact .search-title, .search-hero.is-compact .search-lead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .search-hero.is-compact .search-form { margin-top: 0; }
@@ -373,7 +393,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 @media (hover: hover) and (pointer: fine) { .suggestion:not([aria-selected="true"]):hover { background: var(--canvas); } }
 .suggestion-label { display: -webkit-box; overflow: hidden; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .suggestion-system { color: var(--muted); font-size: var(--text-xs); white-space: nowrap; }
-.filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0; padding: 0; border: 0; }
+.filters { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 1rem 0 0; padding: 0; border: 0; }
 .filters-toggle, .results-help { display: none; }
 /* Why: on a phone with results the sources fold behind one button and the note moves below the results, so the first points sit in the first screen; the ward keeps its full width. */
 @media (max-width: 40rem) {
@@ -386,8 +406,8 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
   .search-hero:has(.search-form.has-results) .search-help { display: none; }
   .results-help { display: block; }
 }
-.filter { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0.4rem 0.9rem 0.4rem 2.4rem; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--ink-soft); cursor: pointer; font-size: var(--text-sm); user-select: none; }
-.filter input { position: absolute; left: 0.85rem; width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.filter { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0.4rem 0.7rem 0.4rem 2.15rem; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--ink-soft); cursor: pointer; font-size: var(--text-sm); user-select: none; }
+.filter input { position: absolute; left: 0.75rem; width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .filter strong { color: var(--ink); }
 .filter:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); }
 .filter:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
