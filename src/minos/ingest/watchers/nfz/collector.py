@@ -11,6 +11,7 @@ from typing import ClassVar, cast, final
 
 import httpx
 from defusedxml.ElementTree import fromstring as safe_fromstring
+from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from minos.ingest.watchers.aotmit.client import (
@@ -90,20 +91,24 @@ from minos.ingest.watchers.protocols import (
     WatcherRuntimeError,
 )
 from minos.ingest.watchers.rsk.client import (
+    RSK_RETRYABLE_STATUS_CODES,
+    RskDeadlineExceededError,
+    RskRefusedError,
     create_rsk_client,
     get_rsk_catalog_basic_info,
     parse_rsk_catalog_basic_info,
 )
+from minos.ingest.watchers.worker_proxy import worker_evidence
 
 _MAX_CANDIDATES = 8
 _MAX_KNOWN_DOCUMENTS = 1024
 _MAX_SIGNALS = 256
-# dane.gov.pl answers only Polish addresses (seen 2026-11-10) and publishes one
-# report a month. While it is unreachable the rest of the NFZ run goes on, for at
-# most this long; after that the run fails so the owner hears of it.
-_STATISTICS_GRACE_MS = 7 * 86_400_000
+# Why: dane.gov.pl and RSK block foreign addresses; past this long the owner must hear of it.
+_OUTAGE_GRACE_MS = 7 * 86_400_000
 _STATISTICS_BUDGET_S = 180.0
-_STATISTICS_HEADROOM_S = 15.0
+_RSK_BUDGET_S = 60.0
+_RSK_MINIMUM_S = 5.0
+_DEADLINE_HEADROOM_S = 15.0
 _BASELINE_NOTICE = NfzSignal(
     "news",
     8987,
@@ -129,6 +134,18 @@ class _Cursor(BaseModel):
     statistics: dict[str, str] = Field(default_factory=dict, max_length=4)
     icd9_xlsx: dict[str, str] = Field(default_factory=dict, max_length=1)
     reported_disagreements: list[str] = Field(default_factory=list, max_length=64)
+    rsk: dict[str, str] = Field(default_factory=dict, max_length=1)
+
+    @field_validator("rsk")
+    @classmethod
+    def validate_rsk(cls, states: dict[str, str]) -> dict[str, str]:
+        for name, value in states.items():
+            if (
+                name != "unreachable_since"
+                or re.fullmatch(r"[1-9][0-9]{12}", value) is None
+            ):
+                raise ValueError("RSK cursor entry is invalid")
+        return states
 
     @field_validator("details")
     @classmethod
@@ -335,6 +352,7 @@ class NfzSourceCollector:
         eli = dict(prior.eli)
         statistics = dict(prior.statistics)
         icd9_xlsx = dict(prior.icd9_xlsx)
+        rsk = dict(prior.rsk)
         reported_disagreements = set(prior.reported_disagreements)
         archived: set[str] = set()
         with (
@@ -621,6 +639,7 @@ class NfzSourceCollector:
             icd9_xml_digest,
             observations,
             incidents,
+            rsk,
             archived,
             reported_disagreements,
         )
@@ -640,7 +659,9 @@ class NfzSourceCollector:
                     statistics=statistics,
                     icd9_xlsx=icd9_xlsx,
                     reported_disagreements=sorted(reported_disagreements),
-                ).model_dump(mode="json"),
+                    rsk=rsk,
+                    # Why: an older watcher refuses the key, so only an open outage has it.
+                ).model_dump(mode="json", exclude=None if rsk else {"rsk"}),
             ),
             tuple(changes),
             tuple(incidents),
@@ -654,14 +675,53 @@ class NfzSourceCollector:
         czs_digest: str,
         observations: list[ObservationDraft],
         incidents: list[IncidentDraft],
+        known: dict[str, str],
         archived: set[str],
         reported_disagreements: set[str],
     ) -> None:
         self._require_deadline(context)
+        budget_s = self._budget_seconds(context, _RSK_BUDGET_S)
+        if budget_s < _RSK_MINIMUM_S:
+            # Why: a run that ran out of time says nothing about RSK, so no outage starts.
+            logger.bind(
+                event="rsk_icd9_crosscheck_skipped",
+                source_id=context.source_id,
+                run_id=context.run.identity.run_id,
+            ).warning("No time left for the RSK ICD-9 cross-check")
+            return
         settings = RskSettings.model_validate({})
-        with self._rsk_client_factory(settings) as client:
-            mark_step("nfz:rsk_icd9_catalog")
-            response = get_rsk_catalog_basic_info(client, settings, "00CD09")
+        settings = settings.model_copy(
+            update={
+                "operation_deadline_seconds": min(
+                    settings.operation_deadline_seconds, budget_s
+                )
+            }
+        )
+        mark_step("nfz:rsk_icd9_catalog")
+        try:
+            with self._rsk_client_factory(settings) as client:
+                response = get_rsk_catalog_basic_info(client, settings, "00CD09")
+        except (
+            httpx.TransportError,
+            httpx.HTTPStatusError,
+            RskDeadlineExceededError,
+            RskRefusedError,
+        ) as error:
+            if (
+                isinstance(error, httpx.HTTPStatusError)
+                and error.response.status_code not in RSK_RETRYABLE_STATUS_CODES
+            ):
+                raise SourceDriftWatcherError(
+                    "RSK rejected the ICD-9 cross-check"
+                ) from error
+            if self._outage_within_grace(
+                context, "rsk_icd9_crosscheck_unreachable", error, known, incidents
+            ):
+                return
+            raise RetryableWatcherError(
+                "RSK is unreachable past its grace period"
+            ) from error
+        _ = known.pop("unreachable_since", None)
         metadata = parse_rsk_catalog_basic_info(response, "00CD09")
         candidates: set[str] = set()
         for file in metadata.files:
@@ -673,20 +733,17 @@ class NfzSourceCollector:
             raise SourceDriftWatcherError("RSK ICD-9 file version is ambiguous")
         rsk_symbol = next(iter(candidates))
         digest = self._archive(context, response.body, "application/json", archived)
+        evidence: dict[str, JsonValue] = {
+            "rsk_version": rsk_symbol,
+            "czs_version": symbol,
+            "czs_xml_sha256": czs_digest,
+            "response_headers": cast(dict[str, JsonValue], dict(response.headers)),
+        }
+        if response.placement is not None:
+            evidence["fetched_via"] = worker_evidence([response.placement])
         observations.append(
             self._observation(
-                context,
-                "rsk_icd9_crosscheck",
-                response.source_url,
-                digest,
-                {
-                    "rsk_version": rsk_symbol,
-                    "czs_version": symbol,
-                    "czs_xml_sha256": czs_digest,
-                    "response_headers": cast(
-                        dict[str, JsonValue], dict(response.headers)
-                    ),
-                },
+                context, "rsk_icd9_crosscheck", response.source_url, digest, evidence
             )
         )
         incident_id = _digest(["czs_rsk_icd9_disagreement", rsk_symbol, symbol])
@@ -981,38 +1038,16 @@ class NfzSourceCollector:
         archived: set[str],
     ) -> None:
         self._require_deadline(context)
-        remaining_s = (context.run.identity.deadline_at_ms - self._now_ms()) / 1000.0
-        budget_s = min(
-            _STATISTICS_BUDGET_S, max(0.0, remaining_s - _STATISTICS_HEADROOM_S)
-        )
+        budget_s = self._budget_seconds(context, _STATISTICS_BUDGET_S)
         mark_step("nfz:dane_gov_listing")
         try:
             answer = fetch_newest_report(client, max_seconds=budget_s)
         except (httpx.TransportError, DaneGovRetryableError) as error:
-            # The listing state holds; only the start of the outage is recorded.
-            now_ms = self._now_ms()
-            since = known.get("unreachable_since")
-            if since is None:
-                known["unreachable_since"] = str(now_ms)
-                incidents.append(
-                    IncidentDraft(
-                        _digest(
-                            [
-                                "jgp_statistics_unreachable",
-                                now_ms,
-                                context.run.identity.run_id,
-                            ]
-                        ),
-                        "jgp_statistics_unreachable",
-                        {
-                            "grace_days": _STATISTICS_GRACE_MS // 86_400_000,
-                            **transport_failure_details(error),
-                        },
-                    )
-                )
-            elif now_ms - int(since) >= _STATISTICS_GRACE_MS:
-                raise
-            return
+            if self._outage_within_grace(
+                context, "jgp_statistics_unreachable", error, known, incidents
+            ):
+                return
+            raise
         _ = known.pop("unreachable_since", None)
         report = answer.report
         metadata: dict[str, JsonValue] = {
@@ -1460,6 +1495,36 @@ class NfzSourceCollector:
             metadata,
             blobs,
         )
+
+    def _outage_within_grace(
+        self,
+        context: CollectionContext,
+        category: str,
+        error: Exception,
+        known: dict[str, str],
+        incidents: list[IncidentDraft],
+    ) -> bool:
+        """Record the start of an outage once, and say whether to go on without it."""
+        now_ms = self._now_ms()
+        since = known.get("unreachable_since")
+        if since is not None:
+            return now_ms - int(since) < _OUTAGE_GRACE_MS
+        known["unreachable_since"] = str(now_ms)
+        incidents.append(
+            IncidentDraft(
+                _digest([category, now_ms, context.run.identity.run_id]),
+                category,
+                {
+                    "grace_days": _OUTAGE_GRACE_MS // 86_400_000,
+                    **transport_failure_details(error),
+                },
+            )
+        )
+        return True
+
+    def _budget_seconds(self, context: CollectionContext, limit: float) -> float:
+        remaining = (context.run.identity.deadline_at_ms - self._now_ms()) / 1000.0
+        return min(limit, max(0.0, remaining - _DEADLINE_HEADROOM_S))
 
     def _require_deadline(self, context: CollectionContext) -> None:
         if self._now_ms() >= context.run.identity.deadline_at_ms:

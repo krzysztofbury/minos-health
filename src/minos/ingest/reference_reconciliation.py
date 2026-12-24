@@ -78,10 +78,13 @@ def conditions_reconciliation_lines(
             list[tuple[str, str, str, str, int, int]],
             connection.execute(
                 """SELECT local.release_id, local.catalog, local.system, local.correspondence,
-                count(*), sum((SELECT count(*) FROM characteristics_code_evidence AS evidence
-                    WHERE evidence.release_id=local.release_id AND evidence.catalog=local.catalog
-                      AND evidence.system=local.system AND evidence.code=local.code))
+                count(*), sum(coalesce(cited.occurrences, 0))
             FROM characteristics_code AS local
+            LEFT JOIN (
+                SELECT release_id, catalog, system, code, count(*) AS occurrences
+                FROM characteristics_code_evidence GROUP BY release_id, catalog, system, code
+            ) AS cited ON cited.release_id=local.release_id AND cited.catalog=local.catalog
+              AND cited.system=local.system AND cited.code=local.code
             GROUP BY local.release_id, local.catalog, local.system, local.correspondence
             ORDER BY local.release_id, local.catalog, local.system, local.correspondence LIMIT 65"""
             ).fetchall(),

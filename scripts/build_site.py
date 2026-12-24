@@ -185,7 +185,7 @@ ICD9_NOTE = (
     + " NFZ (CZS). CZS nie podaje hierarchii, dlatego układ działów pochodzi ze"
     + " skoroszytu ICD-9 PL tej samej wersji opublikowanego przez NFZ i jest"
     + " powiązany z CZS wyłącznie po dokładnym kodzie.</p>"
-    + "<p>Źródła nie podają licencji; Minos udostępnia je niekomercyjnie do"
+    + "<p>Źródła nie podają licencji; Minos udostępnia je do"
     + " celów referencyjnych. Żaden wydawca nie popiera Minos.</p>"
 )
 
@@ -576,53 +576,53 @@ CODE_SITEMAPS = (
 )
 LLMS = """# Minos Health
 
-> Bezpłatna, niekomercyjna wyszukiwarka i przeglądarka oficjalnych polskich
-> słowników medycznych: ICD-10 (rozpoznania, Rejestr Systemów Kodowania),
-> ICD-9 PL (procedury, Centralne Zasoby Słownikowe NFZ) i grup JGP z warunkami
-> grupowania i punktami bazowymi. Treść referencyjna,
-> nie porada medyczna ani decyzja rozliczeniowa NFZ.
+> Bezpłatna wyszukiwarka oficjalnych polskich słowników medycznych: rozpoznania ICD-10, procedury ICD-9 PL, wersja przedostateczna ICD-11 i grupy JGP z warunkami i punktami bazowymi. Do tego Gruper JGP, katalog źródeł oraz serwer MCP i API JSON dla agentów, bez klucza. Treść referencyjna, nie porada medyczna ani decyzja rozliczeniowa NFZ.
 
-## Strony
+Agent z obsługą MCP powinien łączyć się z `https://minoshealth.pl/mcp` (Streamable HTTP, tylko POST, tylko odczyt, bez klucza) zamiast czytać strony HTML. Bez MCP skorzystaj z API albo ze stron o stałych adresach.
 
-- [Wyszukiwarka](https://minoshealth.pl/): kody i opisy ICD-10, ICD-9 i grup JGP.
-- [Słownik ICD-10](https://minoshealth.pl/slowniki/icd-10): pełne drzewo rozdziałów i kodów.
-- [Słownik ICD-9](https://minoshealth.pl/slowniki/icd-9): pełne drzewo działów i procedur.
-- [Słownik ICD-11](https://minoshealth.pl/slowniki/icd-11): polska wersja
-  przedostateczna ICD-11 (MMS), jeszcze nieobowiązująca i nie do rozliczeń NFZ.
-- Strona kodu: `https://minoshealth.pl/slowniki/icd-10/{KOD}` lub
-  `https://minoshealth.pl/slowniki/icd-9/{KOD}`, np. /slowniki/icd-10/J18.9.
-  Zawiera nazwę, miejsce w hierarchii, kody podrzędne, uwagi „obejmuje” i
-  „nie obejmuje” oraz źródło. Pełne listy kodów są w mapach witryny:
-  https://minoshealth.pl/sitemap-icd-10.xml i https://minoshealth.pl/sitemap-icd-9.xml.
-- [Grupy JGP](https://minoshealth.pl/jgp): aktualny katalog grup JGP
-  (załączniki 1a i 1ae do zarządzenia Prezesa NFZ) na dziś. Strona grupy:
-  `https://minoshealth.pl/jgp/{KOD}`, np. /jgp/A01, na dziś, albo
-  `https://minoshealth.pl/jgp/{RRRR-MM-DD}/{KOD}` na wybrany dzień udzielenia
-  świadczenia. Lista grup: https://minoshealth.pl/sitemap-jgp.xml. Wartości to
-  punkty bazowe wg katalogu, bez modyfikatorów, nie punkty do rozliczenia.
-- [Źródła danych](https://minoshealth.pl/zrodla): wersje słowników i zarządzenia NFZ.
-- [Dla agentów AI](https://minoshealth.pl/dla-agentow): serwer MCP
-  https://minoshealth.pl/mcp (Streamable HTTP, bez klucza, tylko odczyt) z
-  wyszukiwaniem ICD-10, ICD-9, ICD-11 i JGP, kartami kodów i grup, mapami WHO
-  ICD-10/ICD-11 i Gruperem dla zanonimizowanego pobytu.
+### Wyszukiwanie przez API
 
-## API (JSON, bez klucza)
+`POST /api/v1/search` z nagłówkiem `Content-Type: application/json` i treścią `{"system":"icd10-pl","service_date":"RRRR-MM-DD","query":"cukrzyca","limit":10}`. `system` to `"icd10-pl"`, `"icd9-pl"`, `"icd11-pl"` albo `"jgp"`. Zamiast `service_date` można podać `release_id` z `/api/v1/releases`. Dla `"jgp"` pomiń oba: szukanie obejmuje dzisiejszy katalog. `limit` od 1 do 20.
 
-- `GET /api/v1/releases`: wersje słowników, wydawcy, licencje i uwagi.
-- `POST /api/v1/search` z JSON `{"system":"icd10-pl"|"icd9-pl","release_id":"...","query":"...","limit":1-20}`.
-  Zapytanie tylko w treści żądania, nigdy w adresie URL.
-- `GET /api/v1/tree/{release_id}/{node}`: dzieci pozycji drzewa (`0` to poziom główny).
-- `GET /api/v1/jgp/{RRRR-MM-DD}/groups/{KOD}`: grupa JGP z wydaniem katalogu
-  obowiązującym w tym dniu; `GET /api/v1/jgp/{RRRR-MM-DD}/sections` oraz
-  `/sections/{1a|1ae}/{n}`: rozdziały katalogu. Data bez dopasowanego wydania
-  zwraca błąd `no_ruleset_for_date`, nigdy innego wydania.
+### Adresy stron
 
-## Zasady
+- Kod ICD: `https://minoshealth.pl/slowniki/{icd-10|icd-9|icd-11}/{KOD}`, np. [E11.0](https://minoshealth.pl/slowniki/icd-10/E11.0). Strona podaje nazwę, miejsce w hierarchii, kody podrzędne, uwagi i źródło, a dla ICD-10 i ICD-9 także grupy JGP.
+- Grupa JGP na dziś: `https://minoshealth.pl/jgp/{KOD}`, np. [A01](https://minoshealth.pl/jgp/A01). Strona podaje punkty bazowe, warunki i miesięczne rozliczenia NFZ. Na wybrany dzień udzielenia świadczenia: `https://minoshealth.pl/jgp/{RRRR-MM-DD}/{KOD}`.
+- Adresy kodów, grup JGP i API nie przyjmują parametrów po znaku `?` i zwracają wtedy 404. Szukany tekst wysyłaj tylko w treści żądania do MCP lub API.
 
-- Nie wysyłaj danych pacjentów.
-- ICD-10: CC BY-NC-SA 3.0 IGO; tłumaczenie polskie nie pochodzi od WHO.
-  ICD-9 PL: źródło NFZ bez wskazanej licencji. Wykorzystanie niekomercyjne,
-  z podaniem źródła. Żaden wydawca nie popiera Minos.
+### Zasady
+
+- Nie wysyłaj danych pacjentów. Gruper przyjmuje tylko zanonimizowane fakty o pobycie, m.in. wiek, daty, kody i oddziały.
+- Punkty grupy JGP to punkty bazowe z katalogu, nie złotówki. Tylko Gruper dolicza modyfikatory. Miesięczne rozliczenia to osobne dane NFZ o punktach rozliczonych. Żaden wynik nie przesądza o rozliczeniu.
+- ICD-11 PL to wersja przedostateczna: nie obowiązuje i nie służy do rozliczeń NFZ.
+- Licencje: ICD-10 PL CC BY-NC-SA 3.0 IGO, tłumaczenie nie pochodzi od WHO; ICD-11 PL CC BY-ND 4.0; mapy WHO ICD-10/ICD-11 CC BY-ND 3.0 IGO; ICD-9 PL i materiały NFZ bez wskazanej licencji. Przy wykorzystaniu podaj źródło i przestrzegaj jego licencji. Żaden wydawca nie popiera Minos.
+
+## Dla agentów
+
+- [Serwer MCP](https://minoshealth.pl/dla-agentow): jak się połączyć, limity i opis każdego narzędzia: wyszukiwanie, karty kodów i grup, przeglądanie słowników i katalogu, porównanie grupy między datami, mapy WHO ICD-10/ICD-11, Gruper i stan źródeł.
+- [Wydania słowników (JSON)](https://minoshealth.pl/api/v1/releases): identyfikatory `release_id` potrzebne w API, wersje, daty obowiązywania, wydawcy i licencje.
+- [Opis API](https://raw.githubusercontent.com/krzysztofbury/minos-health/main/docs/api.md): po angielsku, Markdown. Wyszukiwanie `POST /api/v1/search`, drzewo słownika, karta kodu i katalog JGP na dzień, z błędami i limitami.
+- [Opis API Grupera](https://raw.githubusercontent.com/krzysztofbury/minos-health/main/docs/v0.0.1/grouping-interface.md): po angielsku, Markdown. Format zanonimizowanego pobytu i wyniku `POST /api/v1/group`.
+
+## Wyszukiwanie i słowniki
+
+- [Wyszukiwarka](https://minoshealth.pl/): kody i opisy ICD-10, ICD-9, ICD-11 i grup JGP. Wymaga JavaScript; agent użyje MCP lub API.
+- [Słowniki](https://minoshealth.pl/slowniki): wejście do trzech słowników.
+- [Słownik ICD-10](https://minoshealth.pl/slowniki/icd-10): rozpoznania z Rejestru Systemów Kodowania, od rozdziałów do kodów.
+- [Słownik ICD-9](https://minoshealth.pl/slowniki/icd-9): procedury z Centralnych Zasobów Słownikowych NFZ, od działów do kodów.
+- [Słownik ICD-11](https://minoshealth.pl/slowniki/icd-11): polska wersja przedostateczna ICD-11 (MMS).
+
+## Grupy JGP i Gruper
+
+- [Grupy JGP](https://minoshealth.pl/jgp): katalog na dziś z załączników 1a i 1ae do zarządzenia Prezesa NFZ, z punktami bazowymi.
+- [Gruper JGP](https://minoshealth.pl/gruper): grupy, warunki i punkty dla zanonimizowanego pobytu w szpitalu. Obejmuje część reguł NFZ i wymaga JavaScript; agent użyje MCP lub API.
+
+## Źródła
+
+- [Źródła danych](https://minoshealth.pl/zrodla): sprawdzone wersje słowników i zarządzeń NFZ, daty, stan pobierania i linki do oficjalnych plików.
+- [Mapa witryny (XML)](https://minoshealth.pl/sitemap.xml): prowadzi do map z adresami stron wszystkich kodów i grup JGP.
+- [Regulamin](https://minoshealth.pl/regulamin): zasady korzystania ze strony, API i serwera MCP.
+- [Polityka prywatności](https://minoshealth.pl/polityka-prywatnosci): jakie dane przetwarza serwis.
 """
 
 

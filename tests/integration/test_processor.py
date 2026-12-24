@@ -1,12 +1,15 @@
 # pyright: reportMissingTypeStubs=false
 import base64
+import ctypes
 import hashlib
 import io
 import json
 import re
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import date
+from itertools import cycle, islice
 from pathlib import Path
 from typing import Literal, cast, final
 
@@ -16,7 +19,7 @@ from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 
 from minos.cli.processor import execute_processor
 from minos.domain.jgp_ruleset import TimeZoneUnavailable
-from minos.ingest import processor
+from minos.ingest import candidate_evaluation, processor
 from minos.ingest.archive_build import ArchiveObject, R2BlobReader, source_files
 from minos.ingest.jgp_statistics_manifest import JgpStatistics
 from minos.ingest.processor import BlobReader
@@ -38,10 +41,14 @@ from minos.ingest.watchers.rsk.public_models import (
 )
 from minos.ingest.watchers.uptime_kuma import UptimeKumaClient, UptimeKumaTargets
 from minos.store.artifact import ARTIFACT_MANIFEST_NAME, ArtifactManifest
+from minos.store.reference import read_artifact_manifest
+from tests.integration import test_candidate_history as history
 from tests.integration import test_icd9_candidate as icd9
 from tests.integration import test_icd10_candidate as icd10
+from tests.integration.test_conditions_receipt import WRONG_CONDITIONS, reseal
 from tests.integration.test_icd11_reference import icd11_bundle
 from tests.integration.test_jgp_api import lineage_bundle
+from tests.integration.test_jgp_conditions_reference import conditions_manifest
 from tests.integration.test_komunikat_reference import later_release_manifest
 from tests.unit.test_sources_page import (
     _baw_projection,  # pyright: ignore[reportPrivateUsage]
@@ -209,6 +216,13 @@ class _Run:
         return code, cast(object, json.loads(summary))
 
 
+@dataclass
+class _Held:
+    size_bytes: int = 1
+    sources: int = 3
+    catalogs: int = 0
+
+
 def _icd9_run(root: Path, czs: bytes, acceptance: Path | None = None) -> _Run:
     _, bundle = icd9._live(root)  # pyright: ignore[reportPrivateUsage]
     _ = icd9._archive(root, czs)  # pyright: ignore[reportPrivateUsage]
@@ -244,7 +258,7 @@ def test_new_generation_is_judged_once_and_reported_every_run(
     }
     assert first == second == (0, summary)
     assert run.pushes == [("up", f"would_activate {release_id} +0 -0 ~0")] * 2
-    names = ["fetch", "propose", "first_build", "second_build", "compare"]
+    names = ["fetch", "propose", "first_build", "second_build", "full_check", "compare"]
     assert stages == [("icd9-pl", name) for name in names]
     assert run.stages == []
     assert reads == len(set(run.r2.reads)) > 1
@@ -690,6 +704,249 @@ def test_accepted_bundle_is_handed_over_with_its_request(
         hashlib.sha256((bundle / "minos.db").read_bytes()).hexdigest()
         == (request["database_sha256"])
     )
+
+
+@pytest.mark.parametrize(("storage", "schema"), [(None, 13), ("shared", 14)])
+def test_an_update_keeps_the_storage_format_of_the_live_bundle(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    storage: str | None,
+    schema: int,
+) -> None:
+    bundle = history._live(tmp_path, storage)  # pyright: ignore[reportPrivateUsage]
+    czs = icd9._generation()  # pyright: ignore[reportPrivateUsage]
+    _ = icd9._archive(tmp_path, czs)  # pyright: ignore[reportPrivateUsage]
+    run = _Run(tmp_path, bundle, acceptance=_acceptance(tmp_path))
+    _nfz(run.public, czs)
+
+    code, _ = run(capsys)
+
+    [accepted] = [path for path in run.accepted.iterdir() if path.is_dir()]
+    built = read_artifact_manifest(accepted)
+    assert code == 0
+    assert read_artifact_manifest(bundle).schema_version == schema
+    assert (built.schema_version, built.dataset.record_storage) == (schema, storage)
+
+
+def test_freed_build_memory_is_returned_before_acceptance_starts(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    czs = icd9._generation()  # pyright: ignore[reportPrivateUsage]
+    run = _icd9_run(tmp_path, czs, _acceptance(tmp_path))
+    steps: list[str] = []
+
+    def trim() -> None:
+        steps.append("trim")
+
+    def accept(*_paths: object, **_options: object) -> None:
+        steps.append("accept")
+
+    monkeypatch.setattr(processor, "_return_freed_memory", trim)
+    monkeypatch.setattr(processor, "accept_candidate", accept)
+
+    code, _ = run(capsys)
+
+    assert (code, steps) == (0, ["trim", "accept"])
+
+
+def test_freed_memory_is_returned_by_trimming_this_processs_heap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pads: list[int] = []
+
+    @final
+    class CLibrary:
+        def malloc_trim(self, pad: int) -> None:
+            pads.append(pad)
+
+    libraries: dict[str | None, CLibrary] = {None: CLibrary()}
+    monkeypatch.setattr(ctypes, "CDLL", libraries.__getitem__)
+
+    processor._return_freed_memory()  # pyright: ignore[reportPrivateUsage]
+
+    assert pads == [0]
+
+
+def _library_without_malloc_trim(_name: str | None) -> object:
+    return object()
+
+
+def _unloadable_library(_name: str | None) -> object:
+    raise OSError
+
+
+@pytest.mark.parametrize("load", [_library_without_malloc_trim, _unloadable_library])
+def test_a_c_library_without_heap_trimming_is_skipped(
+    monkeypatch: pytest.MonkeyPatch, load: Callable[[str | None], object]
+) -> None:
+    monkeypatch.setattr(ctypes, "CDLL", load)
+
+    processor._return_freed_memory()  # pyright: ignore[reportPrivateUsage]
+
+
+def test_wrong_conditions_behind_a_valid_receipt_reject_the_candidate_once(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bundle = tmp_path / "live"
+    _ = build_reference_artifact(conditions_manifest(tmp_path), tmp_path, bundle)
+    czs = icd9._generation()  # pyright: ignore[reportPrivateUsage]
+    _ = icd9._archive(tmp_path, czs)  # pyright: ignore[reportPrivateUsage]
+    run = _Run(tmp_path, bundle, acceptance=_acceptance(tmp_path))
+    _nfz(run.public, czs)
+
+    def build(
+        manifest: DatasetManifest, archive_root: Path, output: Path
+    ) -> ArtifactManifest:
+        _ = build_reference_artifact(manifest, archive_root, output)
+        reseal(output, WRONG_CONDITIONS)
+        return read_artifact_manifest(output)
+
+    monkeypatch.setattr(candidate_evaluation, "build_reference_artifact", build)
+    first = run(capsys)
+    run.r2.reads.clear()
+    second = run(capsys)
+
+    verdict = {
+        "system": "icd9-pl",
+        "decision": "rejected",
+        "criterion": "build",
+        "code": "candidate_check_failed",
+    }
+    assert first == second == (0, {"version": 1, "verdicts": [verdict]})
+    message = "rejected icd9-pl build/candidate_check_failed"
+    assert run.pushes == [("down", message)] * 2
+    assert run.r2.reads == []
+    assert list(run.accepted.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("statement", "code"),
+    [
+        (WRONG_CONDITIONS, "non_terminology_rows_changed"),
+        (
+            "UPDATE search_word_lemma SET lemma='zmieniony'"
+            + " WHERE rowid=(SELECT min(rowid) FROM search_word_lemma)",
+            "live_release_rows_changed",
+        ),
+    ],
+    ids=["conditions", "search"],
+)
+def test_a_changed_row_of_a_live_release_stops_the_update(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], statement: str, code: str
+) -> None:
+    bundle = tmp_path / "live"
+    before = build_reference_artifact(conditions_manifest(tmp_path), tmp_path, bundle)
+    reseal(bundle, statement)
+    assert read_artifact_manifest(bundle).row_counts == before.row_counts
+    czs = icd9._generation()  # pyright: ignore[reportPrivateUsage]
+    _ = icd9._archive(tmp_path, czs)  # pyright: ignore[reportPrivateUsage]
+    run = _Run(tmp_path, bundle)
+    _nfz(run.public, czs)
+
+    status, summary = run(capsys)
+
+    verdict = {
+        "system": "icd9-pl",
+        "decision": "rejected",
+        "criterion": "history",
+        "code": code,
+    }
+    assert (status, summary) == (0, {"version": 1, "verdicts": [verdict]})
+    assert run.pushes == [("down", f"rejected icd9-pl history/{code}")]
+
+
+def _capacity_run(root: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[_Run, _Held]:
+    """A run without news, over a live manifest that holds what the test says."""
+    base, bundle = icd9._live(root)  # pyright: ignore[reportPrivateUsage]
+    run, held = _Run(root, bundle), _Held()
+    _nfz(run.public, (root / "blobs/sha256" / base.sources[1].sha256).read_bytes())
+    live = processor._read_live  # pyright: ignore[reportPrivateUsage]
+
+    def filled(path: Path) -> ArtifactManifest:
+        manifest = live(path)
+        sources = manifest.dataset.sources
+        dataset = manifest.dataset.model_copy(
+            update={
+                "sources": tuple(islice(cycle(sources), held.sources)),
+                "catalogs": (None,) * held.catalogs,
+            }
+        )
+        return manifest.model_copy(
+            update={"dataset": dataset, "database_size_bytes": held.size_bytes}
+        )
+
+    monkeypatch.setattr(processor, "_read_live", filled)
+    return run, held
+
+
+@pytest.mark.parametrize(
+    ("resource", "below", "near", "text"),
+    [
+        ("size_bytes", 751_619_276, 751_619_277, "size 717 of 1024 MiB"),
+        ("sources", 14, 15, "sources 15 of 16"),
+        ("catalogs", 7, 8, "catalogs 8 of 8"),
+    ],
+    ids=["70% of the size", "one ICD-9 update", "one JGP act"],
+)
+def test_a_limit_near_the_live_bundle_alerts_once_then_stays_visible(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    resource: str,
+    below: int,
+    near: int,
+    text: str,
+) -> None:
+    run, held = _capacity_run(tmp_path, monkeypatch)
+    summaries: list[object] = []
+    for value in (below, near, near, below, near):
+        setattr(held, resource, value)
+        code, summary = run(capsys)
+        assert code == 0
+        summaries.append(summary)
+
+    told, listed = ("down", f"manual {text}"), ("up", f"pending {text}")
+    assert run.pushes == [("up", "idle"), told, listed, ("up", "idle"), told]
+    base: dict[str, object] = {"version": 1, "verdicts": []}
+    assert summaries[1:3] == [
+        {**base, "manual_capacity": [text]},
+        {**base, "pending_capacity": [text]},
+    ]
+
+
+def test_a_second_limit_alerts_beside_the_one_already_told(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, held = _capacity_run(tmp_path, monkeypatch)
+    held.size_bytes = 900 * 1024 * 1024
+    _ = run(capsys)
+    held.sources = 16
+    _ = run(capsys)
+    held.size_bytes += 1
+    _ = run(capsys)
+
+    assert run.pushes == [
+        ("down", "manual size 900 of 1024 MiB"),
+        ("down", "manual sources 16 of 16; pending size 900 of 1024 MiB"),
+        ("up", "pending size 901 of 1024 MiB; pending sources 16 of 16"),
+    ]
+
+
+def test_a_limit_alert_that_never_left_is_sent_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, held = _capacity_run(tmp_path, monkeypatch)
+    held.catalogs, run.push_fails = 8, True
+    code, _summary = run(capsys)
+    assert code == 1
+    run.push_fails = False
+    _ = run(capsys)
+
+    assert run.pushes == [("down", "manual catalogs 8 of 8")] * 2
 
 
 def test_a_lost_search_gold_case_refuses_the_candidate(

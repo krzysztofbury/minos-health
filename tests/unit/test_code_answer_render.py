@@ -94,6 +94,19 @@ def test_a_few_groups_open_with_points_condition_and_the_value_range() -> None:
     assert "Brak pozycji nie dowodzi wykluczenia" in panel.sources
 
 
+@pytest.mark.parametrize(("second", "qualifier"), [(None, "w 1 z nich "), (317700, "")])
+def test_the_description_counts_the_priced_groups_like_the_lead(
+    second: int | None, qualifier: str
+) -> None:
+    panel = _panel([_answer([_group("G35", 317700), _group("N09", second)])])
+
+    assert panel.summaries == (
+        f"2 grupy JGP (G35, N09), {qualifier}hospitalizacja 3 177 pkt bazowych",
+        "2 grupy JGP (G35, N09)",
+    )
+    assert f"2 grupach JGP</strong>: {qualifier}hospitalizacja" in panel.lead
+
+
 def test_a_long_list_closes_its_groups_and_splits_them_by_kind() -> None:
     groups = [_group(f"A{index:02}", 100000) for index in range(5)]
     groups += [_group(f"B{index:02}", 100000, procedural=False) for index in range(4)]

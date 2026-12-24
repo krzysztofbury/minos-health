@@ -57,8 +57,12 @@ EDGE_IMAGE = re.compile(
 REVISION = re.compile(r"[a-f0-9]{40}")
 # A code release stages under its source revision; a data-only activation
 # (#141 phase C) keeps the live images and stages under its database digest.
+DATA_STAGE = "data-"
 STAGE_KEY = re.compile(r"[a-f0-9]{40}|data-[a-f0-9]{64}")
 DIGEST = re.compile(r"[a-f0-9]{64}")
+# Why: the API image's user; it writes daily MCP usage counts here (#463).
+USAGE_TARGET = "/var/lib/minos/usage"
+USAGE_OWNER = 10004
 PROJECT = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 MAX_PARAMS_BYTES = 16 * 1024
 MAX_COMPOSE_BYTES = 1024 * 1024
@@ -92,20 +96,22 @@ DIAGNOSTIC_TIMEOUT_S = 10
 ERROR_CLASS = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,79}")
 MEMORY_EVENTS = ("max", "oom", "oom_kill")
 MAX_COMMAND_OUTPUT = 256 * 1024
-# Compose files owned by the watcher and maintenance procedures; their images
-# and bundles are never pruned by validation updates.
+# Why: maintenance procedures own these files, so prune keeps all they name.
 FOREIGN_COMPOSE_GLOBS = (
     "rollback/compose.yaml",
     "candidate/compose.yaml",
-    "catalog-deploy/*/*/compose.yaml",
-    "watcher-stage/*/previous.json",
-    "watcher-stage/*/candidate.json",
-    "tunnel-stage/*/previous.json",
-    "tunnel-stage/*/candidate.json",
-    "kuma-stage/*/previous.json",
-    "kuma-stage/*/candidate.json",
     "*.compose.yml",
 )
+SERVICE_STAGE_GLOBS = {
+    "catalog-deploy": ("*/compose.yaml",),
+    "watcher-stage": ("previous.json", "candidate.json"),
+    "tunnel-stage": ("previous.json", "candidate.json"),
+    "kuma-stage": ("previous.json", "candidate.json"),
+}
+STAGE_COMPLETE = "prepared.json"
+IMAGE_REFERENCE = re.compile(r"[a-z0-9][^\s\"'@]*@sha256:[a-f0-9]{64}")
+DOCKER_SIZE = re.compile(r"([0-9]+(?:\.[0-9]+)?)(B|kB|MB|GB|TB)")
+DOCKER_UNITS = {"B": 1, "kB": 10**3, "MB": 10**6, "GB": 10**9, "TB": 10**12}
 
 
 class HostError(Exception):
@@ -169,6 +175,10 @@ def write_once(path: Path, content: bytes) -> None:
     write_private(path, content)
 
 
+def usage_directory(reference_root: Path) -> Path:
+    return reference_root.parent / "usage"
+
+
 @final
 class Layout:
     def __init__(self, root: Path, project: str) -> None:
@@ -176,6 +186,7 @@ class Layout:
         self.project = project
         self.compose = root / "compose.yaml"
         self.reference = root / "reference"
+        self.usage = usage_directory(self.reference)
 
     def stage(self, revision: str) -> Path:
         return self.root / "validation-stage" / revision
@@ -328,6 +339,16 @@ def swap_identities(
     require(not mounted or mounted == public, "API public metadata bind differs")
     if not mounted:
         volumes.append(copy.deepcopy(public[0]))
+    usage: dict[str, object] = {
+        "type": "bind",
+        "source": str(usage_directory(reference_root)),
+        "target": USAGE_TARGET,
+        "bind": {"create_host_path": False},
+    }
+    counted = [volume for volume in volumes if volume.get("target") == USAGE_TARGET]
+    require(not counted or counted == [usage], "API usage bind differs")
+    if not counted:
+        volumes.append(usage)
     recolour(result, live_api)
     return result
 
@@ -405,7 +426,8 @@ def stage_key(params: dict[str, object], deployment: dict[str, str]) -> str:
     key = cast(str, params.get("stage_key", deployment["source_revision"]))
     require(bool(STAGE_KEY.fullmatch(key)), "stage key is not exact")
     require(
-        key in (deployment["source_revision"], "data-" + deployment["database_sha256"]),
+        key
+        in (deployment["source_revision"], DATA_STAGE + deployment["database_sha256"]),
         "stage key does not name this deployment",
     )
     return key
@@ -1267,7 +1289,7 @@ def stage_data(layout: Layout, params: dict[str, object]) -> dict[str, object]:
         for name in ("api_image", "edge_image", "database_sha256")
     }
     _install_bundle_directory(layout, Path(cast(str, params["bundle"])), database)
-    key = "data-" + database
+    key = DATA_STAGE + database
     directory = layout.stage(key)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     write_once(directory / "deployment.json", canonical(deployment))
@@ -1282,6 +1304,23 @@ def stage_data(layout: Layout, params: dict[str, object]) -> dict[str, object]:
         "deployment": deployment,
         "compose_json_sha256": sha256_bytes(staged),
     }
+
+
+def prepare_usage(layout: Layout) -> None:
+    """The one directory the API may write; it outlives every colour.
+
+    Owner and mode are set on every activation, so a retry repairs a directory
+    that an interrupted run or an operator left unwritable for the API.
+    """
+    if not layout.usage.exists() and not layout.usage.is_symlink():
+        layout.usage.mkdir(mode=0o700)
+    require(
+        layout.usage.is_dir() and not layout.usage.is_symlink(),
+        "usage path is not a directory",
+    )
+    if os.geteuid() == 0:
+        os.chown(layout.usage, USAGE_OWNER, USAGE_OWNER)
+    layout.usage.chmod(0o700)
 
 
 def activate(layout: Layout, params: dict[str, object]) -> dict[str, object]:
@@ -1316,6 +1355,7 @@ def activate(layout: Layout, params: dict[str, object]) -> dict[str, object]:
     )
     before = operational(layout)
     require(bool(before), "operational services are not running")
+    prepare_usage(layout)
     write_private(directory / "ob", canonical(before))
     write_private(layout.compose, staged)
     log = directory / "compose-operations.log"
@@ -1394,20 +1434,25 @@ def rollback(layout: Layout, params: dict[str, object]) -> dict[str, object]:
 
 
 def _rollback_chain(layout: Layout, keep: int) -> list[Path]:
-    """Follow live -> previous releases through retained rollback files."""
+    """Follow live -> previous releases through retained rollback files.
+
+    ``keep`` counts code releases. A data update on top of one is a step of its
+    own on the way back, so it is kept and not counted: otherwise the first
+    unattended update after a release would delete that release's way back.
+    """
     _, compose = load_compose(layout.compose)
     revision = live_revision(layout, live_identities(compose))
     require(revision is not None, "live release has no staged revision record")
     chain: list[Path] = []
-    for _ in range(keep):
-        source = layout.rollback(cast(str, revision))
-        if not source.is_file():
+    releases = 0
+    while revision is not None and releases < keep:
+        source = layout.rollback(revision)
+        if source in chain or not source.is_file():
             break
         chain.append(source)
+        releases += not revision.startswith(DATA_STAGE)
         _, previous = load_compose(source)
         revision = live_revision(layout, live_identities(previous))
-        if revision is None:
-            break
     return chain
 
 
@@ -1447,6 +1492,65 @@ def _images_in_use() -> set[str]:
     )
 
 
+def _unique_image_bytes(identifiers: set[str]) -> int:
+    """Bytes no other image shares; removing these images frees at least this."""
+    usage = cast(
+        list[dict[str, str]],
+        json.loads(
+            run(
+                ["docker", "system", "df", "-v", "--format", "{{json .Images}}"],
+                DOCKER_TIMEOUT_S,
+            )
+        ),
+    )
+    total = 0
+    for image in usage:
+        size = DOCKER_SIZE.fullmatch(image["UniqueSize"])
+        if image["ID"] in identifiers and size is not None:
+            total += int(float(size[1]) * DOCKER_UNITS[size[2]])
+    return total
+
+
+def _file_bytes(path: Path) -> int:
+    if path.is_dir():
+        return sum(
+            entry.lstat().st_size for entry in path.rglob("*") if not entry.is_dir()
+        )
+    return path.lstat().st_size
+
+
+def _service_stages(layout: Layout) -> tuple[list[Path], list[Path]]:
+    """Compose records of each service's newest stage, then of its older ones.
+
+    A service rollback runs only while the live Compose is that stage's own
+    record, and a service stage never changes the API, the edge or the bundle.
+    Those are then the live ones, which are kept anyway. An interrupted stage
+    cannot be activated, so it never outranks a complete one.
+    """
+    newest: list[Path] = []
+    older: list[Path] = []
+    for group, names in SERVICE_STAGE_GLOBS.items():
+        stages: list[tuple[tuple[bool, int], list[Path]]] = []
+        for directory in sorted((layout.root / group).glob("*")):
+            records = [path for name in names for path in sorted(directory.glob(name))]
+            if records:
+                staged_at = max(path.stat().st_mtime_ns for path in records)
+                complete = (directory / STAGE_COMPLETE).is_file()
+                stages.append(((complete, staged_at), records))
+        latest = max((rank for rank, _ in stages), default=None)
+        for rank, records in stages:
+            (newest if rank == latest else older).extend(records)
+    return newest, older
+
+
+def _service_image_digests(content: str) -> set[str]:
+    return {
+        reference.rsplit(":", 1)[1]
+        for reference in cast(list[str], IMAGE_REFERENCE.findall(content))
+        if not API_IMAGE.fullmatch(reference) and not EDGE_IMAGE.fullmatch(reference)
+    }
+
+
 def prune(layout: Layout, params: dict[str, object]) -> dict[str, object]:
     keep = params["keep"]
     # bool is an int subclass; reject it explicitly.
@@ -1455,10 +1559,14 @@ def prune(layout: Layout, params: dict[str, object]) -> dict[str, object]:
     retained = [layout.compose, *_rollback_chain(layout, keep)]
     for pattern in FOREIGN_COMPOSE_GLOBS:
         retained.extend(sorted(layout.root.glob(pattern)))
+    newest, older = _service_stages(layout)
+    retained.extend(newest)
     referenced: set[str] = set()
     for path in retained:
         # Image digests and bundle database digests are both 64 hex digits.
         referenced.update(DIGEST.findall(path.read_text()))
+    for path in older:
+        referenced.update(_service_image_digests(path.read_text()))
     in_use = _images_in_use()
     images = [
         (identifier, references, size)
@@ -1478,15 +1586,30 @@ def prune(layout: Layout, params: dict[str, object]) -> dict[str, object]:
     archives = sorted(layout.root.glob("validation-stage/*/bundle.tar.gz")) + sorted(
         path for path in layout.root.glob("validation-stage/*/bundle") if path.is_dir()
     )
+    image_bytes = sum(size for _, _, size in images)
+    bundle_bytes = sum(_file_bytes(path) for path in bundles)
+    archive_bytes = sum(_file_bytes(path) for path in archives)
     result: dict[str, object] = {
         "retained_compose": [str(path.relative_to(layout.root)) for path in retained],
+        "older_stages": sorted(
+            {"/".join(path.relative_to(layout.root).parts[:2]) for path in older}
+        ),
         "images": [references[0] for _, references, _ in images],
-        "image_bytes": sum(size for _, _, size in images),
+        "image_bytes": image_bytes,
         "bundles": [path.name for path in bundles],
+        "bundle_bytes": bundle_bytes,
         "archives": [str(path.relative_to(layout.root)) for path in archives],
+        "archive_bytes": archive_bytes,
         "applied": False,
     }
-    if params.get("apply") is True:
+    if params.get("apply") is not True:
+        # Why: images share layers, so their sizes only bound what is freed.
+        files = bundle_bytes + archive_bytes
+        unique = _unique_image_bytes({identifier for identifier, _, _ in images})
+        result["freed_bytes_min"] = unique + files
+        result["freed_bytes_max"] = image_bytes + files
+    else:
+        result["free_bytes_before"] = shutil.disk_usage(layout.root).free
         for _, references, _ in images:
             _ = run(["docker", "image", "rm", *references], DOCKER_TIMEOUT_S)
         for path in bundles:
@@ -1496,6 +1619,7 @@ def prune(layout: Layout, params: dict[str, object]) -> dict[str, object]:
                 shutil.rmtree(path)
             else:
                 path.unlink()
+        result["free_bytes_after"] = shutil.disk_usage(layout.root).free
         result["applied"] = True
     return result
 

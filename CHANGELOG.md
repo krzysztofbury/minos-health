@@ -13,8 +13,132 @@ These entries include public validation deployments, not a versioned product
 release. No version tags or GitHub Releases have been published; the complete
 signed-release and deployment-acceptance gates remain #41/#27.
 
+### Changed
+
+- An RSK outage no longer stops the NFZ watcher (Refs #510). RSK answers
+  addresses outside Poland with an HTML page since 2026-12-24, and the NFZ run
+  needs RSK only to cross-check the ICD-9 version. It now goes on without that
+  check for up to 7 days and records one `rsk_icd9_crosscheck_unreachable`
+  incident, then fails. An HTML page in place of RSK data is reported as
+  `source_refused` ("refused (HTML page)" in the alert) and retried, no longer
+  as `parse_error`. RSK itself stays unread from production until it has a
+  Polish route.
+- The watcher can read RSK through a Cloudflare Worker placed in Warsaw
+  (Refs #510). `infra/cloudflare/rsk-proxy/` answers only the role catalog, the
+  basic info of a resource and a file by its identifier, with its own shared
+  key, and streams the 17.5 MB ICD-10 file. The RSK watcher and the ICD-9
+  cross-check of the NFZ watcher both use it when it is configured, take only
+  answers that Cloudflare marks as produced in Warsaw, and record that place with
+  the evidence. `deploy_watcher` installs its origin and key with
+  `--rsk-proxy-origin` and `--rsk-proxy-key`. Nothing changes in production until
+  the Worker is deployed and a watcher release carries both. An NFZ run with less
+  than 5 seconds left for the cross-check now skips it with a log line and no
+  longer records an RSK outage.
+- A bundle can store each fact of the code lists once instead of once per
+  release (Refs #497). The dataset manifest turns this on with
+  `"record_storage": "shared"` (reference schema 14). The reviewed production
+  manifest now does, so the next bundle is schema 14; it goes live with a release
+  of its own, and until then the processor keeps building schema 13. On the live
+  dataset the database takes 167 MiB instead of 871 with the same rows, and a cold
+  API start takes 3.8 s instead of 5.7 on a workstation at the production limits. A new
+  ICD-10 release with one changed title adds 2.5 MiB instead of 91, a new JGP act with one changed code and price 3.8 instead of 68, and a monthly
+  statistics report 0.3. Building such a bundle needs free disk for a second copy of
+  its database. Group pages, statistics, ICD-11 maps, comparisons and groupings are
+  the same. In such a bundle the view `jgp_change`
+  lists what each act introduced, changed and ended, and `jgp_membership` shows
+  which act introduced and ended a code of a group. Search gives the same
+  answers in the same order, except that some broad searches which schema 13
+  refuses or cuts short at the query limit now finish and show more matches; the
+  limit is unchanged. `python -m scripts.compare_reference_bundles OLD NEW`
+  compares every row two bundles serve across the two formats. The history check covers the new
+  tables, a later table keyed by `id` alone and later columns of `name_index`,
+  and refuses a later column of a shared table until it compares that column.
+- The cleanup after an unattended data update keeps the way back to the release
+  before the last code release (Refs #497). It counted a data update as a release,
+  so the first update after a release deleted the bundle and images that a rollback
+  of that release needs. `prune --keep` now counts code releases and keeps the data
+  updates between them, so each update keeps its bundle until the cleanup after the
+  next code release. The processor uses this once its host copy is installed again.
+- The escalation policy gives an approver the same answer as the `approver`
+  skill (Refs #503). An audit baseline whose counts only go down, and where
+  nothing besides the counts changes, no longer escalates; one with a raised
+  count or a new file still does. What an `Owner:` comment settles, and when an
+  approval still counts after `main` was merged into a branch, now comes from the
+  skill's section "The owner's word".
+- An unattended data update is refused when it would change any content the live
+  bundle serves (Refs #497). The history check now compares the rows of every
+  table; before, it compared contents for five terminology tables, conditions
+  and catalogs only by row count, and search tables not at all. Stored verdicts
+  are judged again once. The `data-update` monitor also warns the owner once, and
+  then keeps showing it, when the live bundle takes 70% of its 1 GiB size limit
+  or when the next update would not fit the manifest's 16 sources or 8 JGP
+  catalogs. At 871 MiB the size warning is sent on the first run after the
+  release. No limit, answer or bundle format changes.
+- `deploy_validation prune` no longer keeps the API image, edge image and bundle
+  of every old watcher, tunnel and Kuma stage (Refs #498), which had left 8
+  bundles on the host. It keeps the live release, the rollback chain, all that
+  the newest stage of each service names, and older stages' own service images.
+  The dry run reports how much is freed, as a range because images share layers.
+  `plan` prints a `disk_warning` when the release would leave less free disk
+  than the data processor needs. The processor uses the new cleanup once its
+  host copy is installed again.
+- A bundle can carry its name-search word indexes, so the API loads them
+  instead of tokenising every name at each start (Refs #476, #472). The dataset
+  manifest turns this on with `"name_index": "stored"` (reference schema 13).
+  The reviewed production manifest now does (Refs #478), so the next bundle is
+  schema 13; it goes live with a release of its own. On the live dataset the
+  pool starts in 4.0 s instead of 5.7 s on a workstation, uses about 9 MiB less
+  anonymous memory and the database grows by 10.7 MiB. Answers are identical.
+  Startup refuses a schema 13 bundle whose index is missing, altered or of
+  another version; bundles up to schema 12 work as before, and an older image
+  refuses schema 13.
+- An API start no longer re-interprets every JGP conditions release when the
+  bundle proves that the same code already did (Refs #477, #472). The build runs
+  the full check on the finished rows and records a receipt that names the
+  dataset and the checking code. Without a matching receipt the start runs the
+  full check, as before, and refuses a bundle that fails it. On the live dataset
+  the pool starts in 4.0 s instead of 6.2 s on a workstation; memory, bundle size
+  and every stored condition are unchanged. `deploy_validation plan` and the data
+  processor now check each finished bundle in full and ignore the receipt, so the
+  processor rejects a candidate with wrong conditions (`build/candidate_check_failed`)
+  instead of retrying it. The `api_startup` log says which check was used in
+  `conditions_check`. No schema change: older images open new bundles.
+- Public text no longer calls Minos or its use non-commercial (Refs #485):
+  `/llms.txt`, `/regulamin` (now effective 22.12.2026), `/dla-agentow`, the
+  ICD-9 dictionary note, the MCP `minos://about` resource and `SPEC.md`.
+  `/llms.txt` now asks for the source to be named and its licence followed.
+  Source licences, attribution, the reference-only disclaimer and the rule
+  that RSK ICD-10 must not back a paid feature are unchanged. The licence
+  strings and notices of the bundle manifests follow in #490.
+- The licence strings and notices in the source manifests and in both automatic
+  activation policies no longer say "noncommercial" (Refs #490). They reach
+  code, JGP group and list pages, the API and MCP answers through the bundle, so
+  the change is public only after a new bundle is released. The licence name
+  `CC BY-NC-SA 3.0 IGO`, attribution, source links, the missing NFZ licence and
+  the rule on RSK content and paid features stay; no source pin, code or rule
+  changes. A test keeps the word out of the manifests.
+
 ### Added
 
+- The API counts MCP sessions and tool calls per day and tool name, with errors
+  (#463). Arguments, answers, addresses and client names are not stored. The
+  counts live in one file on the host that survives restarts and colour
+  switches; `minos mcp-usage` reads them, and no public page shows them.
+- The operations guide records where the public MCP server is listed beyond the
+  official MCP Registry, how each directory gets its entry and which ones need
+  an owner step (Refs #466). The registry entry 1.1.0, the live tool catalog
+  and `/dla-agentow` were checked against each other on 2026-12-22 and match.
+- `/llms.txt` follows the llmstxt.org format and describes the site as it is
+  today (Refs #465). It has a one-paragraph summary, page address patterns,
+  rules, and four sections that hold only links. It now names the Gruper, the
+  dictionaries hub, ICD-11 search, the API documents and the legal pages, and
+  points agents to the MCP server first. It gives the API search request with
+  every search system, and `docs/api.md` now documents the same systems instead
+  of calling the API ICD-9 only. `scripts/check_llms_txt.py` fails on
+  a missing file, a format error or a link that does not answer 200; CI runs it
+  against the real edge and API images, and it runs against production after a
+  release. `llms-full.txt` was considered and rejected
+  ([site audit](docs/validation/site-audit.md#llmstxt-465)).
 - Every public page loads Plausible, not only the homepage, the sources page
   and the legal pages (Refs #459). Code and group pages are recorded under
   their own path; dates, list positions and page numbers are dropped, so
@@ -239,6 +363,24 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- A healthy release no longer fails `deploy_validation verify` because
+  `/site.css` arrives late (Refs #493). The rank browser check waited for the
+  page content and the font status, neither of which waits for the stylesheet;
+  it now waits for the stylesheet too and still fails when the file is missing.
+  The same wait is added to the JGP, JGP conditions and search recovery checks,
+  which could measure overflow and take screenshots on an unstyled page.
+- Code pages are less alike and easier for crawlers to reach (Refs #464). ICD-11
+  chapters list codes under nested blocks (20,229 codes had no link path from
+  the hub, now 3,853 extension codes), every code links the codes beside it, and
+  WHO map codes missing from the Polish ICD-10 no longer link to a 404. Source
+  terms shared by catalogs 1a and 1ae appear once, and each description names
+  the code's own groups, inclusions, child codes or place where they fit, with a
+  long note cut at a word and ending in `...`. Code links in these lists take
+  keyboard focus, and a block that misses codes past the 1,200 limit says so
+  under its title. ICD-9 near-copies fall
+  from 45% to 23% and ICD-10 from 41% to 32%, measured by the new
+  `scripts/measure_code_pages.py`; see
+  [search indexing](docs/validation/search-indexing.md).
 - Dependabot can propose Python updates again (Refs #468). Its updater runs an
   older uv than the exact `required-version` allowed, so every grouped run
   since 2026-12-08 failed. `required-version` is now the floor `>=0.13.7`; CI,
@@ -336,6 +478,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- JGP group pages no longer answer 429 when an agent opens many at once (#467).
+  In production, 27 of the 30 page 429s in 46 hours fell in one minute, when a
+  client opened 10 to 21 pages within 0.2 s: each cold page read 4.4 MB, and a
+  page still queued after 0.5 s was refused. A page now reads 0.5 MB, because the
+  bundle's date calendar and MODTAR release details are read once and a group's
+  codes are found by key. A queued request waits up to 1.5 s within the same
+  2.9 s total, and the API admits 24 requests at once instead of 16. Answers are
+  unchanged ([API load](docs/validation/api-load.md)).
 - An ICD search loads the context, attributes and supporting sources of all its
   results together instead of about 12 SQL statements per result (#471). Over the
   search gold set the median falls from 162.5 to 50 statements at 10 results and

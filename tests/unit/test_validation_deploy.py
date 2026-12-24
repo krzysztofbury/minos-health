@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -26,6 +28,7 @@ from scripts.deploy_validation import (
     bundle_archive,
     parse_host_answer,
 )
+from scripts.processor_host import MIN_FREE_BYTES, ValidationActivator
 from scripts.validation_host import HostError, swap_identities
 from tests.fixtures.fake_docker import service_config
 
@@ -230,13 +233,15 @@ def docker_state(site: tuple[Path, Path, Path]) -> dict[str, object]:
     )
 
 
-def staged(site: tuple[Path, Path, Path], host: Host) -> dict[str, object]:
+def staged(
+    site: tuple[Path, Path, Path], host: Host, previous: dict[str, str] = PREVIOUS
+) -> dict[str, object]:
     root, bundle, base = site
     plan = host("inspect", {})
     database = hashlib.sha256((bundle / "minos.db").read_bytes()).hexdigest()
     params: dict[str, object] = {
         "deployment": deployment(database),
-        "previous": PREVIOUS,
+        "previous": previous,
         "compose_sha256": plan["compose_sha256"],
     }
     prepared = host("prepare", params)
@@ -294,6 +299,15 @@ def test_update_changes_only_validation_services_and_is_resumable(
             "read_only": True,
         }
     )
+    usage = root / "usage"
+    cast(list[dict[str, object]], api["volumes"]).append(
+        {
+            "type": "bind",
+            "source": str(usage),
+            "target": "/var/lib/minos/usage",
+            "bind": {"create_host_path": False},
+        }
+    )
     api["networks"] = {"reference-blue": {"aliases": ["reference-api"]}}
     services["reference-api-blue"] = api
     services["edge"]["networks"] = {"edge": None, "reference-blue": None}
@@ -306,8 +320,10 @@ def test_update_changes_only_validation_services_and_is_resumable(
 
     assert host("prepare", params)["bundle_installed"] is True
     _ = host("stage", {**params, "archive_sha256": "0" * 64})  # resumed: bundle exists
+    assert not usage.exists()
     activated = host("activate", params)
     assert activated["status"] == "activated"
+    assert stat.S_IMODE(usage.stat().st_mode) == 0o700
     # Returned to the workstation (#332); this host's 5 s deadline leaves no room.
     assert activated["search_warm"] == "no_time"
     assert (root / "compose.yaml").read_bytes() == (stage / "compose.json").read_bytes()
@@ -457,6 +473,319 @@ def test_prune_drops_bundles_outside_the_retained_chain(
     assert dry["bundles"] == [f".{stale}.partial", stale]
 
 
+@pytest.mark.parametrize("record", ["candidate/compose.yaml", "edge.compose.yml"])
+def test_prune_keeps_what_only_a_maintenance_compose_file_names(
+    site: tuple[Path, Path, Path], record: str
+) -> None:
+    root, _, _ = site
+    named, stale = "9" * 64, "7" * 64
+    for database in (named, stale):
+        (root / "reference" / database).mkdir()
+    path = root / record
+    path.parent.mkdir(exist_ok=True)
+    _ = path.write_text(json.dumps(compose(root, API + "0" * 64, OLD_EDGE, named)))
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    assert dry["images"] == [STALE_WATCHER]
+    assert dry["bundles"] == [stale]
+
+
+def test_prune_keeps_an_image_only_a_container_uses(
+    site: tuple[Path, Path, Path],
+) -> None:
+    state = docker_state(site)
+    cast(dict[str, dict[str, object]], state["containers"])["unmanaged-0"] = {
+        "service": "unmanaged",
+        "image": "stale-api",
+        "restarts": 0,
+        "health": "exited",
+    }
+    _ = (site[2] / "docker-state.json").write_text(json.dumps(state))
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    assert dry["images"] == [STALE_WATCHER]
+
+
+STAGE_RECORDS = ("previous.json", "candidate.json", "prepared.json")
+
+
+def _add_images(
+    site: tuple[Path, Path, Path], images: dict[str, dict[str, object]]
+) -> None:
+    state = docker_state(site)
+    cast(dict[str, dict[str, object]], state["images"]).update(images)
+    _ = (site[2] / "docker-state.json").write_text(json.dumps(state))
+
+
+def _service_stage(
+    site: tuple[Path, Path, Path],
+    stage: str,
+    digit: str,
+    staged_at: int,
+    names: tuple[str, ...] = STAGE_RECORDS,
+) -> dict[str, str]:
+    """One service stage naming its own API, edge, service images and bundle.
+
+    As in a real stage, only `previous.json` names the image a rollback returns to.
+    """
+    root, _, _ = site
+    images = {
+        "api": API + digit * 63 + "0",
+        "edge": EDGE + digit * 63 + "1",
+        "service": "docker.io/example/service@sha256:" + digit * 63 + "2",
+    }
+    if "previous.json" in names:
+        images["previous"] = "docker.io/example/service@sha256:" + digit * 63 + "4"
+    database = digit * 63 + "3"
+    (root / "reference" / database).mkdir()
+    _add_images(
+        site,
+        {
+            f"{name}-{digit}": {"references": [image], "size": 1, "revision": ""}
+            for name, image in images.items()
+        },
+    )
+    document = compose(root, images["api"], images["edge"], database)
+    services = cast(dict[str, dict[str, object]], document["services"])
+    for name in names:
+        services["watcher"]["image"] = images[
+            "previous" if name == "previous.json" else "service"
+        ]
+        path = root / stage / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _ = path.write_text("{}" if name == "prepared.json" else json.dumps(document))
+        os.utime(path, (staged_at, staged_at))
+    # Why: only the records date a stage, so the directory times run backwards.
+    os.utime(root / stage, (10_000 - staged_at, 10_000 - staged_at))
+    return {**images, "bundle": database}
+
+
+@pytest.mark.parametrize(
+    ("group", "names"),
+    [
+        ("watcher-stage", STAGE_RECORDS),
+        ("tunnel-stage", STAGE_RECORDS),
+        ("kuma-stage", STAGE_RECORDS),
+        ("catalog-deploy", ("run/compose.yaml",)),
+    ],
+)
+def test_prune_keeps_only_the_service_images_of_an_older_stage(
+    site: tuple[Path, Path, Path], group: str, names: tuple[str, ...]
+) -> None:
+    root, _, _ = site
+    older = _service_stage(site, f"{group}/z", "a", 1_000, names)
+    newest = _service_stage(site, f"{group}/a", "b", 2_000, names)
+
+    applied = host_for(site)("prune", {"keep": 1, "apply": True})
+
+    stale = {API + "0" * 64, STALE_WATCHER}
+    assert set(cast(list[str], applied["images"])) - stale == {
+        older["api"],
+        older["edge"],
+    }
+    assert applied["bundles"] == [older["bundle"]]
+    assert applied["older_stages"] == [f"{group}/z"]
+    assert {path.name for path in (root / "reference").iterdir()} == {
+        OLD_DB,
+        OLDER_DB,
+        newest["bundle"],
+    }
+
+
+def test_prune_judges_the_newest_stage_of_each_service_separately(
+    site: tuple[Path, Path, Path],
+) -> None:
+    kept = [
+        _service_stage(site, f"{group}/only", digit, staged_at)
+        for group, digit, staged_at in (
+            ("watcher-stage", "a", 1_000),
+            ("tunnel-stage", "b", 2_000),
+            ("kuma-stage", "9", 3_000),
+        )
+    ]
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    assert (dry["bundles"], dry["older_stages"]) == ([], [])
+    images = cast(list[str], dry["images"])
+    assert not {value for record in kept for value in record.values()} & set(images)
+
+
+def test_prune_prefers_a_complete_stage_over_a_newer_interrupted_one(
+    site: tuple[Path, Path, Path],
+) -> None:
+    complete = _service_stage(site, "watcher-stage/complete", "a", 1_000)
+    interrupted = _service_stage(
+        site, "watcher-stage/interrupted", "b", 2_000, STAGE_RECORDS[:2]
+    )
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    assert dry["bundles"] == [interrupted["bundle"]]
+    assert complete["api"] not in cast(list[str], dry["images"])
+
+
+def test_prune_keeps_live_and_chain_identities_an_older_stage_also_names(
+    site: tuple[Path, Path, Path],
+) -> None:
+    root, _, _ = site
+    older = root / "watcher-stage" / "z"
+    older.mkdir(parents=True)
+    for name, source in (
+        ("previous.json", root / "validation-rollback" / OLD_REVISION / "compose.yaml"),
+        ("candidate.json", root / "compose.yaml"),
+        ("prepared.json", root / "compose.yaml"),
+    ):
+        _ = (older / name).write_bytes(source.read_bytes())
+        os.utime(older / name, (1_000, 1_000))
+    _ = _service_stage(site, "watcher-stage/a", "b", 2_000)
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    assert dry["older_stages"] == ["watcher-stage/z"]
+    assert dry["bundles"] == []
+    assert set(cast(list[str], dry["images"])) == {API + "0" * 64, STALE_WATCHER}
+
+
+def test_prune_dry_run_bounds_what_it_frees(site: tuple[Path, Path, Path]) -> None:
+    root, _, _ = site
+    stale = root / "reference" / ("9" * 64)
+    stale.mkdir()
+    _ = (stale / "minos.db").write_bytes(b"x" * 1000)
+    _ = (stale / "manifest.json").write_bytes(b"x" * 24)
+    unpacked = root / "validation-stage" / OLDER_DB / "bundle"
+    unpacked.mkdir(parents=True)
+    _ = (unpacked / "minos.db").write_bytes(b"x" * 50)
+    archive = len(b"stale staged archive")
+    _add_images(
+        site,
+        {
+            "stale-api": {"references": [API + "0" * 64], "size": 5_000_000,
+                          "unique": "1.5MB", "revision": ""},
+            "stale-watcher": {"references": [STALE_WATCHER], "size": 4_000,
+                              "unique": "N/A", "revision": ""},
+            "live-api": {"references": [OLD_API], "size": 300, "unique": "7GB",
+                         "revision": OLD_REVISION},
+            **{f"stale-{index}": {"references": [API + f"{index:064}"], "size": size,
+                                  "unique": unique, "revision": ""}
+               for index, (size, unique) in enumerate(
+                   ((20, "12B"), (3_000, "2.5kB"), (2 * 10**9, "1.25GB"),
+                    (3 * 10**12, "2TB")), start=1)},
+        },
+    )  # fmt: skip
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    files = 1024 + 50 + archive
+    assert (dry["bundle_bytes"], dry["archive_bytes"]) == (1024, 50 + archive)
+    unique = 1_500_000 + 12 + 2_500 + 1_250_000_000 + 2_000_000_000_000
+    assert dry["freed_bytes_min"] == unique + files
+    sizes = 5_004_000 + 20 + 3_000 + 2_000_000_000 + 3_000_000_000_000
+    assert dry["freed_bytes_max"] == sizes + files
+
+
+def test_prune_measures_free_disk_around_every_removal(
+    site: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, _, base = site
+    stale = root / "reference" / ("9" * 64)
+    stale.mkdir()
+    _ = (stale / "minos.db").write_bytes(b"x" * 1000)
+    unpacked = root / "validation-stage" / OLDER_DB / "bundle"
+    unpacked.mkdir(parents=True)
+    _ = (unpacked / "minos.db").write_bytes(b"x" * 50)
+    capacity = 10**9
+
+    def free_bytes() -> int:
+        images = cast(dict[str, dict[str, int]], docker_state(site)["images"])
+        files = sum(
+            path.stat().st_size
+            for directory in ("reference", "validation-stage")
+            for path in (root / directory).rglob("*")
+            if path.is_file()
+        )
+        used = files + sum(image["size"] for image in images.values())
+        return capacity - used
+
+    def disk_usage(_path: Path) -> SimpleNamespace:
+        return SimpleNamespace(free=free_bytes())
+
+    monkeypatch.setenv("PATH", f"{base / 'bin'}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(base / "docker-state.json"))
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
+    before = free_bytes()
+
+    applied = validation_host.prune(
+        validation_host.Layout(root, "minos"), {"keep": 1, "apply": True}
+    )
+
+    freed = (300 + 139) + 1000 + (50 + len(b"stale staged archive"))
+    assert applied["free_bytes_before"] == before
+    assert applied["free_bytes_after"] == before + freed
+
+
+@pytest.mark.parametrize(
+    ("new_bundle", "spare", "warned"),
+    [(True, 0, False), (True, -1, True), (False, 0, False), (False, -1, True)],
+)
+def test_plan_warns_when_the_release_would_stop_the_processor(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    new_bundle: bool,
+    spare: int,
+    warned: bool,
+) -> None:
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    for name in ("manifest.json", "minos.db", "review.txt"):
+        _ = (bundle / name).write_bytes(b"x" * 100)
+    needed = deploy_validation.RELEASE_IMAGE_BYTES + (300 if new_bundle else 0)
+    free = MIN_FREE_BYTES + needed + spare
+    live = {**PREVIOUS, "database_sha256": OLDER_DB if new_bundle else OLD_DB}
+    release = Release(
+        api_image=NEW_API,
+        edge_image=NEW_EDGE,
+        source_revision=NEW_REVISION,
+        run_id=1,
+        run_attempt=1,
+    )
+    state: dict[str, object] = {"live": live, "live_revision": OLD_REVISION, "live_sources": [],
+             "compose_sha256": "0" * 64, "available_mib": 900,
+             "free_bytes": free}  # fmt: skip
+
+    def answer(result: object) -> Callable[..., object]:
+        return lambda *_arguments: result
+
+    monkeypatch.setattr(deploy_validation, "WORK_ROOT", tmp_path / "work")
+    monkeypatch.setattr(deploy_validation, "resolve_release", answer(release))
+    monkeypatch.setattr(
+        deploy_validation, "verify_bundle", answer((OLD_DB, "0" * 64, None))
+    )
+    monkeypatch.setattr(deploy_validation, "require_live_sources", answer(None))
+    monkeypatch.setattr(deploy_validation, "jgp_sample", answer(None))
+    monkeypatch.setattr(deploy_validation, "conditions_sample", answer(None))
+    monkeypatch.setattr(deploy_validation.Host, "__init__", answer(None))
+    monkeypatch.setattr(deploy_validation.Host, "call", answer(state))
+    arguments = deploy_validation.Arguments()
+    arguments.revision, arguments.run_id, arguments.bundle = NEW_REVISION, 1, bundle
+
+    _ = deploy_validation.plan(arguments)
+
+    events = [
+        cast(dict[str, object], json.loads(line))
+        for line in capsys.readouterr().out.splitlines()
+    ]
+    assert events[0]["event"] == "planned"
+    assert events[0]["free_bytes_after_release"] == MIN_FREE_BYTES + spare
+    warnings = [event for event in events if event["event"] == "disk_warning"]
+    assert len(warnings) == warned
+    if warned:
+        assert warnings[0]["processor_min_free_bytes"] == MIN_FREE_BYTES
+
+
 def test_mutating_commands_are_exclusive(site: tuple[Path, Path, Path]) -> None:
     root, _, _ = site
     with (root / ".validation-deploy.lock").open("w") as lock:
@@ -564,6 +893,87 @@ def test_source_pages_mount_only_the_exact_public_metadata_boundary(
         _ = swap_identities(
             live, PREVIOUS, deployment("2" * 64), tmp_path / "reference"
         )
+
+
+def test_every_colour_mounts_the_same_usage_directory_once(tmp_path: Path) -> None:
+    reference = tmp_path / "reference"
+    blue = swap_identities(
+        compose(tmp_path, OLD_API, OLD_EDGE, OLD_DB),
+        PREVIOUS,
+        deployment(OLDER_DB),
+        reference,
+    )
+    live = {"api_image": NEW_API, "edge_image": NEW_EDGE, "database_sha256": OLDER_DB}
+    green = swap_identities(blue, live, deployment(OLD_DB), reference)
+
+    def mounts(rendered: dict[str, object], service: str) -> list[dict[str, object]]:
+        services = cast(dict[str, dict[str, object]], rendered["services"])
+        return [
+            volume
+            for volume in cast(list[dict[str, object]], services[service]["volumes"])
+            if volume["target"] == "/var/lib/minos/usage"
+        ]
+
+    first = mounts(blue, "reference-api-blue")
+    assert [mount["source"] for mount in first] == [str(tmp_path / "usage")]
+    assert mounts(green, "reference-api-green") == first
+
+    first[0]["source"] = "/var/lib/minos/watcher/control"
+    with pytest.raises(HostError, match="usage bind differs"):
+        _ = swap_identities(blue, live, deployment(OLD_DB), reference)
+
+
+def test_activation_keeps_recorded_usage_and_refuses_a_redirected_path(
+    site: tuple[Path, Path, Path],
+) -> None:
+    root, _, base = site
+    host = host_for(site)
+    params = staged(site, host)
+    before = (root / "compose.yaml").read_bytes()
+    usage = root / "usage"
+    usage.symlink_to(base, target_is_directory=True)
+    with pytest.raises(DeployError, match="usage path is not a directory"):
+        _ = host("activate", params)
+    assert (root / "compose.yaml").read_bytes() == before
+
+    usage.unlink()
+    usage.mkdir()
+    _ = (usage / "mcp-usage.sqlite3").write_bytes(b"counts")
+    assert host("activate", params)["status"] == "activated"
+    assert (usage / "mcp-usage.sqlite3").read_bytes() == b"counts"
+
+
+def test_a_retry_repairs_usage_ownership_after_a_failed_activation(
+    site: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, _, base = site
+    params = staged(site, host_for(site))
+    before = (root / "compose.yaml").read_bytes()
+    monkeypatch.setenv("PATH", f"{base / 'bin'}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(base / "docker-state.json"))
+    monkeypatch.setattr(
+        validation_host, "memory_available_mib", lambda: FIXTURE_MEMORY_MIB
+    )
+    owners: list[tuple[Path, int, int]] = []
+
+    def chown(path: Path, uid: int, gid: int) -> None:
+        owners.append((path, uid, gid))
+        if len(owners) == 1:
+            raise PermissionError("chown refused")
+
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setattr(os, "chown", chown)
+    layout = validation_host.Layout(root, "minos")
+    usage = root / "usage"
+
+    with pytest.raises(PermissionError, match="chown refused"):
+        _ = validation_host.activate(layout, params)
+    assert (root / "compose.yaml").read_bytes() == before
+
+    usage.chmod(0o755)
+    assert validation_host.activate(layout, params)["status"] == "activated"
+    assert owners == [(usage, 10004, 10004)] * 2
+    assert stat.S_IMODE(usage.stat().st_mode) == 0o700
 
 
 def test_bundle_archive_is_byte_reproducible(tmp_path: Path) -> None:
@@ -1200,6 +1610,138 @@ def test_processor_activator_retries_after_a_restored_failed_start(
     assert restored == before
     assert second == first
     assert activated["status"] == "activated"
+
+
+def _activator(
+    site: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> ValidationActivator:
+    root, _, base = site
+    monkeypatch.setenv("PATH", f"{base / 'bin'}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(base / "docker-state.json"))
+    activator = ValidationActivator(root)
+    fixed_memory(activator, monkeypatch)
+    return activator
+
+
+def _activate_data(activator: ValidationActivator, base: Path, number: int) -> str:
+    """One unattended data update, through the runner's own cleanup."""
+    bundle = base / f"update-{number}"
+    bundle.mkdir()
+    for name in ("manifest.json", "minos.db", "review.txt"):
+        _ = (bundle / name).write_bytes(f"{name} {number}".encode())
+    database = hashlib.sha256((bundle / "minos.db").read_bytes()).hexdigest()
+    staged_data = activator.stage(bundle, database)
+    _ = activator.activate(staged_data)
+    activator.finish(staged_data, {"operator": "minos-processor"})
+    return cast(str, staged_data["stage_key"])
+
+
+@pytest.mark.parametrize("updates", [1, 2, 3])
+def test_data_updates_never_cost_the_way_back_to_the_release_before_the_code(
+    site: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, updates: int
+) -> None:
+    root, _, base = site
+    before_code = (
+        root / "validation-rollback" / OLD_REVISION / "compose.yaml"
+    ).read_bytes()
+    staged_release = root / "validation-stage" / OLD_REVISION / "compose.json"
+    _ = staged_release.write_bytes((root / "compose.yaml").read_bytes())
+    activator = _activator(site, monkeypatch)
+
+    stages = [_activate_data(activator, base, number) for number in range(updates)]
+
+    remaining = set(cast(dict[str, object], docker_state(site)["images"]))
+    assert {"older-api", "older-edge"} <= remaining
+    assert not {"stale-api", "stale-watcher"} & remaining
+    # Why: walking back needs every bundle on the way, not only the last one.
+    for stage in (*reversed(stages), OLD_REVISION):
+        assert activator.rollback(stage)["status"] == "restored"
+    assert (root / "compose.yaml").read_bytes() == before_code
+
+
+def test_prune_counts_code_releases_not_the_data_updates_between_them(
+    site: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    update = _activate_data(_activator(site, monkeypatch), site[2], 0)
+    host = host_for(site)
+    live = cast(dict[str, str], host("inspect", {})["live"])
+    _ = host("activate", staged(site, host, live))
+
+    kept = {
+        keep: cast(list[str], host("prune", {"keep": keep})["retained_compose"])
+        for keep in (1, 2)
+    }
+
+    newest = f"validation-rollback/{NEW_REVISION}/compose.yaml"
+    assert newest in kept[1]
+    assert f"validation-rollback/{update}/compose.yaml" not in kept[1]
+    assert [path for path in kept[2] if path.startswith("validation-rollback/")] == [
+        newest,
+        f"validation-rollback/{update}/compose.yaml",
+        f"validation-rollback/{OLD_REVISION}/compose.yaml",
+    ]
+
+
+def test_prune_ends_the_chain_at_a_release_without_a_stage_record(
+    site: tuple[Path, Path, Path],
+) -> None:
+    dry = host_for(site)("prune", {"keep": 5})
+
+    assert [
+        path
+        for path in cast(list[str], dry["retained_compose"])
+        if path.startswith("validation-rollback/")
+    ] == [f"validation-rollback/{OLD_REVISION}/compose.yaml"]
+
+
+def test_prune_on_a_first_release_has_no_way_back_to_keep(
+    site: tuple[Path, Path, Path],
+) -> None:
+    root, _, _ = site
+    (root / "validation-rollback" / OLD_REVISION / "compose.yaml").unlink()
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    assert not [
+        path
+        for path in cast(list[str], dry["retained_compose"])
+        if path.startswith("validation-rollback/")
+    ]
+    assert dry["bundles"] == [OLDER_DB]
+
+
+def test_prune_stops_on_rollback_files_that_name_each_other(
+    site: tuple[Path, Path, Path],
+) -> None:
+    root, _, _ = site
+    first, second = "data-" + "7" * 64, "data-" + "8" * 64
+    for stage, target in ((first, "8" * 64), (second, "7" * 64)):
+        directory = root / "validation-stage" / stage
+        directory.mkdir()
+        _ = (directory / "deployment.json").write_text(
+            json.dumps(
+                {
+                    "api_image": OLD_API,
+                    "edge_image": OLD_EDGE,
+                    "source_revision": OLD_REVISION,
+                    "database_sha256": stage.removeprefix("data-"),
+                }
+            )
+        )
+        source = root / "validation-rollback" / stage / "compose.yaml"
+        source.parent.mkdir(parents=True)
+        _ = source.write_text(json.dumps(compose(root, OLD_API, OLD_EDGE, target)))
+    _ = (root / "compose.yaml").write_text(
+        json.dumps(compose(root, OLD_API, OLD_EDGE, "7" * 64))
+    )
+
+    retained = host_for(site)("prune", {"keep": 1})["retained_compose"]
+
+    assert [
+        path
+        for path in cast(list[str], retained)
+        if path.startswith("validation-rollback/")
+    ] == [f"validation-rollback/{stage}/compose.yaml" for stage in (first, second)]
 
 
 @pytest.mark.parametrize(

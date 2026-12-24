@@ -160,7 +160,7 @@ def test_failed_characteristics_import_never_publishes_a_partial_bundle(
         ),
     ],
 )
-def test_bundle_open_rechecks_payload_graph_after_valid_checksums_are_recomputed(
+def test_full_check_rechecks_payload_graph_after_valid_checksums_are_recomputed(
     tmp_path: Path,
     tamper: str,
     message: str,
@@ -177,7 +177,7 @@ def test_bundle_open_rechecks_payload_graph_after_valid_checksums_are_recomputed
     )
     _ = (bundle / "manifest.json").write_bytes(canonical_json(changed))
     with pytest.raises(ArtifactError, match=message):
-        with open_reference_bundle(bundle):
+        with open_reference_bundle(bundle, full_conditions_check=True):
             pass
 
 
@@ -348,12 +348,12 @@ def test_conditions_are_reconstructed_once_per_verified_database(
         calls.append("validated")
         real(connection, dataset)
 
-    monkeypatch.setattr(build, "validate_conditions_bindings", counted)
-    monkeypatch.setattr(reference, "_VALIDATED_CONDITIONS", set[tuple[str, str]]())
     bundle = tmp_path / "bundle"
     _ = build_reference_artifact(conditions_manifest(tmp_path), tmp_path, bundle)
+    monkeypatch.setattr(build, "validate_conditions_bindings", counted)
+    monkeypatch.setattr(reference, "_VALIDATED_CONDITIONS", {})
     for _ in range(3):  # a pool opens several connections to one bundle
-        with open_reference_bundle(bundle):
+        with open_reference_bundle(bundle, full_conditions_check=True):
             pass
     assert calls == ["validated"]
     with sqlite3.connect(bundle / "minos.db") as connection:
@@ -367,7 +367,7 @@ def test_conditions_are_reconstructed_once_per_verified_database(
     )
     _ = (bundle / "manifest.json").write_bytes(canonical_json(changed))
     with pytest.raises(ArtifactError, match="structure is invalid"):
-        with open_reference_bundle(bundle):
+        with open_reference_bundle(bundle, full_conditions_check=True):
             pass
     assert calls == ["validated", "validated"]
 

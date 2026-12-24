@@ -55,6 +55,7 @@ from minos.ingest.watchers.protocols import (
     WatcherRuntimeError,
 )
 from minos.ingest.watchers.recovery import PublishedRecoveryImage, RecoveryClass
+from minos.ingest.watchers.rsk.client import RskRefusedError
 from minos.ingest.watchers.uptime_kuma import UptimeKumaClient, UptimeKumaTargets
 
 _TOKEN = "A" * 32
@@ -411,6 +412,25 @@ def _classify(error: BaseException, phase: str, trace: StepTraceScope) -> Failur
     return classify_failure(
         error, phase=phase, trace=trace, source_id="nfz", attempt=1, max_attempts=3
     )
+
+
+def test_an_html_page_is_reported_as_a_refusal_and_names_only_the_host() -> None:
+    trace = StepTraceScope()
+    try:
+        mark_step("rsk:role_catalog")
+        reason = _classify(RskRefusedError("an HTML page"), "collect", trace)
+        details = transport_failure_details(RskRefusedError("an HTML page"))
+    finally:
+        trace.close()
+
+    assert reason.summary() == (
+        "collect failed: rsk:role_catalog refused (HTML page), attempt 1/3"
+    )
+    assert details == {
+        "error_class": "source_refused",
+        "http_status": None,
+        "host": "rsk3.ezdrowie.gov.pl",
+    }
 
 
 def test_a_retried_503_does_not_name_the_later_parse_failure(

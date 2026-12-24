@@ -1,9 +1,10 @@
 """Free-text names to dictionary concepts: partial, inflected, misspelt and
 expanded words (#403).
 
-Each release's word index comes from one verified bundle and is built once per
-pool, before readiness, into its BundleCache. A request analyses only its own
-words; no query is cached or logged.
+Each release's word index comes from one verified bundle, stored there from
+schema 13 and built from its rows before that. It enters the pool's BundleCache
+before readiness. A request analyses only its own words; no query is cached or
+logged.
 """
 
 import re
@@ -11,6 +12,8 @@ import sqlite3
 from array import array
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import islice
+from operator import eq
 from typing import cast
 
 from minos.domain.morphology import PolishMorphology
@@ -23,15 +26,29 @@ from minos.domain.search import (
     text_tokens,
 )
 from minos.store.bundle_cache import BundleCache
+from minos.store.name_index import (
+    MAX_DICTIONARY_ROWS,
+    ascending,
+    load_index,
+    shares_documents,
+    stores_name_indexes,
+)
 from minos.store.name_vocabulary import Meaning, Part, vocabulary
 from minos.store.query_budget import QueryBudget
 from minos.store.word_index import MAX_SLOTS, Ranked, Slot, WordIndex, literal_word
 
-MAX_DICTIONARY_ROWS = 400_000
 _TITLE_DEPTH = 3
 _CONTEXT_WEIGHT = 0.9
 # Why: an expanded word stands for the typed one, a little less surely (#403).
 _EXPANDED_WEIGHT = 0.9
+
+
+_ENDS = """SELECT count(*) FROM search_document
+    WHERE source_release_id = :release_id AND id IN (:first, :last)"""
+# Why: releases of a line share documents, so an end may belong to another release.
+_SHARED_ENDS = """SELECT count(*) FROM search_document_record
+    WHERE line = (SELECT line FROM release_version WHERE release_id = :release_id)
+      AND id IN (:first, :last)"""
 
 
 @dataclass(frozen=True)
@@ -63,6 +80,45 @@ class Dictionary:
     def owners_of(self, position: int) -> tuple[int, ...]:
         return self.shared.get(position) or (self.owners[position],)
 
+    def rows(self) -> tuple[array[int], array[int]]:
+        """Each (document, owner) pair in order, as `_owned` reads them back."""
+        documents: array[int] = array("i")
+        owners: array[int] = array("i")
+        for position, document in enumerate(self.documents):
+            for owner in self.owners_of(position):
+                documents.append(document)
+                owners.append(owner)
+        return documents, owners
+
+
+def _owned(
+    documents: array[int], owners: array[int], *, numbered: bool
+) -> tuple[array[int], array[int], dict[int, tuple[int, ...]]]:
+    """Documents once each, with their first owner and any shared owners.
+
+    Rows follow the order of the release. Before schema 14 its documents are
+    numbered in that order; shared documents keep one number in every release.
+    """
+    if numbered and ascending(documents):
+        return documents, owners, {}
+    if not numbered and not any(
+        map(eq, documents, islice(documents, 1, None), strict=False)
+    ):
+        return documents, owners, {}
+    unique: array[int] = array("i")
+    first: array[int] = array("i")
+    shared: dict[int, tuple[int, ...]] = {}
+    for document, owner in zip(documents, owners, strict=True):
+        if unique and unique[-1] == document:
+            position = len(unique) - 1
+            shared[position] = (*shared.get(position, (first[position],)), owner)
+        elif numbered and unique and unique[-1] > document:
+            raise ArtifactError("name index documents are not in order")
+        else:
+            unique.append(document)
+            first.append(owner)
+    return unique, first, shared
+
 
 def match_type(hit: Ranked, tokens: int) -> MatchType:
     if hit.kind == "corrected":
@@ -83,24 +139,69 @@ def match_type(hit: Ranked, tokens: int) -> MatchType:
 def has_table(connection: sqlite3.Connection, name: str) -> bool:
     return (
         connection.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+            "SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name=?",
+            (name,),
         ).fetchone()
         is not None
     )
 
 
-def _dictionary(
+def _codes(connection: sqlite3.Connection, release: str) -> dict[int, str]:
+    return dict(
+        cast(
+            Iterable[tuple[int, str]],
+            connection.execute(
+                """SELECT node_ordinal, lookup_code FROM concept
+                WHERE source_release_id=? LIMIT ?""",
+                (release, MAX_DICTIONARY_ROWS + 1),
+            ),
+        )
+    )
+
+
+def _stored_dictionary(
     connection: sqlite3.Connection, release: str, language: str
 ) -> Dictionary:
+    stored = load_index(connection, "dictionary", release, language)
+    shared_documents = shares_documents(connection)
+    documents, owners, shared = _owned(
+        stored.documents, stored.owners, numbered=not shared_documents
+    )
+    codes = _codes(connection, release)
+    if len(documents) != len(stored.columns.norms):
+        raise ArtifactError("stored name index has mismatched lengths")
+    if documents:
+        # Why: a release or a line numbers its documents without gaps.
+        first, last = min(documents), max(documents)
+        (named,) = cast(
+            tuple[int],
+            connection.execute(
+                _SHARED_ENDS if shared_documents else _ENDS,
+                {"release_id": release, "first": first, "last": last},
+            ).fetchone(),
+        )
+        if named != len({first, last}) or not codes.keys() >= set(stored.owners):
+            raise ArtifactError("stored name index names another release's rows")
+    return Dictionary(WordIndex(stored.columns), documents, owners, shared, codes)
+
+
+def build_dictionary(
+    connection: sqlite3.Connection, release: str, language: str
+) -> Dictionary:
+    order = (
+        "document.node_ordinal, document.description_type"
+        if shares_documents(connection)
+        else "document.id"
+    )
     cursor = connection.execute(
-        """SELECT document.id, document.normalized_text,
+        f"""SELECT document.id, document.normalized_text,
             document.description_type, owner.concept_ordinal
         FROM search_document AS document
         JOIN search_owner AS owner
           ON owner.source_release_id=document.source_release_id
          AND owner.document_id=document.id
         WHERE document.source_release_id=? AND document.language=?
-        ORDER BY document.id, owner.concept_ordinal LIMIT ?""",
+        ORDER BY {order}, owner.concept_ordinal LIMIT ?""",  # nosec B608
         (release, language, MAX_DICTIONARY_ROWS + 1),
     )
     texts: list[tuple[str, float]] = []
@@ -126,16 +227,7 @@ def _dictionary(
         owners.append(owner)
         preferred.append(kind == "preferred")
         texts.append((text, _CONTEXT_WEIGHT if kind == "context" else 1.0))
-    codes = dict(
-        cast(
-            Iterable[tuple[int, str]],
-            connection.execute(
-                """SELECT node_ordinal, lookup_code FROM concept
-                WHERE source_release_id=? LIMIT ?""",
-                (release, MAX_DICTIONARY_ROWS + 1),
-            ),
-        )
-    )
+    codes = _codes(connection, release)
     refined = titles(connection, release, own, codes)
     texts = [
         (refined.get(owners[position], text), weight)
@@ -156,7 +248,7 @@ def _dictionary(
             lemmas.setdefault(word, []).append(lemma)
         if sum(len(items) for items in lemmas.values()) > MAX_DICTIONARY_ROWS:
             raise ArtifactError("name index exceeds lemma bound")
-    return Dictionary(WordIndex(texts, lemmas), documents, owners, shared, codes)
+    return Dictionary(WordIndex.build(texts, lemmas), documents, owners, shared, codes)
 
 
 def titles(
@@ -217,7 +309,11 @@ def dictionary_for(
 ) -> Dictionary:
     return cache.get(
         ("name_dictionary", release, language),
-        lambda: _dictionary(connection, release, language),
+        lambda: (
+            _stored_dictionary(connection, release, language)
+            if stores_name_indexes(connection)
+            else build_dictionary(connection, release, language)
+        ),
     )
 
 
@@ -387,15 +483,10 @@ def rank_dictionary(
     return rank_query(dictionary, query, budget, limit=limit, exclude=exclude)
 
 
-def prepare_dictionaries(
-    connection: sqlite3.Connection, cache: BundleCache, *, system: str | None = None
-) -> None:
-    """Build the word index of each searchable release (of one system, if given).
-
-    Dictionary search ranks partial and misspelt names only from these: one
-    build reads a whole release, far past one request's query budget.
-    """
-    for (release,) in cast(
+def searchable_releases(
+    connection: sqlite3.Connection, system: str | None = None
+) -> list[str]:
+    rows = cast(
         list[tuple[str]],
         connection.execute(
             """SELECT id FROM source_release
@@ -405,7 +496,19 @@ def prepare_dictionaries(
             ORDER BY id LIMIT 33""",
             (system, system),
         ).fetchall(),
-    ):
+    )
+    return [release for (release,) in rows]
+
+
+def prepare_dictionaries(
+    connection: sqlite3.Connection, cache: BundleCache, *, system: str | None = None
+) -> None:
+    """Ready the word index of each searchable release (of one system, if given).
+
+    Dictionary search ranks partial and misspelt names only from these: before
+    schema 13 one build reads a whole release, far past a request's budget.
+    """
+    for release in searchable_releases(connection, system):
         _ = dictionary_for(connection, cache, release, "pl")
 
 

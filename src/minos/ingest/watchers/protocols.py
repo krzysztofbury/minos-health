@@ -45,6 +45,7 @@ FailureClass = Literal[
     "http_status",
     "parse_error",
     "runtime",
+    "source_refused",
     "state",
     "timeout",
     "tls",
@@ -57,6 +58,7 @@ _DESCRIPTIONS: dict[FailureClass, str] = {
     "http_status": "HTTP",
     "parse_error": "parse error",
     "runtime": "runtime",
+    "source_refused": "refused (HTML page)",
     "state": "state",
     "timeout": "timeout",
     "tls": "TLS",
@@ -104,6 +106,18 @@ class CollectorNotRegisteredError(WatcherRuntimeError):
 
 class RetryableWatcherError(WatcherRuntimeError):
     """A pre-commit watcher operation may be attempted again safely."""
+
+
+class SourceRefusedError(RetryableWatcherError):
+    """A source answered with an HTML page where only data is served.
+
+    A block page or a load balancer page says the source refuses or cannot
+    serve the request; it says nothing about the format of the data.
+    """
+
+    def __init__(self, message: str, *, host: str) -> None:
+        super().__init__(message)
+        self.host: str = host
 
 
 class SourceDriftWatcherError(WatcherRuntimeError):

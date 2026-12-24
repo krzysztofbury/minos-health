@@ -76,6 +76,17 @@ def test_uptime_kuma_sends_exact_up_and_down_queries_and_start_is_noop(
     ]
 
 
+def test_a_first_capacity_alert_is_never_cut_from_the_message() -> None:
+    # Why: it is recorded as told once pushed, so a cut alert is lost for good.
+    up, message = processor_message(
+        None, (), tuple(range(1, 13)), None, capacity=("sources 15 of 16",)
+    )
+
+    assert not up
+    assert message.startswith("manual sources 15 of 16; manual jgp 1; ")
+    assert message.endswith("; more 2")
+
+
 @pytest.mark.parametrize(
     "unknown",
     ["schema at https://source.invalid/x?q=1", "SOURCE_DRIFT", "source_drift ", ""],
@@ -274,6 +285,9 @@ def test_uptime_kuma_target_file_rejects_duplicate_keys(tmp_path: Path) -> None:
         ("; ".join(["manual jgp 1"] * 12) + "; more 9", False),
         ("manual statistics 2026-09; pending statistics 2026-10", True),
         ("pending statistics 09-2026", False),
+        ("manual size 871 of 1024 MiB; pending sources 15 of 16", True),
+        ("pending size 1024 of 1024 MiB; manual catalogs 8 of 8", True),
+        ("manual size /var/lib/minos of 1024 MiB", False),
         ("manual jgp Zalacznik1a.xlsx", False),
         ("rejected jgp history/x", False),
         ("", False),

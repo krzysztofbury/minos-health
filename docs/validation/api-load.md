@@ -244,6 +244,75 @@ bundle, three rounds, search route only:
 
 Local evidence only; no host run.
 
+## Bursts Of Group Pages (#467)
+
+The API log of 2026-12-20 02:34 to 2026-12-22 00:14 UTC holds 47 refusals and
+timeouts in 50,400 answers, health checks aside: 30 `busy` and 17 `query_timeout`. All 30 `busy` were
+`/jgp` pages, 27 of them in one minute. In that minute a client opened 10 to 21
+pages within 0.2 s, three times. The four leases served cold pages in 0.3 to
+0.9 s against 12 ms when warm, so pages still queued at the fixed 0.5 s lease wait
+were refused just before a lease freed, and a few met the limit of 16 requests in
+flight. Bursts of the same size over warm pages answered in full. Neither
+Cloudflare nor sustained load was the cause.
+
+A cold group page read 4.4 MB of the database, more than SQLite's 2 MB cache per
+connection, so every page went back to the file. Median of 19 groups, each on a
+new connection, `bundle-a2a3ee1`:
+
+| Read per page | Before | After |
+| --- | ---: | ---: |
+| Date calendar, a scan of every group row | 1,712 KiB | once per bundle |
+| MODTAR release and binding, behind their manifest and overlay | 1,316 KiB | once per bundle |
+| A group's codes, matched on `system \|\| ':' \|\| code` | 877 KiB | by primary key |
+| Whole page | 4,454 KiB | 495 KiB |
+
+A request may now also wait up to 1.5 s for a lease. What it waits beyond 0.5 s
+comes off its 2.4 s read limit, so it still ends within 2.9 s, before the edge's
+3 s. The API admits 24 requests at once, four leases and 20 waiters, because the
+largest burst was 21.
+
+The burst replayed: that many different group pages at once, the database dropped
+from the page cache before each burst, six bursts of each size, 0.25 CPU, 512 MiB,
+no edge:
+
+| Pages at once | Version | 200 | 429 | Served p50 | Served p95 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 14 | before | 55 | 29 | 489 ms | 787 ms |
+| 14 | after, 16 in flight | 84 | 0 | 197 ms | 387 ms |
+| 14 | after, 24 in flight | 84 | 0 | 185 ms | 392 ms |
+| 22 | before | 57 | 75 | 502 ms | 808 ms |
+| 22 | after, 16 in flight | 96 | 36 | 201 ms | 403 ms |
+| 22 | after, 24 in flight | 132 | 0 | 288 ms | 593 ms |
+
+Mixed load, `local --api-cpus 0.25`, both images at the same time, two rounds.
+`busy` totals are both rounds together, the p95s one per round:
+
+| Users | Version | `busy`, all but the Gruper | `busy`, Gruper | Group page p95 | Search p95 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 4 | before | 0 of 412 | 9 of 68 | 798, 1,097 ms | 304, 296 ms |
+| 4 | after | 0 of 412 | 17 of 68 | 300, 301 ms | 301, 293 ms |
+| 8 | before | 0 of 412 | 14 of 68 | 906, 1,097 ms | 496, 594 ms |
+| 8 | after | 0 of 412 | 22 of 68 | 604, 599 ms | 496, 488 ms |
+| 16 | before | 96 of 412 | 36 of 68 | 1,097, 1,101 ms | 1,000, 800 ms |
+| 16 | after | 0 of 412 | 30 of 68 | 805, 1,004 ms | 888, 902 ms |
+
+No 5xx, transport failure or OOM kill; `/readyz` ready after each run; anon memory
+356 to 357 MiB with both versions. The Gruper refused more at four and eight users.
+It admits two cases a second whatever the load, and faster pages make the same
+clients send cases sooner, as with #471; both versions miss the 5% objective.
+
+3,479 answers were byte-identical before and after: every JGP group page and API
+answer for today, each group on one of seven dates, catalog, scope and list pages,
+and every 40th ICD-10 and ICD-9 code page.
+
+An edge cache for `/jgp/` was considered first and would not have prevented this:
+a burst asks for different pages, and on `/slowniki/` the same rule served 12 hits
+of 8,213 requests (next section). The 17 timeouts are a separate matter: they came
+at one to three requests at a time, across pages and search, so they look like
+stalls of the host's disk, which is not confirmed.
+
+Local evidence and one production log; the released version is not measured yet.
+
 ## Host Run And Crawlers (#296)
 
 Release `4f2c7a1`, 12 waiters, public path, 2026-10-31, warm caches. 0% loss and

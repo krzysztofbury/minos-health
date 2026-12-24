@@ -477,6 +477,41 @@ Service applicability stays unknown until reviewed from the governing act.
 The `/zrodla` directory can search across BAW and RSK without mixing their
 publisher roles or treating observation time as source validity.
 
+### RSK Outside Poland (#510)
+
+Since 2026-12-24 `rsk3.ezdrowie.gov.pl` answers foreign addresses with status
+200, `Server: BigIP`, no content type and an HTML page titled "404" instead of
+data. A probe of the role catalog that day (06:28 to 06:30 UTC) got the page
+from all 16 foreign probes that answered (Finland, Germany,
+Sweden, Czechia, France, the United States; Hetzner, Oracle, OVH, T-Mobile and
+others) and JSON from 23 of 25 probes in Poland. So the block goes by address
+location, not by one address. Two hosting networks in Warsaw got the page too,
+so an address in Poland is not always enough. The source format did not change:
+a Polish connection reads the catalog, the metadata and the 17,488,285 byte
+ICD-10 XML as before.
+
+The production host leaves through a Finnish address, so it needs another
+route: `minos-rsk`, a Cloudflare Worker that Cloudflare places near Warsaw. On
+2026-12-24 a throwaway Worker with that placement got JSON from RSK, called both
+from Poland and from the production host (`cf-placement: local-WAW`). The Worker
+answers only the reads the watcher makes, and the watcher takes an answer only
+when Cloudflare reports that it was produced in Warsaw. The source URL stays the
+canonical RSK one; the `rsk_catalog` observation of each run and the
+`rsk_icd9_crosscheck` observation record `fetched_via` with the placements. Sizes,
+digests and formats are checked as before. See
+[operations](operations.md#polish-egress-for-rsk-510). Without the Worker the
+production RSK runs fail.
+
+The watcher reports the page as
+`source_refused`, never as an empty catalog or a format change, and archives
+none of it. The NFZ watcher needs RSK only for its ICD-9 version cross-check.
+While RSK is unreachable the NFZ run goes on without that check, records when
+the outage began and raises one `rsk_icd9_crosscheck_unreachable` incident;
+after 7 days the run fails, so the owner hears of it. A status such as 403 or a
+changed answer still fails the run at once. A watcher image older than this rule
+refuses a cursor that records an open outage: roll forward, or roll back after
+RSK answers again, when the entry is gone.
+
 ## Grouping Builder Dictionaries
 
 Issue #151. The builder searches ward specialties and lists discharge modes

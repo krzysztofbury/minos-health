@@ -11,17 +11,21 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from minos.domain.reference import ReferenceError
 from minos.ingest.archive_build import R2BlobReader, create_r2_client
 from minos.ingest.candidate_evaluation import CandidateReport
+from minos.ingest.capacity import Resource
 from minos.ingest.object_storage import validate_r2_endpoint
 from minos.ingest.processor import (
     BlobReader,
     ProcessorError,
     ProcessorPaths,
     Verdict,
+    capacity_alerted,
+    manual_capacity,
     manual_eli,
     manual_icd11,
     manual_jgp,
     manual_ranks,
     manual_statistics,
+    mark_capacity_alerted,
     mark_statistics_alerted,
     run_processor,
     statistics_alerted,
@@ -87,11 +91,13 @@ def execute_processor(
         eli = manual_eli(paths)
         ranks = manual_ranks(paths)
         report = manual_statistics(paths)
+        capacity = manual_capacity(paths)
     except ProcessorError as error:
         return _report(targets, kuma_factory, failure=error.failure)
     # One alert per report: reports arrive monthly and take days to pin, and a
     # monitor held down all that time would hide a real failure (#283).
     fresh = report is not None and report != statistics_alerted(paths)
+    told = capacity_alerted(paths)
     outcome = _report(
         targets,
         kuma_factory,
@@ -102,10 +108,16 @@ def execute_processor(
         ranks=ranks,
         statistics=report.month if report is not None and fresh else None,
         pending=report.month if report is not None and not fresh else None,
+        capacity=tuple(str(item) for item in capacity if item.resource not in told),
+        known_capacity=tuple(str(item) for item in capacity if item.resource in told),
     )
     if report is not None and fresh and outcome == 0:
         with contextlib.suppress(OSError):  # The next run tells the owner again.
             mark_statistics_alerted(paths, report)
+    near: frozenset[Resource] = frozenset(item.resource for item in capacity)
+    if near != told and outcome == 0:
+        with contextlib.suppress(OSError):
+            mark_capacity_alerted(paths, near)
     return outcome
 
 
@@ -198,9 +210,20 @@ def _report(
     ranks: tuple[str, ...] = (),
     statistics: str | None = None,
     pending: str | None = None,
+    capacity: tuple[str, ...] = (),
+    known_capacity: tuple[str, ...] = (),
 ) -> int:
     up, message = _message(
-        failure, verdicts, manual, icd11, eli, ranks, statistics, pending
+        failure,
+        verdicts,
+        manual,
+        icd11,
+        eli,
+        ranks,
+        statistics,
+        pending,
+        capacity,
+        known_capacity,
     )
     summary: dict[str, object] = {"version": 1}
     if failure is None:
@@ -232,6 +255,10 @@ def _report(
             summary["manual_statistics"] = statistics
         if pending is not None:
             summary["pending_statistics"] = pending
+        if capacity:
+            summary["manual_capacity"] = list(capacity)
+        if known_capacity:
+            summary["pending_capacity"] = list(known_capacity)
     else:
         summary["failed"] = failure
     try:
@@ -254,6 +281,8 @@ def _message(
     ranks: tuple[str, ...] = (),
     statistics: str | None = None,
     pending: str | None = None,
+    capacity: tuple[str, ...] = (),
+    known_capacity: tuple[str, ...] = (),
 ) -> tuple[bool, str]:
     if failure is not None:
         return False, f"failed: {failure}"
@@ -270,6 +299,8 @@ def _message(
         and not ranks
         and statistics is None
         and pending is None
+        and not capacity
+        and not known_capacity
     ):
         return True, "idle"
     parts = [
@@ -292,12 +323,16 @@ def _message(
     # Already told once: it stays visible and does not hold the monitor down.
     if pending is not None:
         parts.append(f"pending statistics {pending}")
+    # Why: a new limit is recorded as told once pushed, so it must never be cut.
+    parts = [f"manual {item}" for item in capacity] + parts
+    parts += [f"pending {item}" for item in known_capacity]
     up = (
         not manual
         and icd11 is None
         and not eli
         and not ranks
         and statistics is None
+        and not capacity
         and all(item.report.decision == "would_activate" for item in reported)
     )
     if len(parts) > MAX_REPORT_PARTS:

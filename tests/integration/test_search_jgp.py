@@ -13,7 +13,7 @@ from minos.ingest.reference_artifact import build_reference_artifact
 from minos.store.bundle_cache import BundleCache
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from minos.store.search import search_reference
-from minos.store.search_jgp import shared_procedures
+from minos.store.shared_procedures import shared_procedures
 from tests.fixtures.jgp_conditions import manifest as source_manifest
 from tests.fixtures.jgp_conditions import workbook
 from tests.integration.test_jgp_condition_consumers import consumer_bundle

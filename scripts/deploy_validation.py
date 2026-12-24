@@ -29,9 +29,11 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from minos.domain.jgp_ruleset import today_in_poland
+from minos.domain.reference import ArtifactError
 from minos.store.artifact import dataset_identity
 from minos.store.komunikat import page_rank_sample
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
+from scripts.processor_host import MIN_FREE_BYTES
 from scripts.render_validation_compose import Deployment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +46,7 @@ WORK_ROOT = ROOT / "test-output" / "validation-deploy"
 # a summary naming this log, so the output never needs a pipe (#272).
 event_log: Path | None = None
 PRINT_LIMIT = 2000
+RELEASE_IMAGE_BYTES = 520_000_000
 # Only events of bulk records are summarized; identities, plans and receipts
 # always print in full for the owner to read.
 SUMMARIZED = frozenset({"pruned"})
@@ -268,10 +271,16 @@ def file_sha256(path: Path) -> str:
 def verify_bundle(
     bundle: Path, day: date | None = None
 ) -> tuple[str, str, tuple[str, int] | None]:
-    """Check the database digest and pick the rank today's ICD-9 page must show."""
+    """Check the whole bundle and pick the rank today's ICD-9 page must show."""
     manifest = read_artifact_manifest(bundle)
     if file_sha256(bundle / "minos.db") != manifest.database_sha256:
         raise DeployError("bundle database does not match its manifest")
+    # Why: the API trusts the build's conditions receipt; nothing later repeats this.
+    try:
+        with open_reference_bundle(bundle, full_conditions_check=True):
+            pass
+    except ArtifactError as error:
+        raise DeployError(f"bundle fails its full check: {error}") from None
     sample: tuple[str, int] | None = None
     if manifest.dataset.komunikaty:
         shown_on = day or today_in_poland()
@@ -360,6 +369,14 @@ def require_live_sources(bundle: Path, live: list[str] | None) -> None:
         )
 
 
+def free_after_release(free: int, bundle: Path, *, new_bundle: bool) -> int:
+    """Free disk once the release is staged and before `prune` runs."""
+    added = RELEASE_IMAGE_BYTES
+    if new_bundle:
+        added += sum((bundle / name).stat().st_size for name in BUNDLE_FILES)
+    return free - added
+
+
 def plan_path(revision: str) -> Path:
     return WORK_ROOT / revision / "plan.json"
 
@@ -412,8 +429,24 @@ def plan(arguments: Arguments) -> Plan:
     path = plan_path(release.source_revision)
     path.parent.mkdir(parents=True, exist_ok=True)
     _ = path.write_text(result.model_dump_json(indent=2) + "\n")
+    remaining = free_after_release(
+        cast(int, state["free_bytes"]),
+        bundle,
+        new_bundle=live["database_sha256"] != database,
+    )
     report("planned", {"plan": str(path), "previous": result.previous.model_dump(),
-                       "available_mib": state["available_mib"]})  # fmt: skip
+                       "available_mib": state["available_mib"],
+                       "free_bytes": state["free_bytes"],
+                       "free_bytes_after_release": remaining})  # fmt: skip
+    if remaining < MIN_FREE_BYTES:
+        report(
+            "disk_warning",
+            {
+                "warning": "before cleanup this release leaves less free disk than the data processor needs; run prune first",
+                "free_bytes_after_release": remaining,
+                "processor_min_free_bytes": MIN_FREE_BYTES,
+            },
+        )
     return result
 
 

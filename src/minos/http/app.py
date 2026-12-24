@@ -52,6 +52,7 @@ from minos.http.jgp import (
 from minos.http.jgp_comparison import COMPARISON_ROUTE, register_comparison_pages
 from minos.http.jgp_condition_pages import membership_panel, shared_procedure_section
 from minos.http.jgp_pages import date_bar, error_page
+from minos.http.mcp_usage import UsageCounter
 from minos.http.pages import (
     CODE_PATTERN,
     DICTIONARIES,
@@ -75,23 +76,25 @@ from minos.store.jgp_condition_reference import (
     code_memberships,
 )
 from minos.store.komunikat import procedure_rank_evidence
+from minos.store.mcp_usage import USAGE_DATABASE
 from minos.store.name_search import answer_name
 from minos.store.search import search_reference
 from minos.store.tree import (
     Hierarchy,
     all_codes,
+    block_members,
     find_code,
+    known_codes,
+    neighbours,
     resolve_hierarchy,
     tree_node,
     tree_roots,
 )
 
 LOGGER = logging.getLogger("minos.http")
-# ICD-11 chapter 01 has 23 blocks; each block is one more bounded tree query.
-MAX_PAGE_BLOCKS = 64
 # Above this the API answers "busy" itself, in the visitor's format. uvicorn's
 # --limit-concurrency stays above it as a backstop: its answer is bare text.
-MAX_IN_FLIGHT = 16
+MAX_IN_FLIGHT = 24
 
 
 def sheds(path: str) -> bool:
@@ -325,32 +328,56 @@ def render_code(
             children: list[dict[str, object]] = []
             truncated = False
             blocks: dict[int, list[dict[str, object]]] = {}
+            cut_blocks: frozenset[int] = frozenset()
+            siblings: list[dict[str, object]] = []
         else:
             answer = tree_node(lease.connection, tree.hierarchy, ordinal)
             node = cast(dict[str, object], answer["node"])
             children = cast(list[dict[str, object]], answer["children"])
-            truncated = answer.get("truncated") is True
             # ICD-11 blocks carry no code, so a code page lists their members
             # under the block title instead of linking to a page that cannot exist.
-            blocks = {
-                cast(int, child["ordinal"]): cast(
-                    list[dict[str, object]],
-                    tree_node(
-                        lease.connection, tree.hierarchy, cast(int, child["ordinal"])
-                    )["children"],
-                )
-                for child in children[:MAX_PAGE_BLOCKS]
-                if child["code"] is None and child["kind"] == "container"
-            }
-        maps = pool.manifest.dataset.icd11_maps
-        map_section = (
-            icd11_map_section(
-                dictionary.system,
-                map_rows(lease.connection, maps, dictionary.system, code),
+            blocks, cut_blocks = block_members(
+                lease.connection,
+                tree.hierarchy,
+                [
+                    cast(int, child["ordinal"])
+                    for child in children
+                    if child["code"] is None and child["kind"] == "container"
+                ],
             )
-            if maps is not None and ordinal is not None
-            else ""
-        )
+            truncated = answer.get("truncated") is True or bool(cut_blocks)
+            above = cast(list[dict[str, object]], node["path"])
+            siblings = (
+                neighbours(
+                    lease.connection,
+                    tree.hierarchy,
+                    cast(int, above[-1]["ordinal"]),
+                    ordinal,
+                )
+                if above
+                else []
+            )
+        maps = pool.manifest.dataset.icd11_maps
+        map_section = ""
+        if maps is not None and ordinal is not None:
+            rows = map_rows(lease.connection, maps, dictionary.system, code)
+            target, field = (
+                ("icd11-pl", "icd11_code")
+                if dictionary.system == "icd10-pl"
+                else ("icd10-pl", "icd10_code")
+            )
+            # Why: the WHO tables name codes the Polish releases lack.
+            target_tree = tree_in_force(pool, trees, target, service_date)
+            linked = (
+                known_codes(
+                    lease.connection,
+                    target_tree.hierarchy,
+                    [cast(str, row[field]) for row in rows if row[field] is not None],
+                )
+                if target_tree is not None
+                else frozenset[str]()
+            )
+            map_section = icd11_map_section(dictionary.system, rows, linked)
         # Supporting-only workbook nodes have no canonical concept to rank.
         ranks = (
             procedure_rank_evidence(
@@ -395,7 +422,7 @@ def render_code(
                 a["status"] != "covered" for a in memberships
             ):
                 raise NoRulesetForDate("no characteristics cover the selected day")
-            from minos.store.search_jgp import shared_procedures
+            from minos.store.shared_procedures import shared_procedures
 
             shared = (
                 shared_procedure_section(
@@ -440,6 +467,8 @@ def render_code(
         map_section,
         truncated,
         blocks,
+        siblings,
+        cut_blocks,
     )
 
 
@@ -540,6 +569,7 @@ def create_app(
     expected_database_sha256: str | None = None,
     required_search_profile: str | None = None,
     public_directory: Path | None = None,
+    usage_database: Path | None = None,
     pool_capacity: int = 4,
 ) -> FastAPI:
     @asynccontextmanager
@@ -584,6 +614,7 @@ def create_app(
                         "pool_ms": pool_ms,
                         "trees_ms": round((time.monotonic() - started) * 1000)
                         - pool_ms,
+                        "conditions_check": pool.conditions_check or "none",
                     }
                 )
             )
@@ -625,7 +656,7 @@ def create_app(
             raise
         try:
             # Stateless MCP still needs its session manager's task group.
-            async with mcp_sessions.run():
+            async with usage.running(), mcp_sessions.run():
                 yield
             await close_mcp()
         finally:
@@ -1116,7 +1147,8 @@ def create_app(
     register_source_pages(app, public)
     from minos.http.mcp import create_mcp, mount_mcp
 
-    mcp_server, close_mcp = create_mcp(app, public)
+    usage = UsageCounter(usage_database)
+    mcp_server, close_mcp = create_mcp(app, public, usage)
     mcp_sessions = mount_mcp(app, mcp_server)
     return app
 
@@ -1132,4 +1164,5 @@ def application() -> FastAPI:
         Path(os.environ.get("MINOS_REFERENCE_BUNDLE", "/app/data")),
         expected_database_sha256=os.environ.get("MINOS_REFERENCE_DATABASE_SHA256", ""),
         required_search_profile="polish-folded-1",
+        usage_database=USAGE_DATABASE if USAGE_DATABASE.parent.is_dir() else None,
     )

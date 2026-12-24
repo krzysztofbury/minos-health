@@ -9,7 +9,7 @@ bundle carries licensed generated data and is not part of CI.
 import json
 import os
 from pathlib import Path
-from typing import Annotated, ClassVar, Literal
+from typing import Annotated, ClassVar, Literal, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,6 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from minos.http.app import create_app
 from tests.fixtures.grouping_interface import grouping_bundle
+from tests.fixtures.jgp_acts import build_acts
+from tests.integration.test_jgp_statistics_reference import (
+    _dataset,  # pyright: ignore[reportPrivateUsage]
+)
 
 CASES = Path(__file__).parents[1] / "golden" / "grouping-cases.json"
 # not_candidate: no retained or unresolved fact reached the group's directional
@@ -78,9 +82,15 @@ def test_case_identities_and_evidence_levels_are_consistent() -> None:
         )
 
 
-@pytest.fixture(scope="module")
-def synthetic_bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return grouping_bundle(tmp_path_factory.mktemp("golden"), products=True)
+@pytest.fixture(scope="module", params=["copied", "shared"])
+def synthetic_bundle(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    root = tmp_path_factory.mktemp("golden")
+    if request.param == "copied":
+        return grouping_bundle(root, products=True)
+    dataset = cast(dict[str, object], json.loads(_dataset(root)))
+    return build_acts(root, dataset | {"name_index": "stored"}, "shared")
 
 
 def _check(client: TestClient, case: Case) -> None:

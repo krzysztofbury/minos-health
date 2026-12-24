@@ -9,15 +9,13 @@ import pytest
 
 from minos.ingest.watchers.dane_gov.client import (
     LISTING_URL,
-    DaneGovProxy,
-    DaneGovProxyError,
     DaneGovRetryableError,
     DaneGovSourceError,
     ReportsResponse,
     create_dane_gov_client,
     fetch_newest_report,
-    load_dane_gov_proxy,
 )
+from minos.ingest.watchers.worker_proxy import WorkerProxy
 
 # The live answer captured on 2026-11-01.
 CAPTURED = (
@@ -489,7 +487,7 @@ def _proxied(
 
     transport = httpx.MockTransport(handler)
     with create_dane_gov_client(
-        transport=transport, proxy=DaneGovProxy(WORKER, KEY)
+        transport=transport, proxy=WorkerProxy(WORKER, KEY)
     ) as client:
         return fetch_newest_report(client)
 
@@ -558,7 +556,7 @@ def test_the_proxied_client_refuses_any_other_request(
     transport = httpx.MockTransport(handler)
     with (
         create_dane_gov_client(
-            transport=transport, proxy=DaneGovProxy(WORKER, KEY)
+            transport=transport, proxy=WorkerProxy(WORKER, KEY)
         ) as client,
         pytest.raises(DaneGovSourceError),
     ):
@@ -622,66 +620,3 @@ def test_a_worker_answer_maps_to_the_existing_failure_classes(
     monkeypatch.setattr(time, "sleep", _no_sleep)
     with pytest.raises(error):
         _ = _proxied(response)
-
-
-def _key_file(tmp_path: Path, content: bytes, mode: int = 0o440) -> Path:
-    path = tmp_path / "proxy-key"
-    _ = path.write_bytes(content)
-    path.chmod(mode)
-    return path
-
-
-def test_the_proxy_key_comes_from_a_private_file(tmp_path: Path) -> None:
-    proxy = load_dane_gov_proxy(WORKER + "/", _key_file(tmp_path, KEY.encode() + b"\n"))
-    assert (proxy.origin, proxy.key) == (WORKER, KEY)
-    assert WORKER not in repr(proxy)
-    assert KEY not in repr(proxy)
-
-
-@pytest.mark.parametrize(
-    "origin",
-    [
-        "http://dane-gov.worker.test",
-        "https://dane-gov.worker.test/1.4",
-        "https://dane-gov.worker.test/?a=1",
-        "https://user:pass@dane-gov.worker.test",
-        "https://dane-gov.worker.test#x",
-        "dane-gov.worker.test",
-    ],
-)
-def test_a_proxy_origin_is_a_bare_https_origin(tmp_path: Path, origin: str) -> None:
-    with pytest.raises(DaneGovProxyError) as raised:
-        _ = load_dane_gov_proxy(origin, _key_file(tmp_path, KEY.encode()))
-    assert "worker.test" not in str(raised.value)
-
-
-@pytest.mark.parametrize(
-    ("content", "mode"),
-    [
-        (b"short", 0o440),
-        (b"k" * 40 + b" ", 0o440),
-        (b"k" * 40 + b"\n\n", 0o440),
-        (b"k" * 600, 0o440),
-        (KEY.encode(), 0o444),
-        (b"", 0o440),
-    ],
-    ids=["short", "space", "two newlines", "oversize", "world readable", "empty"],
-)
-def test_an_unsafe_or_malformed_key_file_is_refused(
-    tmp_path: Path, content: bytes, mode: int
-) -> None:
-    path = _key_file(tmp_path, content, mode)
-    with pytest.raises(DaneGovProxyError) as raised:
-        _ = load_dane_gov_proxy(WORKER, path)
-    message = str(raised.value)
-    assert str(tmp_path) not in message
-    assert "worker.test" not in message
-
-
-def test_a_missing_or_linked_key_file_is_refused(tmp_path: Path) -> None:
-    target = _key_file(tmp_path, KEY.encode())
-    link = tmp_path / "link"
-    link.symlink_to(target)
-    for path in (tmp_path / "missing", link):
-        with pytest.raises(DaneGovProxyError):
-            _ = load_dane_gov_proxy(WORKER, path)

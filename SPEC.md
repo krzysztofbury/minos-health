@@ -68,7 +68,7 @@ Two interfaces share the same domain behaviour:
   for a given group, list, or point value.
 - Source release metadata and transformation provenance.
 - Deterministic code and normalized-text search.
-- Reference search remains free and noncommercial. The owner-authorized RSK
+- Reference search remains free. The owner-authorized RSK
   ICD-10 PL capture retains its attribution and NC/SA source terms; paid
   calculations must not depend on this content. NFZ CZS is the sole ICD-9 PL
   catalog, with separately attributed exact-code workbook hierarchy evidence.
@@ -254,8 +254,10 @@ The physical schema may evolve, but it must represent these concepts:
   procedure lists, procedure counts and ranks, age brackets, length-of-stay
   thresholds, discharge modes) preserving source rule identity;
 - `tariff_value`: point values with explicit validity periods;
-- bitemporal fields on all rule-bearing rows: `valid_from`/`valid_to`
-  (reporting periods) and ingestion identity (knowledge time).
+- bitemporal dates for every rule-bearing row: `valid_from`/`valid_to`
+  (reporting periods) and ingestion identity (knowledge time). They belong to
+  the source document and are read from it: a row names the release, or the
+  first and last release, that carries it, and never repeats the dates.
 
 Source values must be preserved. Normalized values are additional search keys,
 not replacements for authoritative text. Facts extracted from legal prose

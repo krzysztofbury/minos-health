@@ -20,6 +20,7 @@ from minos.ingest.watchers.protocols import (
     FailureClass,
     FailureReason,
     SourceDriftWatcherError,
+    SourceRefusedError,
 )
 
 _STEP = re.compile(r"[a-z][a-z0-9_-]{0,31}:[a-z][a-z0-9_]{0,47}")
@@ -171,6 +172,8 @@ def _classify_chain(
     error: BaseException,
 ) -> tuple[FailureClass | None, int | None, str | None]:
     for item in _chain(error):
+        if isinstance(item, SourceRefusedError):
+            return "source_refused", None, _safe_host(item.host)
         if isinstance(item, httpx.HTTPStatusError):
             status = item.response.status_code
             return (

@@ -158,6 +158,7 @@ do not match the reviewed digest. There is no unfenced or implicit downgrade.
 | Static web artifact | Private edge image and build artifact | GHCR digest, checksum, reproducible build |
 | Watcher runtime | Private watcher image | GHCR digest and bounded release retention |
 | `dane.gov.pl` proxy Worker | Cloudflare Workers, source in `infra/cloudflare/dane-gov-proxy/` | Redeploy from Git with the key from 1Password |
+| RSK proxy Worker | Cloudflare Workers, source in `infra/cloudflare/rsk-proxy/` | Redeploy from Git with the key from 1Password |
 | Uptime Kuma state | `/var/lib/minos/uptime-kuma`, mounted as `/app/data` | Complete stopped encrypted off-host backup; restore same pinned version first |
 | Domain | Registrar | Lock, 2FA, auto-renewal, recovery codes |
 | DNS and ingress | Cloudflare | Configuration record and recovery credentials |
@@ -456,6 +457,56 @@ Cloudflare WAF rule that blocks `/mcp`; the website is unaffected. A quick
 check from the workstation:
 `claude mcp add --transport http minos-health https://minoshealth.pl/mcp`.
 
+### Daily MCP Usage (#463)
+
+The API counts MCP sessions and tool calls per Polish calendar day. Read the
+last 30 days with counts (`--days N` for more, `--json` for a machine) on the
+host, in whichever API colour is live:
+
+```sh
+docker exec "$(docker ps --quiet \
+  --filter label=com.docker.compose.project=minos --filter name=reference-api)" \
+  /build/.venv/bin/minos mcp-usage
+```
+
+```text
+2026-12-21  sessions 1  calls 3  errors 1
+  get_code  calls 1  errors 1
+  search_codes  calls 2  errors 0
+```
+
+- `errors` counts calls answered with an error code (such as `NOT_FOUND` or
+  `BUSY`) or cut off before an answer. A request the MCP protocol layer rejects
+  before it names a tool is not counted.
+- `sessions` counts accepted opening handshakes (`initialize`, or
+  `server/discover` in newer clients). The server is stateless and does not
+  require one, so calls without a session are normal, and one client may open
+  many. It is not a number of users.
+- `(unknown)` collects calls that name no Minos tool; the name sent is not
+  stored. Nothing else is either: no arguments, answers, addresses or clients.
+- Each `deploy_validation verify` adds one `search_codes` and one `get_code`
+  call and no session. After a release, those two calls are the check that
+  counting works: wait 30 seconds after `verify`, then read today's row.
+
+The file is `/opt/minos/usage/mcp-usage.sqlite3`, the only path the API can
+write besides its `/tmp`. Activation creates the directory (mode `0700`, UID
+10004), or repairs its owner and mode, and mounts it into every colour, so
+counts survive restarts and colour switches. The API writes every 30 seconds
+and at a normal stop; a killed process loses at most the calls since its last
+write. A failed write logs `mcp_usage_write_failed`, keeps the counts for the
+next attempt and never fails a call. There is no backup: losing the host loses
+the history. The command exits 1 when the file is missing, which is also the
+state before the first write after the first release with this counter. A
+rollback to a release before it stops counting and keeps the file.
+
+Without the counter, Cloudflare gives a rough answer: in the dashboard, open
+Security Analytics for the zone and filter the path to equal `/mcp`. Cloudflare
+documents it for every plan, Free included, with up to 31 days of history
+(checked 2026-12-22; the zone's own dashboard was not opened). It counts HTTP
+requests from sampled data, listings and handshakes included, so it cannot tell
+tools, calls or errors apart. The path filter of HTTP Traffic analytics needs
+Pro or higher.
+
 ### MCP Registry Listing (#264)
 
 The official MCP Registry lists the server as `pl.minoshealth/mcp` from the
@@ -494,7 +545,8 @@ mcp-publisher login dns --domain minoshealth.pl --private-key "$(op document get
 mcp-publisher publish server.json
 mcp-publisher logout
 curl -fsS 'https://registry.modelcontextprotocol.io/v0.1/servers?search=pl.minoshealth' \
-  | jq '.servers[].server | {name, version, remotes}'
+  | jq '.servers[] | (.server | {name, version, remotes})
+      + {isLatest: ._meta."io.modelcontextprotocol.registry/official".isLatest}'
 ```
 
 The key is a command argument for the length of the login, visible to local
@@ -509,6 +561,27 @@ difference, so a description or schema edit shows up in review; after a
 deliberate change, regenerate it with
 `MINOS_UPDATE_MCP_SNAPSHOT=1 uv run pytest tests/integration/test_mcp.py -k snapshot`
 and commit it with the change.
+
+### MCP Directories (#466)
+
+Checked on 2026-12-22. The official registry feeds some directories by itself;
+for the others the table says what an owner can do. Submit the values of
+`server.json` (name, title, description, URL, icon) unchanged, with
+`https://minoshealth.pl/dla-agentow` as the documentation link.
+
+| Directory | State on 2026-12-22 | How the listing is kept |
+| --- | --- | --- |
+| [Glama](https://glama.ai/mcp/connectors/pl.minoshealth/mcp) | Listed, ownership verified, 12 tools | Imports the registry hourly and tests the endpoint. Ownership rests on the TXT record `_glama-claim.minoshealth.pl`: Glama rereads it daily and drops the claim seven days after it disappears. |
+| [MCPHub](https://www.mcphub.app/registry/pl-minoshealth/mcp) | Listed, 1.1.0 | Copies the registry. |
+| [PulseMCP](https://www.pulsemcp.com/submit) | Not listed; submissions paused | Says it will pick up registry entries once it reopens. |
+| [GitHub MCP Registry](https://github.com/mcp) | Not listed | Curated by hand. Ask once in [discussion 1257](https://github.com/github/github-mcp-server/discussions/1257); later versions should then sync from the registry. |
+| [mcpservers.org](https://mcpservers.org/submit) | No listing seen; search by hand before submitting | Free form with a contact email, reviewed within two weeks. |
+| [Smithery](https://smithery.ai/servers) | Not listed | A curated, non-proxied directory since its proxy and accounts [shut down](https://smithery.ai/future) on 2026-10-31. No self-service submission found. |
+| [mcp.so](https://mcp.so/submit) | Not listed | The submit form offers paid packages only, from 69 USD. |
+
+Recheck after publishing a new listing version: the registry query above shows
+the new version with `isLatest: true`, and the Glama page shows the same
+description and the tools of the live `tools/list`.
 
 ## Logging
 
@@ -584,13 +657,13 @@ fields:
 | --- | --- |
 | `phase` | Where the run stopped: `collect`, `archive`, `commit`, `load_state`, `retry_deadline`, `retry_wait` or `collector_dispatch` |
 | `step` | The endpoint group the collector was calling, `<collector>:<group>`, for example `nfz:listing`, `nfz:baw_order_detail`, `nfz:dane_gov_listing`, `baw:file_download` or `rsk:product_download`; `<source>:<phase>` when no group was marked yet |
-| `error_class` | `timeout`, `connection_refused`, `connection_failed`, `tls`, `http_status`, `parse_error` (the answer broke the source contract), `archive`, `state` (control database), `deadline` (claim retry budget) or `runtime` |
+| `error_class` | `timeout`, `connection_refused`, `connection_failed`, `tls`, `http_status`, `source_refused` (an HTML page where RSK serves only data: a block or load balancer page, not a changed format), `parse_error` (the answer broke the source contract), `archive`, `state` (control database), `deadline` (claim retry budget) or `runtime` |
 | `http_status` | The rejected HTTP status code when `error_class` is `http_status`, else null; only the step's latest response counts, so a 503 followed by a successful retry never names a later parse, archive or state failure |
 | `host` | The host name of the failing request, never a path, query or Worker host; null when unknown |
 | `attempt`, `max_attempts` | The in-run attempt that failed and the run's retry policy limit |
 
-A `timeout`, refused connection, TLS failure or 408, 429 and 5xx status is
-retried inside the run, so it usually reports `attempt <max>/<max>`; a
+A `timeout`, refused connection, TLS failure, `source_refused` or 408, 429 and
+5xx status is retried inside the run, so it usually reports `attempt <max>/<max>`; a
 `parse_error` or another status fails on `attempt 1`. The durable schedule then
 retries the run later, so one outage is several failed runs.
 
@@ -600,7 +673,8 @@ fields above; null fields for a run recorded before #425) and `open_outage`:
 null after a successful run, otherwise `began_at`, when the first failed run
 since the last success started, and `failed_runs`, how many runs have failed
 since. A `jgp_statistics_unreachable` incident also records the
-`error_class`, `http_status` and `host` of the dane.gov.pl read it tolerated.
+`error_class`, `http_status` and `host` of the dane.gov.pl read it tolerated,
+and a `rsk_icd9_crosscheck_unreachable` incident those of the RSK read.
 
 Read a bounded recent log window from the host-local Docker log store:
 
@@ -635,7 +709,8 @@ and Compose mounts each file read-only into only that container:
   and 32-character alphanumeric push tokens;
 - the shared key of the `dane.gov.pl` proxy Worker for the watcher, which a
   watcher release installs rather than Ansible (see
-  [Polish egress](#polish-egress-for-danegovpl-349));
+  [Polish egress](#polish-egress-for-danegovpl-349)), and the separate key of
+  the [RSK proxy Worker](#polish-egress-for-rsk-510), installed the same way;
 - a separate bucket-scoped R2 key and a `data-update`/`data-activation` Kuma
   target for the data-update processor, in `/etc/minos/processor`, mode `0440`
   root:`minos-processor` (see [the processor setup](#data-update-processor-setup)).
@@ -772,6 +847,74 @@ it in 1Password, put it as the Worker secret, and run that release with the
 new key file; NFZ runs between the two fail with 403. After a suspected
 exposure, replace the Worker secret at once even before a release is ready:
 the 403 failures until the release are the price of closing the Worker.
+
+### Polish Egress For RSK (#510)
+
+RSK refuses foreign addresses with an HTML page, so the RSK watcher and the
+ICD-9 cross-check of the NFZ watcher read it through the `minos-rsk` Worker
+(`infra/cloudflare/rsk-proxy/`). Without proxy configuration they call RSK
+directly. It works like the
+[`dane.gov.pl` Worker](#polish-egress-for-danegovpl-349); this section names the
+differences.
+
+- It answers only `GET` of `/api/rsk/resource/role/UZYNLG`,
+  `/api/rsk/resource/basic-info/<six characters>` and
+  `/api/rsk/file/get/<UUID>`, without a query. A missing or wrong key gets 403
+  and anything else 404, without a call to RSK; the watcher fails at once on
+  both, because only the owner can fix them.
+- Its own key, with the same alphabet and length, lives in the 1Password document
+  `minos-production-watcher-rsk-proxy-key`, the Worker secret `PROXY_KEY` and
+  the host file `/etc/minos/watcher/rsk/proxy-key`, mounted read-only at
+  `/run/secrets/rsk-proxy-key`. The watcher settings are
+  `MINOS_WATCHER_RSK_PROXY_ORIGIN` and `MINOS_WATCHER_RSK_PROXY_KEY_FILE`, both
+  or neither.
+- Cloudflare places it near `gcp:europe-central2`, which is Warsaw, and reports
+  the place in the `cf-placement` header: `local-WAW` when the call also entered
+  there, `remote-WAW` when it entered elsewhere. The watcher takes only `WAW`.
+  Any other place, or no header, is logged as `rsk_proxy_placement_refused` with
+  the place and fails as `connection_failed`.
+- When RSK sends no headers for 15 seconds the Worker answers 504. That, 520 to
+  527 and 530 are retried like other outages.
+
+Reading a failure while the Worker is configured: `source_refused` means RSK
+refused the Worker's Warsaw address; `connection_failed` with the log line above
+means Cloudflare ran it elsewhere; `http_status` 403 means the two keys differ,
+or RSK answered 403 and the Worker passed it on. In all three cases run the smoke
+below. With a key the Worker takes, its `/other` call answers 404, so a 403 on
+the role catalog then comes from RSK. If RSK refuses Cloudflare's Warsaw
+addresses, it needs another exit in Poland, such as a small Polish server.
+
+Deploy or change the Worker only on the owner's request:
+
+```sh
+cd infra/cloudflare/rsk-proxy
+npx wrangler@4 secret put PROXY_KEY   # paste the key at the prompt
+npx wrangler@4 deploy --route '<worker-host>/*'
+```
+
+Smoke it from the production host before the watcher release, with `ssh_host`
+from the section above and the key file of the release. Nothing is written on
+the host. `<uuid>` is the `uuid` of the active ICD-10 XML in the answer of
+`/api/rsk/resource/basic-info/00CD10`:
+
+```sh
+origin='https://<worker-host>/api/rsk'
+rsk_key() { printf 'header = "x-minos-proxy-key: %s"\n' "$(cat <tmp>/rsk-proxy-key)"; }
+ssh_host "curl -sS -o /dev/null -w '%{http_code}\n' '$origin/resource/role/UZYNLG'" </dev/null  # 403
+rsk_key | ssh_host "curl -sS -K - -o /dev/null -w '%{http_code}\n' '$origin/other'"             # 404
+rsk_key | ssh_host "curl -sS -K - -o /dev/null -D - '$origin/resource/role/UZYNLG'" \
+  | grep -iE '^(HTTP|cf-placement|content-type)'
+rsk_key | ssh_host "curl -sS -K - -o /dev/null -D - \
+  -w 'received %{size_download} in %{time_total} s\n' '$origin/file/get/<uuid>'" \
+  | grep -iE '^(HTTP|cf-placement|content-length|received)'
+rsk_key | ssh_host "curl -sS -K - '$origin/file/get/<uuid>' | sha256sum"
+```
+
+Expect 403, 404, then 200 with `application/json` and a `cf-placement` ending in
+`-WAW`, then 200 with the `sizeBytes` of the metadata received. A missing
+`cf-placement` stops the release: the watcher would refuse every answer. The
+[deployment guide](../validation/validation-deploy.md#rsk-egress-510) has the
+release that installs the key.
 
 ## Metrics And Alerts
 
@@ -1075,6 +1218,34 @@ message. `check_monitoring` cannot see it, because the public status page
 omits push messages (#457). Re-pin it in
 `manifests/sources/jgp-statistics.json` with `scripts/extract_jgp_statistics.py`
 and release; the message clears on the next run.
+
+`manual size <used> of 1024 MiB`, `manual sources <used> of 16` and
+`manual catalogs <used> of 8` mean the live bundle is close to a limit (#497):
+its database takes 70% of the size limit or more, or the next ICD-9 update or
+JGP act would not fit the manifest. Updates still work; at the limit itself every
+new candidate fails to build. Each limit alerts once, then stays visible as
+`pending ...` with the monitor up, and like `manual statistics` it sends no
+second alert if the monitor was already down. It clears on the first run after a
+live bundle leaves room. Raising a limit or dropping a release is an owner
+decision: each loaded release also takes API memory.
+
+`rejected <system> history/live_release_rows_changed` or
+`history/non_terminology_rows_changed` means the candidate would change, drop or
+add a row in something the live bundle already serves. Nothing is activated.
+The usual cause to rule out first is an image whose importers changed since the
+live bundle was built: release a bundle built from that image after comparing the
+two, and the next run judges the update against it.
+
+`rejected <system> history/bundle_layout_changed` comes from the same check: the
+candidate has another set of tables, columns or keys than the live bundle, so the
+rows cannot be compared. Nothing is activated. The image builds a different bundle
+format than the live one: release a bundle built from that image, and the next run
+judges the update against it.
+
+`rejected <system> history/shared_column_not_compared` means both bundles have a
+column in a shared terminology table that the check does not read yet. Nothing is
+activated, and a new bundle alone does not clear it: the check in
+`candidate_history.py` has to cover the column first.
 
 ## Mutable Product Data Gate
 

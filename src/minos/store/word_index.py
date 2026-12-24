@@ -1,6 +1,7 @@
 """Rank one release's names by words: partial, inflected, inner and misspelt words.
 
-Built once per release from verified bundle rows; a query only reads it.
+Built once per release, by the bundle build from schema 13 and before readiness
+for an older bundle; a query only reads it.
 """
 
 import math
@@ -9,9 +10,9 @@ from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from itertools import compress, filterfalse, repeat
+from itertools import compress, filterfalse, pairwise, repeat
 from os.path import commonprefix
-from typing import Literal, final
+from typing import Literal, Self, final
 
 from rapidfuzz.distance import Levenshtein
 from rapidfuzz.process import extract
@@ -25,6 +26,7 @@ MAX_DOCUMENTS = 400_000
 MAX_POSTINGS = 4_000_000
 MAX_VISITS = 1_500_000
 MAX_SLOTS = 48
+MAX_WORD = 64
 _CHECK_EVERY = 256
 _LAST = chr(0x10FFFF)
 _EXACT = 1.0
@@ -133,18 +135,106 @@ def literal_word(token: str) -> bool:
     )
 
 
+@dataclass(frozen=True)
+class WordColumns:
+    """The flat values a word index is made of; the rest derives from them.
+
+    Words and lemmas are sorted and unique. The run of key `n` in `postings`
+    (document positions) or `lemma_words` (word positions) lies between
+    entries `n` and `n + 1` of its starts, and is never empty.
+    """
+
+    words: tuple[str, ...]
+    posting_starts: array[int]
+    postings: array[int]
+    norms: array[float]
+    lemmas: tuple[str, ...]
+    lemma_starts: array[int]
+    lemma_words: array[int]
+
+
+def _idf(starts: array[int], documents: int) -> array[float]:
+    count = documents or 1
+    return array(
+        "d",
+        (
+            math.log((count + 1) / (end - start + 1)) + 1.0
+            for start, end in pairwise(starts)
+        ),
+    )
+
+
+def word_columns(
+    documents: Sequence[tuple[str, float]],
+    lemmas: Mapping[str, Iterable[str]],
+) -> WordColumns:
+    """Tokenise weighted names; the costly step a stored index saves."""
+    if len(documents) > MAX_DOCUMENTS:
+        raise ArtifactError("word index exceeds document bound")
+    ids: dict[str, int] = {}
+    found: list[array[int]] = []
+    for position, (text, _weight) in enumerate(documents):
+        for word in dict.fromkeys(text_tokens(text)):
+            if len(word) > MAX_WORD:
+                continue
+            identity = ids.setdefault(word, len(ids))
+            if identity == len(found):
+                found.append(array("i"))
+            found[identity].append(position)
+    if sum(len(items) for items in found) > MAX_POSTINGS:
+        raise ArtifactError("word index exceeds posting bound")
+    # Why: fresh copies let the scattered first-seen token strings be freed.
+    words = tuple("\n".join(sorted(ids)).split("\n")) if ids else ()
+    starts: array[int] = array("i", (0,))
+    postings: array[int] = array("i")
+    for word in words:
+        postings.extend(found[ids[word]])
+        starts.append(len(postings))
+    known = {word: position for position, word in enumerate(words)}
+    idf = _idf(starts, len(documents))
+    norms: array[float] = array("d")
+    for text, weight in documents:
+        total = sum(
+            idf[known[word]] ** 2
+            for word in dict.fromkeys(text_tokens(text))
+            if word in known
+        )
+        norms.append(math.sqrt(total) / weight if total else 1.0)
+    return WordColumns(
+        words,
+        starts,
+        postings,
+        norms,
+        *_keyed(
+            (lemma, known[word])
+            for word, forms in lemmas.items()
+            if word in known
+            for lemma in set(forms)
+        ),
+    )
+
+
+def _keyed(
+    pairs: Iterable[tuple[str, int]],
+) -> tuple[tuple[str, ...], array[int], array[int]]:
+    """Sorted unique keys, with the starts and values of their runs."""
+    keys: list[str] = []
+    starts: array[int] = array("i")
+    values: array[int] = array("i")
+    for key, value in sorted(set(pairs)):
+        if not keys or keys[-1] != key:
+            keys.append(key)
+            starts.append(len(values))
+        values.append(value)
+    starts.append(len(values))
+    return tuple(keys), starts, values
+
+
 @final
 class _Runs:
     """Integer runs under integer keys, in one flat array per index."""
 
-    def __init__(self, pairs: Iterable[tuple[int, int]]) -> None:
-        starts: array[int] = array("i", (0,))
-        values: array[int] = array("i")
-        for key, value in pairs:
-            while len(starts) <= key + 1:
-                starts.append(len(values))
-            values.append(value)
-            starts[key + 1] = len(values)
+    def __init__(self, starts: array[int], values: array[int]) -> None:
         self._starts = starts
         self._values = values
 
@@ -158,16 +248,11 @@ class _Runs:
 class _Keyed:
     """Integer runs under sorted string keys, with no object per key."""
 
-    def __init__(self, pairs: Iterable[tuple[str, int]]) -> None:
-        keys: list[str] = []
-        ordered = sorted(set(pairs))
-        runs: list[tuple[int, int]] = []
-        for key, value in ordered:
-            if not keys or keys[-1] != key:
-                keys.append(key)
-            runs.append((len(keys) - 1, value))
-        self._keys: tuple[str, ...] = tuple(keys)
-        self._runs = _Runs(runs)
+    def __init__(
+        self, keys: tuple[str, ...], starts: array[int], values: array[int]
+    ) -> None:
+        self._keys = keys
+        self._runs = _Runs(starts, values)
 
     def get(self, key: str) -> array[int]:
         position = bisect_left(self._keys, key)
@@ -187,79 +272,51 @@ class WordIndex:
     away (a likely misspelling, reported back as a correction).
     """
 
-    def __init__(
-        self,
-        documents: Sequence[tuple[str, float]],
-        lemmas: Mapping[str, Iterable[str]],
-    ) -> None:
-        if len(documents) > MAX_DOCUMENTS:
-            raise ArtifactError("word index exceeds document bound")
-        ids: dict[str, int] = {}
-        postings: list[array[int]] = []
-        for position, (text, _weight) in enumerate(documents):
-            for word in dict.fromkeys(text_tokens(text)):
-                if len(word) > 64:
-                    continue
-                identity = ids.setdefault(word, len(ids))
-                if identity == len(postings):
-                    postings.append(array("i"))
-                postings[identity].append(position)
-        if sum(len(items) for items in postings) > MAX_POSTINGS:
-            raise ArtifactError("word index exceeds posting bound")
-        order = sorted(ids)
-        count = len(documents) or 1
-        self._blob = "\n" + "\n".join(order) + "\n"
-        # Why: fresh copies let the scattered first-seen token strings be freed.
-        self._words: tuple[str, ...] = (
-            tuple(self._blob[1:-1].split("\n")) if order else ()
-        )
-        rank_of: array[int] = array("i", bytes(4 * len(ids)))
-        for position, word in enumerate(order):
-            rank_of[ids[word]] = position
-        self._postings = _Runs(
-            (position, document)
-            for position, word in enumerate(order)
-            for document in postings[ids[word]]
-        )
-        self._idf: array[float] = array(
-            "d",
-            (
-                math.log((count + 1) / (len(postings[ids[word]]) + 1)) + 1.0
-                for word in order
-            ),
-        )
+    def __init__(self, columns: WordColumns) -> None:
+        self.columns = columns
+        self._words = columns.words
+        self._blob = "\n" + "\n".join(columns.words) + "\n"
+        self._postings = _Runs(columns.posting_starts, columns.postings)
+        self._norms = columns.norms
+        self._idf = _idf(columns.posting_starts, len(columns.norms))
         # Why: a partial match must never reverse a typed qualifier (#403).
-        self._flags = bytearray(len(documents))
-        self._numbers: dict[int, frozenset[str]] = {}
-        self._norms: array[float] = array("d")
-        for position, (text, weight) in enumerate(documents):
-            tokens = tuple(dict.fromkeys(text_tokens(text)))
-            with_word, without_word, numbers = qualifier(tokens)
-            self._flags[position] = int(with_word) | int(without_word) << 1
-            if numbers:
-                self._numbers[position] = numbers
-            total = sum(
-                self._idf[rank_of[ids[word]]] ** 2 for word in tokens if word in ids
-            )
-            self._norms.append(math.sqrt(total) / weight if total else 1.0)
+        self._flags = bytearray(len(columns.norms))
+        numbers: dict[int, set[str]] = {}
+        for position, word in enumerate(columns.words):
+            flag = int(word in _WITH) | int(word in _WITHOUT) << 1
+            if flag:
+                for document in self._postings.get(position):
+                    self._flags[document] |= flag
+            elif word.isdecimal():
+                for document in self._postings.get(position):
+                    numbers.setdefault(document, set()).add(word)
+        self._numbers = {
+            document: frozenset(found) for document, found in numbers.items()
+        }
         starts: array[int] = array("i")
         offset = 1
-        for word in self._words:
+        for word in columns.words:
             starts.append(offset)
             offset += len(word) + 1
         self._starts = starts
-        known = {word: position for position, word in enumerate(self._words)}
         self._by_lemma = _Keyed(
-            (lemma, known[word])
-            for word, forms in lemmas.items()
-            if word in known
-            for lemma in set(forms)
+            columns.lemmas, columns.lemma_starts, columns.lemma_words
         )
         self._by_fold = _Keyed(
-            (fold_polish(word), position)
-            for position, word in enumerate(self._words)
-            if fold_polish(word) != word
+            *_keyed(
+                (fold_polish(word), position)
+                for position, word in enumerate(columns.words)
+                if fold_polish(word) != word
+            )
         )
+
+    @classmethod
+    def build(
+        cls,
+        documents: Sequence[tuple[str, float]],
+        lemmas: Mapping[str, Iterable[str]],
+    ) -> Self:
+        return cls(word_columns(documents, lemmas))
 
     @property
     def size(self) -> int:

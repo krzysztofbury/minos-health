@@ -1,0 +1,15 @@
+# minos-rsk (#510). No account ID, route or workers.dev hostname belongs in this
+# file: wrangler takes the account from the owner's login, and the route is
+# given at deploy time (docs/v0.0.1/operations.md, "Polish Egress For RSK").
+name = "minos-rsk"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+
+# Run near Google's Warsaw region, wherever the caller enters Cloudflare. The
+# watcher checks the result: it takes only answers whose cf-placement is WAW.
+[placement]
+region = "gcp:europe-central2"
+
+# The shared key is a Worker secret: `wrangler secret put PROXY_KEY`.

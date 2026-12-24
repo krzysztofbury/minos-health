@@ -29,9 +29,18 @@ def build_search_index(
         "INSERT INTO build_metadata VALUES ('morphology_version', ?)",
         (MORPHOLOGY_VERSION,),
     )
-    _populate_documents(connection, sources_sql)
-    _attribute_documents(connection, owners_sql)
-    if connection.execute("PRAGMA user_version").fetchone()[0] >= 8:
+    if connection.execute("PRAGMA user_version").fetchone()[0] >= 14:
+        from minos.store.search_records_build import build_search_records
+
+        build_search_records(connection, sources_sql, owners_sql)
+    else:
+        _populate_documents(connection, sources_sql)
+        _attribute_documents(connection, owners_sql)
+    if connection.execute("PRAGMA user_version").fetchone()[0] >= 14:
+        from minos.store.membership_records import build_membership_records
+
+        build_membership_records(connection, jgp_sql)
+    elif connection.execute("PRAGMA user_version").fetchone()[0] >= 8:
         from minos.store.search_jgp_build import build_search_jgp
 
         build_search_jgp(connection, jgp_sql)
@@ -45,9 +54,8 @@ def build_search_index(
 
 def _populate_documents(connection: sqlite3.Connection, sources_sql: str) -> None:
     analyzer = PolishMorphology()
-    folded = (
-        cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())[0] >= 8
-    )
+    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())[0]
+    folded = version >= 8
     forms = lru_cache(maxsize=100_000)(analyzer.variants)
     rows = cast(
         Iterable[tuple[str, int, str, str, int | None, str | None, str]],
@@ -76,9 +84,7 @@ def _populate_documents(connection: sqlite3.Connection, sources_sql: str) -> Non
         if folded:
             values += (fold_polish(normalized),)
         _ = connection.execute(
-            "INSERT INTO search_document VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-            if folded
-            else "INSERT INTO search_document VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            f"INSERT INTO search_document VALUES ({','.join('?' * len(values))})",  # nosec B608
             values,
         )
         _index_words(connection, release, language, document_id, words)

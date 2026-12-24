@@ -197,13 +197,15 @@ def group_conditions(
                 for identity in item.body.list_ids
             }
         )
+        # Why: AND category <> 'member' changes no row; it lets SQLite use the small index.
         evidence = cast(
             list[tuple[int, str, str, int]],
             connection.execute(
                 """SELECT row, source_text, category, context=? AS own
             FROM characteristics_evidence
             WHERE release_id=? AND catalog=? AND (
-              (context=? AND category IN ('title','label','connector','unbound_member'))
+              (context=? AND category IN ('title','label','connector','unbound_member')
+                AND category <> 'member')
               OR row IN (SELECT value FROM json_each(?)))
             ORDER BY row LIMIT ?""",
                 (
@@ -249,9 +251,9 @@ def group_conditions(
         lists = _list_summaries(
             connection, key, sorted({*physical_lists, *(row[0] for row in printed)})
         )
-        code_keys = sorted(
+        wanted = sorted(
             {
-                item.body.system + ":" + code
+                (item.body.system, code)
                 for item in selectors
                 if isinstance(item.body, c.CodeSelector)
                 for code in item.body.codes
@@ -260,10 +262,12 @@ def group_conditions(
         codes = cast(
             list[tuple[str, str, str]],
             connection.execute(
-                """SELECT system,code,correspondence FROM characteristics_code
-            WHERE release_id=? AND catalog=? AND system || ':' || code
-              IN (SELECT value FROM json_each(?)) ORDER BY system,code LIMIT 20001""",
-                (*key, json.dumps(code_keys)),
+                """SELECT listed.system,listed.code,listed.correspondence
+            FROM json_each(?) AS wanted CROSS JOIN characteristics_code AS listed
+            WHERE listed.release_id=? AND listed.catalog=?
+              AND listed.system=wanted.value->>0 AND listed.code=wanted.value->>1
+            ORDER BY listed.system,listed.code LIMIT 20001""",
+                (json.dumps(wanted), *key),
             ).fetchall(),
         )
         _bounded(cast(list[object], codes), MAX_SELECTORS)
@@ -729,7 +733,9 @@ def code_memberships(
     catalog_release = cast(str, source["catalog_release_id"])
     with query_budget(connection):
         try:
-            governing = resolve_ruleset(connection, service_date, None)["release_id"]
+            governing = resolve_ruleset(connection, service_date, None, cache)[
+                "release_id"
+            ]
         except NoRulesetForDate, AmbiguousRuleset, ArtifactError:
             # Also a bundle of characteristics that carries no catalog at all.
             governing = None

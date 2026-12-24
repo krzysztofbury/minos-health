@@ -16,7 +16,11 @@ from loguru import logger
 from pydantic import Field, TypeAdapter
 
 from minos.ingest.watchers.failure import note_rejected_response
-from minos.ingest.watchers.protocols import SourceDriftWatcherError
+from minos.ingest.watchers.protocols import (
+    SourceDriftWatcherError,
+    SourceRefusedError,
+)
+from minos.ingest.watchers.worker_proxy import PROXY_KEY_HEADER, WorkerProxy
 
 from ..config import RskSettings
 from ..models import DownloadResult, HttpObservation
@@ -29,12 +33,25 @@ from .models import (
 )
 
 _ARCHIVED_HEADER_NAMES = tuple(RSK_ARCHIVED_HEADER_VALUE_LIMITS)
-_RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
+# Why: Cloudflare answers 520 to 527 and 530 when a Worker or its call to RSK fails.
+RSK_RETRYABLE_STATUS_CODES = frozenset(
+    {408, 429, 500, 502, 503, 504, *range(520, 528), 530}
+)
 _ROLE_CATALOG_ADAPTER: TypeAdapter[list[RskRoleUriModel]] = TypeAdapter(
     Annotated[list[RskRoleUriModel], Field(max_length=128)]
 )
 _HCD_PATTERN = re.compile(r"[0-9A-Z]{6}")
+_HOST = "rsk3.ezdrowie.gov.pl"
 _XML_ROOT_PATTERN = re.compile(rb"<([a-z_][a-z0-9_.:-]*)")
+_PROXIED_URL = re.compile(
+    r"https://rsk3\.ezdrowie\.gov\.pl(/api/rsk/(?:resource/role/UZYNLG"
+    + r"|resource/basic-info/[0-9A-Z]{6}"
+    + r"|file/get/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}))"
+)
+_PLACEMENT_HEADER = "cf-placement"
+_PLACEMENT = re.compile(r"(?:local|remote)-([A-Z]{3})")
+_ALLOWED_LOCATIONS = frozenset({"WAW"})
+_PLACEMENT_EXTENSION = "minos_rsk_placement"
 
 
 class RskProtocolError(SourceDriftWatcherError, ValueError):
@@ -51,6 +68,15 @@ class RskSourceDriftError(RskProtocolError):
 
 class RskDeadlineExceededError(TimeoutError):
     pass
+
+
+class RskRefusedError(SourceRefusedError):
+    def __init__(self, message: str) -> None:
+        super().__init__(message, host=_HOST)
+
+
+class RskProxyPlacementError(httpx.ProxyError):
+    """The Worker answered from a place where RSK may refuse it."""
 
 
 class RskDownloadDestination(Protocol):
@@ -83,15 +109,70 @@ class _AnonymousRskTransport(httpx.BaseTransport):
         self._transport.close()
 
 
+@final
+class _ProxiedRskTransport(httpx.BaseTransport):
+    """Send allowlisted RSK reads to the Worker, never elsewhere.
+
+    The caller still names the canonical RSK URL, so neither the Worker origin
+    nor its key can reach a log, an error or the evidence.
+    """
+
+    def __init__(self, transport: httpx.BaseTransport, proxy: WorkerProxy) -> None:
+        self._transport = transport
+        self._proxy = proxy
+
+    @override
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        allowed = _PROXIED_URL.fullmatch(str(request.url))
+        if request.method != "GET" or allowed is None:
+            raise RskProtocolError("RSK proxied request is not allowlisted")
+        headers = httpx.Headers(request.headers)
+        del headers["host"]
+        headers[PROXY_KEY_HEADER] = self._proxy.key
+        response = self._transport.handle_request(
+            httpx.Request(
+                "GET",
+                self._proxy.origin + allowed.group(1),
+                headers=headers,
+                extensions=request.extensions,
+            )
+        )
+        if response.status_code == 200:
+            response.extensions[_PLACEMENT_EXTENSION] = _checked_placement(response)
+        return response
+
+    @override
+    def close(self) -> None:
+        self._transport.close()
+
+
+def _checked_placement(response: httpx.Response) -> str:
+    """Take only an answer Cloudflare says was produced in an allowed location."""
+    value = cast(str, response.headers.get(_PLACEMENT_HEADER, ""))
+    placement = _PLACEMENT.fullmatch(value)
+    if placement is not None and placement.group(1) in _ALLOWED_LOCATIONS:
+        return value
+    response.close()
+    logger.bind(
+        event="rsk_proxy_placement_refused",
+        placement="unknown" if placement is None else value,
+    ).warning("RSK proxy ran outside its allowed locations")
+    raise RskProxyPlacementError("RSK proxy ran outside its allowed locations")
+
+
 def create_rsk_client(
     settings: RskSettings,
     *,
     transport: httpx.BaseTransport | None = None,
+    proxy: WorkerProxy | None = None,
 ) -> httpx.Client:
-    anonymous_transport = _AnonymousRskTransport(
+    wrapped = (
         transport
         if transport is not None
         else httpx.HTTPTransport(retries=0, trust_env=False)
+    )
+    anonymous_transport = _AnonymousRskTransport(
+        wrapped if proxy is None else _ProxiedRskTransport(wrapped, proxy)
     )
     return httpx.Client(
         auth=None,
@@ -111,7 +192,7 @@ def get_default_rsk_role_catalog(
     client: httpx.Client, settings: RskSettings
 ) -> HttpObservation:
     source_url = str(settings.role_catalog_url)
-    body, headers = _get_json_body(
+    body, headers, placement = _get_json_body(
         client, settings, source_url, endpoint="role_catalog"
     )
     logger.bind(
@@ -123,6 +204,7 @@ def get_default_rsk_role_catalog(
         source_url=source_url,
         body=body,
         headers=headers,
+        placement=placement,
     )
 
 
@@ -131,7 +213,9 @@ def get_rsk_catalog_basic_info(
 ) -> HttpObservation:
     _validate_hcd(resource)
     source_url = f"{settings.basic_info_base_url}{quote(resource, safe='')}"
-    body, headers = _get_json_body(client, settings, source_url, endpoint="basic_info")
+    body, headers, placement = _get_json_body(
+        client, settings, source_url, endpoint="basic_info"
+    )
     logger.bind(
         event="rsk_metadata_received",
         endpoint="basic_info",
@@ -141,6 +225,7 @@ def get_rsk_catalog_basic_info(
         source_url=source_url,
         body=body,
         headers=headers,
+        placement=placement,
     )
 
 
@@ -243,18 +328,19 @@ def _download_once(
             raise RskProtocolError("RSK returned an unexpected partial response")
         _validate_identity_encoding(response)
         _reject_html_response(response)
+        chunks = _deadline_chunks(response.iter_raw(), deadline)
         declared_size_bytes = _content_length(response.headers)
         if (
             declared_size_bytes is not None
             and declared_size_bytes != expected_size_bytes
         ):
+            # Why: a block page has its own length, and it is not a changed file.
+            _reject_html_body(_read_prefix(chunks))
             raise RskSizeMismatchError(
                 f"RSK Content-Length does not match metadata size: {declared_size_bytes} != {expected_size_bytes}"
             )
 
-        for chunk in _validated_file_chunks(
-            _deadline_chunks(response.iter_raw(), deadline), expected_extension
-        ):
+        for chunk in _validated_file_chunks(chunks, expected_extension):
             _check_deadline(deadline)
             next_size_bytes = received_bytes + len(chunk)
             if next_size_bytes > expected_size_bytes:
@@ -277,6 +363,7 @@ def _download_once(
         sha256=sha256.hexdigest(),
         size_bytes=received_bytes,
         headers=headers,
+        placement=_placement(response),
     )
 
 
@@ -286,7 +373,7 @@ def _get_json_body(
     source_url: str,
     *,
     endpoint: str,
-) -> tuple[bytes, tuple[tuple[str, str], ...]]:
+) -> tuple[bytes, tuple[tuple[str, str], ...], str | None]:
     return _with_retries(
         lambda deadline: _get_json_body_once(
             client,
@@ -306,7 +393,7 @@ def _get_json_body_once(
     source_url: str,
     max_bytes: int,
     deadline: float,
-) -> tuple[bytes, tuple[tuple[str, str], ...]]:
+) -> tuple[bytes, tuple[tuple[str, str], ...], str | None]:
     body = bytearray()
     with client.stream(
         "GET",
@@ -316,6 +403,7 @@ def _get_json_body_once(
     ) as response:
         _ = response.raise_for_status()
         _require_ok_status(response)
+        _reject_html_response(response)
         declared_size_bytes = _content_length(response.headers)
         if declared_size_bytes is not None and declared_size_bytes > max_bytes:
             raise RskSizeMismatchError("RSK metadata exceeds configured size limit")
@@ -325,11 +413,16 @@ def _get_json_body_once(
                 raise RskSizeMismatchError("RSK metadata exceeds configured size limit")
             body.extend(chunk)
 
+        _reject_html_body(body)
         headers = _selected_headers(response.headers)
 
     if declared_size_bytes is not None and len(body) != declared_size_bytes:
         raise RskSizeMismatchError("RSK metadata Content-Length does not match body")
-    return bytes(body), headers
+    return bytes(body), headers, _placement(response)
+
+
+def _placement(response: httpx.Response) -> str | None:
+    return cast(str | None, response.extensions.get(_PLACEMENT_EXTENSION))
 
 
 def _with_retries[ResultT](
@@ -396,7 +489,7 @@ def _with_retries[ResultT](
 
 def _is_retryable(error: httpx.TransportError | httpx.HTTPStatusError) -> bool:
     return isinstance(error, httpx.TransportError) or (
-        error.response.status_code in _RETRYABLE_STATUS_CODES
+        error.response.status_code in RSK_RETRYABLE_STATUS_CODES
     )
 
 
@@ -512,7 +605,21 @@ def _reject_html_response(response: httpx.Response) -> None:
     content_type = cast(str, response.headers.get("content-type", ""))
     media_type = content_type.partition(";")[0].lower()
     if media_type in {"text/html", "application/xhtml+xml"}:
-        raise RskProtocolError("RSK returned HTML instead of a file")
+        raise RskRefusedError("RSK returned an HTML page instead of data")
+
+
+def _reject_html_body(content: bytes | bytearray) -> None:
+    if _looks_like_html(content):
+        raise RskRefusedError("RSK returned an HTML page instead of data")
+
+
+def _read_prefix(chunks: Iterator[bytes]) -> bytes:
+    prefix = bytearray()
+    for chunk in chunks:
+        prefix.extend(chunk[:512])
+        if len(prefix) >= 512:
+            break
+    return bytes(prefix)
 
 
 def _deadline_chunks(chunks: Iterator[bytes], deadline: float) -> Iterator[bytes]:
@@ -549,9 +656,8 @@ def _validated_file_chunks(
 def _validate_file_prefix(content: bytes | bytearray, expected_extension: str) -> None:
     if expected_extension != RSK_XML_EXTENSION:
         raise RskProtocolError("RSK file extension is not allowlisted")
+    _reject_html_body(content)
     prefix = bytes(content).removeprefix(b"\xef\xbb\xbf").lstrip().lower()
-    if prefix.startswith(b"<!doctype html") or prefix.startswith(b"<html"):
-        raise RskProtocolError("RSK returned HTML instead of a file")
     if not prefix.startswith(b"<?xml"):
         raise RskProtocolError("RSK file does not have the expected XML signature")
     declaration_end = prefix.find(b"?>")
@@ -561,11 +667,11 @@ def _validate_file_prefix(content: bytes | bytearray, expected_extension: str) -
     if root_match is None:
         raise RskProtocolError("RSK XML root element is missing from the prefix")
     if root_match.group(1).split(b":")[-1] == b"html":
-        raise RskProtocolError("RSK returned HTML instead of an XML artifact")
+        raise RskRefusedError("RSK returned an HTML page instead of data")
 
 
 def _looks_like_html(content: bytes | bytearray) -> bool:
-    prefix = bytes(content[:512]).lstrip().lower()
+    prefix = bytes(content[:512]).removeprefix(b"\xef\xbb\xbf").lstrip().lower()
     return prefix.startswith(b"<!doctype html") or prefix.startswith(b"<html")
 
 

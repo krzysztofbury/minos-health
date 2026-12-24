@@ -61,7 +61,7 @@ build pass.
 
 ## Host Layout
 
-All paths are under `/opt/minos`, root-owned.
+All paths are under `/opt/minos`, root-owned except `usage/`.
 
 | Path | Content | Mode |
 | --- | --- | --- |
@@ -69,6 +69,7 @@ All paths are under `/opt/minos`, root-owned.
 | `reference/<database-sha256>/` | `manifest.json`, `minos.db`, `review.txt` | dir `0755`, files `0444` |
 | `validation-stage/<revision>/` | `bundle.tar.gz`, `deployment.json`, `compose.json`, `image-pull.log`, `ob`, `oa`, `compose-operations.log`, `activated-at.txt`, optional `activation-receipt.json` | dir `0700` |
 | `validation-rollback/<revision>/compose.yaml` | the live Compose file captured before that revision was activated | `0600` |
+| `usage/` | daily MCP usage counts (#463), created by activation, which also resets its owner (UID 10004) and mode every time; mounted read-write into the API; never pruned | dir `0700` |
 | `.validation-deploy.lock` | exclusive lock held by every mutating tool command | `0600` |
 
 `deployment.json` uses the `Deployment` model of
@@ -91,8 +92,9 @@ Run from the repository root with the materialized inventory described in
    changing it: service health, available memory (at least 300 MiB), free
    disk, and the current `reference-api` and `edge` images and bundle path.
 2. **Build the bundle** locally into a new directory and record its database
-   SHA-256. Open it with `open_reference_bundle` and query one known exact code
-   for every newly exposed feature.
+   SHA-256. Open it with `open_reference_bundle(..., full_conditions_check=True)`,
+   which ignores the build's conditions receipt (#477; `plan` does the same), and
+   query one known exact code for every newly exposed feature.
 3. **Upload.** Create `validation-stage/<revision>` (it must not exist), copy a
    deterministic `tar --owner=0 --group=0 --sort=name` archive of the three
    bundle files, and compare the archive SHA-256 on both sides.
@@ -206,7 +208,7 @@ the Docker socket.
 
    ```sh
    uv run python -m minos data build \
-     --manifest manifests/sources/reference-catalog-public-validation.json \
+     --manifest manifests/sources/reference-conditions-public-validation.json \
      --archive-root data/archive --output data/bundles/bundle-<revision>
    ```
 
@@ -241,15 +243,192 @@ event longer than 2,000 characters prints its scalar fields with the log path
 and the names of the omitted fields (#272). Every other event, such as
 `inspected`, `planned` or a receipt, prints in full. Run the command
 without `| tail` or `grep`, so the approved command and its output stay
-complete. `available_mib` in these events is the host's available memory
+complete. `plan` estimates `free_bytes_after_release`: free disk minus 520 MB of
+images and, unless the bundle is already live, the bundle files, before any
+cleanup. Below the data processor's 4 GiB minimum (`MIN_FREE_BYTES` in
+`scripts/processor_host.py`) it also prints a `disk_warning` event; run `prune`
+first, or the automatic data updates stop until the disk is cleaned.
+`available_mib` in these events is the host's available memory
 (`MemAvailable`), not disk; free disk is `free_bytes` in `inspected`.
+
+### Release To Schema 14 (#497)
+
+The production manifest builds schema 14 since #497's sixth step. The release
+moves the image and the bundle together: an image from before the change refuses a
+schema 14 bundle, the new image serves both formats. Merging changes nothing on the
+host. The processor copies the manifest of the bundle that is live, so it keeps
+judging and building schema 13 until this release, and the API image carries only
+`manifests/policy`.
+
+Every step on the host needs the owner's word. Values in `<...>` come from the
+command that prints them, never from memory. The rehearsal behind the figures is in
+[archive-processing.md](../v0.0.1/archive-processing.md#schema-14-release-rehearsal-497).
+
+1. **Images.** After the merge, with `main`'s CI green for `<main sha>`:
+
+   ```sh
+   git ls-remote origin refs/heads/main
+   gh workflow run reference-validation.yml --ref main
+   gh run list --workflow reference-validation.yml --branch main --limit 1
+   ```
+
+2. **Bundle.** Build it, compare it with the live one and check the search budget.
+   The comparison must end without a difference:
+
+   ```sh
+   uv run python -m minos data build \
+     --manifest manifests/sources/reference-conditions-public-validation.json \
+     --archive-root data/archive --output data/bundles/bundle-<main sha>
+   uv run python -m scripts.compare_reference_bundles \
+     data/bundles/<live bundle> data/bundles/bundle-<main sha>
+   uv run python -m scripts.check_search_budget data/bundles/bundle-<main sha>
+   ```
+
+3. **The host copy of the cleanup**, before the release. The processor runs the
+   installed `/opt/minos/bin/validation_host.py`, and the copy from before #497
+   deletes the schema 13 bundle and images after the first data update. Pass the
+   activation classes that are live, because each apply rewrites the list.
+
+   The playbook installs both scripts from the local checkout as programs that root
+   runs, so run it from a clean checkout of `<main sha>`. `git status` must print
+   nothing:
+
+   ```sh
+   git switch --detach <main sha>
+   git status --porcelain
+   ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
+     uvx --python 3.14 --from ansible-core==2.21.4 ansible-playbook \
+     infra/ansible/processor.yml \
+     -e '{"processor_activation_classes": ["icd10-pl", "icd9-pl"]}'
+   ```
+
+   Then compare what is installed with that commit. Both pairs must match:
+
+   ```sh
+   git show <main sha>:scripts/processor_host.py | sha256sum
+   git show <main sha>:scripts/validation_host.py | sha256sum
+   ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
+     uvx --python 3.14 --from ansible-core==2.21.4 ansible minos-production \
+     -m ansible.builtin.command \
+     -a "sha256sum /opt/minos/bin/processor_host.py /opt/minos/bin/validation_host.py"
+   ```
+
+   The dry runs of `prune` below cannot show this: they send the workstation's copy.
+
+4. **Before.** Note `live_revision` (`<old sha>`), `live_stage`, `available_mib` and
+   `free_bytes`. Start outside a processor run: both take the deployment lock. Runs
+   start at 01:30, 07:30, 13:30 and 19:30 host time and last up to 4 hours when there
+   is something to judge.
+
+   From the same checkout, `prune` without `--apply` tries the new cleanup on the
+   host's real records and deletes nothing. It now reads further back than before, and
+   stops with `live release matches several staged revisions` if two old stages name the
+   same images and bundle. If it fails, do not release: the same cleanup would fail after
+   the release and after every data update.
+
+   ```sh
+   uv run python -m scripts.deploy_validation inspect
+   uv run python -m scripts.deploy_validation prune
+   uv run python -m scripts.measure_api_load public --output test-output/before-schema-14.json
+   ```
+
+5. **Release.** `deploy` stops at the first failure; a failed activation restores the
+   old pair by itself.
+
+   ```sh
+   uv run python -m scripts.deploy_validation deploy \
+     --revision <main sha> --run-id <publish run id> \
+     --bundle data/bundles/bundle-<main sha> --chromium /usr/bin/chromium
+   ```
+
+   Take the transition time and `search_warm` from its output, and `api_startup` and
+   `search_warmup` from the API's log.
+6. **After.** Measure again, at once and, into a second file, after the next processor
+   run:
+
+   ```sh
+   uv run python -m scripts.deploy_validation inspect
+   uv run python -m scripts.measure_api_load public --output test-output/after-schema-14.json
+   uv run python -m scripts.deploy_validation prune
+   ```
+
+   The dry run must list neither the schema 13 bundle nor its images.
+   `journalctl -u minos-processor.service -n 5 --no-pager` shows the run. With
+   nothing new to judge it ends in under a minute, and the `data-update` monitor
+   drops the size warning. The first build on the host comes with the next publisher
+   release: `docker logs minos-processor` then has the seconds of each stage.
+7. **Until the release is accepted**, release nothing else:
+
+   - No watcher, tunnel or Kuma image. Each changes the live Compose, and the rollback
+     below then refuses.
+   - No second reference release, not even a small fix. `deploy` ends with
+     `prune --keep 1 --apply`, which keeps one code release back. That is then the first
+     schema 14 release, and the schema 13 bundle and images are deleted.
+
+   If a fix cannot wait, `--no-prune` alone is not enough: the processor runs the same
+   cleanup after each data update it activates. In this order, each with the owner's
+   word:
+
+   1. Turn activation off: step 3 with `"processor_activation_classes": []`. Updates are
+      still judged, none goes live.
+   2. Run step 5 for the fix with `--no-prune`. It needs about 690 MiB more disk.
+   3. Run `prune --keep 2`. The dry run must list neither the schema 13 bundle nor its
+      images. If disk is short, `prune --keep 2 --apply` frees the rest and keeps both
+      steps back.
+   4. Turn activation on again only after acceptance.
+
+**If the release waits after step 3**, data updates still go live on schema 13, and the
+new cleanup keeps each of their bundles. An ICD-10 update there takes 962 MiB, against
+170 on schema 14. Schema 13 has room under its 1 GiB bound for one ICD-10 release, or by
+the estimates in #497 for two or three ICD-9 releases, so the wait costs at most about
+3 GiB. The last recorded free disk is 11.0 GiB (2026-12-22, after the cleanup of #498).
+That leaves about 8 GiB, enough for the release (690 MiB) above the processor's 4 GiB
+floor. Read `free_bytes` again before the release: below 5 GiB, free disk first.
+
+| Measured | Expected | Roll back when |
+| --- | --- | --- |
+| Activation | under the 160 s of release `9d34f58`, the last recorded here | it fails and does not restore the old pair by itself |
+| `verify` and any answer | same answers as before | a grouping differs from the old release, or a page or search is wrong |
+| Correctness under `measure_api_load` | no 5xx except closed deadline answers | an edge 5xx, an API 500 or an `unavailable` 503 that a second run repeats |
+| p95, one user and four | at or below the run before | over the objectives in [api-load.md](api-load.md#objectives) while the run before met them, in two runs |
+| Gruper `busy` at four users | often over 5%, before and after: two cases a second are admitted | not a reason |
+| API memory | process memory below 400 MiB (at most 366 in the rehearsal), no OOM kill | an OOM kill or a restart |
+| Free disk | falls by about 690 MiB before the cleanup: 520 of images, 170 of bundle | not a reason: keep 4 GiB free |
+| First judged update | about 75 minutes, estimated from the November ratio; cap 4 hours | a live answer changed. A refused or failed run changes nothing live: turn activation off with `[]` and investigate |
+
+**Rollback.** It uses only what is on the host, no registry and no upload:
+
+```sh
+uv run python -m scripts.deploy_validation inspect
+uv run python -m scripts.deploy_validation rollback --revision <live_stage>
+```
+
+`<live_stage>` is `<main sha>` right after the release. After a data update it is
+`data-<database SHA-256>`, and one rollback goes back one step. Repeat both commands
+until `live_revision` is `<old sha>`. `rollback --revision <main sha>` is refused while a
+data update is live.
+
+After a rollback:
+
+- The old processor image reads the state file as it is. A verdict names the live
+  database, so it judges the same publisher files again on schema 13, and activates
+  them there if their class is on. That is a full judgment at the old cost, by
+  estimate 2 to 2.5 hours for one release. One run judges both dictionaries, so with
+  an ICD-10 and an ICD-9 release waiting it takes about 3.7 hours of the 4 allowed, and
+  a run past the cap ends without a verdict. A schema 13 bundle has room for one of the
+  two; the other is refused with `candidate_build_failed`. To keep an accepted one from going live, turn activation off first.
+- The schema 14 bundles and images stay until the next cleanup, which the next data
+  update runs.
+- The same revision cannot be staged again on a host that has moved on, because its
+  staged Compose is written once. A second attempt needs a new commit on `main`, whose
+  manifest names every release activated meanwhile (`plan` refuses it otherwise).
 
 ### Commands
 
 | Command | Checks and effect | Host change |
 | --- | --- | --- |
 | `inspect` | live identities, live revision, Compose SHA-256, memory, disk, container health | none |
-| `plan` | revision is remote `main`; publish run is a successful `workflow_dispatch` of that commit on `main`; artifact matches; bundle opens and its database matches its manifest; for rank bundles samples a ranked code of the ICD-9 release in force that Polish day, the release its page shows, and refuses a bundle whose release in force has no rank list (#408); records the live Compose SHA-256; writes `test-output/validation-deploy/<revision>/plan.json` | none |
+| `plan` | revision is remote `main`; publish run is a successful `workflow_dispatch` of that commit on `main`; artifact matches; bundle opens and its database matches its manifest; for rank bundles samples a ranked code of the ICD-9 release in force that Polish day, the release its page shows, and refuses a bundle whose release in force has no rank list (#408); records the live Compose SHA-256; warns when the release would leave less free disk than the data processor needs (#498); writes `test-output/validation-deploy/<revision>/plan.json` | none |
 | `stage` | live Compose unchanged since `plan`; deterministic archive upload (skipped if the bundle is installed); checksum; atomic install as root `0755`/`0444`; `deployment.json`; rollback copy; identity swap that asserts all previous identities; pulls both digests and requires `linux/amd64` plus the source revision label | new files only |
 | `activate` | Compose unchanged since `plan`; at least 300 MiB plus the API memory limit available; operational snapshot; installs the staged file; starts the new API colour beside the live one, then edge, under one 300-second real-health deadline, then retires the old colour under a separate 60-second bound; on failure restores the rollback file with one separately bounded attempt; requires unchanged watcher, tunnel and Kuma container IDs and restart counts and healthy validation services; rerunning on an active release reports `already_active` | live Compose |
 | `verify` | public `/readyz` serves the planned dataset identity; for rank bundles the sampled code's page shows the expected rank and, with `--chromium`, the desktop and mobile rank acceptance runs; writes `activation-receipt.json` on the host (with the host's own activation time) and locally | receipt only |
@@ -348,7 +527,9 @@ replaced file is hashed again and refused. Evidence lookup is indexed in one pas
 with identical interpretation output (fingerprinted on all five real sheets).
 Every validation still runs. Under the production limits locally, readiness fell
 from about 12 to about 8.5 seconds. The API now logs fixed-field `api_startup`
-timings (`pool_ms`, `trees_ms`).
+timings (`pool_ms`, `trees_ms`). Since #477 it also logs `conditions_check`:
+`receipt` when the start trusted the build's check of the JGP conditions, `full`
+when it ran the check itself, `none` for a bundle without conditions tables.
 
 On the host, release `f9a0a72` (2026-10-13) reached `api_startup` 87 seconds
 after container start (pool 59.4 s, trees 6.1 s) against about 203 before, and
@@ -530,7 +711,7 @@ uv run python -m scripts.deploy_tunnel activate --plan test-output/tunnel/<relea
   configuration (`tunnel ingress validate`). Its write-once records stay in
   `tunnel-stage/<SHA-256 of image, compose and both configurations>/`, so a new
   plan after any Compose or configuration change starts fresh, and `prune`
-  keeps their images. Receipts and printed results carry configuration
+  keeps their cloudflared images. Receipts and printed results carry configuration
   hashes, never contents.
 - `activate` installs the staged configuration with the live file's owner,
   group and mode and writes the staged Compose, which differs only in the
@@ -601,6 +782,29 @@ uv run python -m scripts.deploy_watcher activate --plan <dir>/plan.json
 - The maintenance Ansible template does not render this mount. A host rebuilt
   from `site.yml` reads `dane.gov.pl` directly until this release runs again.
 
+### RSK Egress (#510)
+
+The watcher reads RSK through the `minos-rsk` Worker
+([operations](../v0.0.1/operations.md#polish-egress-for-rsk-510)). Its origin and
+key are installed exactly like those of `dane.gov.pl` above, with their own
+flags. The key goes to `/etc/minos/watcher/rsk/proxy-key`. Deploy and smoke the
+Worker first.
+
+```sh
+uv run python -m scripts.deploy_watcher plan --plan <dir>/plan.json \
+  --revision <main sha> --image <published watcher digest> \
+  --publish-run <publish run id> \
+  --rsk-proxy-origin https://<worker-host> \
+  --rsk-proxy-key <tmp>/rsk-proxy-key
+uv run python -m scripts.deploy_watcher stage --plan <dir>/plan.json \
+  --rsk-proxy-key <tmp>/rsk-proxy-key
+uv run python -m scripts.deploy_watcher activate --plan <dir>/plan.json
+```
+
+The `dane.gov.pl` flags are not needed again: its origin, mount and key stay as
+they are in the live Compose. One release can carry both pairs of flags, and a
+rollback restores both keys.
+
 ### Uptime Kuma Updates (#274)
 
 `scripts/deploy_kuma.py` replaces only the `uptime-kuma` image under the same
@@ -630,7 +834,7 @@ uv run python -m scripts.deploy_kuma activate --plan test-output/kuma/<version>/
   `node` and reports the planned version in `/app/package.json`. It also needs
   free disk for one more copy of the data, plus 300 MiB, on both the data and
   the stage filesystem. Records stay in
-  `kuma-stage/<digest>-<compose SHA-256>/`, and `prune` keeps their images.
+  `kuma-stage/<digest>-<compose SHA-256>/`, and `prune` keeps their Kuma images.
 - `activate` stops Kuma, copies the stopped data directory with `cp -a` to
   `kuma-stage/.../data`, rewrites the marker with the planned image, writes
   the staged Compose and recreates only Kuma (`--no-deps --wait`, 180
@@ -671,13 +875,32 @@ release activates and rolls back with the data intact.
 
 - every image or bundle whose digest appears in the live `compose.yaml`;
 - the rollback chain: `validation-rollback/<live revision>`, then the rollback
-  file of the release it restores, up to `--keep` steps (1 to 5);
-- everything referenced by Compose files owned by other procedures:
-  `rollback/`, `candidate/`, `catalog-deploy/*/*/`, `watcher-stage/*/`,
-  `tunnel-stage/*/` and `*.compose.yml` (watcher, tunnel, maintenance edge,
-  Kuma bootstrap);
+  file of the release it restores, until it holds `--keep` code releases (1 to 5).
+  Data updates (`data-<database SHA-256>`) on the way are kept and not counted
+  (#497). Until then the processor's own cleanup after the first data update
+  deleted the release before the code release. Each data update keeps its bundle
+  until the cleanup after the next code release. The processor uses this once its
+  host copy is installed again;
+- everything referenced by the maintenance Compose files `rollback/`,
+  `candidate/` and `*.compose.yml` (maintenance edge, Kuma bootstrap);
+- everything referenced by the newest stage of each separate service, judged
+  within each of `watcher-stage/`, `tunnel-stage/`, `kuma-stage/` and
+  `catalog-deploy/`. Newest is the latest record time; a stage without
+  `prepared.json` never outranks a complete one;
+- from older stages of those services, only the images that are not the
+  reference API or the validation edge, such as the watcher, cloudflared or
+  Kuma image (#498). A service rollback runs only while the live Compose is
+  that stage's own previous or candidate file, and a service release never
+  changes the API, the edge or the bundle, so it needs only the live ones;
 - every image used by any container, running or stopped, and every image
   without a registry digest.
+
+The dry run lists every image, bundle and archive that would go, and the
+`older_stages` that no longer keep an API image, edge image or bundle.
+`bundle_bytes` and `archive_bytes` are exact file sizes. Images share layers, so
+the total is a range: `freed_bytes_min` counts only layers no other image uses,
+`freed_bytes_max` adds up full image sizes. With `--apply` the event instead
+carries the measured `free_bytes_before` and `free_bytes_after`.
 
 All other images are removed, which covers stale watcher images as well as old
 validation releases. Unreferenced bundles, interrupted `.partial` installs and

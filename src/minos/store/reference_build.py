@@ -42,6 +42,56 @@ DICTIONARIES_MIGRATION = "009_grouping_dictionaries.sql"
 PRODUCTS_MIGRATION = "010_product_catalogs.sql"
 ICD11_MAPS_MIGRATION = "011_icd11_maps.sql"
 STATISTICS_MIGRATION = "012_jgp_statistics.sql"
+NAME_INDEX_MIGRATION = "013_name_index.sql"
+SHARED_MIGRATION = "014_shared_records.sql"
+SHARED_TABLES = (
+    "release_version",
+    "terminology_item",
+    "node_position",
+    "node_record",
+    "attribute_record",
+    "relation_record",
+    "description_record",
+    "search_document_record",
+    "search_life",
+    "search_owner_item",
+    "search_word_record",
+    "search_token_record",
+    "search_lemma_record",
+    "search_folded_record",
+    "catalog_scope_record",
+    "group_definition_record",
+    "group_base_value_record",
+    "group_scope_record",
+    "modifier_number",
+    "tariff_modifier_record",
+    "modifier_period_record",
+    "modifier_group_record",
+    "evidence_text",
+    "evidence_record",
+    "characteristics_group_record",
+    "group_catalog_record",
+    "catalog_row_record",
+    "list_content",
+    "directional_list_record",
+    "characteristics_code_record",
+    "selector_code_record",
+    "condition_selector_record",
+    "group_condition_record",
+    "jgp_member_record",
+    "jgp_count_record",
+    "jgp_life",
+    "group_procedure_set",
+    "group_procedure_record",
+    "jgp_statistics_section",
+    "jgp_statistics_level",
+    "jgp_group_statistic_record",
+    "jgp_section_statistic_record",
+    "icd11_map_table",
+    "icd11_map_icd10",
+    "icd11_map_icd11",
+    "icd11_map_record",
+)
 MODIFIERS_TABLES = (
     "modifier_release",
     "tariff_modifier",
@@ -94,12 +144,78 @@ def reference_sql(relative_path: str) -> str:
     )
 
 
+SHARED_QUERIES = frozenset(
+    (
+        "concept_children.sql",
+        "concept_parents.sql",
+        "diff_nodes.sql",
+        "jgp_shared_procedures.sql",
+        "map_from_icd10.sql",
+        "map_from_icd11.sql",
+        "search_context_nodes.sql",
+        "search_documents.sql",
+        "search_exact_code.sql",
+        "search_exact_description.sql",
+        "search_folded.sql",
+        "search_folded_frequency.sql",
+        "search_fts.sql",
+        "search_morphology.sql",
+        "search_morphology_frequency.sql",
+        "search_owners.sql",
+        "search_portable.sql",
+        "search_sources.sql",
+        "search_spelling.sql",
+        "search_substring.sql",
+        "search_token_frequency.sql",
+        "tree_children.sql",
+        "tree_node.sql",
+        "tree_roots.sql",
+    )
+)
+
+
+def shares_records(connection: sqlite3.Connection) -> bool:
+    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())
+    return version[0] >= 14
+
+
+def release_numbers(
+    connection: sqlite3.Connection, release_id: str
+) -> dict[str, object]:
+    """A release as schema 14's records name it, for the parameters of a query."""
+    row = cast(
+        tuple[int, int, int] | None,
+        connection.execute(
+            "SELECT id, line, version FROM release_version WHERE release_id = ?",
+            (release_id,),
+        ).fetchone(),
+    )
+    if row is None:
+        raise ArtifactError("release has no version number")
+    return dict(zip(("version_id", "line", "version"), row, strict=True))
+
+
+def release_sql(connection: sqlite3.Connection, name: str) -> str:
+    """A packaged query over one release's terminology, for this bundle's schema.
+
+    Schema 14 shows the same rows through views (#497). A query that a view
+    answers too slowly has its own version under ``queries/shared``.
+    """
+    shared = name in SHARED_QUERIES and shares_records(connection)
+    folder = "shared/" if shared else ""
+    return reference_sql(f"queries/{folder}{name}")
+
+
 def schema_version_for(
     manifest: DatasetManifest,
-) -> Literal[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]:
+) -> Literal[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]:
     # Each schema is a superset of the previous one, so older bundles stay valid.
     # Conditions build as 6 even without MODTAR: the dated condition consumers
     # rely on schema 6's lookup indexes. Schema 5 bundles stay readable.
+    if manifest.record_storage is not None:
+        return 14
+    if manifest.name_index is not None:
+        return 13
     if manifest.jgp_statistics is not None:
         return 12
     if manifest.icd11_maps is not None:
@@ -120,7 +236,7 @@ def schema_version_for(
 
 
 def migrations_for(schema_version: int) -> tuple[str, ...]:
-    if schema_version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
+    if schema_version not in range(2, 15):
         raise ArtifactError("incompatible reference schema version")
     return (
         MIGRATIONS
@@ -134,6 +250,8 @@ def migrations_for(schema_version: int) -> tuple[str, ...]:
         + ((PRODUCTS_MIGRATION,) if schema_version >= 10 else ())
         + ((ICD11_MAPS_MIGRATION,) if schema_version >= 11 else ())
         + ((STATISTICS_MIGRATION,) if schema_version >= 12 else ())
+        + ((NAME_INDEX_MIGRATION,) if schema_version >= 13 else ())
+        + ((SHARED_MIGRATION,) if schema_version >= 14 else ())
     )
 
 
@@ -181,6 +299,8 @@ def tables_for(schema_version: int) -> tuple[str, ...]:
             if schema_version >= 12
             else ()
         )
+        + (("name_index",) if schema_version >= 13 else ())
+        + (SHARED_TABLES if schema_version >= 14 else ())
     )
 
 
@@ -443,18 +563,27 @@ def _validate_release(connection: sqlite3.Connection, source: SourceManifest) ->
 def finalize_reference(connection: sqlite3.Connection) -> dict[str, int]:
     if not connection.in_transaction:
         raise ArtifactError("reference finalization requires a build transaction")
+    shared = shares_records(connection)
     build_search_index(
         connection,
-        reference_sql("queries/search_sources.sql"),
-        reference_sql("queries/search_owners.sql"),
-        reference_sql("queries/search_jgp_build.sql"),
+        release_sql(connection, "search_sources.sql"),
+        release_sql(connection, "search_owners.sql"),
+        reference_sql(
+            f"queries/{'act_memberships' if shared else 'search_jgp_build'}.sql"
+        ),
     )
-    _ = connection.execute(
-        "INSERT INTO concept_description_fts(concept_description_fts) VALUES ('rebuild')"
-    )
-    _ = connection.execute(
-        "INSERT INTO concept_description_fts(concept_description_fts, rank) VALUES ('integrity-check', 1)"
-    )
+    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())[0]
+    if version >= 13:
+        from minos.store.name_index_build import build_name_indexes
+
+        build_name_indexes(connection)
+    if version < 14:
+        _ = connection.execute(
+            "INSERT INTO concept_description_fts(concept_description_fts) VALUES ('rebuild')"
+        )
+        _ = connection.execute(
+            "INSERT INTO concept_description_fts(concept_description_fts, rank) VALUES ('integrity-check', 1)"
+        )
     # Planner statistics travel with the immutable bundle. Without them SQLite
     # guessed index selectivity and scanned half a table per lookup (#228).
     # ANALYZE reads the final rows only, so the bytes stay deterministic.
@@ -480,7 +609,17 @@ def finalize_reference(connection: sqlite3.Connection) -> dict[str, int]:
     """).fetchall(),
     )
     result = dict(counts)
-    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())[0]
+    if version >= 13:
+        result["name_index"] = cast(
+            tuple[int],
+            connection.execute("SELECT count(*) FROM name_index").fetchone(),
+        )[0]
+    if version >= 14:
+        for table in SHARED_TABLES:
+            result[table] = cast(
+                tuple[int],
+                connection.execute(f"SELECT count(*) FROM {table}").fetchone(),  # nosec B608
+            )[0]
     if version >= 10:
         result.update(
             cast(

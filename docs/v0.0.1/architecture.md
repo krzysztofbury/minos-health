@@ -295,8 +295,9 @@ an explicit error, never a silent fallback to latest.
 
 ### Bitemporality
 
-Rule-bearing rows carry `valid_from`/`valid_to` (reporting periods, valid
-time) and ingestion identity (knowledge time). Publication and effective dates
+Every rule-bearing row has `valid_from`/`valid_to` (reporting periods, valid
+time) and ingestion identity (knowledge time), read from the source document it
+came from and not repeated on the row. Publication and effective dates
 are stored separately because amendments apply retroactively. Two queries must
 always be answerable: "which rules govern service date X" and "what did we
 believe about X on date Y".
@@ -306,10 +307,18 @@ believe about X on date Y".
 A concept is identified by `(source_release, code)`, not by code alone. It
 retains source status and source ordering when available.
 
+From reference schema 14 releases of one dictionary share their stored records:
+a line, title, attribute, relation, searchable text or word is stored once with
+the first release that carries it and the release that no longer does. Views under the earlier table
+names show each release complete, so identity stays per release (see
+[decisions](decisions.md#terminology-records-shared-between-releases-497-2026-12-23)).
+
 ### Description
 
 Descriptions retain exact source text and type. Search normalization is stored
 separately. Alternate source labels must not be invented from normalization.
+From reference schema 14 a preferred name or translation is read from its line, which
+holds the same text, and only an alternate label is stored on its own.
 
 ### Relation
 
@@ -324,7 +333,10 @@ settlement mode with validity periods. Grouping conditions are typed rows:
 directional diagnosis lists, directional procedure lists, procedure-count
 requirements, procedure ranks, age brackets, length-of-stay thresholds, and
 discharge modes. Conditions preserve source rule identity so the trace can
-cite them. Facts extracted from legal prose (correction coefficients) are
+cite them. From reference schema 14 the statement that a group lists a code is
+stored once, with the act that introduced it and the act that ended it (see
+[decisions](decisions.md#jgp-memberships-and-lists-shared-between-acts-497-2026-12-23)).
+Facts extracted from legal prose (correction coefficients) are
 curated overlay rows with `manual` provenance and mandatory review.
 
 ## Ingestion Pipeline

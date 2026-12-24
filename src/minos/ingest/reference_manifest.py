@@ -146,6 +146,36 @@ class DatasetManifest(BaseModel):
     jgp_statistics: JgpStatistics | None = Field(
         default=None, exclude_if=absent_context
     )
+    name_index: Literal["stored"] | None = Field(
+        default=None, exclude_if=absent_context
+    )
+
+    record_storage: Literal["shared"] | None = Field(
+        default=None, exclude_if=absent_context
+    )
+
+    def release_lines(self) -> tuple[tuple[SourceManifest, ...], ...]:
+        """The releases of each (system, origin), oldest first.
+
+        A supporting workbook has no validity of its own, so it takes the place
+        of the release it supports.
+        """
+        sources = {source.release_id: source for source in self.sources}
+        lines: dict[tuple[str, str], list[SourceManifest]] = {}
+        for source in self.sources:
+            lines.setdefault((source.system, source.origin), []).append(source)
+        return tuple(
+            tuple(
+                sorted(
+                    lines[line],
+                    key=lambda item: (
+                        _recency(sources[item.context_for or item.release_id]),
+                        _recency(item),
+                    ),
+                )
+            )
+            for line in sorted(lines)
+        )
 
     def rank_list(self, icd9_release_id: str) -> KomunikatManifest | None:
         """The komunikat whose rank list is reviewed against this ICD-9 release."""
@@ -260,6 +290,10 @@ class DatasetManifest(BaseModel):
             if self.icd11_maps is None:
                 raise ValueError("JGP statistics extend an ICD-11 map dataset")
             all_ids.append(self.jgp_statistics.release_id)
+        if self.name_index is not None and self.jgp_statistics is None:
+            raise ValueError("stored name indexes extend a JGP statistics dataset")
+        if self.record_storage is not None and self.name_index is None:
+            raise ValueError("shared records extend a stored name index dataset")
         if len(set(all_ids)) != len(all_ids):
             raise ValueError("duplicate catalog release identity")
         for characteristic in self.characteristics:

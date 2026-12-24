@@ -20,6 +20,7 @@ from minos.domain.jgp_ruleset import (
 )
 from minos.domain.reference import ArtifactError
 from minos.domain.search import SearchInputError
+from minos.store.bundle_cache import BundleCache
 from minos.store.query_budget import query_budget
 
 POINTS_KIND = "catalog_base_points_without_modifiers"
@@ -48,7 +49,10 @@ def catalog_knowledge(connection: sqlite3.Connection) -> date:
 
 
 def resolve_ruleset(
-    connection: sqlite3.Connection, service_date: date, known_on: date | None
+    connection: sqlite3.Connection,
+    service_date: date,
+    known_on: date | None,
+    cache: BundleCache | None = None,
 ) -> dict[str, object]:
     """The release governing `service_date` as published by `known_on`.
 
@@ -86,14 +90,14 @@ def resolve_ruleset(
     if connection.execute("PRAGMA user_version").fetchone()[0] >= 6:
         from minos.store.jgp_modifier_candidate import modifier_review_candidate
 
-        candidate = modifier_review_candidate(connection, governing.release_id)
+        candidate = modifier_review_candidate(connection, governing.release_id, cache)
         if candidate is not None:
             modifiers["review_candidate"] = candidate
     if connection.execute("PRAGMA user_version").fetchone()[0] >= 7:
         from minos.store.jgp_modifier_binding_read import modifier_binding
 
         binding = modifier_binding(
-            connection, governing.release_id, service_date, known_on
+            connection, governing.release_id, service_date, known_on, cache
         )
         if binding is not None:
             modifiers = binding
@@ -309,13 +313,13 @@ def catalog_section(
             list[tuple[str, str, str, int, int | None]],
             connection.execute(
                 """SELECT grouped.code, grouped.product_code, grouped.name,
-                    grouped.procedural, value.amount
+                    grouped.procedural,
+                    (SELECT value.amount FROM group_base_value AS value
+                     WHERE value.release_id = grouped.release_id
+                       AND value.catalog = grouped.catalog
+                       AND value.source_row = grouped.source_row
+                       AND value.measure = 'hospitalization')
                 FROM group_definition AS grouped
-                LEFT JOIN group_base_value AS value
-                  ON value.release_id = grouped.release_id
-                 AND value.catalog = grouped.catalog
-                 AND value.source_row = grouped.source_row
-                 AND value.measure = 'hospitalization'
                 WHERE grouped.release_id = ? AND grouped.catalog = ?
                   AND grouped.chapter_position = ? AND grouped.service_from <= ?
                   AND (grouped.service_to IS NULL OR ? <= grouped.service_to)
@@ -363,12 +367,19 @@ MAX_INDEX_GROUPS = 2_000
 MAX_CALENDAR_DAYS = 50
 
 
-def catalog_calendar(connection: sqlite3.Connection) -> list[str]:
+def catalog_calendar(
+    connection: sqlite3.Connection, cache: BundleCache | None = None
+) -> list[str]:
     """Every day on which the bundle's catalog answer can change, ascending.
 
     Release starts plus row window edges (102/2026 section 4(5) rows switch on
-    2027-01-01). The first day is the earliest covered service date.
+    2027-01-01). The first day is the earliest covered service date. The scan
+    reads every group row, so the site keeps the answer for its bundle.
     """
+    if cache is not None:
+        return list(
+            cache.get(("catalog_calendar",), lambda: catalog_calendar(connection))
+        )
     with query_budget(connection):
         rows = cast(
             list[tuple[str]],
@@ -423,18 +434,17 @@ def catalog_index(
             connection.execute(
                 """SELECT grouped.catalog, grouped.chapter_position, grouped.chapter,
                     grouped.code, grouped.product_code, grouped.name, grouped.procedural,
-                    value.amount,
+                    (SELECT value.amount FROM group_base_value AS value
+                     WHERE value.release_id = grouped.release_id
+                       AND value.catalog = grouped.catalog
+                       AND value.source_row = grouped.source_row
+                       AND value.measure = 'hospitalization'),
                     (SELECT mark.marker FROM group_scope AS mark
                      WHERE mark.release_id = grouped.release_id
                        AND mark.catalog = grouped.catalog
                        AND mark.source_row = grouped.source_row
                        AND mark.position = :scope)
                 FROM group_definition AS grouped
-                LEFT JOIN group_base_value AS value
-                  ON value.release_id = grouped.release_id
-                 AND value.catalog = grouped.catalog
-                 AND value.source_row = grouped.source_row
-                 AND value.measure = 'hospitalization'
                 WHERE grouped.release_id = :release AND grouped.service_from <= :day
                   AND (grouped.service_to IS NULL OR :day <= grouped.service_to)
                   AND (:scope IS NULL OR EXISTS (SELECT 1 FROM group_scope AS mark

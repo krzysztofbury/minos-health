@@ -31,7 +31,6 @@ def import_search_synonyms(
             if entry.status == "reviewed"
         ),
     )
-    validate_search_synonyms(connection, entries)
 
 
 def validate_search_synonyms(

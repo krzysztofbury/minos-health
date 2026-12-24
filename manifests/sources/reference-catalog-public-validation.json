@@ -24,7 +24,7 @@
         "CZS is the single canonical ICD-9 catalog. Exact source codes, titles, statuses, procedure date bounds and annotations are preserved. The XML supplies no hierarchy; no parent or billability inference is made.",
         "Same-version workbook hierarchy is separately attributed supporting evidence joined only by exact lookup code. Workbook-only codes and conflicting workbook titles do not extend or override the canonical catalog.",
         "No publisher endorses Minos. Reference only, not medical advice or a binding NFZ settlement decision. Support complete coding of documented care, never coding beyond documentation.",
-        "The owner authorized noncommercial public reference search on 2026-10-01. Official raw download links point upstream; the Minos private archive is not exposed. This is not commercial redistribution clearance."
+        "The owner authorized free public reference search on 2026-10-01. Official raw download links point upstream; the Minos private archive is not exposed. This is not commercial redistribution clearance."
       ],
       "expected": {
         "nodes": 10179,
@@ -56,7 +56,7 @@
         "The workbook supplies explicit column levels and containment, not procedure status, applicability dates, synonyms or billability. Canonical CZS titles and status/date evidence always remain authoritative.",
         "Raw code/title cells, conflicting title/code-form evidence, inclusion/exclusion text and notes remain in this immutable source graph. Workbook-only codes and workbook annotations are not canonical search matches. No leading zeros or absent parents are invented.",
         "No publisher endorses Minos. Reference only, not medical advice or a binding NFZ settlement decision.",
-        "The owner authorized noncommercial public reference search on 2026-10-01. Official raw download links point upstream; the Minos private archive is not exposed. This is not commercial redistribution clearance."
+        "The owner authorized free public reference search on 2026-10-01. Official raw download links point upstream; the Minos private archive is not exposed. This is not commercial redistribution clearance."
       ],
       "expected": {
         "nodes": 13052,
@@ -86,7 +86,7 @@
         "The Polish translation was not prepared by WHO; WHO is not responsible for its content or accuracy. The WHO 2019 English edition is binding and authentic.",
         "Minos preserves the source hierarchy and text, derives contextual dotted lookup codes and marker-free search keys, and does not infer billability. Numeric modifiers are not expanded into diagnosis codes.",
         "No publisher endorses Minos. Reference only, not medical advice or a binding NFZ settlement decision. Support complete coding of documented care, never coding beyond documentation.",
-        "The owner authorized RSK ICD-10 for noncommercial public reference search on 2026-10-01 and re-pinned this evaluation to 015 on 2026-12-14 (issue 407) and stated that search will remain noncommercial. RSK content must not become a dependency of paid features.",
+        "The owner authorized RSK ICD-10 for free public reference search on 2026-10-01 and re-pinned this evaluation to 015 on 2026-12-14 (issue 407) and stated that search will remain free. RSK content must not become a dependency of paid features.",
         "Source-derived data and transformations remain subject to CC BY-NC-SA 3.0 IGO, https://creativecommons.org/licenses/by-nc-sa/3.0/igo/ . Software licensing does not replace source terms. Official downloads link upstream; raw archives remain private."
       ],
       "expected": {
@@ -104,7 +104,7 @@
       "icd9_release_id": "icd9-czs-5-90-gen-93-e3c744634e68",
       "pairing": "reference-only",
       "publisher": "Narodowy Fundusz Zdrowia",
-      "license": "No stated publisher license; owner-authorized noncommercial public-data validation, not a legal clearance determination",
+      "license": "No stated publisher license; owner-authorized public-data validation, not a legal clearance determination",
       "notices": [
         "Ranks are separately attributed algorithm evidence, not canonical ICD-9 catalog facts or billability. Reference correspondence does not select a legal ruleset for a service date.",
         "The DOCX version 1.1.2026 defines its first reporting month as January 2026. This is not its publication date or a reviewed service-date ruleset binding. No end date is inferred.",
@@ -158,7 +158,7 @@
       "modifier_binding": "unbound",
       "document_url": "https://baw.nfz.gov.pl/NFZ/document/43718/Zarzadzenie-101_2025_DSOZ",
       "publisher": "Narodowy Fundusz Zdrowia",
-      "license": "No stated publisher license; owner-authorized noncommercial public-data validation, not a legal clearance determination",
+      "license": "No stated publisher license; owner-authorized public-data validation, not a legal clearance determination",
       "notices": [
         "Values are catalog base points without modifiers (punkty bazowe wg katalogu, bez modyfikatorów), not final settlement points.",
         "Codes listed on two catalog rows remain separate source rows. Empty catalog cells mean no value, never zero.",
@@ -197,7 +197,7 @@
       "modifier_binding": "unbound",
       "document_url": "https://baw.nfz.gov.pl/NFZ/document/43769/Zarzadzenie-101_2025_DSOZ",
       "publisher": "Narodowy Fundusz Zdrowia",
-      "license": "No stated publisher license; owner-authorized noncommercial public-data validation, not a legal clearance determination",
+      "license": "No stated publisher license; owner-authorized public-data validation, not a legal clearance determination",
       "notices": [
         "Values are catalog base points without modifiers (punkty bazowe wg katalogu, bez modyfikatorów), not final settlement points.",
         "Codes listed on two catalog rows remain separate source rows. Empty catalog cells mean no value, never zero.",
@@ -237,7 +237,7 @@
       "modifier_binding": "unbound",
       "document_url": "https://baw.nfz.gov.pl/NFZ/document/43868/Zarzadzenie-46_2026_DSOZ",
       "publisher": "Narodowy Fundusz Zdrowia",
-      "license": "No stated publisher license; owner-authorized noncommercial public-data validation, not a legal clearance determination",
+      "license": "No stated publisher license; owner-authorized public-data validation, not a legal clearance determination",
       "notices": [
         "Values are catalog base points without modifiers (punkty bazowe wg katalogu, bez modyfikatorów), not final settlement points.",
         "Publication evidence only: act date and entry into force are recorded; service-date applicability, including 102/2026 section 4(5) rows deferred to 2027-01-01, is resolved separately and never by selecting the latest release.",
@@ -277,7 +277,7 @@
       "modifier_binding": "unbound",
       "document_url": "https://baw.nfz.gov.pl/NFZ/document/43943/Zarzadzenie-46_2026_DSOZ",
       "publisher": "Narodowy Fundusz Zdrowia",
-      "license": "No stated publisher license; owner-authorized noncommercial public-data validation, not a legal clearance determination",
+      "license": "No stated publisher license; owner-authorized public-data validation, not a legal clearance determination",
       "notices": [
         "Values are catalog base points without modifiers (punkty bazowe wg katalogu, bez modyfikatorów), not final settlement points.",
         "Publication evidence only: act date and entry into force are recorded; service-date applicability, including 102/2026 section 4(5) rows deferred to 2027-01-01, is resolved separately and never by selecting the latest release.",
@@ -410,7 +410,7 @@
       "modifier_binding": "unbound",
       "document_url": "https://baw.nfz.gov.pl/NFZ/document/44042/Zarzadzenie-46_2026_DSOZ",
       "publisher": "Narodowy Fundusz Zdrowia",
-      "license": "No stated publisher license; owner-authorized noncommercial public-data validation, not a legal clearance determination",
+      "license": "No stated publisher license; owner-authorized public-data validation, not a legal clearance determination",
       "notices": [
         "Values are catalog base points without modifiers (punkty bazowe wg katalogu, bez modyfikatorów), not final settlement points.",
         "Publication evidence only: act date and entry into force are recorded; service-date applicability, including 102/2026 section 4(5) rows deferred to 2027-01-01, is resolved separately and never by selecting the latest release.",

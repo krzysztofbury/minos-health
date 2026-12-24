@@ -11,8 +11,10 @@ curl --fail https://minoshealth.pl/api/v1/concepts/icd9-pl/icd9-czs-5-90-gen-93-
 Select a release from `/api/v1/releases`. The contract is
 `GET /api/v1/concepts/{system}/{release_id}/{code}`, optionally followed by
 `/jgp/{YYYY-MM-DD}` or `/jgp/{YYYY-MM-DD}/{1a|1ae}/pages/{1..20}`.
-Systems are `icd10-pl` and `icd9-pl`; codes are exact uppercase identifiers,
-at most 16 ASCII letters/digits/dots/hyphens, starting with a letter or digit.
+Systems are `icd10-pl`, `icd9-pl` and `icd11-pl`. The `/jgp/` forms are for
+`icd10-pl` and `icd9-pl`: ICD-11 has no JGP membership, so a dated `icd11-pl`
+request is an error. Codes are exact uppercase identifiers, at most 16 ASCII
+letters/digits/dots/hyphens, starting with a letter or digit.
 The 1-80 character release ID is lowercase letters/digits/hyphens.
 
 The `api: 1` answer identifies `dataset_id`, `database_sha256`,
@@ -46,7 +48,7 @@ budget cover the complete lookup and JSON encoding. Limits: 128 descriptions,
 64 attributes and 400 direct neighbours per direction per source, at most 16
 manifest sources, and 1 MiB UTF-8 output. Overflow fails closed with
 `422 limit_exceeded`; no partial concept is returned. Deadline returns
-`504 query_timeout`, pool exhaustion or more than 16 requests in flight
+`504 query_timeout`, pool exhaustion or more than 24 requests in flight
 `429 busy`, unavailable/altered bundle
 `503 unavailable`, and ambiguous JGP selection `409 ambiguous_ruleset`.
 Unknown/mismatched release, system, code or malformed date returns 404.
@@ -57,24 +59,35 @@ fixed route category, never the supplied release, code or full URL.
 
 ## Search and existing reference routes
 
-This is bounded public ICD-9 PL validation, not the complete product API.
-Queries are POST JSON bodies so they do not enter request URLs. Do not submit
-patient data. No account, API key or external search service is required.
+`POST /api/v1/search` takes `system` `icd10-pl` (diagnoses), `icd9-pl`
+(procedures), `icd11-pl` (the ICD-11 pre-release, not for NFZ settlement) or
+`jgp` (groups by name or code). A dictionary search needs `release_id` or
+`service_date`. A `jgp` search takes neither, searches today's catalog and
+accepts only the `pl` language. Queries are POST JSON bodies so they do not
+enter request URLs. Do not submit patient data. No account, API key or external
+search service is required.
 
 ```sh
 curl --fail https://minoshealth.pl/readyz
 curl --fail https://minoshealth.pl/api/v1/releases
 curl --fail https://minoshealth.pl/api/v1/search \
   --header 'Content-Type: application/json' \
-  --data '{"system":"icd9-pl","release_id":"icd9-czs-5-90-gen-93-e3c744634e68","query":"A01","limit":10}'
+  --data '{"system":"icd10-pl","service_date":"2026-12-22","query":"cukrzyca","limit":10}'
 curl --fail https://minoshealth.pl/api/v1/search \
   --header 'Content-Type: application/json' \
-  --data '{"system":"icd9-pl","release_id":"icd9-nfz-5-90-main-6c607dd5e564","query":"badania moczu","limit":10}'
+  --data '{"system":"icd11-pl","service_date":"2026-12-22","query":"cukrzyca","limit":10}'
+curl --fail https://minoshealth.pl/api/v1/search \
+  --header 'Content-Type: application/json' \
+  --data '{"system":"jgp","query":"cukrzyca","limit":10}'
+curl --fail https://minoshealth.pl/api/v1/search \
+  --header 'Content-Type: application/json' \
+  --data '{"system":"icd9-pl","release_id":"icd9-czs-5-90-gen-93-e3c744634e68","query":"A01","limit":10}'
 ```
 
-The two NFZ releases remain separate: CZS contains complete code/status/date
-evidence without a hierarchy; the workbook contains explicit containment and
-context without overriding CZS or implying billability. The API never silently
+The two NFZ ICD-9 sources remain separate: the CZS release contains complete
+code/status/date evidence without a hierarchy; the workbook is supporting
+evidence with explicit containment and context, not a searchable release, and
+does not override CZS or imply billability. The API never silently
 selects a latest release or joins these sources.
 
 Each listed release carries `valid_from`, `valid_to` and `in_force`. A release
@@ -103,7 +116,7 @@ the procedures (code, title, match type, `billable`, group codes and
 [name search](v0.0.1/name-search.md).
 
 Inputs are strict JSON, at most 4 KiB, with a 256-character/sixteen-token query,
-an explicit system/release and 1-20 results. A `service_date` (`YYYY-MM-DD`)
+an explicit system (with a release for a dictionary) and 1-20 results. A `service_date` (`YYYY-MM-DD`)
 may replace the release: the search then answers from the release in force on
 that Polish calendar day, and a pinned release that does not govern the given
 day returns 400. Unknown fields/types are rejected.
