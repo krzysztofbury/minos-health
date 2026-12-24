@@ -67,6 +67,10 @@ DICTIONARIES: Final = {
 }
 
 
+# Why: before anyone fills in the versions the footer link names none, so none is stale.
+DATA_VERSIONS: Final = (
+    '<a id="data-versions" href="/zrodla">Wersje słowników i data danych JGP</a>'
+)
 CHEVRON_MARK: Final = '<span class="chevron" aria-hidden="true"></span>'
 
 

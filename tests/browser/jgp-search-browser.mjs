@@ -95,7 +95,7 @@ try {
     await writeFile(path.join(output, `jgp-search-${name}.png`), Buffer.from(image.data, "base64"));
     await evaluate('document.querySelector(".result").focus()');
     await key("Tab", 9);
-    assert.equal(await evaluate('document.activeElement.textContent'), "Więcej opcji");
+    assert.equal(await evaluate('document.activeElement.textContent'), "Otwórz katalog JGP");
     await evaluate('document.querySelector(".result").focus()');
     await key("Enter", 13);
     await wait(`location.pathname === "/jgp/${day}/H21" && document.querySelector(".jgp-date")`);

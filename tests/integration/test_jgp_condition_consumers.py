@@ -558,6 +558,25 @@ def test_all_condition_consumers_switch_to_the_governing_release_at_date_boundar
             ) is has_e11
 
 
+def test_a_code_page_marks_the_children_groups_of_the_release_it_shows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    def under_18(_connection: object, release: str) -> frozenset[str]:
+        asked.append(release)
+        return frozenset({"A01"})
+
+    monkeypatch.setattr("minos.http.app.groups_under_18", under_18)
+    with TestClient(create_app(consumer_bundle(tmp_path))) as client:
+        path = "/slowniki/icd-10/E11.0"
+        source = client.get(f"{path}/jgp/2026-07-01").text
+
+        assert "poniżej 18 r.ż.</span>" in client.get(path).text
+        assert "poniżej 18 r.ż.</span>" in source
+        assert len(asked) == len(set(asked)) == 1
+
+
 def test_dated_concept_routes_keep_dates_errors_cache_and_query_privacy(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

@@ -2122,6 +2122,24 @@ release itself is the owner's, by the checklist in
   unchanged, so a long row of updates without a code release would stop updates and
   report it, not remove a rollback target.
 
+### Fewer Steps In Search, Grouper, Filters And Menus (#519, 2026-12-24)
+
+The owner's design check, built in one pull request. The rule for each choice was
+better defaults, order and wording before hiding anything.
+
+- **Versions come from the live data.** The API writes the footer line on the pages
+  it renders. The static pages get it from `/site.js`, which reads
+  `/api/v1/releases`; the search and the grouper pass on the answer they already
+  load, so they ask once. Until then the line links `/zrodla` and names no version,
+  because a missing version is better than an old one.
+- **The checked date says what it means.** "Według źródeł sprawdzonych do" read as
+  stale beside today's date. The text now says that the data covers NFZ acts checked
+  up to that day and that later ones may change it.
+- **One points format.** `points_pl` drops an empty fraction everywhere, the
+  comparison page included, and keeps a real one.
+- **The age badge comes from one rule.** `groups_under_18` serves the search and the
+  code pages, so both mark the same groups.
+
 ## Open Gates
 
 - Trademark counsel review of Minos; fallback decision if negative.

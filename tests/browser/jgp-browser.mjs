@@ -100,13 +100,13 @@ try {
       await evaluate("var select = document.getElementById('compare-scope'); select.value = [...select.options].find(o => o.textContent === 'kardiologia').value; select.dispatchEvent(new Event('change'))");
       await wait("document.getElementById('compare-scope')?.selectedOptions[0].textContent === 'kardiologia' && location.pathname.split('/').at(-2) === document.getElementById('compare-scope').value && document.readyState === 'complete' && document.fonts.status === 'loaded'");
       assert.deepEqual(await evaluate("[...document.querySelectorAll('.compare-change')].map(e => e.dataset.group)"), ["D52A"]);
-      assert.ok(await evaluate("document.querySelector('.compare-change table').textContent.includes('4 077,00brak wartości w katalogu')"));
+      assert.ok(await evaluate("document.querySelector('.compare-change table').textContent.includes('4 077brak wartości w katalogu')"));
       await noOverflow();
       await shot(`jgp-cardiology-${name}`);
       const pinned = await evaluate("location.pathname");
       await send("Emulation.setScriptExecutionDisabled", { value: true });
       await visit(pinned, "document.querySelector('.compare-change')");
-      assert.ok(await evaluate("document.querySelector('.compare-change table').textContent.includes('4 077,00brak wartości w katalogu')"));
+      assert.ok(await evaluate("document.querySelector('.compare-change table').textContent.includes('4 077brak wartości w katalogu')"));
       await send("Emulation.setScriptExecutionDisabled", { value: false });
       continue;
     }

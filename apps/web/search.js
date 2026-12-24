@@ -900,12 +900,12 @@
     if (system === "jgp") renderProcedures(answer, group.extra);
     if (system === "jgp") {
       group.title.textContent = SYSTEMS[system].group + " - stan na " + plDate(answer.service_date);
-      var advanced = element("a", "button button-quiet", "Więcej opcji");
+      var advanced = element("a", "button button-quiet", "Otwórz katalog JGP");
       advanced.href = "/jgp/" + encodeURIComponent(answer.service_date);
       group.foot.append(advanced);
       if (answer.points_label) group.foot.append(element("p", "group-message", "Punkty: " + answer.points_label + "."));
       if (answer.ruleset && answer.ruleset.service_date_after_knowledge) {
-        group.foot.append(element("p", "group-message", "Według źródeł sprawdzonych do " + plDate(answer.ruleset.knowledge_as_of) + "."));
+        group.foot.append(element("p", "group-message", "Dane JGP uwzględniają zarządzenia NFZ sprawdzone do " + plDate(answer.ruleset.knowledge_as_of) + "; późniejsze mogą je zmienić."));
       }
     }
     if (shown === 0 && !group.extra.hidden) {
@@ -1262,6 +1262,7 @@
   window.MinosRequest("/api/v1/releases")
     .then(function (answer) {
       if (!answer || !Array.isArray(answer.releases)) throw new Error("invalid releases");
+      window.MinosShowVersions(answer);
       // The API lists the release in force today first; the grouper takes it too (#235).
       answer.releases.forEach(function (release) {
         if (SYSTEMS[release.system] && !releases[release.system]) releases[release.system] = release;

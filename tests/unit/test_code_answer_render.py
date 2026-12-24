@@ -1,4 +1,5 @@
 import json
+import re
 from typing import cast
 
 import pytest
@@ -6,7 +7,7 @@ import pytest
 from minos.http.jgp_condition_pages import (
     conditions_section,
     membership_panel,
-    points_short,
+    points_pl,
 )
 from minos.http.mcp import MAX_JGP_LIST_BYTES, compact_jgp_lists
 from minos.http.pages import JgpPanel
@@ -74,8 +75,8 @@ def _panel(answers: list[Json], *, slug: str = "icd-9") -> JgpPanel:
 
 
 def test_points_keep_a_real_fraction_and_drop_an_empty_one() -> None:
-    assert points_short(317700) == f"3{NBSP}177"
-    assert points_short(317750) == f"3{NBSP}177,50"
+    assert points_pl(317700) == f"3{NBSP}177"
+    assert points_pl(317750) == f"3{NBSP}177,50"
 
 
 def test_a_few_groups_open_with_points_condition_and_the_value_range() -> None:
@@ -227,8 +228,31 @@ def test_a_diagnosis_day_past_the_sources_says_so() -> None:
     cast(Json, answer["source"])["service_date_after_knowledge"] = True
     panel = _panel([answer])
 
-    assert "Według źródeł sprawdzonych do 13.10.2026" in panel.sources
-    assert "Według źródeł" not in panel.lead
+    assert (
+        "Dane JGP uwzględniają zarządzenia NFZ sprawdzone do 13.10.2026; późniejsze mogą je zmienić."
+        in panel.sources
+    )
+    assert "zarządzenia NFZ sprawdzone" not in panel.lead
+
+
+def test_a_closed_row_names_an_age_condition_below_18_like_the_search_does() -> None:
+    answer = _answer([_group("PZN01", 2977900), _group("F72", 406700)])
+    groups = membership_panel(
+        [answer],
+        slug="icd-10",
+        code="K40.9",
+        day="2026-10-31",
+        date_bar="",
+        shared="",
+        under_18=frozenset({"PZN01"}),
+    ).groups
+    neonatal, adult = cast(
+        list[str], re.findall(r'<summary class="answer-row">.*?</summary>', groups)
+    )
+
+    assert "poniżej 18 r.ż.</span>" in neonatal
+    assert "Grupa z warunkiem wieku pacjenta poniżej 18 lat" in neonatal
+    assert "18 r.ż." not in adult
 
 
 def test_nothing_covered_is_not_reported_as_not_listed() -> None:

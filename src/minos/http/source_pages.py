@@ -9,6 +9,7 @@ from typing import cast
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 
+from minos.http.data_versions import with_data_versions
 from minos.http.pages import (
     _e,  # pyright: ignore[reportPrivateUsage]
     _json_ld,  # pyright: ignore[reportPrivateUsage]
@@ -475,7 +476,7 @@ def register_source_pages(app: FastAPI, public_directory: Path) -> None:
             except SourceUnavailable:
                 return error(503, "Dane tego źródła są chwilowo niedostępne")
             return HTMLResponse(
-                html,
+                with_data_versions(app, html),
                 status_code=status,
                 headers={"Cache-Control": "no-cache" if status == 200 else "no-store"},
             )

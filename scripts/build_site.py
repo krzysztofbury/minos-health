@@ -16,7 +16,7 @@ from typing import Literal, final
 from urllib.parse import quote
 
 from minos.domain.wards import WARDS
-from minos.http.pages import not_found_content
+from minos.http.pages import DATA_VERSIONS, not_found_content
 from minos.http.source_flow_view import render_source_flow
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +32,10 @@ PLAUSIBLE = (
     '    <script defer src="/plausible-init.js"></script>\n'
     + '    <script async src="https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js"></script>\n'
 )
-OPINION_SCRIPT = '    <script defer src="/opinion.js"></script>\n'
+SITE_SCRIPTS = (
+    '    <script defer src="/opinion.js"></script>\n'
+    + '    <script defer src="/site.js"></script>\n'
+)
 OPINION_MAILTO = html.escape(
     "mailto:kontakt@minoshealth.pl?subject="
     + quote("Opinia o Minos Health")
@@ -373,6 +376,14 @@ def _footer_nav(mode: Mode) -> str:
     return "\n".join(f'          <a href="{href}">{label}</a>' for href, label in links)
 
 
+def _data_versions(mode: Mode, load: bool = False) -> str:
+    """The link /site.js or the API fills with the versions of the live data."""
+    if mode == "maintenance":
+        return ""
+    anchor = DATA_VERSIONS.replace(" href=", " data-load href=", int(load))
+    return f'        <p class="footer-data">{anchor}</p>\n'
+
+
 def _fill(template: str, values: dict[str, str]) -> str:
     def replace(match: re.Match[str]) -> str:
         name = match.group(1)
@@ -413,7 +424,7 @@ def render_page(page: Page, mode: Mode) -> str:
     )
     if page.source in ("privacy.html", "terms.html"):
         content = _legal_contents(content)
-    scripts = PLAUSIBLE + (OPINION_SCRIPT if mode == "validation" else "")
+    scripts = PLAUSIBLE + (SITE_SCRIPTS if mode == "validation" else "")
     if page.script:
         if page.script in ("/search.js", "/dictionary.js", "/grouper.js"):
             scripts += '    <script defer src="/request.js"></script>\n'
@@ -436,6 +447,12 @@ def render_page(page: Page, mode: Mode) -> str:
             if mode == "validation"
             else "summary",
             "nav": _nav(mode, page.nav),
+            "data_versions": _data_versions(
+                mode,
+                # Why: search and grouper pass on their own answer; a page shown while the API is away has nobody to ask.
+                load=page.script not in ("/search.js", "/grouper.js", "/dictionary.js")
+                and page.output != "unavailable.html",
+            ),
             "footer_nav": _footer_nav(mode),
             "opinion_mailto": OPINION_MAILTO,
             "content": content.rstrip("\n"),
@@ -561,6 +578,7 @@ def render_site(mode: Mode) -> dict[str, bytes]:
             "grouper.js",
             "not-found.js",
             "opinion.js",
+            "site.js",
         ):
             files[name] = (WEB / name).read_bytes()
         for name in FONTS:
@@ -704,12 +722,13 @@ def render_page_shell(nav: str = "/slowniki", body_class: str = "page-code") -> 
             "robots": "{{robots}}",
             "path": "{{path}}",
             "preload": FONT_PRELOAD,
-            "scripts": PLAUSIBLE + OPINION_SCRIPT,
+            "scripts": PLAUSIBLE + SITE_SCRIPTS,
             "body_class": page.body_class,
             "head_extra": "{{head_extra}}",
             "social_image": SOCIAL_IMAGE,
             "twitter_card": "summary_large_image",
             "nav": _nav("validation", page.nav),
+            "data_versions": _data_versions("validation"),
             "footer_nav": _footer_nav("validation"),
             "opinion_mailto": OPINION_MAILTO,
             "content": "{{content}}",

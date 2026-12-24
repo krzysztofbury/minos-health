@@ -283,6 +283,8 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .site-footer-inner { display: grid; gap: 0.5rem; padding-block: 1.5rem; }
 .footer-note { color: var(--muted); font-size: var(--text-sm); text-wrap: balance; }
 .footer-note strong { color: var(--ink-soft); font-weight: 600; white-space: nowrap; }
+.footer-data { font-size: var(--text-sm); }
+.footer-data a { display: inline-block; padding-block: 0.6rem; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .site-footer .opinion > summary { display: flex; align-items: center; gap: 0.5rem; width: fit-content; min-height: 44px; color: var(--accent); font-size: var(--text-sm); font-weight: 600; cursor: pointer; list-style: none; }
 .opinion > summary::-webkit-details-marker { display: none; }
 .opinion > summary .chevron { border-color: currentColor; }
@@ -413,6 +415,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .result-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem; grid-column: 2; }
 .result-group-foot { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; padding: 0.75rem 1.1rem; border-top: 1px solid var(--line); background: var(--canvas); }
 .group-message { padding: 0.9rem 1.1rem; color: var(--muted); }
+.result-group-foot > .group-message { padding: 0; font-size: var(--text-sm); }
 .result-notes { padding: 0.75rem 1.1rem 0; }
 .result-ward { padding: 0.75rem 1.1rem; border-top: 1px solid var(--line); }
 .search-notice { color: var(--ink-soft); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
@@ -1016,6 +1019,11 @@ details[open] > summary > .chevron { transform: rotate(45deg); }
 .jgp-date-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
 .jgp-date-row .control-picker { flex: none; width: 12rem; }
 .jgp-date-row .control-picker .tree-search-input { width: 100%; padding-right: 2.9rem; }
+.jgp-changes { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
+.jgp-changes-label { color: var(--muted); font-size: var(--text-sm); }
+.answer-date .jgp-changes-label { flex-basis: 100%; }
+.jgp-compare { align-self: flex-end; }
+.jgp-compare a { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--text-sm); font-weight: 600; }
 .jgp-quick { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
 .jgp-scope { min-width: min(100%, 20rem); }
 .jgp-scopes > summary { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-width: 20rem; cursor: pointer; list-style: none; }

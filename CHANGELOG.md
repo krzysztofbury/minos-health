@@ -15,6 +15,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Pages say which data they show in plainer words (Refs #519). The dictionary
+  list and a new footer line on every page name the versions of the live data
+  instead of fixed text, a JGP answer says that acts checked after the shown date
+  may change it, and the results name the button that opens the JGP catalog.
+  Points read the same on every page ("4 067 pkt", a fraction only when there is
+  one), the days on which the catalog changes have a label, and a closed group
+  row on a code page shows the age condition below 18.
 - The NFZ watcher reports a page only when its content changed: the title, date,
   body text, attached files or links of the article (Refs #346). Before, any byte
   of the site template opened an incident, about 20 at a time. A page without a

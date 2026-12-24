@@ -119,7 +119,7 @@ def test_catalog_lists_the_release_for_the_day_by_chapter(client: TestClient) ->
     assert listed_codes(page) == ["A01", "PZD02", "H21", "J01AJ", "AU35C", "SU52"]
     assert re.findall(r'id="k-(1ae?-\d)"', page) == ["1a-1", "1a-2", "1ae-1"]
     assert f"12{NBSP}871,72{NBSP}pkt" not in page  # list shows hospitalization only
-    assert f"13{NBSP}991,00{NBSP}pkt" in page
+    assert f"13{NBSP}991{NBSP}pkt" in page
     assert '<div class="tree-search jgp-filter" hidden>' in page  # shown by jgp.js
     assert "6 grup w 3 rozdziałach." in page
     assert (

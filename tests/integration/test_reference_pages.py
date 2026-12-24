@@ -89,6 +89,32 @@ def test_code_page_is_crawlable_html_with_hierarchy_and_structured_data(
     assert 'href="/slowniki/icd-10/E11.0"' in parent
 
 
+@pytest.mark.parametrize("path", ["/slowniki/icd-10/E11.0", "/slowniki/icd-9"])
+def test_an_answered_page_names_the_versions_it_was_answered_from(
+    client: TestClient, path: str
+) -> None:
+    lines = re.findall(
+        r'<a id="data-versions" href="/zrodla">([^<]*)</a>', client.get(path).text
+    )
+    listed = cast(
+        dict[str, list[dict[str, str]]], client.get("/api/v1/releases").json()
+    )["releases"]
+    versions = {item["system"]: item["source_version"] for item in reversed(listed)}
+
+    assert lines == [
+        "Wersje danych: "
+        + f"ICD-10\u00a0{versions['icd10-pl']}, ICD-9\u00a0{versions['icd9-pl']}"
+    ]
+
+
+def test_an_error_page_links_the_versions_without_naming_one(
+    client: TestClient,
+) -> None:
+    page = client.get(f"/slowniki/icd-10/{'A' * 20}").text
+
+    assert ">Wersje słowników i data danych JGP</a>" in page
+
+
 def test_unplaced_icd9_code_has_a_canonical_page(client: TestClient) -> None:
     response = client.get("/slowniki/icd-9/00.00001")
     assert "Źródła: słownik ICD-9" in response.text

@@ -309,7 +309,57 @@ def test_every_page_template_loads_analytics_once_in_the_head() -> None:
         assert all(source in head for source in ANALYTICS_SCRIPTS), name
 
 
-@pytest.mark.parametrize("suite", ["not-found", "plausible"])
+def test_the_footer_links_the_data_versions_and_never_states_one_itself() -> None:
+    for name, page in _every_page().items():
+        footer = page.split('<footer class="site-footer">')[1]
+        lines = re.findall(r'<a id="data-versions"[^>]*>([^<]*)</a>', footer)
+        assert lines == (
+            []
+            if name.startswith("maintenance")
+            else ["Wersje słowników i data danych JGP"]
+        ), name
+
+
+def test_only_static_pages_without_their_own_release_read_load_the_versions() -> None:
+    loading = {name for name, page in _every_page().items() if "data-load" in page}
+
+    assert loading == {
+        f"validation {name}"
+        for name in (
+            "404.html",
+            "agents.html",
+            "dictionaries.html",
+            "privacy-policy.html",
+            "terms.html",
+        )
+    } | {"validation sources.html"}
+
+
+def test_the_dictionary_list_leaves_versions_to_the_live_data() -> None:
+    page = render_site("validation")["dictionaries.html"].decode()
+
+    assert re.findall(r'<span data-version="([^"]+)"></span>', page) == [
+        "icd10-pl",
+        "icd9-pl",
+        "icd11-pl",
+    ]
+    assert not re.search(r"wersja \d", page)
+
+
+def test_every_validation_page_loads_the_shared_script_from_the_edge() -> None:
+    from scripts.build_validation_edge import (
+        _routes,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    for name, page in _every_page().items():
+        assert page.count('src="/site.js"') == (
+            0 if name.startswith("maintenance") else 1
+        ), name
+    assert "site.js" in render_site("validation")
+    assert "location = /site.js {" in _routes()
+
+
+@pytest.mark.parametrize("suite", ["not-found", "plausible", "site"])
 def test_page_script_suite(suite: str) -> None:
     node = shutil.which("node")
     if node is None:
