@@ -61,6 +61,7 @@ from minos.ingest.watchers.rsk.public_models import (
     RskPublicObservedFile,
     public_timestamp,
 )
+from minos.ingest.watchers.worker_proxy import worker_evidence
 
 _PRODUCT_MEDIA_TYPES = frozenset(
     {"application/octet-stream", "application/xml", "text/xml"}
@@ -117,6 +118,7 @@ class _MetadataRecord:
     hcd: str
     metadata: RskCatalogMetadata
     blob: StagedBlob
+    placement: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +130,7 @@ class _SourceSnapshot:
     selected: RskCatalogFile
     product_identity: dict[str, object]
     total_bytes: int
+    placements: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +138,7 @@ class _ProductAcquisition:
     result: DownloadResult | None = None
     product_blob: StagedBlob | None = None
     refetch_blob: StagedBlob | None = None
+    refetch_placement: str | None = None
 
 
 class RskMetadataRotationError(RetryableWatcherError):
@@ -301,6 +305,14 @@ class RskSourceCollector:
             selected,
             product_identity,
             total_bytes,
+            frozenset(
+                placement
+                for placement in (
+                    catalog_observation.placement,
+                    *(record.placement for record in records),
+                )
+                if placement is not None
+            ),
         )
 
     def _fetch_metadata_record(
@@ -327,7 +339,7 @@ class RskSourceCollector:
         )
         metadata = parse_rsk_catalog_basic_info(observation, hcd)
         self._require_deadline(context)
-        return _MetadataRecord(hcd, metadata, blob)
+        return _MetadataRecord(hcd, metadata, blob, observation.placement)
 
     def _acquire_product(
         self,
@@ -376,7 +388,9 @@ class RskSourceCollector:
             raise RskMetadataRotationError(
                 "RSK 00CD10 metadata changed during product download"
             )
-        return _ProductAcquisition(result, product_blob, refetch_blob)
+        return _ProductAcquisition(
+            result, product_blob, refetch_blob, refetch.placement
+        )
 
     def _archive_body(
         self,
@@ -669,6 +683,21 @@ def _observations(
     acquisition: _ProductAcquisition,
     product: _ProductCursor,
 ) -> tuple[ObservationDraft, ...]:
+    catalog_metadata: dict[str, JsonValue] = {
+        "resource_count": len(snapshot.catalog.hcds),
+        "semantic_sha256": snapshot.catalog.semantic_sha256,
+    }
+    placements = snapshot.placements | {
+        placement
+        for placement in (
+            acquisition.result.placement if acquisition.result is not None else None,
+            acquisition.refetch_placement,
+        )
+        if placement is not None
+    }
+    if placements:
+        # Why: the public projection refuses any new key on the other RSK observations.
+        catalog_metadata["fetched_via"] = worker_evidence(placements)
     observations = [
         ObservationDraft(
             _stable_id(context, "catalog"),
@@ -676,10 +705,7 @@ def _observations(
             "UZYNLG",
             snapshot.catalog_blob.sha256,
             observed_at_ms,
-            {
-                "resource_count": len(snapshot.catalog.hcds),
-                "semantic_sha256": snapshot.catalog.semantic_sha256,
-            },
+            catalog_metadata,
             (ObservationBlob("response", 0, snapshot.catalog_blob.sha256),),
         )
     ]

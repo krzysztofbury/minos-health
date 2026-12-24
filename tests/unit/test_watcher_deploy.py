@@ -421,8 +421,16 @@ _PROXY_KEY = b"k" * 43 + b"\n"
 _OLD_PROXY_KEY = b"o" * 43 + b"\n"
 
 
+_ROUTES = pytest.mark.parametrize(
+    "route", watcher_host.ROUTES, ids=[route.label for route in watcher_host.ROUTES]
+)
+
+
 def _proxy_site(
-    staged: tuple[Path, Path, Path], *, installed: bytes | None = None
+    route: watcher_host.Route,
+    staged: tuple[Path, Path, Path],
+    *,
+    installed: bytes | None = None,
 ) -> dict[str, object]:
     """A live watcher with its R2 key mounted, before the Worker egress (#349)."""
     root = staged[0]
@@ -431,7 +439,7 @@ def _proxy_site(
     _ = credentials.write_bytes(_R2_KEY)
     credentials.chmod(0o440)
     if installed is not None:
-        key = root / "etc/watcher/dane-gov/proxy-key"
+        key = root / "etc/watcher" / route.directory / "proxy-key"
         key.parent.mkdir(mode=0o750)
         _ = key.write_bytes(installed)
         key.chmod(0o440)
@@ -447,7 +455,7 @@ def _proxy_site(
     ]
     if installed is not None:
         watcher_host.proxy_environment(
-            watcher, {"origin": _WORKER, "key_sha256": "0" * 64}
+            route, watcher, {"origin": _WORKER, "key_sha256": "0" * 64}
         )
     content = validation_host.canonical(document)
     _ = (root / "compose.yaml").write_bytes(content)
@@ -456,51 +464,63 @@ def _proxy_site(
     _ = (directory / "previous.json").write_bytes(content)
     _ = (directory / "candidate.json").write_bytes(
         validation_host.canonical(
-            watcher_host.render(document, STALE_WATCHER, None, egress)
+            watcher_host.render(document, STALE_WATCHER, None, [(route, egress)])
         )
     )
-    _ = (directory / "dane-gov-proxy-key").write_bytes(_PROXY_KEY)
+    _ = (directory / route.secret).write_bytes(_PROXY_KEY)
     params: dict[str, object] = {
         "revision": NEW_REVISION,
         "root": str(root),
-        "dane_gov_proxy": egress,
+        route.plan_field: egress,
     }
     _ = (directory / "prepared.json").write_text(json.dumps(params))
     return params
 
 
+@pytest.mark.parametrize(
+    ("route", "name", "directory"),
+    [
+        (watcher_host.DANE_GOV, "DANE_GOV", "dane-gov"),
+        (watcher_host.RSK, "RSK", "rsk"),
+    ],
+)
 def test_proxy_render_adds_one_read_only_key_mount_and_its_environment(
+    route: watcher_host.Route,
+    name: str,
+    directory: str,
     staged: tuple[Path, Path, Path],
 ) -> None:
-    params = _proxy_site(staged)
+    params = _proxy_site(route, staged)
     _, document = validation_host.load_compose(staged[0] / "compose.yaml")
-    egress = cast(dict[str, str], params["dane_gov_proxy"])
+    egress = cast(dict[str, str], params[route.plan_field])
 
-    rendered = watcher_host.render(document, STALE_WATCHER, None, egress)
+    rendered = watcher_host.render(document, STALE_WATCHER, None, [(route, egress)])
     # A later key rotation renders the same layout, never a second mount.
-    rotated = watcher_host.render(rendered, STALE_WATCHER, None, egress)
+    rotated = watcher_host.render(rendered, STALE_WATCHER, None, [(route, egress)])
 
     for result in (rendered, rotated):
         watcher = watcher_host.service(result)
         environment = cast(dict[str, str], watcher["environment"])
-        assert environment["MINOS_WATCHER_DANE_GOV_PROXY_ORIGIN"] == _WORKER
-        assert environment["MINOS_WATCHER_DANE_GOV_PROXY_KEY_FILE"] == (
-            "/run/secrets/dane-gov-proxy-key"
+        assert environment[f"MINOS_WATCHER_{name}_PROXY_ORIGIN"] == _WORKER
+        assert environment[f"MINOS_WATCHER_{name}_PROXY_KEY_FILE"] == (
+            f"/run/secrets/{directory}-proxy-key"
         )
-        assert watcher_host.proxy_mount(watcher) == {
+        assert watcher_host.proxy_mount(route, watcher) == {
             "type": "bind",
-            "source": str(staged[0] / "etc/watcher/dane-gov/proxy-key"),
-            "target": "/run/secrets/dane-gov-proxy-key",
+            "source": str(staged[0] / "etc/watcher" / directory / "proxy-key"),
+            "target": f"/run/secrets/{directory}-proxy-key",
             "read_only": True,
         }
     assert _PROXY_KEY.strip() not in validation_host.canonical(rotated)
 
 
+@_ROUTES
 def test_proxy_activation_installs_the_key_and_rollback_removes_it(
+    route: watcher_host.Route,
     staged: tuple[Path, Path, Path],
 ) -> None:
-    params = _proxy_site(staged)
-    key = staged[0] / "etc/watcher/dane-gov/proxy-key"
+    params = _proxy_site(route, staged)
+    key = staged[0] / "etc/watcher" / route.directory / "proxy-key"
     original = (staged[0] / "compose.yaml").read_bytes()
 
     assert call(staged, "activate", params)["event"] == "watcher_activated"
@@ -513,11 +533,13 @@ def test_proxy_activation_installs_the_key_and_rollback_removes_it(
     assert (staged[0] / "compose.yaml").read_bytes() == original
 
 
+@_ROUTES
 def test_a_rotated_proxy_key_rolls_back_to_the_previous_key(
+    route: watcher_host.Route,
     staged: tuple[Path, Path, Path],
 ) -> None:
-    params = _proxy_site(staged, installed=_OLD_PROXY_KEY)
-    key = staged[0] / "etc/watcher/dane-gov/proxy-key"
+    params = _proxy_site(route, staged, installed=_OLD_PROXY_KEY)
+    key = staged[0] / "etc/watcher" / route.directory / "proxy-key"
 
     assert call(staged, "activate", params)["event"] == "watcher_activated"
     assert key.read_bytes() == _PROXY_KEY
@@ -525,10 +547,12 @@ def test_a_rotated_proxy_key_rolls_back_to_the_previous_key(
     assert key.read_bytes() == _OLD_PROXY_KEY
 
 
+@_ROUTES
 def test_failed_proxy_activation_removes_the_new_key(
+    route: watcher_host.Route,
     staged: tuple[Path, Path, Path],
 ) -> None:
-    params = _proxy_site(staged)
+    params = _proxy_site(route, staged)
     state = docker_state(staged)
     state["fail_after_watcher"] = 1
     _ = (staged[2] / "docker-state.json").write_text(json.dumps(state))
@@ -536,19 +560,20 @@ def test_failed_proxy_activation_removes_the_new_key(
     with pytest.raises(DeployError, match="activation failed"):
         _ = call(staged, "activate", params)
 
-    assert not (staged[0] / "etc/watcher/dane-gov/proxy-key").exists()
+    assert not (staged[0] / "etc/watcher" / route.directory / "proxy-key").exists()
 
 
+@_ROUTES
 @pytest.mark.parametrize("fault", ["none", "mode", "digest", "schema"])
 def test_proxy_key_upload_must_be_private_planned_and_key_shaped(
-    staged: tuple[Path, Path, Path], fault: str
+    route: watcher_host.Route, staged: tuple[Path, Path, Path], fault: str
 ) -> None:
-    params = _proxy_site(staged)
+    params = _proxy_site(route, staged)
     root = staged[0]
     target = root / "watcher-stage" / NEW_REVISION
-    (target / "dane-gov-proxy-key").unlink()
+    (target / route.secret).unlink()
     _, document = validation_host.load_compose(root / "compose.yaml")
-    egress = cast(dict[str, str], params["dane_gov_proxy"])
+    egress = cast(dict[str, str], params[route.plan_field])
     upload = root / "upload"
     _ = upload.write_bytes(b"short\n" if fault == "schema" else _PROXY_KEY)
     upload.chmod(0o644 if fault == "mode" else 0o600)
@@ -556,16 +581,19 @@ def test_proxy_key_upload_must_be_private_planned_and_key_shaped(
         egress = {**egress, "key_sha256": "0" * 64}
 
     if fault == "none":
-        staged_key = watcher_host.stage_proxy_key(upload, target, document, egress)
+        staged_key = watcher_host.stage_proxy_key(
+            route, upload, target, document, egress
+        )
         assert staged_key.read_bytes() == _PROXY_KEY
         assert oct(staged_key.stat().st_mode & 0o777) == "0o440"
     else:
         with pytest.raises(validation_host.HostError):
-            _ = watcher_host.stage_proxy_key(upload, target, document, egress)
-        assert not (target / "dane-gov-proxy-key").exists()
+            _ = watcher_host.stage_proxy_key(route, upload, target, document, egress)
+        assert not (target / route.secret).exists()
     assert not upload.exists()
 
 
+@_ROUTES
 @pytest.mark.parametrize(
     "origin",
     [
@@ -576,10 +604,131 @@ def test_proxy_key_upload_must_be_private_planned_and_key_shaped(
         "https://Dane-Gov.worker.test",
     ],
 )
-def test_a_proxy_plan_names_a_bare_https_origin(origin: str) -> None:
+def test_a_proxy_plan_names_a_bare_https_origin(
+    route: watcher_host.Route, origin: str
+) -> None:
     with pytest.raises(validation_host.HostError, match="proxy plan"):
         _ = watcher_host.proxy(
-            {"dane_gov_proxy": {"origin": origin, "key_sha256": "0" * 64}}
+            route, {route.plan_field: {"origin": origin, "key_sha256": "0" * 64}}
         )
     with pytest.raises(ValueError):
-        _ = deploy_watcher.DaneGovProxy(origin=origin, key_sha256="0" * 64)
+        _ = deploy_watcher.WorkerProxy(origin=origin, key_sha256="0" * 64)
+
+
+def test_two_proxies_are_installed_and_rolled_back_together(
+    staged: tuple[Path, Path, Path],
+) -> None:
+    root = staged[0]
+    directory = root / "watcher-stage" / NEW_REVISION
+    params = _proxy_site(watcher_host.DANE_GOV, staged)
+    other = b"r" * 43 + b"\n"
+    params["rsk_proxy"] = {
+        "origin": "https://rsk.worker.test",
+        "key_sha256": validation_host.sha256_bytes(other),
+    }
+    _ = (directory / "rsk-proxy-key").write_bytes(other)
+    _ = (directory / "prepared.json").write_text(json.dumps(params))
+    keys = {
+        root / "etc/watcher/dane-gov/proxy-key": _PROXY_KEY,
+        root / "etc/watcher/rsk/proxy-key": other,
+    }
+
+    _ = call(staged, "activate", params)
+    assert {path: path.read_bytes() for path in keys} == keys
+
+    _ = call(staged, "rollback", params)
+    assert not any(path.exists() for path in keys)
+
+
+class _RecordingHost:
+    def __init__(self) -> None:
+        self.uploads: list[tuple[Path, str]] = []
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def upload(self, source: Path, destination: str) -> None:
+        self.uploads.append((source, destination))
+
+    def call(
+        self, command: str, params: dict[str, object], program: bytes = b""
+    ) -> dict[str, object]:
+        del program
+        self.calls.append((command, params))
+        return {"compose_sha256": "a" * 64}
+
+
+def _operator(
+    monkeypatch: pytest.MonkeyPatch, host: _RecordingHost, *arguments: str
+) -> None:
+    def accepted(_plan: deploy_watcher.WatcherPlan) -> None:
+        return None
+
+    monkeypatch.setattr(deploy_watcher, "Host", lambda: host)
+    monkeypatch.setattr(deploy_watcher, "reviewed", accepted)
+    monkeypatch.setattr(sys, "argv", ["deploy_watcher", *arguments])
+    deploy_watcher.main()
+
+
+@_ROUTES
+def test_the_operator_plans_and_uploads_one_proxy_key(
+    route: watcher_host.Route, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = _RecordingHost()
+    plan = tmp_path / "plan.json"
+    key = tmp_path / "key"
+    _ = key.write_bytes(_PROXY_KEY)
+    key.chmod(0o600)
+    origin_flag = (f"--{route.directory}-proxy-origin", _WORKER)
+    key_flag = (f"--{route.directory}-proxy-key", str(key))
+    planning = (
+        *("plan", "--plan", str(plan), "--revision", NEW_REVISION),
+        *("--image", STALE_WATCHER, "--publish-run", "1"),
+    )
+    for half in (origin_flag, key_flag):
+        with pytest.raises(SystemExit):
+            _operator(monkeypatch, host, *planning, *half)
+        assert not plan.exists()
+
+    _operator(monkeypatch, host, *planning, *origin_flag, *key_flag)
+    assert _PROXY_KEY.strip().decode() not in plan.read_text()
+    with pytest.raises(SystemExit):
+        _operator(monkeypatch, host, "stage", "--plan", str(plan))
+    _ = key.write_bytes(_OLD_PROXY_KEY)
+    with pytest.raises(SystemExit):
+        _operator(monkeypatch, host, "stage", "--plan", str(plan), *key_flag)
+    _ = key.write_bytes(_PROXY_KEY)
+    key.chmod(0o640)
+    with pytest.raises(SystemExit):
+        _operator(monkeypatch, host, "stage", "--plan", str(plan), *key_flag)
+    assert host.uploads == []
+
+    key.chmod(0o600)
+    _operator(monkeypatch, host, "stage", "--plan", str(plan), *key_flag)
+    assert host.uploads == [
+        (key, f"/root/minos-watcher-{NEW_REVISION}.{route.directory}-proxy-key")
+    ]
+    command, params = host.calls[-1]
+    assert command == "stage"
+    assert params[route.plan_field] == {
+        "origin": _WORKER,
+        "key_sha256": validation_host.sha256_bytes(_PROXY_KEY),
+    }
+
+
+def test_a_release_staged_before_the_rsk_proxy_can_still_be_rolled_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    earlier = {
+        "revision": NEW_REVISION,
+        "image": STALE_WATCHER,
+        "compose_sha256": "a" * 64,
+        "publish_run": 1,
+        "storage": None,
+        "dane_gov_proxy": None,
+    }
+    plan = tmp_path / "plan.json"
+    _ = plan.write_text(json.dumps(earlier))
+    host = _RecordingHost()
+
+    _operator(monkeypatch, host, "rollback", "--plan", str(plan))
+
+    assert host.calls == [("rollback", earlier)]

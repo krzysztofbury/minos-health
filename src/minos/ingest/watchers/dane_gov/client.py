@@ -10,21 +10,19 @@ production the listing is read through the `minos-dane-gov` Cloudflare Worker
 (#349), which answers only these listing pages from a Polish location.
 """
 
-import os
 import re
-import stat
 import time
 from contextlib import closing
 from dataclasses import dataclass
-from pathlib import Path
 from typing import ClassVar, cast, final, override
 
 import httpx
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from minos.ingest.jgp_statistics_manifest import report_month
 from minos.ingest.watchers.failure import note_rejected_response
 from minos.ingest.watchers.nfz.public_models import Day, Text
+from minos.ingest.watchers.worker_proxy import PROXY_KEY_HEADER, WorkerProxy
 
 _HOST = "api.dane.gov.pl"
 # Why: 400 resources gives ~25 years of monthly reports; the Worker allows the same pages.
@@ -34,7 +32,6 @@ LISTING_URL = (
     f"https://{_HOST}/1.4/datasets/2581/resources?per_page={_PAGE}&sort=-data_date"
 )
 _MAX_BYTES = 256 * 1024
-PROXY_KEY_HEADER = "x-minos-proxy-key"
 PROXY_COLO_HEADER = "x-minos-colo"
 # The Worker aborts its upstream call after 20 s and answers 504; the client
 # waits longer so that answer, not a client timeout, ends a slow call.
@@ -42,8 +39,6 @@ _READ_TIMEOUT_S = 30.0
 _RETRYABLE_STATUSES = frozenset((408, 429, 500, 502, 503, 504, 522, 524))
 _RETRY_DELAYS_SECONDS: tuple[float, ...] = (0.5, 1.5)
 _PAGE_DELAY_SECONDS = 0.5
-_KEY = re.compile(r"[A-Za-z0-9_-]{32,256}")
-_KEY_FILE_MAX_BYTES = 512
 _COLO = re.compile(r"[A-Z]{3}")
 _COLO_EXTENSION = "minos_dane_gov_colo"
 
@@ -115,63 +110,6 @@ class ReportsResponse:
     proxy_colo: str | None = None
 
 
-class DaneGovProxyError(ValueError):
-    """The dane.gov.pl proxy configuration is unusable.
-
-    The message never names the key, its file or the Worker hostname.
-    """
-
-
-@dataclass(frozen=True, slots=True)
-class DaneGovProxy:
-    origin: str
-    key: str
-
-    # Neither the Worker hostname nor the key may reach a log or traceback.
-    @override
-    def __repr__(self) -> str:
-        return "DaneGovProxy(<redacted>)"
-
-
-def _proxy_origin(value: str) -> str:
-    """Accept only a bare HTTPS origin, written in its canonical form."""
-    try:
-        url = AnyHttpUrl(value)
-    except ValidationError:
-        raise DaneGovProxyError("dane.gov.pl proxy origin is invalid") from None
-    origin = f"https://{url.host}" + ("" if url.port == 443 else f":{url.port}")
-    if url.scheme != "https" or value not in (origin, origin + "/"):
-        # Also refuses user information, a path, a query and a fragment.
-        raise DaneGovProxyError("dane.gov.pl proxy origin is invalid")
-    return origin
-
-
-def load_dane_gov_proxy(origin: str, key_file: Path) -> DaneGovProxy:
-    """Validate the Worker origin and read its key from a host secret file."""
-    checked = _proxy_origin(origin)
-    try:
-        descriptor = os.open(key_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    except OSError:
-        raise DaneGovProxyError("dane.gov.pl proxy key is unreadable") from None
-    try:
-        status = os.fstat(descriptor)
-        if (
-            not stat.S_ISREG(status.st_mode)
-            or status.st_size > _KEY_FILE_MAX_BYTES
-            or status.st_mode & 0o007
-        ):
-            raise DaneGovProxyError("dane.gov.pl proxy key file is unsafe")
-        content = os.read(descriptor, _KEY_FILE_MAX_BYTES + 1)
-    except OSError:
-        raise DaneGovProxyError("dane.gov.pl proxy key is unreadable") from None
-    finally:
-        os.close(descriptor)
-    key = content.removesuffix(b"\n")
-    if _KEY.fullmatch(key.decode("ascii", errors="replace")) is None:
-        raise DaneGovProxyError("dane.gov.pl proxy key is invalid")
-    return DaneGovProxy(checked, key.decode("ascii"))
-
-
 @final
 class _AnonymousTransport(httpx.BaseTransport):
     def __init__(self, wrapped: httpx.BaseTransport) -> None:
@@ -202,7 +140,7 @@ class _ProxiedTransport(httpx.BaseTransport):
     redirect or an error message.
     """
 
-    def __init__(self, wrapped: httpx.BaseTransport, proxy: DaneGovProxy) -> None:
+    def __init__(self, wrapped: httpx.BaseTransport, proxy: WorkerProxy) -> None:
         self._wrapped = wrapped
         self._proxy = proxy
 
@@ -248,7 +186,7 @@ class _ProxiedTransport(httpx.BaseTransport):
 def create_dane_gov_client(
     *,
     transport: httpx.BaseTransport | None = None,
-    proxy: DaneGovProxy | None = None,
+    proxy: WorkerProxy | None = None,
 ) -> httpx.Client:
     wrapped = (
         transport if transport is not None else httpx.HTTPTransport(trust_env=False)

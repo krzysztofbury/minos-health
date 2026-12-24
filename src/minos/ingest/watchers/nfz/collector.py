@@ -11,6 +11,7 @@ from typing import ClassVar, cast, final
 
 import httpx
 from defusedxml.ElementTree import fromstring as safe_fromstring
+from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from minos.ingest.watchers.aotmit.client import (
@@ -97,6 +98,7 @@ from minos.ingest.watchers.rsk.client import (
     get_rsk_catalog_basic_info,
     parse_rsk_catalog_basic_info,
 )
+from minos.ingest.watchers.worker_proxy import worker_evidence
 
 _MAX_CANDIDATES = 8
 _MAX_KNOWN_DOCUMENTS = 1024
@@ -105,6 +107,7 @@ _MAX_SIGNALS = 256
 _OUTAGE_GRACE_MS = 7 * 86_400_000
 _STATISTICS_BUDGET_S = 180.0
 _RSK_BUDGET_S = 60.0
+_RSK_MINIMUM_S = 5.0
 _DEADLINE_HEADROOM_S = 15.0
 _BASELINE_NOTICE = NfzSignal(
     "news",
@@ -677,12 +680,20 @@ class NfzSourceCollector:
         reported_disagreements: set[str],
     ) -> None:
         self._require_deadline(context)
+        budget_s = self._budget_seconds(context, _RSK_BUDGET_S)
+        if budget_s < _RSK_MINIMUM_S:
+            # Why: a run that ran out of time says nothing about RSK, so no outage starts.
+            logger.bind(
+                event="rsk_icd9_crosscheck_skipped",
+                source_id=context.source_id,
+                run_id=context.run.identity.run_id,
+            ).warning("No time left for the RSK ICD-9 cross-check")
+            return
         settings = RskSettings.model_validate({})
         settings = settings.model_copy(
             update={
                 "operation_deadline_seconds": min(
-                    settings.operation_deadline_seconds,
-                    self._budget_seconds(context, _RSK_BUDGET_S),
+                    settings.operation_deadline_seconds, budget_s
                 )
             }
         )
@@ -722,20 +733,17 @@ class NfzSourceCollector:
             raise SourceDriftWatcherError("RSK ICD-9 file version is ambiguous")
         rsk_symbol = next(iter(candidates))
         digest = self._archive(context, response.body, "application/json", archived)
+        evidence: dict[str, JsonValue] = {
+            "rsk_version": rsk_symbol,
+            "czs_version": symbol,
+            "czs_xml_sha256": czs_digest,
+            "response_headers": cast(dict[str, JsonValue], dict(response.headers)),
+        }
+        if response.placement is not None:
+            evidence["fetched_via"] = worker_evidence([response.placement])
         observations.append(
             self._observation(
-                context,
-                "rsk_icd9_crosscheck",
-                response.source_url,
-                digest,
-                {
-                    "rsk_version": rsk_symbol,
-                    "czs_version": symbol,
-                    "czs_xml_sha256": czs_digest,
-                    "response_headers": cast(
-                        dict[str, JsonValue], dict(response.headers)
-                    ),
-                },
+                context, "rsk_icd9_crosscheck", response.source_url, digest, evidence
             )
         )
         incident_id = _digest(["czs_rsk_icd9_disagreement", rsk_symbol, symbol])

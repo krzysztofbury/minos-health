@@ -782,6 +782,29 @@ uv run python -m scripts.deploy_watcher activate --plan <dir>/plan.json
 - The maintenance Ansible template does not render this mount. A host rebuilt
   from `site.yml` reads `dane.gov.pl` directly until this release runs again.
 
+### RSK Egress (#510)
+
+The watcher reads RSK through the `minos-rsk` Worker
+([operations](../v0.0.1/operations.md#polish-egress-for-rsk-510)). Its origin and
+key are installed exactly like those of `dane.gov.pl` above, with their own
+flags. The key goes to `/etc/minos/watcher/rsk/proxy-key`. Deploy and smoke the
+Worker first.
+
+```sh
+uv run python -m scripts.deploy_watcher plan --plan <dir>/plan.json \
+  --revision <main sha> --image <published watcher digest> \
+  --publish-run <publish run id> \
+  --rsk-proxy-origin https://<worker-host> \
+  --rsk-proxy-key <tmp>/rsk-proxy-key
+uv run python -m scripts.deploy_watcher stage --plan <dir>/plan.json \
+  --rsk-proxy-key <tmp>/rsk-proxy-key
+uv run python -m scripts.deploy_watcher activate --plan <dir>/plan.json
+```
+
+The `dane.gov.pl` flags are not needed again: its origin, mount and key stay as
+they are in the live Compose. One release can carry both pairs of flags, and a
+rollback restores both keys.
+
 ### Uptime Kuma Updates (#274)
 
 `scripts/deploy_kuma.py` replaces only the `uptime-kuma` image under the same

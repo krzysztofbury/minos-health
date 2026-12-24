@@ -7,14 +7,15 @@ import pytest
 ROOT = Path(__file__).parents[2]
 
 
-def test_dane_gov_proxy_worker_suite() -> None:
-    """Run the Worker's own suite (#349) the way the Sources suite runs."""
+@pytest.mark.parametrize("worker", ["dane-gov-proxy", "rsk-proxy"])
+def test_proxy_worker_suite(worker: str) -> None:
+    """Run each Worker's own suite (#349, #510) the way the Sources suite runs."""
     node = shutil.which("node")
     if node is None:
-        pytest.skip("Node is required for the dane.gov.pl proxy Worker suite")
+        pytest.skip("Node is required for the proxy Worker suites")
 
     completed = subprocess.run(
-        [node, "--test", "tests/js/dane-gov-proxy.test.mjs"],
+        [node, "--test", f"tests/js/{worker}.test.mjs"],
         cwd=ROOT,
         check=False,
         capture_output=True,

@@ -7,6 +7,7 @@ class HttpObservation:
     source_url: str
     body: bytes
     headers: tuple[tuple[str, str], ...]
+    placement: str | None = None
 
     def header_map(self) -> Mapping[str, str]:
         return dict(self.headers)
@@ -18,3 +19,4 @@ class DownloadResult:
     sha256: str
     size_bytes: int
     headers: tuple[tuple[str, str], ...]
+    placement: str | None = None

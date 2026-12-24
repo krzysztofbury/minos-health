@@ -31,7 +31,6 @@ from minos.ingest.watchers.control import (
 )
 from minos.ingest.watchers.czs.client import create_czs_client
 from minos.ingest.watchers.dane_gov.client import (
-    DaneGovProxy,
     create_dane_gov_client,
 )
 from minos.ingest.watchers.eli.client import create_eli_client
@@ -54,6 +53,7 @@ from minos.ingest.watchers.publication import (
 )
 from minos.ingest.watchers.recovery import PublishedRecoveryImage, RecoveryClass
 from minos.ingest.watchers.rsk.client import create_rsk_client
+from minos.ingest.watchers.worker_proxy import WorkerProxy
 
 
 @final
@@ -312,7 +312,14 @@ def _rsk_icd9_transport(state: dict[str, bool]) -> httpx.MockTransport:
     body = json.dumps(payload).encode()
 
     def handler(request: httpx.Request) -> httpx.Response:
+        proxied = state.get("rsk_proxied", False)
+        assert request.url.host == (
+            "rsk.worker.test" if proxied else "rsk3.ezdrowie.gov.pl"
+        )
+        assert ("x-minos-proxy-key" in request.headers) == proxied
         assert request.url.path == "/api/rsk/resource/basic-info/00CD09"
+        if state.get("rsk_misplaced"):
+            return httpx.Response(200, headers={"cf-placement": "local-HEL"})
         if state.get("rsk_html"):
             return httpx.Response(
                 200,
@@ -335,6 +342,7 @@ def _rsk_icd9_transport(state: dict[str, bool]) -> httpx.MockTransport:
             headers={
                 "content-type": "application/json",
                 "content-length": str(len(body)),
+                **({"cf-placement": "remote-WAW"} if proxied else {}),
             },
         )
 
@@ -593,7 +601,7 @@ def _setup(
                     transport=_dane_gov_transport(
                         eli_state if eli_state is not None else {}
                     ),
-                    proxy=DaneGovProxy("https://dane-gov.worker.test", "k" * 43)
+                    proxy=WorkerProxy("https://dane-gov.worker.test", "k" * 43)
                     if eli_state is not None and eli_state.get("dane_proxied")
                     else None,
                 ),
@@ -602,6 +610,9 @@ def _setup(
                     transport=_rsk_icd9_transport(
                         eli_state if eli_state is not None else {}
                     ),
+                    proxy=WorkerProxy("https://rsk.worker.test", "k" * 43)
+                    if eli_state is not None and eli_state.get("rsk_proxied")
+                    else None,
                 ),
                 now_ms=nfz_now_ms,
             ),
@@ -1328,6 +1339,28 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
             _ = orchestrator.run_claim(rejected, rejected.retry_policy)
         eli_state["rsk_forbidden"] = False
         assert store.load_source_state("nfz").cursor == steady
+        # Why: production reads RSK through its Worker (#510), never naming it.
+        eli_state["rsk_proxied"] = True
+        for misplaced in (True, False):
+            eli_state["rsk_misplaced"] = misplaced
+            through_worker = store.claim_manual("nfz")
+            _ = orchestrator.run_claim(through_worker, through_worker.retry_policy)
+            assert ("rsk" in store.load_source_state("nfz").cursor) == misplaced
+        eli_state["rsk_proxied"] = False
+        assert store.load_source_state("nfz").cursor == steady
+        source_identity, metadata_json = _query(
+            database,
+            "SELECT source_identity, metadata_json FROM observations WHERE "
+            + f"observation_kind = 'rsk_icd9_crosscheck' AND run_id = '{through_worker.identity.run_id}'",
+        )[0]
+        assert source_identity == (
+            "https://rsk3.ezdrowie.gov.pl/api/rsk/resource/basic-info/00CD09"
+        )
+        assert json.loads(cast(str, metadata_json))["fetched_via"] == {
+            "proxy": "cloudflare_worker",
+            "placements": ["remote-WAW"],
+        }
+        assert "worker.test" not in cast(str, metadata_json)
         amended_cursor = store.load_source_state("nfz").cursor
         eli_state["html"] = True
         blocked = store.claim_manual("nfz")
