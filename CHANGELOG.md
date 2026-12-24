@@ -42,6 +42,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   says that it narrows the JGP groups. The source page opens with its catalog, about
   1,280 px higher on a phone, and each card shows source, date and status with the rest
   one tap away; failures stay above the catalog and the diagram follows it.
+- A dictionary is one click away from every page, two taps on a phone (Refs #519).
+  "Słowniki" in the header lists ICD-10, ICD-9 and ICD-11 on hover or keyboard focus
+  and in the open menu.
 - The NFZ watcher reports a page only when its content changed: the title, date,
   body text, attached files or links of the article (Refs #346). Before, any byte
   of the site template opened an incident, about 20 at a time. A page without a

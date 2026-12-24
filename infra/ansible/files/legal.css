@@ -278,7 +278,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .brand-name span { color: var(--muted); font-weight: 400; }
 .find-toggle { display: none; place-items: center; width: 44px; height: 44px; margin-left: auto; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); background: var(--surface); cursor: pointer; }
 .find-toggle svg, .header-find button svg { width: 1.2rem; height: 1.2rem; fill: none; stroke: currentcolor; stroke-width: 2.4; stroke-linecap: round; }
-.header-find { flex: 1 1 14rem; max-width: 22rem; margin-inline: auto; }
+.header-find { flex: 1 1 8rem; max-width: 22rem; margin-inline: auto; }
 .header-find-box { position: relative; }
 .header-find input { width: 100%; min-height: 44px; padding: 0.4rem 2.9rem 0.4rem 0.8rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); font-size: 1rem; }
 .header-find input::placeholder { color: #707a86; }
@@ -293,6 +293,19 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .site-nav a, .menu-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0.5rem 0.85rem; border-radius: var(--radius); color: var(--ink-soft); font-weight: 600; text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .site-nav a:hover, .menu-nav a:hover { color: var(--ink); background: var(--canvas); } }
 .site-nav a[aria-current="page"], .menu-nav a[aria-current="page"] { color: var(--accent); background: var(--accent-tint); }
+.nav-group ul { margin: 0; padding: 0; list-style: none; }
+.site-nav { flex-wrap: wrap; }
+.site-nav a { white-space: nowrap; }
+.site-nav .nav-group { position: relative; }
+.site-nav .nav-group > a::after { width: 0.4rem; height: 0.4rem; margin: -0.2rem 0 0 0.5rem; border: solid currentcolor; border-width: 0 2px 2px 0; transform: rotate(45deg); content: ""; }
+.site-nav .nav-group ul { position: absolute; top: calc(100% + 0.4rem); left: 0; min-width: 10rem; padding: 0.4rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); visibility: hidden; }
+.site-nav .nav-group ul::before { position: absolute; right: 0; bottom: 100%; left: 0; height: 0.5rem; content: ""; }
+.site-nav .nav-group li a { display: flex; white-space: nowrap; }
+.site-nav .nav-group:focus-within:not(.is-closed) ul { visibility: visible; }
+@media (hover: hover) and (pointer: fine) { .site-nav .nav-group:hover:not(.is-closed) ul { visibility: visible; transition: visibility 0s 80ms; } }
+.menu-nav .nav-group > a { display: flex; }
+.menu-nav .nav-group ul { display: flex; padding-left: 0.85rem; }
+.menu-nav .nav-group li a { padding-inline: 0.65rem; font-weight: 500; white-space: nowrap; }
 .menu { display: none; position: relative; }
 .menu-toggle { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 44px; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; font-weight: 600; list-style: none; }
 .menu-toggle::-webkit-details-marker { display: none; }
@@ -303,7 +316,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .menu[open] .menu-icon { background: transparent; }
 .menu[open] .menu-icon::before { top: 0; transform: rotate(45deg); }
 .menu[open] .menu-icon::after { top: 0; transform: rotate(-45deg); }
-.menu-nav { position: absolute; right: 0; top: calc(100% + 0.5rem); flex-direction: column; min-width: 14rem; padding: 0.5rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); }
+.menu-nav { position: absolute; right: 0; top: calc(100% + 0.5rem); flex-direction: column; min-width: 14rem; padding: 0.5rem; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); max-height: calc(100dvh - 5rem); overflow-y: auto; overscroll-behavior: contain; }
 .menu-nav a { justify-content: flex-start; }
 @media (max-width: 64rem) {
   .site-nav { display: none; }

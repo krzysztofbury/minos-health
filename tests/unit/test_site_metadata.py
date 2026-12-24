@@ -343,7 +343,7 @@ def test_every_inner_page_has_the_header_search_that_no_browser_submits() -> Non
     without = {"validation index.html", "validation unavailable.html"}
     for name, page in _every_page().items():
         header = page.split('<header class="site-header">')[1].split("</header>")[0]
-        fields = re.findall(
+        fields: list[str] = re.findall(
             r'<(?:input|button) [^>]*(?:id="header-query"|type="submit")[^>]*>', header
         )
         if name in without or name.startswith("maintenance"):
@@ -351,6 +351,23 @@ def test_every_inner_page_has_the_header_search_that_no_browser_submits() -> Non
             continue
         assert len(fields) == 2, name
         assert all(field.endswith(" disabled>") for field in fields), name
+
+
+def test_both_menus_list_the_dictionaries_under_their_page() -> None:
+    dictionaries = [
+        "/slowniki",
+        "/slowniki/icd-10",
+        "/slowniki/icd-9",
+        "/slowniki/icd-11",
+    ]
+    validation = ["/", *dictionaries, "/jgp", "/gruper", "/zrodla"]
+    for name, page in _every_page().items():
+        header = page.split('<header class="site-header">')[1].split("</header>")[0]
+        menus = [
+            re.findall(r'href="([^"]+)"', nav) for nav in header.split("<nav ")[1:]
+        ]
+        expected = ["/", "/zrodla"] if name.startswith("maintenance") else validation
+        assert menus == [expected, expected], name
 
 
 def test_every_validation_page_loads_the_shared_script_from_the_edge() -> None:

@@ -384,6 +384,74 @@ try {
       await open("/");
       assert.equal(await evaluate("document.querySelector('label[for=ward-select]').innerText"), "Mój oddział (zawęża grupy JGP)");
     },
+    async "dictionary menu"() {
+      const hub = path => `.site-nav a[href='${path}']`, item = path => `document.querySelector(${jsLiteral(hub(path))})`;
+      const ICD = ["/slowniki/icd-10", "/slowniki/icd-9", "/slowniki/icd-11"];
+      const seen = `${jsLiteral(ICD)}.map(path => document.querySelector(".site-nav a[href='" + path + "']").checkVisibility({ visibilityProperty: true }))`;
+      const all = value => `${seen}.every(shown => shown === ${value})`;
+      const at = expression => evaluate(`(() => { const box = ${expression}.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]; })()`);
+      const mouse = async (type, [x, y], more = {}) => send("Input.dispatchMouseEvent", { type, x, y, ...more });
+      const click = async spot => { for (const type of ["mousePressed", "mouseReleased"]) await mouse(type, spot, { button: "left", clickCount: 1 }); };
+      for (const width of [1280, 1025]) {
+        await size(width, 800);
+        await mouse("mouseMoved", [5, 700]);
+        await open("/regulamin");
+        assert.deepEqual(await evaluate(seen), [false, false, false], "the list waits for the pointer or the keyboard");
+        await key("Escape");
+        await fits(`in the header at ${width}`);
+        assert.ok(await evaluate("[...document.querySelectorAll('.site-nav > a, .site-nav > div > a')].every(link => link.getClientRects().length === 1 && link.getBoundingClientRect().height <= 48)"), `no header link wraps at ${width}`);
+        const top = await at(item("/slowniki")), target = async path => at(item(path));
+        await mouse("mouseMoved", top);
+        await wait(all(true));
+        await shot(`dictionaries-${width}`);
+        const goal = await target("/slowniki/icd-9");
+        for (let step = 1; step <= 8; step++) await mouse("mouseMoved", [top[0] + (goal[0] - top[0]) * step / 8, top[1] + (goal[1] - top[1]) * step / 8]);
+        assert.deepEqual(await evaluate(seen), [true, true, true], "the way to the list does not close it");
+        await key("Escape");
+        await wait(all(false));
+        await mouse("mouseMoved", [5, 700]); await mouse("mouseMoved", top);
+        await wait(all(true));
+        await mouse("mouseMoved", goal);
+        await click(goal);
+        await wait("location.pathname === '/slowniki/icd-9'");
+      }
+      await mouse("mouseMoved", [5, 700]);
+      await open("/regulamin");
+      await evaluate("document.documentElement.style.fontSize = '200%'");
+      await fits("in the header with text at 200%");
+      await evaluate("document.documentElement.style.fontSize = ''");
+      await evaluate(`${item("/slowniki")}.focus()`);
+      await wait(all(true));
+      await key("Tab");
+      assert.equal(await evaluate("document.activeElement.getAttribute('href')"), ICD[0], "Tab enters the list");
+      await key("Escape");
+      assert.equal(await evaluate("document.activeElement.getAttribute('href')"), "/slowniki", "Escape returns to the link");
+      await wait(all(false));
+      await key("Tab");
+      assert.equal(await evaluate("document.activeElement.getAttribute('href')"), "/jgp", "a closed list is not in the way");
+      await evaluate(`${item("/slowniki")}.focus()`);
+      await wait(all(true));
+      for (const path of [...ICD, "/jgp"]) { await key("Tab"); assert.equal(await evaluate("document.activeElement.getAttribute('href')"), path); }
+      await wait(all(false));
+      await evaluate(`${item("/slowniki")}.focus()`);
+      await key("Enter");
+      await wait("location.pathname === '/slowniki'");
+
+      for (const [width, height] of [[390, 844], [320, 640], [844, 390]]) {
+        await size(width, height); await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+        await open("/regulamin");
+        await evaluate("document.querySelector('.menu summary').click()");
+        const menu = "[...document.querySelectorAll('.menu-nav a')]";
+        assert.deepEqual(await evaluate(`${menu}.map(link => link.getAttribute('href'))`), ["/", "/slowniki", ...ICD, "/jgp", "/gruper", "/zrodla"]);
+        assert.ok(await evaluate(`${menu}.every(link => link.checkVisibility() && link.getBoundingClientRect().height >= 44)`), "every link is a full touch target");
+        assert.ok(await evaluate("document.querySelector('.menu-nav').getBoundingClientRect().bottom <= innerHeight"), `the menu fits ${width}x${height}`);
+        await fits(`with the menu open at ${width}`);
+        await shot(`menu-${width}`);
+        await evaluate(`${menu}.find(link => link.getAttribute('href') === '/slowniki/icd-11').click()`);
+        await wait("location.pathname === '/slowniki/icd-11'");
+      }
+      await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    },
   };
 
   for (const [name, check] of Object.entries(checks)) {

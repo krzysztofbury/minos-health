@@ -67,6 +67,18 @@
     Array.prototype.forEach.call(form.elements, function (control) { control.disabled = false; });
   });
 
+  document.querySelectorAll(".site-nav .nav-group").forEach(function (group) {
+    var link = group.querySelector("a");
+    function reopen() { group.classList.remove("is-closed"); }
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape" || !group.matches(":hover, :focus-within")) return;
+      group.classList.add("is-closed");
+      if (group.contains(document.activeElement)) link.focus();
+    });
+    group.addEventListener("pointerleave", reopen);
+    group.addEventListener("focusout", function (event) { if (!group.contains(event.relatedTarget)) reopen(); });
+  });
+
   var find = document.getElementById("header-find");
   var toggle = document.getElementById("find-toggle");
   var menu = document.querySelector(".menu");

@@ -45,6 +45,7 @@ OPINION_MAILTO = html.escape(
         + "Nie wpisuj danych pacjentów."
     )
 )
+DICTIONARIES = (("icd-10", "ICD-10"), ("icd-9", "ICD-9"), ("icd-11", "ICD-11"))
 # Why: the field stays disabled until site.js runs, so no browser sends a query in a URL.
 HEADER_SEARCH = (
     '        <button class="find-toggle" id="find-toggle" type="button"'
@@ -368,7 +369,14 @@ def _nav(mode: Mode, current: str | None) -> str:
     links: list[str] = []
     for path, label in items:
         state = ' aria-current="page"' if path == current else ""
-        links.append(f'            <a href="{path}"{state}>{label}</a>')
+        link = f'<a href="{path}"{state}>{label}</a>'
+        if path == "/slowniki":
+            entries = "".join(
+                f'<li><a href="/slowniki/{slug}">{name}</a></li>'
+                for slug, name in DICTIONARIES
+            )
+            link = f'<div class="nav-group">{link}<ul>{entries}</ul></div>'
+        links.append(f"            {link}")
     return "\n".join(links)
 
 

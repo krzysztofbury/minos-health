@@ -2167,6 +2167,10 @@ better defaults, order and wording before hiding anything.
 - **The remembered ward orders the scopes, it does not choose one.** `/jgp` marks and
   lists it first and keeps "Wszystkie zakresy", because a scope chosen for the visitor
   would hide groups without a word.
+- **"Słowniki" stays a link with its list under it.** ICD-10, ICD-9 and ICD-11 show on
+  hover and on keyboard focus, Escape closes them, and the phone menu lists them openly.
+  A button that opens a menu would have added a click for everyone who wants the page
+  that compares the dictionaries.
 
 ## Open Gates
 
