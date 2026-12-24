@@ -200,7 +200,7 @@ fun HitRow(hit: Hit, onClick: () -> Unit) {
     Column(Modifier.background(Tokens.surface).clickable(onClick = onClick)) {
         Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.Top) {
             CodeChip(hit.code)
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Column(Modifier.weight(1f).padding(start = 12.dp, top = 2.dp)) {
                 Text(hit.label, style = MaterialTheme.typography.bodyMedium)
                 hit.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.muted) }
                 hit.points?.let {

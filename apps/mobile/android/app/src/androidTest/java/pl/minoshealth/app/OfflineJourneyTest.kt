@@ -40,7 +40,10 @@ class OfflineJourneyTest {
         screen.onAllNodesWithText(text, substring = true).onFirst().performClick()
     }
 
-    private fun type(text: String) = screen.onAllNodes(hasSetTextAction()).onFirst().performTextInput(text)
+    private fun type(hint: String, text: String) {
+        sees(hint)
+        screen.onNode(hasSetTextAction() and hasText(hint)).performTextInput(text)
+    }
 
     private fun keep(name: String) {
         screen.waitForIdle()
@@ -62,10 +65,10 @@ class OfflineJourneyTest {
 
         screen.onNodeWithText("Gruper").performClick()
         tap("Zasadnicze")
-        type("E11")
+        type("Rozpoznanie: kod lub nazwa", "E11")
         tap("Wariant zerowy")
         tap("Dodaj procedurę")
-        type("100.01")
+        type("Procedura: kod lub nazwa", "100.01")
         tap("Użyj wpisanego kodu")
         for ((field, day) in listOf("Przyjęcie" to ", 8 grudnia 2026", "Wypis" to ", 10 grudnia 2026")) {
             screen.onNodeWithText(field).performScrollTo()
@@ -78,7 +81,7 @@ class OfflineJourneyTest {
         screen.onNodeWithText("Oddział").performScrollTo()
         keep("2-case")
         tap("Oddział")
-        type("interna")
+        type("Oddział: nazwa lub kod", "interna")
         tap("interna (choroby")
         sees("A01 · 13\u00a0586\u00a0pkt")
         screen.onNodeWithText("Pokaż").performClick()

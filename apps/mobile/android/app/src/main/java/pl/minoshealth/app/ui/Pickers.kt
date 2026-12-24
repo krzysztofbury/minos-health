@@ -20,11 +20,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,10 +35,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
@@ -46,6 +51,19 @@ import pl.minoshealth.app.R
 import pl.minoshealth.app.engine.LookupFailed
 
 private val CODE = Regex("(?=.*\\d)[A-Z0-9][A-Z0-9.\\-]{0,15}")
+
+/** A dialog window does not inherit the activity's dark status-bar icons. */
+@Composable
+private fun DarkIcons() {
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).run {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
+    }
+}
 
 /** A full screen for one choice: the field on top, answers right under it, the keyboard below. */
 @Composable
@@ -57,6 +75,7 @@ private fun PickerPage(
     content: @Composable () -> Unit,
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        DarkIcons()
         BackHandler(onBack = onClose)
         val field = remember { FocusRequester() }
         LaunchedEffect(Unit) { field.requestFocus() }
@@ -70,6 +89,7 @@ private fun PickerPage(
                     placeholder = { Text(hint) },
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
+                    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Tokens.surface, unfocusedContainerColor = Tokens.surface),
                 )
             }
             content()
@@ -153,6 +173,7 @@ fun DischargePicker(modes: List<Named>, onPick: (Named?) -> Unit, onClose: () ->
 @Composable
 private fun <T> PickerList(title: String, entries: List<T>, onClose: () -> Unit, row: @Composable (T) -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        DarkIcons()
         Column(Modifier.fillMaxSize().background(Tokens.surface).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(4.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(painterResource(R.drawable.ic_back), "Wróć") }
