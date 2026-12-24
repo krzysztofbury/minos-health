@@ -29,7 +29,7 @@ test("the footer names the release the API lists first, not an older one", async
   await page.settled();
 
   assert.deepEqual(page.asked, ["/api/v1/releases"]);
-  assert.equal(page.line.textContent, "Dane: ICD-10 015, ICD-9 5.91, ICD-11 2026-01, JGP: stan na 13.10.2026");
+  assert.equal(page.line.textContent, "Dane: ICD-10 015, ICD-9 5.91, ICD-11 2026-01, JGP: sprawdzone do 13.10.2026");
   assert.deepEqual(page.slots.map(slot => slot.textContent), [", wersja 015", ", wersja 5.91", "", " (2026-01)"]);
 });
 

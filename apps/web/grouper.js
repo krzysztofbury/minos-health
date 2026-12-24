@@ -4,7 +4,7 @@
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
   var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8, TIP_GAP_PX = 8, TIP_GRACE_MS = 150;
   // Why: typing settles before a request, requests start at most once per 1.1 s and nothing retries between them, under the edge's 10 per 10 s per-client rule.
-  var SETTLE_MS = 500, SPACING_MS = 1100;
+  var SETTLE_MS = 500, SPACING_MS = 1100, COPIED_MS = 3000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
   var result = document.getElementById("group-result"), head = document.getElementById("result-head");
   var siteHeader = document.querySelector(".site-header");
@@ -733,10 +733,14 @@
     return lines.concat(data.disclaimer, "minoshealth.pl/gruper").join("\n").replace(/\u00a0/g, " ");
   }
   function copyRow(text) {
-    var row = el("div", undefined, "result-copy"), said = el("span"); said.setAttribute("role", "status");
+    var row = el("div", undefined, "result-copy"), said = el("span"), clearing; said.setAttribute("role", "status");
     button(row, "Kopiuj wynik", "button button-quiet", function () {
+      window.clearTimeout(clearing);
       if (result.classList.contains("is-stale")) { said.textContent = "Nie skopiowano, wynik nieaktualny."; return; }
-      navigator.clipboard.writeText(text()).then(function () { said.textContent = "Skopiowano"; }, function () { said.textContent = "Nie udało się skopiować."; });
+      navigator.clipboard.writeText(text()).then(function () {
+        said.textContent = "Skopiowano";
+        clearing = window.setTimeout(function () { said.textContent = ""; }, COPIED_MS);
+      }, function () { said.textContent = "Nie udało się skopiować."; });
     });
     row.append(said); return row;
   }

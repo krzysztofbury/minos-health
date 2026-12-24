@@ -92,6 +92,10 @@ try {
         assert.deepEqual(await evaluate("[...document.querySelectorAll('.result-group')].map(card => card.checkVisibility())"), [false, false, false], "no empty card stays");
         await fits(`with a long empty query at ${width}`);
         await shot(`empty-${name}`);
+        for (let length = 1; length <= 24; length += 1) {
+          await search("b".repeat(length));
+          assert.deepEqual(await evaluate(`[...${status}.querySelectorAll('a')].map(link => link.getClientRects().length)`), [1, 1, 1], `each link stays whole after ${length} letters at ${width}`);
+        }
         await evaluate("window.answer = { 'icd9-pl': { suggestions: ['kolonoskopia'] } }; true");
         await search("kolonskopia");
         assert.deepEqual(await evaluate("[...document.querySelectorAll('.result-group')].filter(card => card.checkVisibility()).map(card => card.dataset.system)"), ["icd9-pl"], "a suggestion stays in sight");
@@ -274,6 +278,45 @@ try {
       assert.equal(await evaluate("document.querySelector('.menu').open"), false, "the menu and the field never cover each other");
       await evaluate(`${toggle}.click()`);
       assert.equal(await evaluate(`${field}.checkVisibility()`), false);
+
+      const shown = () => evaluate(`[${field}.checkVisibility(), ${toggle}.getAttribute("aria-expanded")]`);
+      const middle = node => evaluate(`(() => { const box = ${node}.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]; })()`);
+      const mouse = (type, [x, y]) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+      const press = async place => { await mouse("mousePressed", place); await mouse("mouseReleased", place); };
+      const look = () => evaluate(`(() => { const style = getComputedStyle(${toggle}); return [style.color, style.backgroundColor, style.borderTopColor].join(); })()`);
+      const settled = () => evaluate("Promise.all(document.getAnimations().map(animation => animation.finished)).then(() => true)");
+      await settled();
+      const closed = await look();
+      await evaluate(`${toggle}.click()`);
+      await settled();
+      assert.notEqual(await look(), closed, "the button shows that its field is open");
+      await shot("header-open-phone");
+      await key("Tab", { modifiers: 8 });
+      assert.deepEqual([await focus(), await shown()], ["find-toggle", [true, "true"]], "the button belongs to the open field");
+      await key("Escape");
+      assert.deepEqual([await focus(), await shown()], ["find-toggle", [false, "false"]], "Escape on the button closes the field too");
+      await evaluate(`${toggle}.click()`);
+      await key("Tab");
+      assert.deepEqual(await shown(), [true, "true"], "the field's own button keeps it open");
+      await key("Tab");
+      assert.deepEqual([await evaluate("document.activeElement.className"), await shown()], ["menu-toggle", [false, "false"]], "Tab out of the field closes it");
+      await evaluate(`${toggle}.click()`);
+      await press(await middle(field));
+      assert.deepEqual([await focus(), await shown()], ["header-query", [true, "true"]], "a press in the field keeps it");
+      await evaluate(`${field}.blur()`);
+      assert.deepEqual(await shown(), [true, "true"], "leaving the window keeps the field for the return");
+      assert.equal(await evaluate("document.elementFromPoint(200, 32).closest('a, button, input, summary, [tabindex]')"), null);
+      await press([200, 32]);
+      assert.deepEqual(await shown(), [false, "false"], "a press on a bare spot closes the field");
+      await press(await middle(toggle));
+      assert.deepEqual([await focus(), await shown()], ["header-query", [true, "true"]], "a press on the button opens it");
+      for (const button of [toggle, "document.querySelector('.header-find button')"]) {
+        const place = await middle(button);
+        await mouse("mousePressed", place);
+        await wait(`getComputedStyle(${button}).transform === "matrix(0.97, 0, 0, 0.97, 0, 0)"`);
+        await mouse("mouseReleased", [195, 700]);
+        await wait(`getComputedStyle(${button}).transform === "none"`);
+      }
 
       await size(1280, 800); await media(true);
       await open("/gruper");
@@ -490,6 +533,17 @@ try {
       })()` });
       const current = "document.querySelector('.result-lead') && !document.querySelector('.grouper-result.is-stale')", box = "document.querySelector('input[data-symbol=\"17.18\"]')";
       const copy = "document.querySelector('#result-head .result-copy button')", said = "document.querySelector('#result-head .result-copy [role=status]').textContent";
+      const message = "document.querySelector('#result-head .result-copy [role=status]')";
+      const readable = async where => assert.deepEqual(await evaluate(`(() => {
+        const text = ${message}.firstChild, broken = [];
+        for (const word of text.data.matchAll(/\\S+/g)) {
+          const range = document.createRange(); range.setStart(text, word.index); range.setEnd(text, word.index + word[0].length);
+          if (range.getClientRects().length !== 1) broken.push(word[0]);
+        }
+        let opacity = 1;
+        for (let node = ${message}; node; node = node.parentElement) opacity *= getComputedStyle(node).opacity;
+        return [broken, opacity];
+      })()`), [[], 1], `whole words at full strength ${where}`);
       const set = (selector, text) => evaluate(`(() => { const input = document.querySelector(${jsLiteral(selector)}); input.value = ${jsLiteral(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); })()`);
       const fill = async () => {
         await open("/gruper");
@@ -534,15 +588,25 @@ try {
         assert.equal(await evaluate("navigator.clipboard.readText()"), wanted, `copied at ${width}`);
         assert.deepEqual(await evaluate("[window.asked.length, document.querySelector('#group-answer').getBoundingClientRect().top - document.querySelector('#result-head').getBoundingClientRect().top]"), before, "nothing is sent and nothing moves");
         assert.equal(await evaluate(`document.activeElement === ${copy}`), true, "focus stays");
+        await readable(`after a copy at ${width}`);
         await shot(`copy-${name}`);
+        await wait(`${said} === ""`);
         await evaluate(`navigator.clipboard.writeText = () => { delete navigator.clipboard.writeText; return Promise.reject(new Error("denied")); }; ${copy}.click()`);
         await wait(`${said} === "Nie udało się skopiować."`);
         await fits(`with a refused copy at ${width}`);
+        await readable(`after a failed copy at ${width}`);
+        await key("Enter");
+        await wait(`${said} === "Skopiowano"`);
         await set("#age", "");
         await wait("document.querySelector('.grouper-result.is-stale')");
         await evaluate(`navigator.clipboard.writeText("before").then(() => ${copy}.click())`);
         await wait(`${said} === "Nie skopiowano, wynik nieaktualny."`);
         assert.equal(await evaluate("navigator.clipboard.readText()"), "before", "an outdated result is never copied");
+        await wait("getComputedStyle(document.querySelector('.result-lead .lead-points')).opacity === '0.5'");
+        await new Promise(resolve => setTimeout(resolve, 3200));
+        assert.equal(await evaluate(said), "Nie skopiowano, wynik nieaktualny.", "an earlier copy does not clear the refusal");
+        await readable(`after an outdated copy at ${width}`);
+        await shot(`copy-outdated-${name}`);
         await set("#age", "54");
         await wait("!document.querySelector('.grouper-result.is-stale')");
         assert.equal(await evaluate(said), "", "the refusal goes when the result is current again");

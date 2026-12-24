@@ -102,8 +102,8 @@ def _title(source: Source, row: dict[str, object]) -> str:
     return f"Zarządzenie {row['act_number']} - {role}"
 
 
-def _facts(row: dict[str, object], *, detailed: bool) -> str:
-    summary = {
+SUMMARY_FIELDS = frozenset(
+    {
         "publisher_name",
         "resource_version",
         "last_observed_at",
@@ -112,10 +112,14 @@ def _facts(row: dict[str, object], *, detailed: bool) -> str:
         "legal_status",
         "version",
     }
+)
+
+
+def _facts(row: dict[str, object], *, detailed: bool) -> str:
     fields = (
         FIELDS
         if detailed
-        else {key: label for key, label in FIELDS.items() if key in summary}
+        else {key: label for key, label in FIELDS.items() if key in SUMMARY_FIELDS}
     )
     return (
         '<dl class="card-facts">'
@@ -144,7 +148,10 @@ def _record(
     if preview and source == "nfz":
         parts.append(
             "<details><summary>Szczegóły</summary>"
-            + _facts(row, detailed=True)
+            + _facts(
+                {key: row[key] for key in row if key not in SUMMARY_FIELDS},
+                detailed=True,
+            )
             + "</details>"
         )
     if source != "nfz":

@@ -133,8 +133,17 @@ def test_only_the_preview_folds_the_facts_of_an_nfz_publication(
         listing = client.get("/zrodla/nfz").text
 
     assert (fold in cards["nfz"], fold in cards["rsk"]) == (True, False)
-    assert "SHA-256" in cards["nfz"].split(fold)[1].split("</details>")[0]
-    assert "SHA-256" not in cards["nfz"].split(fold)[0]
+    documents = [part for part in cards["nfz"].split("<article") if fold in part]
+    assert documents
+    for document in documents:
+        face, folded = document.split(fold)
+        folded = folded.split("</details>")[0]
+        assert "SHA-256" in folded
+        assert "SHA-256" not in face
+        repeated = set(re.findall(r"<dt>(.*?)</dt>", face)) & set(
+            re.findall(r"<dt>(.*?)</dt>", folded)
+        )
+        assert repeated == set()
     assert fold not in listing
     assert "SHA-256" in listing
 

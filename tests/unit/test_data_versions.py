@@ -22,7 +22,7 @@ def test_the_jgp_date_follows_the_dictionary_versions() -> None:
         sources=(), characteristics_knowledge_as_of=date(2026, 10, 13)
     )
 
-    assert data_versions(dataset) == "JGP: stan na 13.10.2026"
+    assert data_versions(dataset) == "JGP: sprawdzone do 13.10.2026"
 
 
 def test_no_version_is_named_when_the_polish_day_is_unknown(

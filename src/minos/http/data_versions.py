@@ -34,7 +34,7 @@ def data_versions(dataset: DatasetManifest) -> str | None:
     ]
     known = dataset.characteristics_knowledge_as_of
     if known is not None:
-        parts.append(f"JGP: stan na {display_date(known)}")
+        parts.append(f"JGP: sprawdzone do {display_date(known)}")
     return ", ".join(parts) or None
 
 

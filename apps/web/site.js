@@ -15,7 +15,7 @@
     var found = versions(answer);
     var parts = SYSTEMS.filter(function (item) { return found.has(item[0]); }).map(function (item) { return item[1] + "\u00a0" + found.get(item[0]); });
     var known = /^(\d{4})-(\d{2})-(\d{2})$/.exec((answer.grouping && answer.grouping.characteristics_knowledge_as_of) || "");
-    if (known) parts.push("JGP: stan na " + known[3] + "." + known[2] + "." + known[1]);
+    if (known) parts.push("JGP: sprawdzone do " + known[3] + "." + known[2] + "." + known[1]);
     return parts.join(", ");
   }
 
@@ -95,11 +95,18 @@
       showFind(open);
       if (open) find.elements.q.focus();
     });
-    find.addEventListener("keydown", function (event) {
-      if (event.key !== "Escape" || !toggle.checkVisibility()) return;
-      showFind(false);
-      toggle.focus();
+    var parts = [find, toggle];
+    var inside = function (node) { return parts.some(function (part) { return part.contains(node); }); };
+    parts.forEach(function (part) {
+      part.addEventListener("keydown", function (event) {
+        if (event.key !== "Escape" || !toggle.checkVisibility()) return;
+        showFind(false);
+        toggle.focus();
+      });
+      // Why: no next element means the window lost focus or a bare spot was pressed; the press below settles that one.
+      part.addEventListener("focusout", function (event) { if (event.relatedTarget && !inside(event.relatedTarget)) showFind(false); });
     });
+    document.addEventListener("pointerdown", function (event) { if (!inside(event.target)) showFind(false); });
     if (menu) menu.addEventListener("toggle", function () { if (menu.open) showFind(false); });
   }
 
