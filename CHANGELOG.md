@@ -15,6 +15,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Fifteen Python dependencies are updated together (Refs #487), among them
+  `rapidfuzz` 3.14.7 to 4.0.1, `fastapi` 0.168.3, `uvicorn` 0.58.0, `mcp` 2.4.0
+  and `boto3` 1.45.5. Search answers are unchanged: 5,288 queries, most of them
+  misspelled, over every dictionary and JGP return the same hits, order,
+  scores and corrections on the schema 14 bundle. API start, search latency
+  and memory at 0.25 CPU stay within run-to-run noise. No package or licence
+  is added.
 - An RSK outage no longer stops the NFZ watcher (Refs #510). RSK answers
   addresses outside Poland with an HTML page since 2026-12-24, and the NFZ run
   needs RSK only to cross-check the ICD-9 version. It now goes on without that
