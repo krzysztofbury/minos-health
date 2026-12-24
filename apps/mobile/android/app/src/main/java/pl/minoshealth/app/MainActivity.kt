@@ -51,6 +51,7 @@ import kotlinx.coroutines.withContext
 import pl.minoshealth.app.data.Shown
 import pl.minoshealth.app.engine.EngineHost
 import pl.minoshealth.app.ui.CatalogChoice
+import pl.minoshealth.app.ui.Case
 import pl.minoshealth.app.ui.CatalogScreen
 import pl.minoshealth.app.ui.ChangesScreen
 import pl.minoshealth.app.ui.CodeScreen
@@ -96,6 +97,8 @@ class Screen : ViewModel() {
 
     fun grouper(engine: EngineHost): GrouperModel = grouping ?: GrouperModel(engine, viewModelScope).also { grouping = it }
 
+    val caseOpen: Boolean get() = grouping?.let { it.case != Case() } == true
+
     fun look(text: String) {
         searching.query = text.trim().replace(Regex("\\s+"), " ").take(256)
         show(Tab.SEARCH)
@@ -128,6 +131,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         accept(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        (application as MinosApp).opened()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) (application as MinosApp).left(!isFinishing && screen.caseOpen)
     }
 
     private fun accept(intent: Intent) {

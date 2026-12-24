@@ -4,8 +4,10 @@ import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
+import java.time.Instant
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -16,6 +18,7 @@ import org.junit.rules.TemporaryFolder
 import pl.minoshealth.app.data.DatasetStore
 import pl.minoshealth.app.data.ReleaseRejected
 import pl.minoshealth.app.data.Updater
+import pl.minoshealth.app.data.Updates
 
 class UpdaterTest {
     @get:Rule
@@ -87,6 +90,53 @@ class UpdaterTest {
         assertTrue(updater.update() is Updater.Result.Installed)
         assertTrue(asked.last(), asked.last().startsWith("GET /mobile/v1/data.zip bytes="))
         assertEquals(release.id, store.activatePending()?.release?.datasetId)
+    }
+
+    private fun updates(automatic: Boolean = true) = Updates(updater, store, false, automatic, File(folder.root, "checked"))
+
+    @Test
+    fun `new data come by themselves, and over a paid network only when asked`() {
+        val updates = updates()
+        val release = packages.build('a', "2026-12-01T10:00:00Z")
+        publish(release)
+        updates.keepUp(free = false)
+        assertEquals(release.id, updates.state.value.waiting?.datasetId)
+        assertTrue(asked.none { "data.zip" in it })
+        assertTrue("what still waits is asked for at the next opening", updates.due(Instant.now()))
+        updates.keepUp(free = true)
+        assertEquals(release.id, updates.state.value.pending?.datasetId)
+        assertNull(updates.state.value.waiting)
+        store.activatePending()
+        assertFalse(updates.due(Instant.now()))
+        assertTrue(updates.due(Instant.now().plusSeconds(7 * 3600)))
+    }
+
+    @Test
+    fun `a failed check changes nothing and is repeated`() {
+        val release = packages.build('a', "2026-12-01T10:00:00Z", size = 400_000)
+        publish(release)
+        cutAfter = release.zip.size / 2
+        val updates = updates()
+        assertThrows(IOException::class.java) { updates.keepUp(free = true) }
+        assertNull(updates.state.value.progress)
+        assertNull(updates.checkedAt)
+        cutAfter = null
+        updates.keepUp(free = true)
+        assertEquals(release.id, updates.state.value.pending?.datasetId)
+    }
+
+    @Test
+    fun `data for a newer app ask for the app, not for patience`() {
+        publish(packages.build('a', "2026-12-01T10:00:00Z", schema = 99))
+        val updates = updates()
+        assertThrows(ReleaseRejected::class.java) { updates.keepUp(free = true) }
+        assertTrue(updates.state.value.message!!.contains("nowej wersji aplikacji"))
+    }
+
+    @Test
+    fun `a build without a key never asks the site`() {
+        updates(automatic = false).keepUp(free = true)
+        assertEquals(emptyList<String>(), asked)
     }
 
     @Test

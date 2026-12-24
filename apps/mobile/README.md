@@ -33,8 +33,8 @@ and the open decisions below come first.
 ## Data And Updates
 
 Sync is one way. The phone downloads a whole package, checks it in a staging
-directory, and moves it into place. The running bundle changes only at the next
-start or when the user taps "Włącz teraz". A bundle the app refuses gives way
+directory, and moves it into place. The running bundle changes only while the
+app is out of sight with no case in Gruper, or at the next start. A bundle the app refuses gives way
 to the previous one. File hashes are checked at install, not at every start.
 
 The edge serves three files from the public directory, and answers 404 for each
@@ -46,9 +46,14 @@ until an operator publishes a package. Nothing is published yet:
 | `/mobile/v1/release.sig` | ECDSA P-256 signature over the exact bytes of `release.json` |
 | `/mobile/v1/data.zip` | the package, served with `Range` support |
 
-A daily check on unmetered Wi-Fi reads the two small files and downloads the
-package only when it is newer. A package can also be opened from a file, for a
-hospital with no internet at all. Release builds accept only signed packages;
+The user does nothing. The app reads the two small files when it is opened, at
+most every six hours, and once a day in the background. A newer package comes by
+itself on a network without a data limit. On mobile data it waits for Wi-Fi, and
+the Dane tab offers to download it at once and says how large it is.
+
+A package can also be opened from a file, for a hospital with no internet at
+all. That is hidden from ordinary users: tap the version line at the bottom of
+the Dane tab seven times. Release builds accept only signed packages;
 debug builds also import unsigned ones.
 
 ### Publishing A Release

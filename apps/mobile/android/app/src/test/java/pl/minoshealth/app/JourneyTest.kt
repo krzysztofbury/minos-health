@@ -16,7 +16,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -196,6 +198,9 @@ class JourneyTest {
     fun theDocumentsNameTheirLicences() {
         tap("Dane", last = true)
         keep("8-data")
+        assertEquals(0, screen.onAllNodesWithText("Wczytaj z pliku").fetchSemanticsNodes().size)
+        repeat(7) { screen.onAllNodesWithText("nie zastępuje dokumentacji", substring = true).onFirst().performScrollTo().performTouchInput { click() } }
+        sees("Wczytaj z pliku")
         screen.onAllNodesWithText("Źródła, wersje i licencje").onFirst().performScrollTo().performClick()
         sees("Słownik ICD-10")
         keep("9-sources")

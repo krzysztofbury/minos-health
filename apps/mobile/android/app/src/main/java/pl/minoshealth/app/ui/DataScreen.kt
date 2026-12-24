@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -25,9 +25,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -43,17 +45,25 @@ import pl.minoshealth.app.data.Release
 import pl.minoshealth.app.data.Reports
 import pl.minoshealth.app.engine.EngineHost
 
-private fun built(release: Release) = polish(release.builtAt.atZone(ZoneId.of("Europe/Warsaw")).toLocalDate())
+private const val UNLOCK_TAPS = 7
+private val WARSAW = ZoneId.of("Europe/Warsaw")
+
+private fun built(release: Release) = polish(release.builtAt.atZone(WARSAW).toLocalDate())
 private fun megabytes(release: Release) = "${(release.sizeBytes + 999_999) / 1_000_000} MB"
 
-/** What data the phone holds, how old it is, and the only two ways to replace it. */
+/** What data the phone holds and how old they are. Newer ones come by themselves; a file is for those who set phones up. */
 @Composable
 fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (Place) -> Unit) {
     val state by app.updates.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) app.scope.launch { app.updates.import { context.contentResolver.openInputStream(uri) } }
+        if (uri != null) app.scope.launch {
+            app.updates.import { context.contentResolver.openInputStream(uri) }
+            if (app.updates.state.value.pending != null) app.engine.start()
+        }
     }
+    var taps by rememberSaveable { mutableStateOf(0) }
+    val unlocked = taps >= UNLOCK_TAPS
     val busy = state.progress != null || engine == EngineHost.State.Starting
     val active = state.active
     Column(Modifier.fillMaxSize()) {
@@ -62,10 +72,10 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (Place) -> Unit)
             Panel(null) {
                 when {
                     engine == EngineHost.State.Starting -> Text("Otwieram dane", style = MaterialTheme.typography.bodyLarge)
-                    engine == EngineHost.State.Failed ->
-                        Text("Tego zestawu danych nie udało się otworzyć. Pobierz albo wczytaj inny.", color = Tokens.bad)
+                    engine == EngineHost.State.Failed -> Text("Tego zestawu danych nie udało się otworzyć. Następna wersja pobierze się sama.", color = Tokens.bad)
                     active == null -> Text(
-                        "Słowniki i Gruper działają bez internetu po jednorazowym pobraniu danych. Potem internet jest potrzebny tylko do aktualizacji.",
+                        "Słowniki i Gruper działają bez internetu, gdy dane są już w telefonie." +
+                            if (app.updates.automatic) " Pobiorą się same przez Wi-Fi." else "",
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     else -> {
@@ -73,11 +83,21 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (Place) -> Unit)
                         Small("Wyszukiwarka i Gruper korzystają tylko z tych danych. Wpisane słowa, kody i przypadki nie opuszczają telefonu.")
                     }
                 }
-                state.pending?.takeIf { engine != EngineHost.State.Starting }?.let { pending ->
-                    Text("Nowa wersja z ${built(pending)} jest gotowa. Włączy się przy następnym uruchomieniu aplikacji.", style = MaterialTheme.typography.bodyMedium)
-                    Button(onClick = app.engine::start, Modifier.fillMaxWidth(), enabled = !busy) { Text("Włącz teraz") }
+                val pending = state.pending
+                val waiting = state.waiting
+                when {
+                    engine == EngineHost.State.Starting -> Unit
+                    !app.updates.automatic -> Small("Wersja testowa: automatyczne pobieranie ruszy, gdy serwis zacznie publikować dane.")
+                    pending != null -> Text("Nowa wersja z ${built(pending)} jest gotowa. Włączy się sama, gdy wyjdziesz z aplikacji.", style = MaterialTheme.typography.bodyMedium)
+                    waiting != null && !busy -> {
+                        Text("Nowa wersja z ${built(waiting)} pobierze się sama przez Wi-Fi.", style = MaterialTheme.typography.bodyMedium)
+                        FilledTonalButton({ app.scope.launch { app.updates.download() } }, Modifier.fillMaxWidth()) {
+                            Text("Pobierz teraz, do ${megabytes(waiting)}")
+                        }
+                    }
+                    active != null -> Small("Nowe wersje pobierają się i włączają same." + app.updates.checkedAt?.let { " Sprawdzono ${polish(it.atZone(WARSAW).toLocalDate())}." }.orEmpty())
                 }
-                state.progress?.let { progress ->
+                state.progress?.takeIf { it > 0 }?.let { progress ->
                     LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
                     Small("Pobieranie i sprawdzanie danych")
                 }
@@ -89,11 +109,11 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (Place) -> Unit)
                         color = if (state.failed) Tokens.bad else Tokens.ok,
                     )
                 }
-                val download: () -> Unit = { app.scope.launch { app.updates.download() } }
-                if (active == null) Button(download, Modifier.fillMaxWidth(), enabled = !busy) { Text("Pobierz z minoshealth.pl") }
-                else FilledTonalButton(download, Modifier.fillMaxWidth(), enabled = !busy) { Text("Sprawdź aktualizacje") }
-                TextButton(onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream")) }, Modifier.fillMaxWidth(), enabled = !busy) {
-                    Text("Wczytaj z pliku")
+                // Why: a test build has no other way to its first data.
+                if (unlocked || (!app.updates.automatic && active == null)) {
+                    TextButton(onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream")) }, Modifier.fillMaxWidth(), enabled = !busy) {
+                        Text("Wczytaj z pliku")
+                    }
                 }
             }
             Statistics(app.reports)
@@ -111,7 +131,7 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (Place) -> Unit)
                 MenuRow("Polityka prywatności serwisu", "Strona, wymaga internetu") { open(context, BuildConfig.SITE + "/polityka-prywatnosci") }
                 MenuRow("Regulamin", "Strona, wymaga internetu", last = true) { open(context, BuildConfig.SITE + "/regulamin") }
             }
-            Small("Minos Health ${BuildConfig.VERSION_NAME}. Pokazuje treść oficjalnych słowników i nie zastępuje dokumentacji medycznej ani decyzji NFZ.")
+            Small("Minos Health ${BuildConfig.VERSION_NAME}. Pokazuje treść oficjalnych słowników i nie zastępuje dokumentacji medycznej ani decyzji NFZ.", Modifier.pointerInput(Unit) { detectTapGestures { taps++ } })
         }
     }
 }
