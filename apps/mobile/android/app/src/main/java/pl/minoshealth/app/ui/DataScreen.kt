@@ -50,6 +50,7 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (String) -> Unit
         Text("Dane w telefonie", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
         val active = state.active
         when {
+            engine == EngineHost.State.Starting -> Text("Otwieram dane", style = MaterialTheme.typography.bodyLarge)
             engine == EngineHost.State.Failed ->
                 Text("Tego zestawu danych nie udało się otworzyć. Pobierz albo wczytaj inny.", color = Tokens.bad)
             active == null -> Text(
@@ -61,9 +62,9 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (String) -> Unit
                 Text("Wyszukiwarka i Gruper korzystają tylko z tych danych i nic nie wysyłają.", style = MaterialTheme.typography.bodyMedium, color = Tokens.muted)
             }
         }
-        state.pending?.let { pending ->
+        state.pending?.takeIf { engine != EngineHost.State.Starting }?.let { pending ->
             Text("Nowa wersja z ${built(pending)} jest gotowa. Włączy się przy następnym uruchomieniu aplikacji.", style = MaterialTheme.typography.bodyMedium)
-            Button(onClick = app.engine::start, Modifier.fillMaxWidth(), enabled = engine != EngineHost.State.Starting && !busy) { Text("Włącz teraz") }
+            Button(onClick = app.engine::start, Modifier.fillMaxWidth(), enabled = !busy) { Text("Włącz teraz") }
         }
         state.progress?.let { progress ->
             LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
