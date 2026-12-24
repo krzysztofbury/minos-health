@@ -93,7 +93,7 @@ class JourneyTest {
 
     @Test
     fun aSearchLeadsToACodeItsGroupAndTheGroupsList() {
-        sees("Sprawdź punkty JGP")
+        sees("Najczęściej rozliczane grupy")
         keep("0-start")
         type("Procedura, rozpoznanie", "A01")
         sees("Operacja przepukliny w kresie")
@@ -110,6 +110,12 @@ class JourneyTest {
         screen.onAllNodes(hasContentDescription("Wyczyść")).onFirst().performClick()
         sees("Ostatnio otwarte")
         keep("14-recent")
+    }
+
+    @Test
+    fun theStartScreenLeadsToTheDictionaryItNames() {
+        tap("Słownik ICD-9")
+        sees("ICD-9 procedury, wersja")
     }
 
     @Test

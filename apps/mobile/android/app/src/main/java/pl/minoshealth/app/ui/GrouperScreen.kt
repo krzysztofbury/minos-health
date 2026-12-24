@@ -48,7 +48,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -95,11 +94,8 @@ fun GrouperScreen(model: GrouperModel, lookup: Lookup, onOpen: (Place) -> Unit) 
     LaunchedEffect(asking) { if (asking != null) focus.clearFocus() }
 
     Column(Modifier.fillMaxSize().imePadding()) {
+        TitleBand("Gruper JGP", action = { if (case != Case()) TextButton(onClick = model::clear) { Text("Wyczyść", color = Tokens.surface) } })
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Gruper JGP", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-                if (case != Case()) TextButton(onClick = model::clear) { Text("Wyczyść") }
-            }
             CaseForm(model) { asking = it }
             Text(
                 "Nie wpisuj danych pacjenta. Przypadek zostaje w pamięci telefonu tylko do zamknięcia aplikacji.",

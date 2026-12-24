@@ -119,7 +119,7 @@ class GrouperModel(private val engine: EngineHost, private val scope: CoroutineS
         running = scope.launch {
             delay(SETTLE_MS)
             val outcome = try {
-                Answer.Ready(engine.ask("Gruper") { it.group(asked.reported()) })
+                Answer.Ready(engine.ask { it.group(asked.reported()) })
             } catch (error: CaseRefused) {
                 Answer.Failed("Gruper nie przyjął danych przypadku. Sprawdź daty, oddział i kody.")
             } catch (error: GroupingUnavailable) {
@@ -134,7 +134,7 @@ class GrouperModel(private val engine: EngineHost, private val scope: CoroutineS
     fun loadDictionaries() {
         scope.launch {
             try {
-                val (offered, modes) = engine.ask("Słowniki Grupera") { it.wards to it.dischargeModes }
+                val (offered, modes) = engine.ask { it.wards to it.dischargeModes }
                 wards = offered
                 dischargeModes = modes.map { (code, name) -> Named(code, name) }
             } catch (error: IOException) {

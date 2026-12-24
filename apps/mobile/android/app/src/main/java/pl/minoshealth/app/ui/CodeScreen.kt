@@ -50,7 +50,7 @@ private val CREDITS = mapOf(
 @Composable
 fun CodeScreen(engine: EngineHost, place: Place.Code, dataset: String, onDay: (LocalDate) -> Unit, onOpen: (Place) -> Unit, onGroup: (Coded) -> Unit) {
     val day = place.day ?: today()
-    Reading(engine, "Strona kodu", place, day, dataset, read = { it.page(place.source.system, place.code, day) }) { page ->
+    Reading(engine, place, day, dataset, read = { it.page(place.source.system, place.code, day) }) { page ->
         if (page == null) Notice("Nie ma kodu ${place.code} w słowniku ${place.source.label} obowiązującym ${polish(day)}.")
         else Page(page, place, day, onDay, onOpen, onGroup)
     }
@@ -74,8 +74,8 @@ private fun Page(page: CodePage, place: Place.Code, day: LocalDate, onDay: (Loca
             item(key = "lead") {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     val worth = groups.mapNotNull(::headline).let { Worth(groups.size, it.minOrNull(), it.maxOrNull()) }
-                    span(worth)?.let { Text(it, style = MaterialTheme.typography.headlineMedium) }
-                    Text(lead(source, groups, day), style = MaterialTheme.typography.bodyLarge)
+                    val told = lead(source, groups, day)
+                    span(worth)?.let { Points(it, told) } ?: Text(told, style = MaterialTheme.typography.bodyLarge)
                     if (source == Source.ICD10) {
                         Small("Grupy zabiegowe często nie wymieniają rozpoznania. Sprawdź także stronę wykonanej procedury ICD-9.", Modifier.padding(top = 6.dp))
                     }
@@ -161,7 +161,7 @@ private fun Page(page: CodePage, place: Place.Code, day: LocalDate, onDay: (Loca
 @Composable
 private fun Head(page: CodePage, source: Source) {
     val entry = page.details.entry
-    Column(Modifier.padding(16.dp, 8.dp, 16.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(16.dp, 16.dp, 16.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         entry.code?.let { CodeChip(it) }
         Text(entry.label.trim(), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
         Small("${source.label}, wersja ${page.edition.version}" + page.rank?.let { " · " + summary(it) }.orEmpty())

@@ -29,7 +29,7 @@ private val KINDS = mapOf(
 @Composable
 fun DocumentsScreen(engine: EngineHost, dataset: String) {
     val context = LocalContext.current
-    Reading(engine, "Źródła", dataset, read = { it.documents }) { documents: List<Document> ->
+    Reading(engine, dataset, read = { it.documents }) { documents: List<Document> ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(documents) { document ->
                 Panel("${KINDS[document.kind] ?: document.kind} ${document.version}".trim()) {

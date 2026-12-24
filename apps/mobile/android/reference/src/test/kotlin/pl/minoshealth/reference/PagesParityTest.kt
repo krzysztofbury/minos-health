@@ -119,6 +119,11 @@ class PagesParityTest {
                 same("list ${item.get(1)}", item, list(list.catalog, item.get(1), list.label, list.total, list.members.take(100).map { list(it.row, it.code, it.known) }))
             }
             for (item in site.getJSONArray("settled").arrays()) same("settled ${item.get(0)}", item.get(1), settled(reference.settled(item.getString(0))))
+            val overview = reference.overview(day, 6)!!
+            val leading = overview.frequent.map { reference.settled(it.code)!! }
+            same("settled months", leading.map { list(it.from, it.to) }.distinct(), listOf(list(overview.from, overview.to)))
+            val others = reference.catalog(day)!!.groups.filter { it.points != null && it !in overview.frequent }.mapNotNull { reference.settled(it.code)?.stays?.low }
+            same("groups settled more often", others.count { it > leading.minOf { group -> group.stays!!.high } }, 0)
             println("$checked page parts, ${wrong.size} differ; code page median %.2f ms, p95 %.2f ms, max %.1f ms".format(spent[spent.size / 2], spent[spent.size * 95 / 100], spent.last()))
             println("${reference.documents.size} source documents")
         }

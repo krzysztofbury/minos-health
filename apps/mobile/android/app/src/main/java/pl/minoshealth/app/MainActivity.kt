@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -110,8 +111,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val bars = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-        enableEdgeToEdge(bars, bars)
+        val clear = android.graphics.Color.TRANSPARENT
+        enableEdgeToEdge(SystemBarStyle.dark(clear), SystemBarStyle.light(clear, clear))
         if (savedInstanceState == null) accept(intent)
         setContent { MinosTheme { Shell(application as MinosApp, screen) } }
     }
@@ -186,7 +187,7 @@ private fun Shell(app: MinosApp, screen: Screen) {
         },
     ) { inside ->
         // Why: the keyboard covers the tab bar, so only the rest of its height may shorten a screen.
-        Box(Modifier.fillMaxSize().padding(inside).consumeWindowInsets(inside)) {
+        Box(Modifier.fillMaxSize().background(Tokens.accentStrong).padding(inside).consumeWindowInsets(inside).background(Tokens.canvas)) {
             val page = screen.pages.lastOrNull()
             val open: (Place) -> Unit = { screen.pages += it }
             val dataset = ready?.datasetId
@@ -203,9 +204,13 @@ private fun Shell(app: MinosApp, screen: Screen) {
                     dataset != null && screen.tab == Tab.GROUPER -> GrouperScreen(grouper, lookup, open)
                     dataset != null && screen.tab == Tab.DICTIONARIES -> DictionaryScreen(app.engine, dataset, screen.dictionary, { screen.dictionary = it }, open)
                     dataset != null && screen.tab == Tab.GROUPS -> CatalogScreen(app.engine, dataset, screen.catalog, { screen.catalog = it }, open)
-                    else -> SearchScreen(lookup, dataset, screen.searching) { hit ->
-                        open(if (hit.source == Source.JGP) Place.Group(hit.code) else Place.Code(hit.source, hit.code))
-                    }
+                    else -> SearchScreen(
+                        lookup, dataset, screen.searching,
+                        go = { next, dictionary ->
+                            dictionary?.let { screen.dictionary = it }
+                            screen.show(next)
+                        },
+                    ) { hit -> open(if (hit.source == Source.JGP) Place.Group(hit.code) else Place.Code(hit.source, hit.code)) }
                 }
             }
         }
@@ -221,14 +226,14 @@ private fun Page(engine: EngineHost, place: Place, dataset: String, screen: Scre
     val replace: (Place) -> Unit = { screen.pages[screen.pages.lastIndex] = it }
     BackHandler(onBack = back)
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "Wróć") }
-            Text(place.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth().background(Tokens.accentStrong).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "Wróć", tint = Tokens.surface) }
+            Text(place.title, Modifier.weight(1f), color = Tokens.surface, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             place.address?.let { address ->
                 IconButton(onClick = {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address)
                     context.startActivity(Intent.createChooser(send, null))
-                }) { Icon(painterResource(R.drawable.ic_share), "Udostępnij") }
+                }) { Icon(painterResource(R.drawable.ic_share), "Udostępnij", tint = Tokens.surface) }
             }
         }
         when (place) {

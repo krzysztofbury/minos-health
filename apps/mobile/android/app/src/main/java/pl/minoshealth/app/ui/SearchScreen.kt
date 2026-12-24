@@ -1,20 +1,24 @@
 package pl.minoshealth.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -35,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
@@ -57,9 +63,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import pl.minoshealth.app.R
+import pl.minoshealth.app.Tab
 
 private const val SETTLE_MS = 40L
 private const val FIRST = 4
@@ -89,11 +97,14 @@ class Searching {
     var recent by mutableStateOf(emptyList<Hit>())
         private set
 
+    /** The start screen's facts and the bundle they come from. */
+    var home by mutableStateOf<Pair<String, Home>?>(null)
+
     /** Counts the times the user asked for the field itself, by its tab or a launcher shortcut. */
     var wanted by mutableStateOf(0)
 
     fun remember(hit: Hit) {
-        recent = (listOf(hit.copy(note = null)) + recent.filter { it.source != hit.source || it.code != hit.code }).take(8)
+        recent = (listOf(hit.copy(note = null)) + recent.filter { it.source != hit.source || it.code != hit.code }).take(4)
     }
 
     fun forget() {
@@ -102,7 +113,7 @@ class Searching {
 }
 
 @Composable
-fun SearchScreen(lookup: Lookup, dataset: String?, searching: Searching, onOpen: (Hit) -> Unit) {
+fun SearchScreen(lookup: Lookup, dataset: String?, searching: Searching, go: (Tab, Source?) -> Unit, onOpen: (Hit) -> Unit) {
     val focusManager = LocalFocusManager.current
     val field = remember { FocusRequester() }
     val list = rememberReadingList()
@@ -114,6 +125,9 @@ fun SearchScreen(lookup: Lookup, dataset: String?, searching: Searching, onOpen:
             field.requestFocus()
             searching.wanted = 0
         }
+    }
+    LaunchedEffect(dataset) {
+        if (dataset != null && searching.home?.first != dataset) searching.home = lookup.home()?.let { dataset to it }
     }
     LaunchedEffect(query, searching.reach, dataset) {
         if (dataset == null || !searchable(query)) {
@@ -130,15 +144,18 @@ fun SearchScreen(lookup: Lookup, dataset: String?, searching: Searching, onOpen:
     BackHandler(enabled = query.isNotEmpty()) { searching.query = "" }
 
     Column(Modifier.fillMaxSize()) {
-        SearchField(searching.typed, "Procedura, rozpoznanie albo kod", field, Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp)) {
-            Icon(painterResource(R.drawable.ic_search), null)
+        Band {
+            Brand(Modifier.padding(16.dp, 10.dp, 16.dp, 0.dp))
+            SearchField(searching.typed, "Procedura, rozpoznanie albo kod", field, Modifier.padding(16.dp, 10.dp, 16.dp, 14.dp)) {
+                Icon(painterResource(R.drawable.ic_search), null)
+            }
         }
         Reaches(searching.reach) { searching.reach = it }
         HorizontalDivider(color = Tokens.line)
         LazyColumn(Modifier.fillMaxSize().imePadding(), list, PaddingValues(bottom = 24.dp)) {
             val open: (Hit) -> Unit = { focusManager.clearFocus(); searching.remember(it); onOpen(it) }
             val found = searching.found
-            if (found == null) start(searching, query, open) else results(found, searching, open)
+            if (found == null) start(searching, query, go, open) else results(found, searching, open)
         }
     }
 }
@@ -170,40 +187,91 @@ fun SearchField(state: TextFieldState, hint: String, focus: FocusRequester, modi
 @Composable
 private fun Reaches(chosen: Reach, onChoose: (Reach) -> Unit) {
     Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 4.dp),
+        Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Reach.entries.forEach { reach -> FilterChip(reach == chosen, { onChoose(reach) }, { Text(reach.label) }) }
     }
 }
 
-private fun LazyListScope.start(searching: Searching, query: String, onOpen: (Hit) -> Unit) {
+/** The website's mark and name. */
+@Composable
+private fun Brand(modifier: Modifier = Modifier) {
+    Row(modifier.semantics(mergeDescendants = true) { heading() }, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_mark), null, Modifier.size(32.dp), tint = Color.Unspecified)
+        Text(
+            buildAnnotatedString {
+                append("Minos ")
+                withStyle(SpanStyle(fontWeight = FontWeight.Normal)) { append("Health") }
+            },
+            style = MaterialTheme.typography.titleLarge,
+            color = Tokens.surface,
+        )
+    }
+}
+
+private fun LazyListScope.start(searching: Searching, query: String, go: (Tab, Source?) -> Unit, onOpen: (Hit) -> Unit) {
     if (query.isNotBlank()) {
         item { Notice(if (searchable(query)) "Szukam…" else "Wpisz jeszcze znak, aby zobaczyć wyniki.") }
         return
     }
+    val home = searching.home?.second
     if (searching.recent.isNotEmpty()) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(16.dp, 10.dp, 4.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Ostatnio otwarte", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = Tokens.inkSoft)
-                TextButton(onClick = searching::forget) { Text("Wyczyść listę") }
-            }
-        }
+        item(key = "recent") { Titled("Ostatnio otwarte") { TextButton(onClick = searching::forget) { Text("Wyczyść listę") } } }
         items(searching.recent, key = { it.source.name + it.code }) { hit -> HitRow(hit, sourced = true) { onOpen(hit) } }
     } else {
-        item {
-            Column(Modifier.padding(16.dp, 18.dp, 16.dp, 0.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Heading("Sprawdź punkty JGP")
-                Text(
-                    "Wpisz nazwę zabiegu, rozpoznanie albo kod. Punkty zobaczysz od razu przy wynikach.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Tokens.inkSoft,
-                )
+        item(key = "examples") { Words(EXAMPLES, Modifier.padding(top = 10.dp)) { searching.query = it } }
+    }
+    item(key = "shortcuts") { Shortcuts(home, go) }
+    home?.catalog?.takeIf { it.frequent.isNotEmpty() }?.let { catalog ->
+        item(key = "frequent") {
+            Column {
+                Titled("Najczęściej rozliczane grupy")
+                Small("Hospitalizacje w raportach NFZ, ${polishText(catalog.from.orEmpty())}–${polishText(catalog.to.orEmpty())}. Punkty bazowe.", Modifier.padding(16.dp, 0.dp, 16.dp, 8.dp))
             }
         }
-        item { Words(EXAMPLES, Modifier.padding(top = 10.dp)) { searching.query = it } }
+        items(catalog.frequent, key = { "frequent-" + it.code }) { group ->
+            val hit = Hit(Source.JGP, group.code, group.name, points = group.points)
+            HitRow(hit) { onOpen(hit) }
+        }
+        item(key = "all") { TextButton({ go(Tab.GROUPS, null) }, Modifier.padding(start = 4.dp)) { Text("Cały katalog JGP") } }
     }
-    item { Small("Działa bez internetu. Nie wpisuj danych pacjentów.", Modifier.padding(16.dp, 16.dp)) }
+    item(key = "note") { Small("Działa bez internetu. Nie wpisuj danych pacjentów.", Modifier.padding(16.dp, 12.dp)) }
+}
+
+@Composable
+private fun Titled(title: String, action: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Heading(title, Modifier.weight(1f))
+        action()
+    }
+}
+
+@Composable
+private fun Shortcuts(home: Home?, go: (Tab, Source?) -> Unit) {
+    fun version(source: Source) = home?.versions?.get(source)?.let { ", wersja $it" }.orEmpty()
+    val groups = home?.catalog?.groups
+    Column(Modifier.padding(16.dp, 14.dp, 16.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Tile(R.drawable.ic_grouper, "Policz przypadek", "Grupa i punkty za pobyt", Modifier.weight(1f)) { go(Tab.GROUPER, null) }
+            Tile(R.drawable.ic_layers, "Katalog JGP", groups?.let { "$it ${plural(it, "grupa", "grupy", "grup")} z punktami" } ?: "Grupy z punktami", Modifier.weight(1f)) { go(Tab.GROUPS, null) }
+        }
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Tile(R.drawable.ic_book, "Słownik ICD-10", "Rozpoznania" + version(Source.ICD10), Modifier.weight(1f)) { go(Tab.DICTIONARIES, Source.ICD10) }
+            Tile(R.drawable.ic_book, "Słownik ICD-9", "Procedury" + version(Source.ICD9), Modifier.weight(1f)) { go(Tab.DICTIONARIES, Source.ICD9) }
+        }
+    }
+}
+
+@Composable
+private fun Tile(icon: Int, title: String, note: String, modifier: Modifier, onClick: () -> Unit) {
+    Surface(onClick, modifier.fillMaxHeight(), shape = MaterialTheme.shapes.large, color = Tokens.surface, border = BorderStroke(1.dp, Tokens.line)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Icon(painterResource(icon), null, Modifier.background(Tokens.accentTint, RoundedCornerShape(10.dp)).padding(8.dp), tint = Tokens.accent)
+            Text(title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall)
+            Small(note)
+        }
+    }
 }
 
 @Composable

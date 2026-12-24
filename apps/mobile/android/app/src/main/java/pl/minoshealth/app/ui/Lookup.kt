@@ -4,6 +4,7 @@ import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 import pl.minoshealth.app.engine.EngineHost
+import pl.minoshealth.reference.Overview
 import pl.minoshealth.reference.QueryRefused
 import pl.minoshealth.reference.Reference
 import pl.minoshealth.reference.Worth
@@ -74,12 +75,24 @@ fun matchNote(match: String, synonym: String?): String? = when (match) {
     else -> null
 }
 
+/** What the start screen tells before anything is typed. */
+data class Home(val catalog: Overview?, val versions: Map<Source, String>)
+
 class Lookup(private val engine: EngineHost) {
+    suspend fun home(): Home? = try {
+        val day = today()
+        engine.ask { reference ->
+            Home(reference.overview(day, FREQUENT), Source.entries.mapNotNull { source -> reference.edition(source.system, day)?.let { source to it.version } }.toMap())
+        }
+    } catch (error: IOException) {
+        null
+    }
+
     /** All chosen dictionaries in one reading, so that the answer reaches the screen whole. */
     suspend fun find(query: String, sources: List<Source>, limit: Int): Answered {
         val day = today()
         return try {
-            engine.ask("Szukanie") { reference ->
+            engine.ask { reference ->
                 arrange(query, reference.completions(query, COMPLETIONS, day), sources.map { read(reference, it, query.trim(), limit, day) })
             }
         } catch (error: IOException) {
@@ -88,7 +101,7 @@ class Lookup(private val engine: EngineHost) {
     }
 
     suspend fun search(source: Source, query: String, limit: Int): Hits = try {
-        engine.ask("Szukanie") { read(it, source, query, limit, today()) }
+        engine.ask { read(it, source, query, limit, today()) }
     } catch (error: IOException) {
         Hits(source, emptyList(), false, failed = true)
     }
@@ -112,5 +125,6 @@ class Lookup(private val engine: EngineHost) {
 
     private companion object {
         const val COMPLETIONS = 4
+        const val FREQUENT = 6
     }
 }

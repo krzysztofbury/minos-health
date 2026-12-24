@@ -134,8 +134,8 @@ adb push /tmp/parity/data.zip /data/local/tmp/minos-data.zip
   unknown and may be offered a spelling correction the site would not offer.
   The site and phone agree on all results for words the bundle knows.
 - **Real data and phones are unmeasured.** Every check used synthetic bundles.
-  The debug build lists its own timings at the bottom of the Dane tab; it keeps
-  durations, never queries.
+- **The app reports nothing.** It has no usage counts, crash reports or logs of
+  its own. What it may send, if anything, is the owner's open decision.
 - **Only the debug build exists.** No release signing, store listing or
   accessibility audit with TalkBack.
 

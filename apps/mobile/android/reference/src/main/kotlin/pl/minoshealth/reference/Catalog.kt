@@ -43,6 +43,9 @@ data class Tally(val low: Int, val high: Int)
 
 data class Month(val month: String, val report: String, val provisional: Boolean, val stays: Tally?, val points: Long?)
 
+/** The day's catalog in brief: its size and the groups hospitals settled most often between two months. */
+data class Overview(val groups: Int, val act: Act, val frequent: List<Listed>, val from: String?, val to: String?)
+
 data class Level(val name: String, val stays: Tally?, val points: Long?)
 
 /** NFZ settlement figures of a group; points in ten-thousandths. Statistics, never a rule. */
@@ -367,17 +370,11 @@ internal class CatalogReader(private val database: Database, private val knowled
             """SELECT month, report_month, hospital_level, hospitalizations, suppressed, points_ten_thousandths
             FROM jgp_group_statistic WHERE release_id=:release AND code=:code""", "release" to release, "code" to code,
         ) { Cell(it.getText(0), it.getText(1), it.getText(2), it.longOrNull(3)?.toInt(), it.int(4) == 1, it.longOrNull(5)) }
-        val covering = sortedMapOf<String, String>()
-        database.rows("SELECT report_month FROM jgp_statistics_report WHERE release_id=:release", "release" to release) { it.getText(0) }.forEach { report ->
-            for (age in listOf(0L, 1L, 12L)) {
-                val month = LocalDate.parse("$report-01").minusMonths(age).toString().take(7)
-                covering[month] = maxOf(covering[month] ?: report, report)
-            }
-        }
+        val covering = covering(release)
         val chosen = cells.filter { covering[it.month] == it.report }
         val months = if (cells.isEmpty()) emptyList() else covering.map { (month, report) ->
             val own = chosen.filter { it.month == month }
-            Month(month, report, ChronoUnit.MONTHS.between(LocalDate.parse("$month-01"), LocalDate.parse("$report-01")) < 12, stays(own), points(own))
+            Month(month, report, provisional(month, report), stays(own), points(own))
         }
         val mature = months.filterNot(Month::provisional).takeLast(12)
         val window = mature.mapTo(HashSet(), Month::month)
@@ -386,6 +383,38 @@ internal class CatalogReader(private val database: Database, private val knowled
             manifest.getString("dataset"), manifest.getString("license"), months, mature.firstOrNull()?.month, mature.lastOrNull()?.month, mature.size,
             stays(within), points(within), within.groupBy(Cell::level).toSortedMap().map { (level, own) -> Level(level, stays(own), points(own)) },
         )
+    }
+
+    /** Each settled month and the newest report that covers it. */
+    private fun covering(release: String): Map<String, String> {
+        val covering = sortedMapOf<String, String>()
+        database.rows("SELECT report_month FROM jgp_statistics_report WHERE release_id=:release", "release" to release) { it.getText(0) }.forEach { report ->
+            for (age in listOf(0L, 1L, 12L)) {
+                val month = LocalDate.parse("$report-01").minusMonths(age).toString().take(7)
+                covering[month] = maxOf(covering[month] ?: report, report)
+            }
+        }
+        return covering
+    }
+
+    private fun provisional(month: String, report: String) =
+        ChronoUnit.MONTHS.between(LocalDate.parse("$month-01"), LocalDate.parse("$report-01")) < 12
+
+    /** Counts NFZ hides are under five, too few to change which groups lead. */
+    fun overview(day: LocalDate, limit: Int): Overview? {
+        val catalog = catalog(day, null) ?: return null
+        val release = database.rows("SELECT id FROM jgp_statistics_release") { it.getText(0) }.firstOrNull()
+        val months = release?.let(::covering).orEmpty().filter { (month, report) -> !provisional(month, report) }.toList().takeLast(12)
+        val stays = HashMap<String, Long>()
+        for ((month, report) in months) {
+            database.rows(
+                """SELECT code, sum(coalesce(hospitalizations, 0)) FROM jgp_group_statistic
+                WHERE release_id=:release AND month=:month AND report_month=:report GROUP BY code""",
+                "release" to release, "month" to month, "report" to report,
+            ) { it.getText(0) to it.getLong(1) }.forEach { (code, count) -> stays.merge(code, count, Long::plus) }
+        }
+        val frequent = catalog.groups.filter { (stays[it.code] ?: 0) > 0 && it.points != null }.sortedByDescending { stays[it.code] }.take(limit)
+        return Overview(catalog.groups.size, catalog.act, frequent, months.firstOrNull()?.first, months.lastOrNull()?.first)
     }
 
     /** NFZ hides counts of one to four, so a total may only be a range. */

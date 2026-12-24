@@ -7,15 +7,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import pl.minoshealth.app.engine.EngineHost
 import pl.minoshealth.reference.Entry
@@ -27,8 +24,8 @@ private val DICTIONARIES = listOf(Source.ICD10, Source.ICD9, Source.ICD11)
 @Composable
 fun DictionaryScreen(engine: EngineHost, dataset: String, source: Source, onSource: (Source) -> Unit, onOpen: (Place) -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Text("Słowniki", Modifier.padding(16.dp, 16.dp, 16.dp, 10.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        TitleBand("Słowniki")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 0.dp)) {
             DICTIONARIES.forEachIndexed { index, item ->
                 SegmentedButton(
                     selected = item == source,
@@ -40,7 +37,7 @@ fun DictionaryScreen(engine: EngineHost, dataset: String, source: Source, onSour
             }
         }
         val day = today()
-        Reading(engine, "Spis słownika", source, dataset, day, read = { reference ->
+        Reading(engine, source, dataset, day, read = { reference ->
             reference.edition(source.system, day)?.let { it.version to reference.browse(it, null) }
         }) { found ->
             if (found == null) Notice("Te dane nie zawierają słownika ${source.label}.")
@@ -53,7 +50,7 @@ fun DictionaryScreen(engine: EngineHost, dataset: String, source: Source, onSour
 @Composable
 fun LevelScreen(engine: EngineHost, dataset: String, place: Place.Level, onOpen: (Place) -> Unit) {
     val day = today()
-    Reading(engine, "Spis słownika", place, dataset, day, read = { reference ->
+    Reading(engine, place, dataset, day, read = { reference ->
         reference.edition(place.source.system, day)?.let { reference.browse(it, place.node) }
     }) { listing -> if (listing != null) Level(place.source, listing, place.title, onOpen) }
 }

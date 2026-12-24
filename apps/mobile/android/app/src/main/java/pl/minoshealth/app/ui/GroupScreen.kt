@@ -65,7 +65,7 @@ fun ActNote(act: Act, day: LocalDate) {
 @Composable
 fun GroupScreen(engine: EngineHost, place: Place.Group, dataset: String, onDay: (LocalDate) -> Unit, onOpen: (Place) -> Unit) {
     val day = place.day ?: today()
-    Reading(engine, "Karta grupy", place, day, dataset, read = { it.card(day, place.code) }) { card ->
+    Reading(engine, place, day, dataset, read = { it.card(day, place.code) }) { card ->
         if (card != null) Card(card, onDay, onOpen)
         else Column {
             Notice("Grupy ${place.code} nie ma w katalogu na ten dzień.")
@@ -80,7 +80,7 @@ private fun Card(card: GroupCard, onDay: (LocalDate) -> Unit, onOpen: (Place) ->
     val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
         item(key = "head") {
-            Column(Modifier.padding(16.dp, 8.dp, 16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(16.dp, 16.dp, 16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CodeChip(card.code)
                 Text(card.name.trimEnd(' ', '*'), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                 Small(
@@ -88,8 +88,7 @@ private fun Card(card: GroupCard, onDay: (LocalDate) -> Unit, onOpen: (Place) ->
                 )
                 val points = card.values.find { it.measure == HOSPITALIZATION }?.amount
                 if (points != null) {
-                    Text(points(points), style = MaterialTheme.typography.headlineLarge)
-                    Small("hospitalizacja, punkty bazowe bez modyfikatorów")
+                    Points(points(points), "hospitalizacja, punkty bazowe bez modyfikatorów")
                 } else {
                     Badge(if (card.window == null) "Charakterystyka opisuje grupę, ale katalog nie ma dla niej wiersza na ten dzień" else "Brak wartości w katalogu na ten dzień")
                 }
@@ -206,7 +205,7 @@ private fun Statistics(settled: Settled) {
 /** The codes of one source list, in its own order. */
 @Composable
 fun CodesScreen(engine: EngineHost, place: Place.Codes, dataset: String, onOpen: (Place) -> Unit) {
-    Reading(engine, "Lista kodów", place, dataset, read = { it.list(place.day, place.catalog, place.id) }) { list ->
+    Reading(engine, place, dataset, read = { it.list(place.day, place.catalog, place.id) }) { list ->
         if (list == null) Notice("Tej listy nie ma w charakterystyce na ten dzień.")
         else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
@@ -229,7 +228,7 @@ private class Compared(val before: LocalDate?, val after: LocalDate, val changes
 /** What the last change of the catalogue before a day changed. */
 @Composable
 fun ChangesScreen(engine: EngineHost, place: Place.Changes, dataset: String, onOpen: (Place) -> Unit) {
-    Reading(engine, "Zmiany w katalogu", place, dataset, read = { reference ->
+    Reading(engine, place, dataset, read = { reference ->
         val edge = reference.calendar.drop(1).lastOrNull { it <= place.day } ?: reference.calendar.drop(1).firstOrNull()
         val before = edge?.minusDays(1)
         Compared(before, edge ?: place.day, before?.let { reference.changes(it, edge) })

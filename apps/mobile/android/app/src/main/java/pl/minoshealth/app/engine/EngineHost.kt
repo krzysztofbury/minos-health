@@ -1,6 +1,5 @@
 package pl.minoshealth.app.engine
 
-import android.os.SystemClock
 import java.io.IOException
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +24,6 @@ class EngineHost(private val store: DatasetStore, private val scope: CoroutineSc
 
     private val mutable = MutableStateFlow<State>(State.Starting)
     val state: StateFlow<State> = mutable.asStateFlow()
-    val timings = Timings()
 
     // Why: a bundle is read by one thread at a time, and a queued lookup whose query changed is dropped unstarted.
     private val lane = Dispatchers.IO.limitedParallelism(1)
@@ -58,7 +56,6 @@ class EngineHost(private val store: DatasetStore, private val scope: CoroutineSc
     }
 
     private fun open(installed: DatasetStore.Installed): Reference? {
-        val began = SystemClock.elapsedRealtimeNanos()
         val opened = try {
             Reference(installed.directory)
         } catch (error: IOException) {
@@ -70,7 +67,6 @@ class EngineHost(private val store: DatasetStore, private val scope: CoroutineSc
             val day: LocalDate = today()
             for (system in listOf("icd10-pl", "icd9-pl")) opened.edition(system, day)?.let { opened.search(system, it.id, "zapalenie", 1, day) }
             opened.groups("zapalenie", 1, day)
-            timings.add("Otwarcie danych", SystemClock.elapsedRealtimeNanos() - began)
             opened
         } catch (error: IOException) {
             android.util.Log.e("minos", "a bundle could not be read: " + error.javaClass.simpleName)
@@ -79,10 +75,8 @@ class EngineHost(private val store: DatasetStore, private val scope: CoroutineSc
         }
     }
 
-    /** Reads the bundle off the main thread; [kind] names the work in the timings and never the question. */
-    suspend fun <T> ask(kind: String, read: (Reference) -> T): T = withContext(lane) {
-        val open = reference ?: throw IOException("no bundle is open")
-        val began = SystemClock.elapsedRealtimeNanos()
-        read(open).also { timings.add(kind, SystemClock.elapsedRealtimeNanos() - began) }
+    /** Reads the bundle off the main thread. */
+    suspend fun <T> ask(read: (Reference) -> T): T = withContext(lane) {
+        read(reference ?: throw IOException("no bundle is open"))
     }
 }

@@ -52,11 +52,11 @@ import pl.minoshealth.reference.Reference
 
 /** Shows what [read] finds; a bundle that cannot be read says so and never looks like an empty answer. */
 @Composable
-fun <T> Reading(engine: EngineHost, kind: String, vararg keys: Any?, read: (Reference) -> T, content: @Composable (T) -> Unit) {
+fun <T> Reading(engine: EngineHost, vararg keys: Any?, read: (Reference) -> T, content: @Composable (T) -> Unit) {
     var found by remember(*keys) { mutableStateOf<Result<T>?>(null) }
     LaunchedEffect(*keys) {
         found = try {
-            Result.success(engine.ask(kind, read))
+            Result.success(engine.ask(read))
         } catch (error: IOException) {
             Result.failure(error)
         }
@@ -67,6 +67,51 @@ fun <T> Reading(engine: EngineHost, kind: String, vararg keys: Any?, read: (Refe
 @Composable
 fun Small(text: String, modifier: Modifier = Modifier, color: Color = Tokens.muted) =
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = color)
+
+/** The top of every screen: the product's colour from the status bar down, with the screen's one main control in it. */
+@Composable
+fun Band(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Column(modifier.fillMaxWidth().background(Tokens.accentStrong), content = content)
+
+@Composable
+fun TitleBand(title: String, action: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit = {}) = Band {
+    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Tokens.surface)
+        action()
+    }
+    content()
+}
+
+/** The one number a page is opened for. */
+@Composable
+fun Points(amount: String, note: String, modifier: Modifier = Modifier) {
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = Tokens.accentTint) {
+        Column(Modifier.padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(amount, style = MaterialTheme.typography.headlineLarge, color = Tokens.accentStrong)
+            Text(note, style = MaterialTheme.typography.bodyMedium, color = Tokens.inkSoft)
+        }
+    }
+}
+
+/** Where a menu's row leads, with a line on what is there. */
+@Composable
+fun MenuRow(title: String, note: String?, last: Boolean = false, onClick: () -> Unit) {
+    Column(Modifier.clickable(onClick = onClick)) {
+        Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                note?.let { Small(it) }
+            }
+            Icon(painterResource(R.drawable.ic_chevron), null, tint = Tokens.accent)
+        }
+        if (!last) HorizontalDivider(color = Tokens.line)
+    }
+}
+
+/** Rows that belong together, on one card. */
+@Composable
+fun Menu(modifier: Modifier = Modifier, rows: @Composable ColumnScope.() -> Unit) =
+    Surface(modifier, shape = MaterialTheme.shapes.large, color = Tokens.surface, border = BorderStroke(1.dp, Tokens.line)) { Column(content = rows) }
 
 @Composable
 fun Heading(text: String, modifier: Modifier = Modifier) =
@@ -113,7 +158,7 @@ fun LazyListScope.part(folds: Folds, key: String, title: String, rows: LazyListS
 
 @Composable
 fun FoldRow(title: String, open: Boolean, count: Int? = null, onClick: () -> Unit) {
-    Column(Modifier.background(Tokens.canvas).clickable(onClick = onClick).semantics { stateDescription = if (open) "rozwinięte" else "zwinięte" }) {
+    Column(Modifier.background(Tokens.surface).clickable(onClick = onClick).semantics { stateDescription = if (open) "rozwinięte" else "zwinięte" }) {
         Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
             count?.let { Small(it.toString(), Modifier.padding(horizontal = 8.dp)) }

@@ -140,6 +140,8 @@ class Reference(directory: File) : AutoCloseable {
     /** The JGP catalog of a day, whole or only what one scope of services may settle. */
     fun catalog(day: LocalDate, scope: Int? = null): Catalog? = catalog.catalog(day, scope)
 
+    fun overview(day: LocalDate, limit: Int): Overview? = catalog.overview(day, limit)
+
     fun card(day: LocalDate, code: String): GroupCard? = catalog.group(day, code)
 
     fun settled(code: String): Settled? = catalog.settled(code)

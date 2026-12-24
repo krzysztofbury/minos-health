@@ -138,7 +138,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   Gruper, dictionaries and JGP catalogue, fully offline, with signed one-way
   data updates. A new `Mobile` workflow compares its answers with the Python
   engine's. Search shows the JGP points on every result and completes an
-  unfinished word. The site gains three addresses under `/mobile/v1/` for the
+  unfinished word. The start screen has shortcuts, recently opened codes and the
+  groups hospitals settled most often in the NFZ reports. The site gains three addresses under `/mobile/v1/` for the
   app's data, and `scripts/publish_mobile_package.py` publishes or withdraws a
   signed package there. They answer 404 until then: nothing is published, and
   the open decisions are in [apps/mobile/README.md](apps/mobile/README.md).
