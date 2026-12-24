@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,6 +85,7 @@ class Screen : ViewModel() {
     val searching = Searching()
     var dictionary by mutableStateOf(Source.ICD10)
     var catalog by mutableStateOf(CatalogChoice())
+    val filter = TextFieldState()
 
     /** The pages opened over the current tab, the shown one last. */
     val pages = mutableStateListOf<Place>()
@@ -217,7 +219,7 @@ private fun Shell(app: MinosApp, screen: Screen) {
                     }
                     dataset != null && screen.tab == Tab.GROUPER -> GrouperScreen(grouper, lookup, open)
                     dataset != null && screen.tab == Tab.DICTIONARIES -> DictionaryScreen(app.engine, dataset, screen.dictionary, { screen.dictionary = it }, open)
-                    dataset != null && screen.tab == Tab.GROUPS -> CatalogScreen(app.engine, dataset, screen.catalog, { screen.catalog = it }, open)
+                    dataset != null && screen.tab == Tab.GROUPS -> CatalogScreen(app.engine, dataset, screen.catalog, screen.filter, { screen.catalog = it }, open)
                     else -> SearchScreen(
                         lookup, dataset, screen.searching,
                         go = { next, dictionary ->

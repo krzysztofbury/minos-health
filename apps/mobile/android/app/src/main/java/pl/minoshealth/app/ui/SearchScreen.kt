@@ -69,7 +69,7 @@ import kotlinx.coroutines.delay
 import pl.minoshealth.app.R
 import pl.minoshealth.app.Tab
 
-private const val SETTLE_MS = 40L
+const val SETTLE_MS = 40L
 private const val FIRST = 4
 private const val ALL = 40
 private val EXAMPLES = listOf("kolonoskopia", "przepuklina", "endoproteza", "J18")
