@@ -23,6 +23,17 @@ signed-release and deployment-acceptance gates remain #41/#27.
   `source_refused` ("refused (HTML page)" in the alert) and retried, no longer
   as `parse_error`. RSK itself stays unread from production until it has a
   Polish route.
+- The watcher can read RSK through a Cloudflare Worker placed in Warsaw
+  (Refs #510). `infra/cloudflare/rsk-proxy/` answers only the role catalog, the
+  basic info of a resource and a file by its identifier, with its own shared
+  key, and streams the 17.5 MB ICD-10 file. The RSK watcher and the ICD-9
+  cross-check of the NFZ watcher both use it when it is configured, take only
+  answers that Cloudflare marks as produced in Warsaw, and record that place with
+  the evidence. `deploy_watcher` installs its origin and key with
+  `--rsk-proxy-origin` and `--rsk-proxy-key`. Nothing changes in production until
+  the Worker is deployed and a watcher release carries both. An NFZ run with less
+  than 5 seconds left for the cross-check now skips it with a log line and no
+  longer records an RSK outage.
 - A bundle can store each fact of the code lists once instead of once per
   release (Refs #497). The dataset manifest turns this on with
   `"record_storage": "shared"` (reference schema 14). The reviewed production

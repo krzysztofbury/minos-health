@@ -158,6 +158,7 @@ do not match the reviewed digest. There is no unfenced or implicit downgrade.
 | Static web artifact | Private edge image and build artifact | GHCR digest, checksum, reproducible build |
 | Watcher runtime | Private watcher image | GHCR digest and bounded release retention |
 | `dane.gov.pl` proxy Worker | Cloudflare Workers, source in `infra/cloudflare/dane-gov-proxy/` | Redeploy from Git with the key from 1Password |
+| RSK proxy Worker | Cloudflare Workers, source in `infra/cloudflare/rsk-proxy/` | Redeploy from Git with the key from 1Password |
 | Uptime Kuma state | `/var/lib/minos/uptime-kuma`, mounted as `/app/data` | Complete stopped encrypted off-host backup; restore same pinned version first |
 | Domain | Registrar | Lock, 2FA, auto-renewal, recovery codes |
 | DNS and ingress | Cloudflare | Configuration record and recovery credentials |
@@ -708,7 +709,8 @@ and Compose mounts each file read-only into only that container:
   and 32-character alphanumeric push tokens;
 - the shared key of the `dane.gov.pl` proxy Worker for the watcher, which a
   watcher release installs rather than Ansible (see
-  [Polish egress](#polish-egress-for-danegovpl-349));
+  [Polish egress](#polish-egress-for-danegovpl-349)), and the separate key of
+  the [RSK proxy Worker](#polish-egress-for-rsk-510), installed the same way;
 - a separate bucket-scoped R2 key and a `data-update`/`data-activation` Kuma
   target for the data-update processor, in `/etc/minos/processor`, mode `0440`
   root:`minos-processor` (see [the processor setup](#data-update-processor-setup)).
@@ -845,6 +847,74 @@ it in 1Password, put it as the Worker secret, and run that release with the
 new key file; NFZ runs between the two fail with 403. After a suspected
 exposure, replace the Worker secret at once even before a release is ready:
 the 403 failures until the release are the price of closing the Worker.
+
+### Polish Egress For RSK (#510)
+
+RSK refuses foreign addresses with an HTML page, so the RSK watcher and the
+ICD-9 cross-check of the NFZ watcher read it through the `minos-rsk` Worker
+(`infra/cloudflare/rsk-proxy/`). Without proxy configuration they call RSK
+directly. It works like the
+[`dane.gov.pl` Worker](#polish-egress-for-danegovpl-349); this section names the
+differences.
+
+- It answers only `GET` of `/api/rsk/resource/role/UZYNLG`,
+  `/api/rsk/resource/basic-info/<six characters>` and
+  `/api/rsk/file/get/<UUID>`, without a query. A missing or wrong key gets 403
+  and anything else 404, without a call to RSK; the watcher fails at once on
+  both, because only the owner can fix them.
+- Its own key, with the same alphabet and length, lives in the 1Password document
+  `minos-production-watcher-rsk-proxy-key`, the Worker secret `PROXY_KEY` and
+  the host file `/etc/minos/watcher/rsk/proxy-key`, mounted read-only at
+  `/run/secrets/rsk-proxy-key`. The watcher settings are
+  `MINOS_WATCHER_RSK_PROXY_ORIGIN` and `MINOS_WATCHER_RSK_PROXY_KEY_FILE`, both
+  or neither.
+- Cloudflare places it near `gcp:europe-central2`, which is Warsaw, and reports
+  the place in the `cf-placement` header: `local-WAW` when the call also entered
+  there, `remote-WAW` when it entered elsewhere. The watcher takes only `WAW`.
+  Any other place, or no header, is logged as `rsk_proxy_placement_refused` with
+  the place and fails as `connection_failed`.
+- When RSK sends no headers for 15 seconds the Worker answers 504. That, 520 to
+  527 and 530 are retried like other outages.
+
+Reading a failure while the Worker is configured: `source_refused` means RSK
+refused the Worker's Warsaw address; `connection_failed` with the log line above
+means Cloudflare ran it elsewhere; `http_status` 403 means the two keys differ,
+or RSK answered 403 and the Worker passed it on. In all three cases run the smoke
+below. With a key the Worker takes, its `/other` call answers 404, so a 403 on
+the role catalog then comes from RSK. If RSK refuses Cloudflare's Warsaw
+addresses, it needs another exit in Poland, such as a small Polish server.
+
+Deploy or change the Worker only on the owner's request:
+
+```sh
+cd infra/cloudflare/rsk-proxy
+npx wrangler@4 secret put PROXY_KEY   # paste the key at the prompt
+npx wrangler@4 deploy --route '<worker-host>/*'
+```
+
+Smoke it from the production host before the watcher release, with `ssh_host`
+from the section above and the key file of the release. Nothing is written on
+the host. `<uuid>` is the `uuid` of the active ICD-10 XML in the answer of
+`/api/rsk/resource/basic-info/00CD10`:
+
+```sh
+origin='https://<worker-host>/api/rsk'
+rsk_key() { printf 'header = "x-minos-proxy-key: %s"\n' "$(cat <tmp>/rsk-proxy-key)"; }
+ssh_host "curl -sS -o /dev/null -w '%{http_code}\n' '$origin/resource/role/UZYNLG'" </dev/null  # 403
+rsk_key | ssh_host "curl -sS -K - -o /dev/null -w '%{http_code}\n' '$origin/other'"             # 404
+rsk_key | ssh_host "curl -sS -K - -o /dev/null -D - '$origin/resource/role/UZYNLG'" \
+  | grep -iE '^(HTTP|cf-placement|content-type)'
+rsk_key | ssh_host "curl -sS -K - -o /dev/null -D - \
+  -w 'received %{size_download} in %{time_total} s\n' '$origin/file/get/<uuid>'" \
+  | grep -iE '^(HTTP|cf-placement|content-length|received)'
+rsk_key | ssh_host "curl -sS -K - '$origin/file/get/<uuid>' | sha256sum"
+```
+
+Expect 403, 404, then 200 with `application/json` and a `cf-placement` ending in
+`-WAW`, then 200 with the `sizeBytes` of the metadata received. A missing
+`cf-placement` stops the release: the watcher would refuse every answer. The
+[deployment guide](../validation/validation-deploy.md#rsk-egress-510) has the
+release that installs the key.
 
 ## Metrics And Alerts
 

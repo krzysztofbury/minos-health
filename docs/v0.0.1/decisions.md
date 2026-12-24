@@ -1679,6 +1679,27 @@ because the page says nothing about the format of the data.
   `dane.gov.pl`, because only the ICD-9 cross-check needs it. The incident does not
   mark the RSK publisher failing on `/zrodla`; the RSK watcher's own run does.
 
+### RSK Through A Worker Placed In Warsaw (#510, 2026-12-24)
+
+The RSK watcher and the ICD-9 cross-check of the NFZ watcher read RSK through
+`minos-rsk`, a second Worker beside the one for `dane.gov.pl`.
+
+- It is a separate Worker with its own key, so a change or a leaked key of one
+  source does not touch the other. It answers three path shapes on a constant
+  host, checks the key first, and accepts no query.
+- `dane.gov.pl` answers from Helsinki, RSK does not, so the Worker is placed near
+  a cloud region in Warsaw (`gcp:europe-central2`) wherever the caller enters.
+- The watcher, not the Worker, checks the place. Inside a placed Worker
+  `request.cf.colo` names the entry point, and Cloudflare adds the real place to
+  the answer afterwards, as `cf-placement`. The watcher refuses an answer from
+  any place but `WAW`, or without the header, before it reads the body. That is a
+  retryable failure, which the NFZ run tolerates like any RSK outage.
+- The Worker relays a file as a stream and sets no size limit of its own. The
+  watcher stops at its own limits, and closing the connection ends the call.
+- The placements of a run are recorded on its `rsk_catalog` observation. The
+  public projection, in the running image too, refuses a new key on the
+  `rsk_basic_info` and `rsk_product` observations, so a rollback would break.
+
 ## Infrastructure Ownership
 
 - The Cloudflare dashboard and API own the zones, tunnel routing and the R2

@@ -1,6 +1,6 @@
 import hashlib
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from io import BytesIO
 from typing import cast, override
 from uuid import UUID
@@ -10,10 +10,11 @@ import pytest
 from pydantic import ValidationError
 
 from minos.ingest.watchers.config import RskSettings
-from minos.ingest.watchers.models import HttpObservation
+from minos.ingest.watchers.models import DownloadResult, HttpObservation
 from minos.ingest.watchers.rsk.client import (
     RskDeadlineExceededError,
     RskProtocolError,
+    RskProxyPlacementError,
     RskRefusedError,
     RskSizeMismatchError,
     RskSourceDriftError,
@@ -24,6 +25,7 @@ from minos.ingest.watchers.rsk.client import (
     parse_rsk_catalog_basic_info,
     parse_rsk_role_catalog,
 )
+from minos.ingest.watchers.worker_proxy import WorkerProxy
 
 _FILE_UUID = UUID("bf7b563c-2823-41db-a41d-94f7f5ac8418")
 _XML_PREFIX_START = b'<?xml version="1.0"?><root>'
@@ -949,3 +951,148 @@ def test_download_enforces_overall_operation_deadline(
             )
 
     assert destination.getvalue() == b""
+
+
+_WORKER = "https://rsk.worker.test"
+_WORKER_KEY = "k" * 43
+_RSK = "https://rsk3.ezdrowie.gov.pl"
+
+
+def _proxied(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.Client:
+    return create_rsk_client(
+        _settings(),
+        transport=httpx.MockTransport(handler),
+        proxy=WorkerProxy(_WORKER, _WORKER_KEY),
+    )
+
+
+def test_every_rsk_read_goes_through_the_worker_and_names_only_rsk() -> None:
+    product = b'<?xml version="1.0"?><root/>'
+    bodies = {
+        "/api/rsk/resource/role/UZYNLG": _role_catalog_body(),
+        "/api/rsk/resource/basic-info/00CD10": _basic_info_body("00CD10"),
+        f"/api/rsk/file/get/{_FILE_UUID}": product,
+    }
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        response = _streaming_response(
+            bodies[request.url.path], content_type="application/json"
+        )
+        response.headers["cf-placement"] = "remote-WAW"
+        response.headers["set-cookie"] = "session=1"
+        return response
+
+    settings = _settings()
+    with _proxied(handler) as client:
+        answers: tuple[HttpObservation | DownloadResult, ...] = (
+            get_default_rsk_role_catalog(client, settings),
+            get_rsk_catalog_basic_info(client, settings, "00CD10"),
+            download_rsk_file(
+                client, settings, _FILE_UUID, len(product), "xml", BytesIO()
+            ),
+        )
+        assert len(client.cookies) == 0
+
+    assert [str(request.url) for request in seen] == [_WORKER + path for path in bodies]
+    for request in seen:
+        assert request.headers["x-minos-proxy-key"] == _WORKER_KEY
+        assert request.headers["host"] == "rsk.worker.test"
+        assert request.headers["accept-encoding"] == "identity"
+    for answer, path in zip(answers, bodies, strict=True):
+        assert answer.source_url == _RSK + path
+        assert answer.placement == "remote-WAW"
+        assert "cf-placement" not in dict(answer.headers)
+
+
+def test_a_direct_answer_has_no_placement_even_when_a_header_claims_one() -> None:
+    body = _role_catalog_body()
+    settings = _settings()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "rsk3.ezdrowie.gov.pl"
+        assert "x-minos-proxy-key" not in request.headers
+        response = _streaming_response(body, content_type="application/json")
+        response.headers["cf-placement"] = "local-HEL"
+        return response
+
+    with create_rsk_client(settings, transport=httpx.MockTransport(handler)) as client:
+        assert get_default_rsk_role_catalog(client, settings).placement is None
+
+
+@pytest.mark.parametrize(
+    "placement",
+    ["remote-HEL", "local-HEL", None, "WAW", "local-WAW, local-HEL", "remote-waw"],
+)
+def test_an_answer_from_outside_warsaw_is_retried_and_never_read(
+    monkeypatch: pytest.MonkeyPatch, placement: str | None
+) -> None:
+    calls: list[str] = []
+
+    def no_sleep(_seconds: float) -> None:
+        return None
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        response = _streaming_response(
+            _role_catalog_body(), content_type="application/json"
+        )
+        if placement is not None:
+            response.headers["cf-placement"] = placement
+        return response
+
+    monkeypatch.setattr("minos.ingest.watchers.rsk.client._sleep", no_sleep)
+    settings = _settings()
+    with _proxied(handler) as client, pytest.raises(RskProxyPlacementError) as raised:
+        _ = get_default_rsk_role_catalog(client, settings)
+
+    assert len(calls) == settings.retry_max_attempts
+    assert str(raised.value.request.url) == str(settings.role_catalog_url)
+    assert "worker.test" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("status", "attempts"),
+    [(403, 1), (404, 1), (504, 3), (520, 3), (522, 3), (527, 3), (528, 1), (530, 3)],
+)
+def test_a_worker_or_cloudflare_failure_is_retried_unless_only_the_owner_can_fix_it(
+    monkeypatch: pytest.MonkeyPatch, status: int, attempts: int
+) -> None:
+    calls: list[int] = []
+
+    def no_sleep(_seconds: float) -> None:
+        return None
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        calls.append(status)
+        return httpx.Response(status)
+
+    monkeypatch.setattr("minos.ingest.watchers.rsk.client._sleep", no_sleep)
+    with _proxied(handler) as client, pytest.raises(httpx.HTTPStatusError) as raised:
+        _ = get_default_rsk_role_catalog(client, _settings())
+    assert len(calls) == attempts
+    assert "worker.test" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("method", "url"),
+    [
+        ("GET", "https://example.org/api/rsk/resource/role/UZYNLG"),
+        ("GET", "http://rsk3.ezdrowie.gov.pl/api/rsk/resource/role/UZYNLG"),
+        ("GET", _WORKER + "/api/rsk/resource/role/UZYNLG"),
+        ("GET", _RSK + "/api/rsk/resource/role/OTHER"),
+        ("GET", _RSK + "/api/rsk/resource/role/UZYNLG?x=1"),
+        ("GET", _RSK + "/api/rsk/resource/basic-info/00cd10"),
+        ("GET", _RSK + "/api/rsk/file/get/not-a-uuid"),
+        ("POST", _RSK + "/api/rsk/resource/role/UZYNLG"),
+    ],
+)
+def test_the_proxied_client_sends_the_key_with_no_other_request(
+    method: str, url: str
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"request left the client: {request.url.path}")
+
+    with _proxied(handler) as client, pytest.raises(RskProtocolError):
+        _ = client.request(method, url)

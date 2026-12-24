@@ -7,8 +7,9 @@ import re
 import shutil
 import stat
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
-from typing import cast
+from typing import NamedTuple, cast
 
 from scripts import validation_host as host
 
@@ -28,15 +29,44 @@ AWS_STORAGE_ENVIRONMENT = (
     "AWS_REGION",
     "MINOS_WATCHER_S3_EXPECTED_BUCKET_OWNER",
 )
-# The Polish egress for dane.gov.pl (#349). Only the origin and a digest of the
-# key enter the plan; the key travels by scp and lives in one host file.
+# The Polish egress for dane.gov.pl (#349) and RSK (#510). Only the origin and a
+# digest of the key enter the plan; the key travels by scp and lives in one host file.
 PROXY_ORIGIN = re.compile(
     r"https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]"
 )
 PROXY_KEY = re.compile(rb"[A-Za-z0-9_-]{32,256}\n?")
-PROXY_KEY_TARGET = "/run/secrets/dane-gov-proxy-key"
-PROXY_ORIGIN_ENVIRONMENT = "MINOS_WATCHER_DANE_GOV_PROXY_ORIGIN"
-PROXY_KEY_ENVIRONMENT = "MINOS_WATCHER_DANE_GOV_PROXY_KEY_FILE"
+
+
+class Route(NamedTuple):
+    """One source the watcher reads through its own Worker, with its own key."""
+
+    label: str
+    plan_field: str
+    directory: str
+    environment: str
+
+    @property
+    def secret(self) -> str:
+        return f"{self.directory}-proxy-key"
+
+    @property
+    def target(self) -> str:
+        return f"/run/secrets/{self.secret}"
+
+    @property
+    def origin_environment(self) -> str:
+        return f"{self.environment}_ORIGIN"
+
+    @property
+    def key_environment(self) -> str:
+        return f"{self.environment}_KEY_FILE"
+
+
+DANE_GOV = Route(
+    "dane.gov.pl", "dane_gov_proxy", "dane-gov", "MINOS_WATCHER_DANE_GOV_PROXY"
+)
+RSK = Route("RSK", "rsk_proxy", "rsk", "MINOS_WATCHER_RSK_PROXY")
+ROUTES = (DANE_GOV, RSK)
 # Exactly one reference API colour is preserved beside these services (#192).
 PRESERVED = {"edge", "cloudflared", "uptime-kuma"}
 PYTHON = "/app/.venv/bin/python"
@@ -93,11 +123,11 @@ def storage_environment(environment: dict[str, str], migration: dict[str, str]) 
     environment["MINOS_WATCHER_S3_ENDPOINT"] = migration["endpoint"]
 
 
-def proxy(params: dict[str, object]) -> dict[str, str] | None:
-    value = params.get("dane_gov_proxy")
+def proxy(route: Route, params: dict[str, object]) -> dict[str, str] | None:
+    value = params.get(route.plan_field)
     if value is None:
         return None
-    host.require(isinstance(value, dict), "dane.gov.pl proxy plan is invalid")
+    host.require(isinstance(value, dict), f"{route.label} proxy plan is invalid")
     fields = cast(dict[str, object], value)
     host.require(
         set(fields) == {"origin", "key_sha256"}
@@ -105,52 +135,59 @@ def proxy(params: dict[str, object]) -> dict[str, str] | None:
         and PROXY_ORIGIN.fullmatch(fields["origin"]) is not None
         and isinstance(fields["key_sha256"], str)
         and re.fullmatch(r"[0-9a-f]{64}", fields["key_sha256"]) is not None,
-        "dane.gov.pl proxy plan is invalid",
+        f"{route.label} proxy plan is invalid",
     )
     return cast(dict[str, str], fields)
 
 
-def proxy_key_source(selected: dict[str, object]) -> Path:
+def proxies(params: dict[str, object]) -> list[tuple[Route, dict[str, str]]]:
+    planned = ((route, proxy(route, params)) for route in ROUTES)
+    return [(route, egress) for route, egress in planned if egress is not None]
+
+
+def proxy_key_source(route: Route, selected: dict[str, object]) -> Path:
     """The live key file sits beside the watcher's R2 key directory.
 
-    In production that is /etc/minos/watcher/dane-gov/proxy-key.
+    In production that is /etc/minos/watcher/<route directory>/proxy-key.
     """
     credentials = Path(cast(str, credentials_mount(selected)["source"]))
-    return credentials.parent.parent / "dane-gov" / "proxy-key"
+    return credentials.parent.parent / route.directory / "proxy-key"
 
 
-def proxy_environment(selected: dict[str, object], migration: dict[str, str]) -> None:
+def proxy_environment(
+    route: Route, selected: dict[str, object], egress: dict[str, str]
+) -> None:
     """Point the watcher at the Worker; repeating it (a key rotation) is a no-op."""
     environment = cast(dict[str, str], selected["environment"])
-    environment[PROXY_ORIGIN_ENVIRONMENT] = migration["origin"]
-    environment[PROXY_KEY_ENVIRONMENT] = PROXY_KEY_TARGET
+    environment[route.origin_environment] = egress["origin"]
+    environment[route.key_environment] = route.target
     volumes: list[object] = [
         mount
         for mount in cast(list[object], selected["volumes"])
         if not (
             isinstance(mount, dict)
-            and cast(dict[str, object], mount).get("target") == PROXY_KEY_TARGET
+            and cast(dict[str, object], mount).get("target") == route.target
         )
     ]
     volumes.append(
         {
             "type": "bind",
-            "source": str(proxy_key_source(selected)),
-            "target": PROXY_KEY_TARGET,
+            "source": str(proxy_key_source(route, selected)),
+            "target": route.target,
             "read_only": True,
         }
     )
     selected["volumes"] = volumes
 
 
-def proxy_mount(selected: dict[str, object]) -> dict[str, object]:
+def proxy_mount(route: Route, selected: dict[str, object]) -> dict[str, object]:
     mounts = [
         cast(dict[str, object], mount)
         for mount in cast(list[object], selected["volumes"])
         if isinstance(mount, dict)
-        and cast(dict[str, object], mount).get("target") == PROXY_KEY_TARGET
+        and cast(dict[str, object], mount).get("target") == route.target
     ]
-    host.require(len(mounts) == 1, "dane.gov.pl proxy key mount differs")
+    host.require(len(mounts) == 1, f"{route.label} proxy key mount differs")
     return mounts[0]
 
 
@@ -158,7 +195,7 @@ def render(
     document: dict[str, object],
     image: str,
     migration: dict[str, str] | None = None,
-    egress: dict[str, str] | None = None,
+    egresses: Sequence[tuple[Route, dict[str, str]]] = (),
 ) -> dict[str, object]:
     host.require(IMAGE.fullmatch(image) is not None, "watcher image must be pinned")
     result = copy.deepcopy(document)
@@ -177,8 +214,8 @@ def render(
         environment[name] = image.split("@", 1)[1]
     if migration is not None:
         storage_environment(environment, migration)
-    if egress is not None:
-        proxy_environment(selected, egress)
+    for route, egress in egresses:
+        proxy_environment(route, selected, egress)
     return result
 
 
@@ -251,12 +288,13 @@ def swap_credentials(
     live.chmod(status.st_mode & 0o777)
 
 
-def proxy_upload(revision: str) -> Path:
+def proxy_upload(route: Route, revision: str) -> Path:
     # Root's home (0700), never the world-traversable stage tree.
-    return Path("/root") / f"minos-watcher-{revision}.dane-gov-proxy-key"
+    return Path("/root") / f"minos-watcher-{revision}.{route.secret}"
 
 
 def stage_proxy_key(
+    route: Route,
     upload: Path,
     target: Path,
     current: dict[str, object],
@@ -267,7 +305,7 @@ def stage_proxy_key(
     It takes the R2 key's owner, group and mode (root, the watcher secrets
     group, 0440): the same host secret pattern.
     """
-    staged = target / "dane-gov-proxy-key"
+    staged = target / route.secret
     if upload.exists():
         uploaded = upload.lstat()
         content = upload.read_bytes()
@@ -276,15 +314,15 @@ def stage_proxy_key(
             stat.S_ISREG(uploaded.st_mode)
             and uploaded.st_uid == os.geteuid()
             and stat.S_IMODE(uploaded.st_mode) == 0o600,
-            "uploaded dane.gov.pl proxy key is not private",
+            f"uploaded {route.label} proxy key is not private",
         )
         host.require(
             PROXY_KEY.fullmatch(content) is not None,
-            "dane.gov.pl proxy key schema is invalid",
+            f"{route.label} proxy key schema is invalid",
         )
         host.require(
             host.sha256_bytes(content) == egress["key_sha256"],
-            "dane.gov.pl proxy key digest differs from the plan",
+            f"{route.label} proxy key digest differs from the plan",
         )
         status = Path(cast(str, credentials_mount(service(current))["source"])).stat()
         host.write_private(staged, content)
@@ -293,17 +331,19 @@ def stage_proxy_key(
     host.require(
         staged.is_file()
         and host.sha256_bytes(staged.read_bytes()) == egress["key_sha256"],
-        "staged dane.gov.pl proxy key is missing",
+        f"staged {route.label} proxy key is missing",
     )
     return staged
 
 
-def swap_proxy_key(current: dict[str, object], target: Path, *, restore: bool) -> None:
+def swap_proxy_key(
+    route: Route, current: dict[str, object], target: Path, *, restore: bool
+) -> None:
     """Install the staged key, or put back exactly what was there before."""
     credentials = Path(cast(str, credentials_mount(service(current))["source"]))
-    live = proxy_key_source(service(current))
-    previous = target / "dane-gov-proxy-key.previous"
-    absent = target / "dane-gov-proxy-key.absent"
+    live = proxy_key_source(route, service(current))
+    previous = target / f"{route.secret}.previous"
+    absent = target / f"{route.secret}.absent"
     if restore:
         if previous.is_file():
             content = previous.read_bytes()
@@ -317,7 +357,7 @@ def swap_proxy_key(current: dict[str, object], target: Path, *, restore: bool) -
                 host.write_once(previous, live.read_bytes())
             else:
                 host.write_once(absent, b"")
-        content = (target / "dane-gov-proxy-key").read_bytes()
+        content = (target / route.secret).read_bytes()
     if not live.parent.is_dir():
         directory = credentials.parent.stat()
         live.parent.mkdir(mode=0o750)
@@ -590,8 +630,8 @@ def stage(layout: host.Layout, params: dict[str, object]) -> dict[str, object]:
     before = baseline(layout)
     image = cast(str, params["image"])
     migration = storage(params)
-    egress = proxy(params)
-    candidate = render(current, image, migration, egress)
+    egresses = proxies(params)
+    candidate = render(current, image, migration, egresses)
     host.require(service(current)["image"] != image, "watcher already uses candidate")
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
     preflight = copy.deepcopy(candidate)
@@ -604,13 +644,17 @@ def stage(layout: host.Layout, params: dict[str, object]) -> dict[str, object]:
         )
         # The isolated preflight probes R2 with the new key before any swap.
         credentials_mount(service(preflight))["source"] = str(staged)
-    if egress is not None:
+    for route, egress in egresses:
         staged_key = stage_proxy_key(
-            proxy_upload(cast(str, params["revision"])), target, current, egress
+            route,
+            proxy_upload(route, cast(str, params["revision"])),
+            target,
+            current,
+            egress,
         )
         # The preflight reads the new key; the live file is untouched until
         # activation.
-        proxy_mount(service(preflight))["source"] = str(staged_key)
+        proxy_mount(route, service(preflight))["source"] = str(staged_key)
     host.write_once(target / "previous.json", content)
     host.write_once(target / "candidate.json", host.canonical(candidate))
     host.write_once(target / "baseline.json", host.canonical(before))
@@ -673,14 +717,17 @@ def transition(
         )
         selected, label = candidate, "activate"
     migration = storage(params)
-    egress = proxy(params)
+    egresses = proxies(params)
     if migration is not None:
         swap_credentials(
             cast(dict[str, object], json.loads(previous)), target, restore=rollback
         )
-    if egress is not None:
+    for route, _ in egresses:
         swap_proxy_key(
-            cast(dict[str, object], json.loads(previous)), target, restore=rollback
+            route,
+            cast(dict[str, object], json.loads(previous)),
+            target,
+            restore=rollback,
         )
     host.write_private(layout.compose, selected)
     image = cast(str, service(cast(dict[str, object], json.loads(selected)))["image"])
@@ -694,9 +741,12 @@ def transition(
             swap_credentials(
                 cast(dict[str, object], json.loads(previous)), target, restore=True
             )
-        if egress is not None:
+        for route, _ in egresses:
             swap_proxy_key(
-                cast(dict[str, object], json.loads(previous)), target, restore=True
+                route,
+                cast(dict[str, object], json.loads(previous)),
+                target,
+                restore=True,
             )
         host.write_private(layout.compose, previous)
         try:

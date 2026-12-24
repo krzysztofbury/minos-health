@@ -56,6 +56,7 @@ from minos.ingest.watchers.rsk.collector import (
     RskSourceCollector,
 )
 from minos.ingest.watchers.rsk.models import RskRoleUriModel
+from minos.ingest.watchers.worker_proxy import WorkerProxy
 
 _NOW_MS = 1_800_000_000_000
 _XML_UUID = "00000000-0000-4000-8000-000000000011"
@@ -163,11 +164,21 @@ class _RskSource:
     product_body: bytes = _XML
     product_media_type: str = "application/xml"
     basic_00_count: int = 0
+    placements: tuple[str, ...] = ()
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        response = self.answer(request)
+        if self.placements:
+            index = (len(self.calls) - 1) % len(self.placements)
+            response.headers["cf-placement"] = self.placements[index]
+        return response
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
         assert request.method == "GET"
-        assert request.url.host == "rsk3.ezdrowie.gov.pl"
+        assert request.url.host == (
+            "rsk.worker.test" if self.placements else "rsk3.ezdrowie.gov.pl"
+        )
         assert "range" not in request.headers
         path = request.url.path
         if path == "/api/rsk/resource/role/UZYNLG":
@@ -293,6 +304,9 @@ def _factory(source: _RskSource) -> Callable[[RskSettings], httpx.Client]:
         return create_rsk_client(
             settings,
             transport=httpx.MockTransport(source.handler),
+            proxy=WorkerProxy("https://rsk.worker.test", "k" * 43)
+            if source.placements
+            else None,
         )
 
     return create
@@ -353,6 +367,30 @@ def test_first_collection_fetches_all_metadata_and_only_allowlisted_product(
         hashlib.sha256(_XML).hexdigest()
     )
     assert list((tmp_path / "staging").iterdir()) == []
+
+
+@pytest.mark.parametrize("remote_read", range(5))
+def test_a_proxied_collection_records_where_every_answer_was_fetched(
+    tmp_path: Path, remote_read: int
+) -> None:
+    direct = _collect(tmp_path / "direct", _RskSource())
+    placements = tuple(
+        "remote-WAW" if index == remote_read else "local-WAW" for index in range(5)
+    )
+
+    collected = _collect(tmp_path / "proxied", _RskSource(placements=placements))
+
+    catalog, *others = collected.observations
+    metadata = dict(catalog.metadata)
+    assert metadata.pop("fetched_via") == {
+        "proxy": "cloudflare_worker",
+        "placements": ["local-WAW", "remote-WAW"],
+    }
+    assert metadata == direct.observations[0].metadata
+    # Why: the public projection accepts only the exact metadata of the other kinds.
+    assert others == list(direct.observations[1:])
+    assert "fetched_via" not in direct.observations[0].metadata
+    assert collected.cursor == direct.cursor
 
 
 def test_collection_archives_exact_response_bytes(tmp_path: Path) -> None:

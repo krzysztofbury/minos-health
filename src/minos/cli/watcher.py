@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import ClassVar, Literal, Protocol, cast, final
 
@@ -41,12 +42,7 @@ from minos.ingest.watchers.control import (
     SourceConfigurationCodecRegistry,
     SourceSchedule,
 )
-from minos.ingest.watchers.dane_gov.client import (
-    DaneGovProxy,
-    DaneGovProxyError,
-    create_dane_gov_client,
-    load_dane_gov_proxy,
-)
+from minos.ingest.watchers.dane_gov.client import create_dane_gov_client
 from minos.ingest.watchers.nfz.collector import NfzSourceCollector
 from minos.ingest.watchers.nfz.publication import NfzPublicProjectionPublisher
 from minos.ingest.watchers.orchestrator import (
@@ -90,6 +86,7 @@ from minos.ingest.watchers.recovery import (
     RecoveryImageStagingArea,
     S3RecoveryStore,
 )
+from minos.ingest.watchers.rsk.client import create_rsk_client
 from minos.ingest.watchers.rsk.collector import RskSourceCollector
 from minos.ingest.watchers.rsk.publication import RskPublicProjectionPublisher
 from minos.ingest.watchers.scheduler import WatcherScheduler
@@ -101,6 +98,11 @@ from minos.ingest.watchers.service import (
     watcher_process_lock_path,
 )
 from minos.ingest.watchers.uptime_kuma import UptimeKumaClient, UptimeKumaTargets
+from minos.ingest.watchers.worker_proxy import (
+    WorkerProxy,
+    WorkerProxyError,
+    load_worker_proxy,
+)
 
 _DEPLOYMENT_COPY_TIMEOUT_SECONDS = 240.0
 # Production mounts /tmp as a private mode-0700 container tmpfs.
@@ -164,24 +166,24 @@ class WatcherRuntimeSettings(BaseSettings):
     image_digest: str | None = None
     runtime_image_digest: str | None = None
     readiness_file: Path = _DEFAULT_READINESS_FILE
-    # The Polish egress for dane.gov.pl (#349): both or neither. Only the key
-    # file path is configured here; the key itself stays in that file.
+    # The Polish egress for dane.gov.pl (#349) and RSK (#510): both settings of a
+    # source or neither. The key itself stays in the file named here.
     dane_gov_proxy_origin: str | None = None
     dane_gov_proxy_key_file: Path | None = None
+    rsk_proxy_origin: str | None = None
+    rsk_proxy_key_file: Path | None = None
 
 
-def dane_gov_proxy_from_settings(
-    settings: WatcherRuntimeSettings,
-) -> DaneGovProxy | None:
-    origin = settings.dane_gov_proxy_origin
-    key_file = settings.dane_gov_proxy_key_file
+def _worker_proxy(
+    source: str, origin: str | None, key_file: Path | None
+) -> WorkerProxy | None:
     if origin is None and key_file is None:
         return None
     if origin is None or key_file is None:
-        raise WatcherRuntimeError("dane.gov.pl proxy needs an origin and a key file")
+        raise WatcherRuntimeError(f"{source} proxy needs an origin and a key file")
     try:
-        return load_dane_gov_proxy(origin, key_file)
-    except DaneGovProxyError as error:
+        return load_worker_proxy(source, origin, key_file)
+    except WorkerProxyError as error:
         raise WatcherRuntimeError(str(error)) from None
 
 
@@ -667,7 +669,14 @@ def create_watcher_command(
         paths.staging_directory,
         maximum_size_bytes=limits.maximum_download_size_bytes,
         rsk_client_factory=rsk_client_factory,
-        dane_gov_proxy=dane_gov_proxy_from_settings(settings),
+        dane_gov_proxy=_worker_proxy(
+            "dane.gov.pl",
+            settings.dane_gov_proxy_origin,
+            settings.dane_gov_proxy_key_file,
+        ),
+        rsk_proxy=_worker_proxy(
+            "RSK", settings.rsk_proxy_origin, settings.rsk_proxy_key_file
+        ),
     )
     archive_backend = settings.archive_backend
     if archive_backend is None:
@@ -787,21 +796,19 @@ def create_runtime_collectors(
     *,
     maximum_size_bytes: int,
     rsk_client_factory: RskClientFactory | None = None,
-    dane_gov_proxy: DaneGovProxy | None = None,
+    dane_gov_proxy: WorkerProxy | None = None,
+    rsk_proxy: WorkerProxy | None = None,
 ) -> CollectorRegistry:
     staging = BlobStagingArea(
         staging_directory,
         maximum_size_bytes=maximum_size_bytes,
     )
-    collector = (
-        RskSourceCollector(staging)
-        if rsk_client_factory is None
-        else RskSourceCollector(staging, client_factory=rsk_client_factory)
-    )
+    if rsk_client_factory is None:
+        rsk_client_factory = partial(create_rsk_client, proxy=rsk_proxy)
     registry = CollectorRegistry()
     registry.register(
         "rsk",
-        collector,
+        RskSourceCollector(staging, client_factory=rsk_client_factory),
         required_schedule_modes=("scheduled", "weekly_verification"),
     )
     registry.register(
@@ -814,6 +821,7 @@ def create_runtime_collectors(
             dane_gov_client_factory=lambda: create_dane_gov_client(
                 proxy=dane_gov_proxy
             ),
+            rsk_client_factory=rsk_client_factory,
         ),
         required_schedule_modes=("scheduled",),
     )
@@ -877,10 +885,13 @@ def _create_production_preflight(
         secrets=ReadableSecretsProbe(
             (credential_file,)
             + (() if target_file is None else (target_file,))
-            + (
-                ()
-                if settings.dane_gov_proxy_key_file is None
-                else (settings.dane_gov_proxy_key_file,)
+            + tuple(
+                key_file
+                for key_file in (
+                    settings.dane_gov_proxy_key_file,
+                    settings.rsk_proxy_key_file,
+                )
+                if key_file is not None
             )
         ),
         control_database=ControlDatabaseCopyProbe(

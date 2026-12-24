@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import cast, final
 
+import httpx
 import pytest
 
 import minos.cli.watcher as watcher_module
@@ -21,6 +22,7 @@ from minos.ingest.watchers.archive import BlobArchive, FilesystemBlobArchive
 from minos.ingest.watchers.config import (
     RSK_SOURCE_CONFIGURATION_CODECS,
     WATCHER_SOURCE_CONFIGURATION_CODECS,
+    RskSettings,
 )
 from minos.ingest.watchers.control import (
     ControlStore,
@@ -38,6 +40,7 @@ from minos.ingest.watchers.protocols import (
 )
 from minos.ingest.watchers.service import WatcherReadiness, WatcherService
 from minos.ingest.watchers.uptime_kuma import UptimeKumaError
+from minos.ingest.watchers.worker_proxy import WorkerProxy
 
 
 @pytest.mark.to_delete(issue=376)
@@ -726,7 +729,9 @@ def test_production_factory_wires_s3_recovery_and_local_heartbeat(
     assert len(heartbeat_instances) == 1
 
 
-def test_production_preflight_uses_only_r2_credential_secret(
+@pytest.mark.parametrize("proxies", [(), ("DANE_GOV",), ("RSK",), ("DANE_GOV", "RSK")])
+def test_production_preflight_reads_the_r2_credential_and_every_proxy_key(
+    proxies: tuple[str, ...],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -743,6 +748,14 @@ def test_production_preflight_uses_only_r2_credential_secret(
     }
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
+    keys = tuple(tmp_path / source for source in proxies)
+    for source, key in zip(proxies, keys, strict=True):
+        _ = key.write_text("k" * 43)
+        key.chmod(0o440)
+        monkeypatch.setenv(
+            f"MINOS_WATCHER_{source}_PROXY_ORIGIN", "https://proxy.worker.test"
+        )
+        monkeypatch.setenv(f"MINOS_WATCHER_{source}_PROXY_KEY_FILE", str(key))
     captured_secret_paths: list[tuple[Path, ...]] = []
 
     class Probe:
@@ -794,7 +807,7 @@ def test_production_preflight_uses_only_r2_credential_secret(
 
     _ = create_watcher_command(arguments)
 
-    assert captured_secret_paths == [(credential_file,)]
+    assert captured_secret_paths == [(credential_file, *keys)]
 
 
 def test_production_preflight_includes_configured_uptime_kuma_secret(
@@ -1094,6 +1107,7 @@ def test_real_health_rejects_incomplete_source_composition(
         create_watcher_command(arguments).health()
 
 
+@pytest.mark.parametrize("source", ["DANE_GOV", "RSK"])
 @pytest.mark.parametrize(
     ("origin", "key", "error"),
     [
@@ -1104,20 +1118,21 @@ def test_real_health_rejects_incomplete_source_composition(
         ("https://dane-gov.worker.test", b"k" * 43, None),
     ],
 )
-def test_the_dane_gov_proxy_needs_an_origin_and_a_valid_key_file(
+def test_a_proxy_needs_an_origin_and_a_valid_key_file(
+    source: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     origin: str | None,
     key: bytes | None,
     error: str | None,
 ) -> None:
-    key_file = tmp_path / "dane-gov-proxy-key"
+    key_file = tmp_path / "proxy-key"
     if origin is not None:
-        monkeypatch.setenv("MINOS_WATCHER_DANE_GOV_PROXY_ORIGIN", origin)
+        monkeypatch.setenv(f"MINOS_WATCHER_{source}_PROXY_ORIGIN", origin)
     if key is not None:
         _ = key_file.write_bytes(key)
         key_file.chmod(0o440)
-        monkeypatch.setenv("MINOS_WATCHER_DANE_GOV_PROXY_KEY_FILE", str(key_file))
+        monkeypatch.setenv(f"MINOS_WATCHER_{source}_PROXY_KEY_FILE", str(key_file))
     arguments = WatcherCommandArguments(
         "health",
         tmp_path / "control.sqlite3",
@@ -1134,3 +1149,47 @@ def test_the_dane_gov_proxy_needs_an_origin_and_a_valid_key_file(
         _ = create_watcher_command(arguments)
     assert str(tmp_path) not in str(raised.value)
     assert "worker.test" not in str(raised.value)
+
+
+@pytest.mark.parametrize("proxied", [True, False])
+def test_both_watchers_that_read_rsk_take_the_configured_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, proxied: bool
+) -> None:
+    factories: dict[str, watcher_module.RskClientFactory] = {}
+
+    def rsk_collector(
+        _staging: object, *, client_factory: watcher_module.RskClientFactory
+    ) -> object:
+        factories["rsk"] = client_factory
+        return object()
+
+    def nfz_collector(
+        _staging: object,
+        *,
+        dane_gov_client_factory: object,
+        rsk_client_factory: watcher_module.RskClientFactory,
+    ) -> object:
+        del dane_gov_client_factory
+        factories["nfz"] = rsk_client_factory
+        return object()
+
+    hosts: list[str] = []
+
+    def handle(_transport: object, request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(200, headers={"cf-placement": "local-WAW"})
+
+    monkeypatch.setattr(watcher_module, "RskSourceCollector", rsk_collector)
+    monkeypatch.setattr(watcher_module, "NfzSourceCollector", nfz_collector)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
+    _ = watcher_module.create_runtime_collectors(
+        tmp_path,
+        maximum_size_bytes=1024,
+        rsk_proxy=WorkerProxy("https://rsk.worker.test", "k" * 43) if proxied else None,
+    )
+
+    settings = RskSettings()
+    for source in ("rsk", "nfz"):
+        with factories[source](settings) as client:
+            _ = client.get(str(settings.role_catalog_url))
+    assert hosts == ["rsk.worker.test" if proxied else "rsk3.ezdrowie.gov.pl"] * 2
