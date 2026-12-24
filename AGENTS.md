@@ -137,9 +137,12 @@ Production health, without credentials:
   Exit 0 is healthy, 1 names each problem, including a Kuma that stopped
   checking (then no alert is sent), and 2 means the status page is unreachable:
   Kuma, the tunnel or the host is down, which Kuma cannot report itself.
-  The public status page omits push messages, so its `message` is always
-  empty: a watcher failure's reason is in the Telegram alert and in
-  `minos watcher status <source> --json`.
+  The public status page omits push messages, so the command names a monitor
+  that is not up, not why: a watcher failure's reason is in the Telegram alert
+  and in `minos watcher status <source> --json`. Work that waits for review
+  while `data-update` stays up (`pending ...`) is not in its output either:
+  read the processor's summary line on the host (`journalctl -u
+  minos-processor.service`).
 - Deeper state needs the host. `uv run python -m scripts.deploy_validation
   inspect` is read-only (identities, Compose SHA-256, memory, disk, container
   health and restart counts). Watcher status and bounded logs

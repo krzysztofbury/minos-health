@@ -116,7 +116,7 @@ def _central_directory(source: BinaryIO, limits: WorkbookLimits) -> int:
     if cursor != len(central):
         _fail("ZIP central entry count conflicts")
     _ = source.seek(0)
-    return entries
+    return int(entries)
 
 
 @final
