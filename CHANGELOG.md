@@ -20,10 +20,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   `"record_storage": "shared"` (reference schema 14). The reviewed production
   manifest now does, so the next bundle is schema 14; it goes live with a release
   of its own, and until then the processor keeps building schema 13. On the live
-  dataset
-  the database takes 167 MiB instead of 871 with the same rows, and app start takes
-  half the time. A new ICD-10 release with one changed title adds 2.5 MiB instead of
-  91, a new JGP act with one changed code and price 3.8 instead of 68, and a monthly
+  dataset the database takes 167 MiB instead of 871 with the same rows, and a cold
+  API start takes 3.8 s instead of 5.7 on a workstation at the production limits. A new
+  ICD-10 release with one changed title adds 2.5 MiB instead of 91, a new JGP act with one changed code and price 3.8 instead of 68, and a monthly
   statistics report 0.3. Building such a bundle needs free disk for a second copy of
   its database. Group pages, statistics, ICD-11 maps, comparisons and groupings are
   the same. In such a bundle the view `jgp_change`

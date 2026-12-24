@@ -682,42 +682,101 @@ the production pair. The next run refused ICD-10 (`candidate_build_failed`): wit
 both updates a schema 13 database passes the 1 GiB bound. So schema 13 has room for one
 more dictionary release, with or without a rollback, and schema 14 took both.
 
-**API start and load** (`scripts/measure_api_load.py local`, 512 MiB, four starts for
-each cell, two with the bundle out of the page cache):
+**API start and load** (`scripts/measure_api_load.py local`, 512 MiB, measured again on
+2026-12-24 at `d0a7f96`; four runs for each cell, old and new in turn). For a cold start
+the database was dropped from the page cache first, for a warm one it was read in full;
+two starts each. Times run from the start of the container:
 
 | | Old image, schema 13 | New image, schema 14 | New image, schema 13 |
 | --- | ---: | ---: | ---: |
-| Ready, 1 CPU | 5.6-16.7 s | 3.8-4.4 s | 8.5-10.2 s |
-| `search_warm`, 1 CPU | 6.7-18.4 s | 4.6-5.2 s | 9.4-11.7 s |
-| Ready, 0.25 CPU | 20.5-23.3 s | 16.9-17.6 s | 31.8-34.3 s |
-| `search_warm`, 0.25 CPU | 24.2-29.2 s | 21.4-22.3 s | 34.9-40.9 s |
-| Process memory, start | 308-331 MiB | 303-332 MiB | 317-332 MiB |
-| Process memory, after load | 355-357 MiB | 356-358 MiB | 356-358 MiB |
+| Ready, 1 CPU, cold | 5.7-5.8 s | 3.8-3.9 s | 8.9-9.0 s |
+| Ready, 1 CPU, warm | 4.1 s | 3.8 s | 6.5-6.6 s |
+| `search_warm`, 1 CPU, cold | 7.0-7.1 s | 4.6 s | 10.1-10.3 s |
+| `search_warm`, 1 CPU, warm | 4.8-4.9 s | 4.5 s | 7.2-7.3 s |
+| Ready, 0.25 CPU, cold | 20.1-25.3 s | 16.2-18.2 s | 37.2-51.2 s |
+| Ready, 0.25 CPU, warm | 20.3-22.9 s | 18.7-19.6 s | 28.5-33.6 s |
+| `search_warm`, 0.25 CPU, cold | 24.2-29.9 s | 20.5-21.5 s | 41.2-55.0 s |
+| `search_warm`, 0.25 CPU, warm | 23.6-30.2 s | 22.2-23.0 s | 32.8-37.6 s |
+| Process memory, start | 316-331 MiB | 324-332 MiB | 318-335 MiB |
+| Process memory, after load | 355-357 MiB | 356-366 MiB | 356-358 MiB |
 
 The new image starts more slowly on the schema 13 bundle because that bundle's receipt
 names older checking code, so the start runs the full conditions check. A release
 never pairs them: the new image comes with its own bundle, and a rollback restores the
 old image.
 
-p50 and p95 in ms at 1 CPU, lowest and highest of the four runs:
+p50, p95 in ms of the answers served, each as the lowest and highest of four runs. Other
+work ran on the machine, so read a difference inside the ranges as none. At 0.25 CPU:
 
-| | One user, schema 13 | One user, schema 14 | Four users, schema 13 | Four users, schema 14 |
-| --- | ---: | ---: | ---: | ---: |
-| Code page | 3-4, 4-6 | 4-5, 5-11 | 16-60, 61-168 | 20-29, 68-70 |
-| JGP group page | 3-4, 5-6 | 4, 6-7 | 17-51, 50-184 | 24-65, 75-79 |
-| Search | 6, 21-41 | 7, 11-13 | 16-21, 63-72 | 20-30, 69-76 |
-| Gruper | 10-12, 50-61 | 10-12, 44-58 | 25-80, 37-84 | 22-44, 22-83 |
-| MCP `search_codes` | 22-23, 22-62 | 22-24, 24-32 | 94-96, 102-251 | 102-125, 107-158 |
-| MCP `get_code` | 6-7, 7-8 | 7-8, 8-14 | 12-31, 21-67 | 21-30, 68-73 |
-| MCP `group_case` | 12-14, 14-15 | 13, 14-21 | 24-68, 39-94 | 28-68, 45-76 |
+| Route | Schema | 1 user | 4 users | 8 users | 16 users |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Code page | 13 | 4-6, 4-117 | 98-106, 187-808 | 205-386, 396-699 | 408-789, 901-1297 |
+| Code page | 14 | 4-6, 75-82 | 98-187, 194-302 | 295-371, 392-802 | 501-609, 703-1099 |
+| JGP group page | 13 | 3-6, 6-73 | 120-194, 203-405 | 301-407, 601-1095 | 493-794, 900-1295 |
+| JGP group page | 14 | 4, 5-6 | 193-202, 392-498 | 396-593, 691-797 | 599-705, 896-1189 |
+| Search | 13 | 7-10, 84-198 | 104-191, 203-306 | 209-408, 398-722 | 500-798, 604-1101 |
+| Search | 14 | 7, 75-102 | 106-197, 288-404 | 276-308, 415-599 | 573-703, 801-1199 |
+| Gruper | 13 | 9-84, 196-394 | 287-292, 395-1113 | 402-580, 588-1094 | 604-906, 790-1207 |
+| Gruper | 14 | 9-12, 189-300 | 201-297, 402-897 | 396-481, 510-804 | 603-796, 803-1194 |
+| MCP `search_codes` | 13 | 95-103, 102-190 | 405-519, 993-1612 | 802-1611, 1095-2478 | 1506-2488, 1894-2986 |
+| MCP `search_codes` | 14 | 96-98, 98-176 | 406-596, 1000-1415 | 894-1198, 1410-1908 | 1703-1999, 2202-2996 |
+| MCP `get_code` | 13 | 7-13, 8-90 | 104-192, 301-901 | 600-1010, 802-1608 | 1585-2414, 1704-3302 |
+| MCP `get_code` | 14 | 8-10, 9-86 | 109-201, 294-792 | 791-900, 1191-1704 | 1797-2197, 2414-3078 |
+| MCP `group_case` | 13 | 12-92, 87-99 | 203-300, 305-1501 | 489-794, 602-1405 | 700-1091, 893-1577 |
+| MCP `group_case` | 14 | 14-86, 86-90 | 202-296, 299-805 | 399-500, 504-900 | 702-801, 802-1007 |
 
-Every request was answered or refused with the closed `busy`; no 5xx and no OOM kill.
+At 1 CPU:
+
+| Route | Schema | 1 user | 4 users | 8 users | 16 users |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Code page | 13 | 3, 4-5 | 12-20, 58-67 | 21-38, 73-201 | 99-103, 152-201 |
+| Code page | 14 | 4-5, 5-8 | 16-20, 64-69 | 33-67, 76-202 | 106-111, 155-203 |
+| JGP group page | 13 | 3, 4-8 | 22-56, 68-70 | 73-79, 92-216 | 98-108, 154-195 |
+| JGP group page | 14 | 3-4, 5-6 | 24-56, 70-76 | 86-99, 104-256 | 110-124, 171-183 |
+| Search | 13 | 6, 22-34 | 17-18, 63-69 | 58-72, 90-94 | 102-107, 152-160 |
+| Search | 14 | 5-7, 10-13 | 18-19, 67-71 | 64-71, 94-100 | 111-115, 165-172 |
+| Gruper | 13 | 9-10, 47-60 | 31-83, 37-88 | 87-108, 87-200 | 123-133, 123-144 |
+| Gruper | 14 | 9-10, 43-48 | 33-79, 33-79 | 35-97, 98-247 | 133-174, 150-192 |
+| MCP `search_codes` | 13 | 19-22, 25-56 | 93-98, 100-148 | 185-196, 309-326 | 310-318, 386-460 |
+| MCP `search_codes` | 14 | 19-23, 23-24 | 97-100, 106-115 | 197-202, 300-354 | 348-381, 392-483 |
+| MCP `get_code` | 13 | 6, 8 | 16-53, 56-63 | 120-128, 276-303 | 323-362, 383-405 |
+| MCP `get_code` | 14 | 6-7, 8-9 | 18-23, 64-73 | 170-175, 294-304 | 389-400, 418-475 |
+| MCP `group_case` | 13 | 12, 13-15 | 26-38, 28-70 | 98-247, 98-247 | 132-180, 172-206 |
+| MCP `group_case` | 14 | 11-13, 12-15 | 26-75, 30-90 | 76-102, 76-108 | 116-184, 116-194 |
+
+| Refused, four runs together | Schema | 1 user | 4 users | 8 users | 16 users |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Gruper, 0.25 CPU | 13 | 0 of 16 | 15 of 68 (22%) | 16 of 68 (24%) | 39 of 68 (57%) |
+| Gruper, 0.25 CPU | 14 | 0 of 16 | 19 of 68 (28%) | 11 of 68 (16%) | 43 of 68 (63%) |
+| MCP `group_case`, 0.25 CPU | 13 | 0 of 16 | 19 of 68 (28%) | 19 of 68 (28%) | 20 of 68 (29%) |
+| MCP `group_case`, 0.25 CPU | 14 | 0 of 16 | 7 of 68 (10%) | 23 of 68 (34%) | 22 of 68 (32%) |
+| Gruper, 1 CPU | 13 | 0 of 16 | 58 of 68 (85%) | 58 of 68 (85%) | 64 of 68 (94%) |
+| Gruper, 1 CPU | 14 | 0 of 16 | 64 of 68 (94%) | 55 of 68 (81%) | 62 of 68 (91%) |
+| MCP `group_case`, 1 CPU | 13 | 0 of 16 | 62 of 68 (91%) | 62 of 68 (91%) | 56 of 68 (82%) |
+| MCP `group_case`, 1 CPU | 14 | 0 of 16 | 56 of 68 (82%) | 61 of 68 (90%) | 58 of 68 (85%) |
+
+No other route refused a request, except one MCP `get_code` at sixteen users (0.25 CPU,
+schema 14). MCP `search_codes` reports `BUSY` for a single dictionary inside a 200, which
+the tool does not count.
+
+Against the [objectives](../validation/api-load.md#objectives):
+
+| Objective | Result |
+| --- | --- |
+| No 5xx, no transport failure | met on both, at every concurrency |
+| MCP `search_codes` p95 at most 4 s, four users, 0.25 CPU | met: 993-1612 ms on schema 13, 1000-1415 on schema 14 |
+| At most 5% refused per route at four users | met on every route but the two groupings, which **miss it on both formats**, as in earlier runs: the grouper admits two cases a second for the whole process |
+| Process memory at most 400 MiB, no OOM kill | met: at most 366 MiB, no OOM kill |
+| `/readyz` ready after every run | met |
+| Latency on the public edge, one and four users | not checked: it needs the released version |
+| Host memory before an activation, start on the host | not checked: host only |
+
 CPU time for each request, measured in process on the same 3,247 requests, shows what
 the load hides: a code page takes 2.3 ms on schema 14 instead of 2.0, code details
 1.25 instead of 1.07, a tree step 1.14 instead of 0.95, and MCP `get_code` 4.9 instead of
 4.4. Searches, groupings, JGP pages and comparisons cost the same or a little less.
-With the CPU full (0.25 CPU, eight users) `get_code` had a p50 of 794-899 ms instead of
-602-703.
+Under load it shows most in `get_code`: at 1 CPU and eight users its p50 is 170-175 ms
+instead of 120-128. At 0.25 CPU the ranges overlap.
 
 **Same answers.** 430,537 requests, refusals included, went to the old image's code on
 the live bundle and to this code on the schema 14 bundle. Every status and body was the

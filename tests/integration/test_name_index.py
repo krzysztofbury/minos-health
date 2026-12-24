@@ -43,10 +43,6 @@ from minos.store.word_index import word_columns
 from tests.integration import test_icd10_candidate as icd10
 from tests.integration import test_jgp_statistics_reference as statistics
 
-PRODUCTION = (
-    Path(__file__).parents[2]
-    / "manifests/sources/reference-conditions-public-validation.json"
-)
 DAY = date(2026, 10, 4)
 QUERIES = (
     "synthetic numeric procedure",
@@ -90,11 +86,6 @@ def test_stored_indexes_are_schema_13_with_identical_bytes(
     assert first.row_counts["name_index"] == len(searchable) + len(
         first.dataset.catalogs
     )
-
-
-def test_the_production_manifest_builds_a_bundle_with_stored_indexes() -> None:
-    manifest = DatasetManifest.model_validate_json(PRODUCTION.read_bytes())
-    assert manifest.name_index == "stored"
 
 
 def test_stored_indexes_need_the_schema_12_dataset(tmp_path: Path) -> None:

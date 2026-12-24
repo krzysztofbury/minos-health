@@ -2034,7 +2034,8 @@ release itself is the owner's, by the checklist in
   updates to the release before the last code release. Keeping only that last target
   was not enough: a rollback goes back one step at a time and needs each bundle.
 - **What it costs.** Each data update keeps its bundle until the cleanup after the
-  next code release, about 170 MiB on schema 14. The 4 GiB floor for free disk is
+  next code release, about 170 MiB on schema 14 and up to 1 GiB on schema 13, where
+  the size bound allows at most three more. The 4 GiB floor for free disk is
   unchanged, so a long row of updates without a code release would stop updates and
   report it, not remove a rollback target.
 

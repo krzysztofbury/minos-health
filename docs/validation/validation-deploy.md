@@ -287,22 +287,48 @@ command that prints them, never from memory. The rehearsal behind the figures is
 3. **The host copy of the cleanup**, before the release. The processor runs the
    installed `/opt/minos/bin/validation_host.py`, and the copy from before #497
    deletes the schema 13 bundle and images after the first data update. Pass the
-   activation classes that are live, because each apply rewrites the list:
+   activation classes that are live, because each apply rewrites the list.
+
+   The playbook installs both scripts from the local checkout as programs that root
+   runs, so run it from a clean checkout of `<main sha>`. `git status` must print
+   nothing:
 
    ```sh
+   git switch --detach <main sha>
+   git status --porcelain
    ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
      uvx --python 3.14 --from ansible-core==2.21.4 ansible-playbook \
      infra/ansible/processor.yml \
      -e '{"processor_activation_classes": ["icd10-pl", "icd9-pl"]}'
    ```
 
+   Then compare what is installed with that commit. Both pairs must match:
+
+   ```sh
+   git show <main sha>:scripts/processor_host.py | sha256sum
+   git show <main sha>:scripts/validation_host.py | sha256sum
+   ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
+     uvx --python 3.14 --from ansible-core==2.21.4 ansible minos-production \
+     -m ansible.builtin.command \
+     -a "sha256sum /opt/minos/bin/processor_host.py /opt/minos/bin/validation_host.py"
+   ```
+
+   The dry runs of `prune` below cannot show this: they send the workstation's copy.
+
 4. **Before.** Note `live_revision` (`<old sha>`), `live_stage`, `available_mib` and
    `free_bytes`. Start outside a processor run: both take the deployment lock. Runs
    start at 01:30, 07:30, 13:30 and 19:30 host time and last up to 4 hours when there
    is something to judge.
 
+   From the same checkout, `prune` without `--apply` tries the new cleanup on the
+   host's real records and deletes nothing. It now reads further back than before, and
+   stops with `live release matches several staged revisions` if two old stages name the
+   same images and bundle. If it fails, do not release: the same cleanup would fail after
+   the release and after every data update.
+
    ```sh
    uv run python -m scripts.deploy_validation inspect
+   uv run python -m scripts.deploy_validation prune
    uv run python -m scripts.measure_api_load public --output test-output/before-schema-14.json
    ```
 
@@ -331,8 +357,33 @@ command that prints them, never from memory. The rehearsal behind the figures is
    nothing new to judge it ends in under a minute, and the `data-update` monitor
    drops the size warning. The first build on the host comes with the next publisher
    release: `docker logs minos-processor` then has the seconds of each stage.
-7. **Until the release is accepted**, release no watcher, tunnel or Kuma image. Each
-   changes the live Compose, and the rollback below then refuses.
+7. **Until the release is accepted**, release nothing else:
+
+   - No watcher, tunnel or Kuma image. Each changes the live Compose, and the rollback
+     below then refuses.
+   - No second reference release, not even a small fix. `deploy` ends with
+     `prune --keep 1 --apply`, which keeps one code release back. That is then the first
+     schema 14 release, and the schema 13 bundle and images are deleted.
+
+   If a fix cannot wait, `--no-prune` alone is not enough: the processor runs the same
+   cleanup after each data update it activates. In this order, each with the owner's
+   word:
+
+   1. Turn activation off: step 3 with `"processor_activation_classes": []`. Updates are
+      still judged, none goes live.
+   2. Run step 5 for the fix with `--no-prune`. It needs about 690 MiB more disk.
+   3. Run `prune --keep 2`. The dry run must list neither the schema 13 bundle nor its
+      images. If disk is short, `prune --keep 2 --apply` frees the rest and keeps both
+      steps back.
+   4. Turn activation on again only after acceptance.
+
+**If the release waits after step 3**, data updates still go live on schema 13, and the
+new cleanup keeps each of their bundles. An ICD-10 update there takes 962 MiB, against
+170 on schema 14. Schema 13 has room under its 1 GiB bound for one ICD-10 release, or by
+the estimates in #497 for two or three ICD-9 releases, so the wait costs at most about
+3 GiB. The last recorded free disk is 11.0 GiB (2026-12-22, after the cleanup of #498).
+That leaves about 8 GiB, enough for the release (690 MiB) above the processor's 4 GiB
+floor. Read `free_bytes` again before the release: below 5 GiB, free disk first.
 
 | Measured | Expected | Roll back when |
 | --- | --- | --- |
@@ -340,7 +391,8 @@ command that prints them, never from memory. The rehearsal behind the figures is
 | `verify` and any answer | same answers as before | a grouping differs from the old release, or a page or search is wrong |
 | Correctness under `measure_api_load` | no 5xx except closed deadline answers | an edge 5xx, an API 500 or an `unavailable` 503 that a second run repeats |
 | p95, one user and four | at or below the run before | over the objectives in [api-load.md](api-load.md#objectives) while the run before met them, in two runs |
-| API memory | process memory below 400 MiB (357 in the rehearsal), no OOM kill | an OOM kill or a restart |
+| Gruper `busy` at four users | often over 5%, before and after: two cases a second are admitted | not a reason |
+| API memory | process memory below 400 MiB (at most 366 in the rehearsal), no OOM kill | an OOM kill or a restart |
 | Free disk | falls by about 690 MiB before the cleanup: 520 of images, 170 of bundle | not a reason: keep 4 GiB free |
 | First judged update | about 75 minutes, estimated from the November ratio; cap 4 hours | a live answer changed. A refused or failed run changes nothing live: turn activation off with `[]` and investigate |
 
