@@ -106,6 +106,21 @@ internal class WordIndex(private val postings: Postings, private val norms: Doub
     fun knows(token: String, variants: List<String>): Boolean =
         find(token) >= 0 || variants.any { byLemma.keys.binarySearch(it) >= 0 } || (fold(token) == token && token in folded)
 
+    /** Every spelling an unfinished word may still become, without Polish letters too when none was typed. */
+    private val spelled by lazy(LazyThreadSafetyMode.NONE) {
+        words.indices.map { fold(words[it]) to it }.sortedBy { it.first }
+    }
+
+    /** Indexed words that start with [prefix] and how many names hold each. */
+    fun starting(prefix: String): Sequence<Pair<String, Int>> {
+        val bare = fold(prefix)
+        val start = spelled.binarySearchBy(bare) { it.first }.let { if (it < 0) -it - 1 else it }
+        var first = start
+        while (first > 0 && spelled[first - 1].first == bare) first--
+        return spelled.subList(first, spelled.size).asSequence().takeWhile { it.first.startsWith(bare) }
+            .filter { bare == prefix || words[it.second].startsWith(prefix) }.map { words[it.second] to documents.size(it.second) }
+    }
+
     fun rank(slots: List<Slot>, typed: List<String>, limit: Int): Ranking {
         val corrections = ArrayList<Correction>()
         val scores = DoubleArray(size)

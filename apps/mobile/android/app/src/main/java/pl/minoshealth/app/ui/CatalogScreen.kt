@@ -89,7 +89,7 @@ private fun Groups(catalog: Catalog, calendar: List<LocalDate>, choice: CatalogC
         if (choice.scope != null) TextButton(onClick = { onChoice(choice.copy(scope = null)) }) { Text("Wszystkie zakresy") }
         if (calendar.size > 1) TextButton(onClick = { onOpen(Place.Changes(day)) }) { Text("Co się zmieniło?") }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), rememberReadingList(), contentPadding = PaddingValues(bottom = 32.dp)) {
         if (shown.isEmpty()) item { Notice(if (choice.filter.isEmpty()) "Brak grup dla tego wyboru w tym dniu." else "Żadna grupa nie pasuje do filtra.") }
         for ((sheet, listed) in shown.groupBy(Listed::catalog)) {
             item(key = sheet) { Small("Katalog $sheet, ${listed.size} ${plural(listed.size, "grupa", "grupy", "grup")}", Modifier.padding(16.dp, 14.dp, 16.dp, 6.dp)) }

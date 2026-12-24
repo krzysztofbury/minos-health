@@ -25,9 +25,11 @@ browser-storage direction in
   sends nothing back.
 - An iOS app is intended to follow. The website stays the online client.
 
-This does not decide whether offline Gruper is free or licensed, clear any
-source for downloadable distribution, or approve a public release. Those rules
-below still apply.
+- Offline Gruper is free for now, like the site. This suspends, and does not
+  remove, the plan below to license offline calculation to organizations.
+
+This does not clear any source for downloadable distribution or approve a public
+release. Those rules below still apply.
 
 ### API Activation Without Downtime (2026-10-16)
 

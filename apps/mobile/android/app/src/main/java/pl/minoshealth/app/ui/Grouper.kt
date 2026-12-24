@@ -98,6 +98,15 @@ class GrouperModel(private val engine: EngineHost, private val scope: CoroutineS
 
     fun clear() = change(Case())
 
+    /** Adds a code found elsewhere: a procedure, or a diagnosis that is principal while none is. */
+    fun take(source: Source, coded: Coded) = change(
+        when {
+            source == Source.ICD9 -> case.copy(procedures = case.procedures + coded)
+            case.principal == null || case.principal?.code == coded.code -> case.copy(principal = coded)
+            else -> case.copy(secondary = (case.secondary + coded).distinctBy(Coded::code))
+        },
+    )
+
     /** The old result leaves the screen at once: it must never sit beside different facts. */
     fun evaluate() {
         running?.cancel()

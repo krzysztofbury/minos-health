@@ -147,7 +147,7 @@ internal class GroupSearch(
     private class Entry(val hit: Hit, val secondary: Boolean, val child: Boolean, val evidence: Boolean, val order: Double)
 
     private val release: String?
-    private val names: WordIndex?
+    val names: WordIndex?
     private val groups: List<Group>
     private val inForce: Map<String, Group>
     private val hospital: Set<String>
@@ -176,17 +176,24 @@ internal class GroupSearch(
     }
 
     /** Null on a day no catalog covers. */
-    fun search(query: Query, limit: Int): Results? {
+    fun search(query: Query, limit: Int, unfinished: (String) -> Boolean): Results? {
         if (release == null || names == null) return null
         val strict = named(query)
         val none = Evidence(emptyList(), emptyList(), emptyMap(), emptyMap())
         val evidence = if (query.isCode) none else try {
-            evidence(query, names)
+            evidence(query, names, unfinished)
         } catch (limited: LimitReached) {
             none
         }
         val ordered = ordered(query, strict, evidence)
         return Results(ordered.take(limit), ordered.size > limit, searchedAs(query, evidence.corrections))
+    }
+
+    /** How many groups list a code and what they are worth, for a code the lists name. */
+    fun worth(system: String, code: String): Worth? {
+        val listed = (if (system == "icd9-pl") lists?.procedures else lists?.diagnoses)?.get(code) ?: return null
+        val priced = listed.mapNotNull { inForce[it]?.points }
+        return Worth(listed.size, priced.minOrNull(), priced.maxOrNull())
     }
 
     /** Groups whose own name or code holds everything typed. */
@@ -222,9 +229,9 @@ internal class GroupSearch(
         else -> null
     }
 
-    private fun evidence(query: Query, names: WordIndex): Evidence {
+    private fun evidence(query: Query, names: WordIndex, unfinished: (String) -> Boolean): Evidence {
         val dictionaries = conditions?.let { listOf(dictionary(it.icd9), dictionary(it.icd10)) }.orEmpty()
-        val words = NameQuery.of(query.tokens, analyzer, listOf(names) + dictionaries.map(Dictionary::words))
+        val words = NameQuery.of(query.tokens, analyzer, listOf(names) + dictionaries.map(Dictionary::words), unfinished)
         val ranked = dictionaries.map { it.rank(words, CANDIDATES) }
         val own = names.rank(words.slots, words.typed, 200)
         val corrections = (words.expansions + ranked.flatMap(Matches::corrections) + own.corrections).distinctBy { it.typed to it.used }

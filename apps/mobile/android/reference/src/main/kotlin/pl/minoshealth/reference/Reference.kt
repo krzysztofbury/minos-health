@@ -33,23 +33,50 @@ class Reference(directory: File) : AutoCloseable {
     /** The dictionary that governs a day, or null when the bundle has none of that system. */
     fun edition(system: String, day: LocalDate): Edition? = Edition.inForce(editions, system, day)
 
-    /** Codes and names of one dictionary; an unusable text throws [QueryRefused]. */
-    fun search(system: String, release: String, text: String, limit: Int, day: LocalDate): Results {
+    /**
+     * Codes and names of one dictionary; an unusable text throws [QueryRefused].
+     * While the user is [typing], the start of a known word is never taken for a misspelling of another.
+     */
+    fun search(system: String, release: String, text: String, limit: Int, day: LocalDate, typing: Boolean = false): Results {
         val query = Query.of(text)
         val search = searches.getOrPut(Triple(system, release, day)) {
             val counts = knowledge.conditions(day)?.counts(database, system, release).orEmpty()
             DictionarySearch(database, analyzer, synonyms, system, release, counts) { dictionary(release) }
         }
-        return search.search(query, limit)
+        return search.search(query, limit, unfinished(day, typing))
     }
 
     /** JGP groups for a code or a name, with base points; null on a day no catalog covers. */
-    fun groups(text: String, limit: Int, day: LocalDate): Results? {
-        val query = Query.of(text)
-        val search = groups?.takeIf { it.first == day }?.second
-            ?: GroupSearch(database, analyzer, synonyms, knowledge, ::dictionary, day).also { groups = day to it }
-        return search.search(query, limit)
+    fun groups(text: String, limit: Int, day: LocalDate, typing: Boolean = false): Results? =
+        groupSearch(day).search(Query.of(text), limit, unfinished(day, typing))
+
+    /** What the groups listing a code are worth; null when no list in force on the day names it. */
+    fun worth(system: String, code: String, day: LocalDate): Worth? = groupSearch(day).worth(system, code)
+
+    /** Words the last, unfinished word of a text may become, commonest first, one form of each. */
+    fun completions(text: String, limit: Int, day: LocalDate): List<String> {
+        val typed = tokens(normalize(text)).lastOrNull() ?: return emptyList()
+        if (text.last().isWhitespace() || typed.length < 3 || hasDigit(typed)) return emptyList()
+        val counts = HashMap<String, Int>()
+        for (index in vocabulary(day)) for ((word, names) in index.starting(typed)) counts.merge(word, names, Int::plus)
+        val chosen = ArrayList<String>()
+        if (counts.keys.any { fold(it) == fold(typed) }) chosen += typed
+        for ((word, _) in counts.entries.sortedWith(compareBy({ -it.value }, { it.key }))) {
+            // Why: forms of one word (kolonoskopia, kolonoskopii) are one suggestion.
+            if (chosen.none { fold(it).commonPrefixWith(fold(word)).length >= minOf(it.length, word.length) - 3 && kotlin.math.abs(it.length - word.length) <= 3 }) chosen += word
+            if (chosen.size > limit) break
+        }
+        return (chosen - typed).take(limit)
     }
+
+    private fun groupSearch(day: LocalDate): GroupSearch = groups?.takeIf { it.first == day }?.second
+        ?: GroupSearch(database, analyzer, synonyms, knowledge, ::dictionary, day).also { groups = day to it }
+
+    private fun vocabulary(day: LocalDate): List<WordIndex> =
+        listOf("icd9-pl", "icd10-pl").mapNotNull { edition(it, day)?.let { edition -> dictionary(edition.id).words } } + listOfNotNull(groupSearch(day).names)
+
+    private fun unfinished(day: LocalDate, typing: Boolean): (String) -> Boolean =
+        if (typing) { token -> vocabulary(day).any { it.starting(token).any() } } else { _ -> false }
 
     /** JGP groups the case may be settled in, with their conditions and points. */
     fun group(case: Case): Grouping = grouper.group(case)

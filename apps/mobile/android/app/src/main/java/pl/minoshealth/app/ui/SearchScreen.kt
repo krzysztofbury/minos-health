@@ -1,36 +1,40 @@
 package pl.minoshealth.app.ui
 
-import android.content.Context
-import androidx.compose.animation.AnimatedVisibility
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,162 +47,252 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import pl.minoshealth.app.R
 
-private const val SETTLE_MS = 60L
-private const val FIRST = 5
-private const val ALL = 20
+private const val SETTLE_MS = 40L
+private const val FIRST = 4
+private const val ALL = 40
+private val EXAMPLES = listOf("kolonoskopia", "przepuklina", "endoproteza", "J18")
 
-/** Which dictionaries to search. The only search setting kept; queries never are. */
-private class SourceChoice(context: Context) {
-    private val preferences = context.getSharedPreferences("search", Context.MODE_PRIVATE)
-    var selected by mutableStateOf(
-        preferences.getStringSet("sources", null)?.mapNotNull { name -> Source.entries.find { it.name == name } }
-            ?.toSet()?.takeIf { it.isNotEmpty() } ?: setOf(Source.ICD10, Source.ICD9, Source.JGP),
-    )
+/** What a search looks through; everything but ICD-11, which settles nothing yet. */
+enum class Reach(val label: String, val sources: List<Source>) {
+    ALL("Wszystko", listOf(Source.JGP, Source.ICD9, Source.ICD10)),
+    GROUPS("Grupy JGP", listOf(Source.JGP)),
+    PROCEDURES("Procedury", listOf(Source.ICD9)),
+    DIAGNOSES("Rozpoznania", listOf(Source.ICD10)),
+    ICD11("ICD-11", listOf(Source.ICD11)),
+}
+
+private fun alone(source: Source): Reach = Reach.entries.first { it.sources == listOf(source) }
+
+/** The search as the user left it, in memory only: neither queries nor opened codes are ever stored. */
+class Searching {
+    // Why: the field owns its text, so fast typing never races with a search that redraws the screen.
+    val typed = TextFieldState()
+    var query: String
+        get() = typed.text.toString()
+        set(value) = typed.setTextAndPlaceCursorAtEnd(value)
+    var reach by mutableStateOf(Reach.ALL)
+    var found by mutableStateOf<Answered?>(null)
+    var recent by mutableStateOf(emptyList<Hit>())
         private set
 
-    fun toggle(source: Source) {
-        val next = if (source in selected) selected - source else selected + source
-        if (next.isEmpty()) return
-        selected = next
-        preferences.edit().putStringSet("sources", next.map { it.name }.toSet()).apply()
+    /** Counts the times the user asked for the field itself, by its tab or a launcher shortcut. */
+    var wanted by mutableStateOf(0)
+
+    fun remember(hit: Hit) {
+        recent = (listOf(hit.copy(note = null)) + recent.filter { it.source != hit.source || it.code != hit.code }).take(8)
+    }
+
+    fun forget() {
+        recent = emptyList()
     }
 }
 
 @Composable
-fun SearchScreen(lookup: Lookup, query: String, focus: Boolean, onQuery: (String) -> Unit, onOpen: (Hit) -> Unit) {
-    val context = LocalContext.current
-    val choice = remember { SourceChoice(context) }
-    val field = remember { FocusRequester() }
+fun SearchScreen(lookup: Lookup, dataset: String?, searching: Searching, onOpen: (Hit) -> Unit) {
     val focusManager = LocalFocusManager.current
-    var answers by remember { mutableStateOf<List<Hits>?>(null) }
-    var working by remember { mutableStateOf(false) }
-    var expanded by remember { mutableStateOf(emptySet<Source>()) }
+    val field = remember { FocusRequester() }
+    val list = rememberReadingList()
+    val query = searching.query
+    var asked by remember { mutableStateOf(query to searching.reach) }
 
-    LaunchedEffect(focus) { if (focus) field.requestFocus() }
-    LaunchedEffect(query) { expanded = emptySet() }
-    LaunchedEffect(query, choice.selected, expanded) {
-        if (!searchable(query)) {
-            answers = null
-            working = false
+    LaunchedEffect(searching.wanted) {
+        if (searching.wanted > 0) {
+            field.requestFocus()
+            searching.wanted = 0
+        }
+    }
+    LaunchedEffect(query, searching.reach, dataset) {
+        if (dataset == null || !searchable(query)) {
+            searching.found = null
             return@LaunchedEffect
         }
-        working = true
-        delay(SETTLE_MS)
-        val found = mutableListOf<Hits>()
-        for (source in Source.entries.filter { it in choice.selected }) {
-            found += lookup.search(source, query.trim(), if (source in expanded) ALL else FIRST)
-            answers = found.toList()
+        if (searching.found != null) delay(SETTLE_MS)
+        searching.found = lookup.find(query, searching.reach.sources, if (searching.reach == Reach.ALL) FIRST else ALL)
+        if (asked != query to searching.reach) {
+            asked = query to searching.reach
+            list.scrollToItem(0)
         }
-        working = false
     }
+    BackHandler(enabled = query.isNotEmpty()) { searching.query = "" }
 
-    Column(Modifier.fillMaxSize().imePadding()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { if (it.length <= 256) onQuery(it) },
-            modifier = Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp).focusRequester(field),
-            placeholder = { Text("Kod lub nazwa, np. J18 albo cukrzyca") },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQuery(""); field.requestFocus() }) {
-                        Icon(painterResource(R.drawable.ic_close), "Wyczyść")
-                    }
-                }
-            },
-            singleLine = true,
-            shape = MaterialTheme.shapes.medium,
-            keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-            colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Tokens.surface, unfocusedContainerColor = Tokens.surface),
-        )
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Source.entries.forEach { source ->
-                FilterChip(
-                    selected = source in choice.selected,
-                    onClick = { choice.toggle(source) },
-                    label = { Text(source.label) },
-                    modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+    Column(Modifier.fillMaxSize()) {
+        SearchField(searching.typed, "Procedura, rozpoznanie albo kod", field, Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp)) {
+            Icon(painterResource(R.drawable.ic_search), null)
+        }
+        Reaches(searching.reach) { searching.reach = it }
+        HorizontalDivider(color = Tokens.line)
+        LazyColumn(Modifier.fillMaxSize().imePadding(), list, PaddingValues(bottom = 24.dp)) {
+            val open: (Hit) -> Unit = { focusManager.clearFocus(); searching.remember(it); onOpen(it) }
+            val found = searching.found
+            if (found == null) start(searching, query, open) else results(found, searching, open)
+        }
+    }
+}
+
+/** The one field every search is typed into. */
+@Composable
+fun SearchField(state: TextFieldState, hint: String, focus: FocusRequester, modifier: Modifier = Modifier, icon: @Composable (() -> Unit)? = null) {
+    val focusManager = LocalFocusManager.current
+    OutlinedTextField(
+        state = state,
+        modifier = modifier.fillMaxWidth().focusRequester(focus),
+        placeholder = { Text(hint, maxLines = 1) },
+        leadingIcon = icon,
+        trailingIcon = {
+            // Why: a button that comes and goes would shift the text beside it.
+            IconButton(onClick = { state.clearText(); focus.requestFocus() }, enabled = state.text.isNotEmpty()) {
+                if (state.text.isNotEmpty()) Icon(painterResource(R.drawable.ic_close), "Wyczyść")
+            }
+        },
+        inputTransformation = InputTransformation.maxLength(256),
+        lineLimits = TextFieldLineLimits.SingleLine,
+        shape = MaterialTheme.shapes.medium,
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search),
+        onKeyboardAction = { focusManager.clearFocus() },
+        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Tokens.surface, unfocusedContainerColor = Tokens.surface),
+    )
+}
+
+@Composable
+private fun Reaches(chosen: Reach, onChoose: (Reach) -> Unit) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Reach.entries.forEach { reach -> FilterChip(reach == chosen, { onChoose(reach) }, { Text(reach.label) }) }
+    }
+}
+
+private fun LazyListScope.start(searching: Searching, query: String, onOpen: (Hit) -> Unit) {
+    if (query.isNotBlank()) {
+        item { Notice(if (searchable(query)) "Szukam…" else "Wpisz jeszcze znak, aby zobaczyć wyniki.") }
+        return
+    }
+    if (searching.recent.isNotEmpty()) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(16.dp, 10.dp, 4.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Ostatnio otwarte", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = Tokens.inkSoft)
+                TextButton(onClick = searching::forget) { Text("Wyczyść listę") }
+            }
+        }
+        items(searching.recent, key = { it.source.name + it.code }) { hit -> HitRow(hit, sourced = true) { onOpen(hit) } }
+    } else {
+        item {
+            Column(Modifier.padding(16.dp, 18.dp, 16.dp, 0.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Heading("Sprawdź punkty JGP")
+                Text(
+                    "Wpisz nazwę zabiegu, rozpoznanie albo kod. Punkty zobaczysz od razu przy wynikach.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Tokens.inkSoft,
                 )
             }
         }
-        Box(Modifier.fillMaxWidth().height(4.dp)) { if (working) LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        val shown = answers
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (shown == null) {
-                item {
-                    Text(
-                        "Wyniki pojawiają się w trakcie pisania, także bez internetu. Nie wpisuj danych pacjentów.",
-                        Modifier.padding(16.dp, 16.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Tokens.muted,
-                    )
-                }
-            } else {
-                if (!working && shown.all { it.items.isEmpty() && !it.failed }) {
-                    item { Notice("Brak wyników. Sprawdź pisownię albo włącz inny słownik.") }
-                }
-                shown.filter { it.items.isNotEmpty() || it.failed }.forEach { hits ->
-                    item(key = hits.source.name) { SectionHead(hits) }
-                    items(hits.items, key = { it.source.name + it.code }) { hit -> HitRow(hit) { focusManager.clearFocus(); onOpen(hit) } }
-                    if (hits.more && hits.source !in expanded) {
-                        item(key = hits.source.name + "-more") {
-                            TextButton(onClick = { expanded = expanded + hits.source }, Modifier.padding(start = 4.dp)) {
-                                Text("Pokaż więcej: ${hits.source.label}")
-                            }
-                        }
-                    }
+        item { Words(EXAMPLES, Modifier.padding(top = 10.dp)) { searching.query = it } }
+    }
+    item { Small("Działa bez internetu. Nie wpisuj danych pacjentów.", Modifier.padding(16.dp, 16.dp)) }
+}
+
+@Composable
+private fun Words(words: List<String>, modifier: Modifier = Modifier, onChoose: (String) -> Unit) {
+    Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        words.forEach { word -> SuggestionChip({ onChoose(word) }, { Text(word, style = MaterialTheme.typography.bodyMedium) }) }
+    }
+}
+
+private fun LazyListScope.results(found: Answered, searching: Searching, onOpen: (Hit) -> Unit) {
+    if (found.completions.isNotEmpty()) {
+        item(key = "words") { Words(found.completions, Modifier.padding(top = 6.dp)) { searching.query = complete(searching.query, it) } }
+    }
+    if (found.empty) {
+        item(key = "none") {
+            Column {
+                Notice("Brak wyników dla „${found.query.trim()}”. Sprawdź pisownię albo wpisz samo pierwsze słowo.")
+                if (searching.reach != Reach.ALL) TextButton({ searching.reach = Reach.ALL }, Modifier.padding(start = 4.dp)) { Text("Szukaj wszędzie") }
+                else TextButton({ searching.reach = Reach.ICD11 }, Modifier.padding(start = 4.dp)) { Text("Szukaj w ICD-11") }
+            }
+        }
+    }
+    found.sure.forEach { hits -> section(hits, found.query, searching, onOpen) }
+    if (found.loose.isNotEmpty()) {
+        item(key = "loose") {
+            Column(Modifier.padding(16.dp, 18.dp, 16.dp, 0.dp)) {
+                Small("Mniej pewne dopasowania")
+                found.loose.forEach { hits ->
+                    TextButton({ searching.reach = alone(hits.source) }, contentPadding = PaddingValues(0.dp, 10.dp)) { Text("Zobacz w: ${alone(hits.source).label}") }
                 }
             }
         }
     }
 }
 
-@Composable
-private fun SectionHead(hits: Hits) {
-    Column(Modifier.padding(16.dp, 18.dp, 16.dp, 6.dp)) {
-        Text(
-            "${hits.source.label} ${hits.source.detail}",
-            Modifier.semantics { heading() },
-            style = MaterialTheme.typography.titleSmall,
-            color = Tokens.inkSoft,
-        )
-        hits.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.muted) }
-        AnimatedVisibility(hits.failed) {
-            Text("Nie udało się przeszukać tego słownika.", style = MaterialTheme.typography.bodySmall, color = Tokens.bad)
+private fun LazyListScope.section(hits: Hits, query: String, searching: Searching, onOpen: (Hit) -> Unit) {
+    val name = hits.source.name
+    item(key = name) {
+        Column(Modifier.padding(16.dp, 14.dp, 16.dp, 6.dp)) {
+            Text(alone(hits.source).label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = Tokens.inkSoft)
+            hits.note?.let { Small(it) }
+            if (hits.failed) Small("Nie udało się przeszukać tego słownika.", color = Tokens.bad)
+        }
+    }
+    items(hits.items, key = { name + it.code }) { hit -> HitRow(hit, query) { onOpen(hit) } }
+    if (hits.more) {
+        item(key = "$name-more") {
+            if (searching.reach == Reach.ALL) TextButton({ searching.reach = alone(hits.source) }, Modifier.padding(start = 4.dp)) { Text("Więcej: ${alone(hits.source).label}") }
+            else Small("To pierwsze ${hits.items.size} wyników. Dopisz kolejne słowo, aby zawęzić.", Modifier.padding(16.dp, 12.dp))
         }
     }
 }
 
+/** One result: what it is on the left, what it is worth on the right. */
 @Composable
-fun HitRow(hit: Hit, onClick: () -> Unit) {
+fun HitRow(hit: Hit, query: String = "", sourced: Boolean = false, onClick: () -> Unit) {
     Column(Modifier.background(Tokens.surface).clickable(onClick = onClick)) {
-        Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), verticalAlignment = Alignment.Top) {
-            CodeChip(hit.code)
-            Column(Modifier.weight(1f).padding(start = 12.dp, top = 2.dp)) {
-                Text(hit.label, style = MaterialTheme.typography.bodyMedium)
-                hit.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.muted) }
-                hit.points?.let {
-                    Text(points(it) + " bazowych", style = MaterialTheme.typography.titleSmall, color = Tokens.inkSoft)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(16.dp, 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(marked(hit.label.trimEnd(' ', '*'), query), style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CodeChip(hit.code)
+                    listOfNotNull(hit.source.label.takeIf { sourced }, hit.note).joinToString(" · ").takeIf(String::isNotEmpty)?.let { Small(it) }
                 }
             }
+            Worthy(hit)
         }
         HorizontalDivider(color = Tokens.line)
     }
+}
+
+@Composable
+private fun Worthy(hit: Hit) {
+    val amount = hit.points?.let(::points) ?: hit.worth?.let(::span)
+    val count = hit.worth?.let { groupCount(it.groups) }
+    if (amount == null && count == null) return
+    Column(horizontalAlignment = Alignment.End) {
+        amount?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Tokens.accentStrong, textAlign = TextAlign.End) }
+        count?.let { Small(it) }
+    }
+}
+
+private fun marked(label: String, query: String) = buildAnnotatedString {
+    append(label)
+    marks(label, query).forEach { addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.first, it.last + 1) }
 }
 
 @Composable

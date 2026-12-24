@@ -2,6 +2,7 @@ package pl.minoshealth.app.ui
 
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import pl.minoshealth.reference.Worth
 import pl.minoshealth.reference.Value
 
 private const val NBSP = '\u00a0'
@@ -66,3 +67,24 @@ fun fold(text: String): String = text.lowercase().map { character ->
     val at = FOLDED_FROM.indexOf(character)
     if (at < 0) character else FOLDED_TO[at]
 }.joinToString("")
+
+/** What a code's groups are worth, short enough to stand beside its name. */
+fun span(worth: Worth): String? {
+    val least = worth.least ?: return null
+    val most = worth.most ?: return null
+    return if (least == most) points(most) else "do " + points(most)
+}
+
+fun groupCount(count: Int): String = "$count ${plural(count, "grupa", "grupy", "grup")} JGP"
+
+/** Where the typed words start inside a name, with or without Polish letters. */
+fun marks(label: String, query: String): List<IntRange> {
+    val text = fold(label)
+    if (text.length != label.length) return emptyList()
+    return fold(query).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 }.distinct().flatMap { word ->
+        Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(word)).findAll(text).map { it.range }
+    }
+}
+
+/** The text with its unfinished last word replaced by a whole one. */
+fun complete(query: String, word: String): String = query.dropLastWhile { it.isLetterOrDigit() } + word + " "

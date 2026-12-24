@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,6 +26,7 @@ import pl.minoshealth.reference.Entry
 import pl.minoshealth.reference.Membership
 import pl.minoshealth.reference.NoteKind
 import pl.minoshealth.reference.Rank
+import pl.minoshealth.reference.Worth
 
 private const val OPEN_GROUPS = 6
 private val NOTES = mapOf(
@@ -46,22 +48,23 @@ private val CREDITS = mapOf(
 
 /** One code: which JGP groups list it and for how much, then everything the dictionary says. */
 @Composable
-fun CodeScreen(engine: EngineHost, place: Place.Code, dataset: String, onDay: (LocalDate) -> Unit, onOpen: (Place) -> Unit) {
+fun CodeScreen(engine: EngineHost, place: Place.Code, dataset: String, onDay: (LocalDate) -> Unit, onOpen: (Place) -> Unit, onGroup: (Coded) -> Unit) {
     val day = place.day ?: today()
     Reading(engine, "Strona kodu", place, day, dataset, read = { it.page(place.source.system, place.code, day) }) { page ->
         if (page == null) Notice("Nie ma kodu ${place.code} w słowniku ${place.source.label} obowiązującym ${polish(day)}.")
-        else Page(page, place, day, onDay, onOpen)
+        else Page(page, place, day, onDay, onOpen, onGroup)
     }
 }
 
 @Composable
-private fun Page(page: CodePage, place: Place.Code, day: LocalDate, onDay: (LocalDate) -> Unit, onOpen: (Place) -> Unit) {
+private fun Page(page: CodePage, place: Place.Code, day: LocalDate, onDay: (LocalDate) -> Unit, onOpen: (Place) -> Unit, onGroup: (Coded) -> Unit) {
     val details = page.details
     val groups = page.groups.orEmpty()
     val source = place.source
     // Why: with no group to show, the dictionary's own text is the answer, so it starts open.
     val folds = rememberFolds(*(if (groups.isEmpty()) arrayOf("notes", "children", "maps") else emptyArray()))
-    val cards = rememberFolds(*(if (groups.size <= OPEN_GROUPS) groups.map { it.catalog + it.code }.toTypedArray() else emptyArray()))
+    // Why: with several groups their points must compare at a glance, before any conditions.
+    val cards = rememberFolds(*(groups.singleOrNull()?.let { arrayOf(it.catalog + it.code) } ?: emptyArray()))
     fun code(target: Source, code: String) = onOpen(Place.Code(target, code, place.day))
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -70,6 +73,8 @@ private fun Page(page: CodePage, place: Place.Code, day: LocalDate, onDay: (Loca
         if (page.groups != null && (groups.isNotEmpty() || details.children.isEmpty())) {
             item(key = "lead") {
                 Column(Modifier.padding(horizontal = 16.dp)) {
+                    val worth = groups.mapNotNull(::headline).let { Worth(groups.size, it.minOrNull(), it.maxOrNull()) }
+                    span(worth)?.let { Text(it, style = MaterialTheme.typography.headlineMedium) }
                     Text(lead(source, groups, day), style = MaterialTheme.typography.bodyLarge)
                     if (source == Source.ICD10) {
                         Small("Grupy zabiegowe często nie wymieniają rozpoznania. Sprawdź także stronę wykonanej procedury ICD-9.", Modifier.padding(top = 6.dp))
@@ -82,6 +87,13 @@ private fun Page(page: CodePage, place: Place.Code, day: LocalDate, onDay: (Loca
                 Column(Modifier.padding(start = 16.dp, end = 4.dp)) {
                     if (page.groups == null) Text("Brak zweryfikowanej charakterystyki JGP dla tego dnia.", style = MaterialTheme.typography.bodyMedium)
                     DayRow("Grupy na dzień", day, onDay = onDay)
+                }
+            }
+        }
+        if (source != Source.ICD11 && details.children.isEmpty()) {
+            item(key = "group") {
+                FilledTonalButton({ onGroup(Coded(place.code, details.entry.label.trim())) }, Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 12.dp)) {
+                    Text("Policz przypadek w Gruperze")
                 }
             }
         }

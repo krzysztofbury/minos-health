@@ -25,6 +25,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
@@ -92,11 +93,12 @@ class JourneyTest {
 
     @Test
     fun aSearchLeadsToACodeItsGroupAndTheGroupsList() {
-        type("Kod lub nazwa", "A01")
-        sees("ICD-10 rozpoznania")
+        sees("Sprawdź punkty JGP")
+        keep("0-start")
+        type("Procedura, rozpoznanie", "A01")
+        sees("Operacja przepukliny w kresie")
         keep("1-search")
-        screen.onAllNodesWithText("A01").onLast().performClick()
-        sees("Grupa A01")
+        tap("Operacja przepukliny w kresie")
         sees("Warunek NFZ")
         keep("2-group")
         tap("Lista: ")
@@ -104,7 +106,35 @@ class JourneyTest {
         keep("3-list")
         back()
         back()
-        sees("ICD-10 rozpoznania")
+        sees("Operacja przepukliny w kresie")
+        screen.onAllNodes(hasContentDescription("Wyczyść")).onFirst().performClick()
+        sees("Ostatnio otwarte")
+        keep("14-recent")
+    }
+
+    @Test
+    fun anUnfinishedWordFindsWhatItStartsAndIsCompleted() {
+        type("Procedura, rozpoznanie", "kolono")
+        sees("Procedury")
+        sees("pkt")
+        assertEquals(0, screen.onAllNodesWithText("kolano", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
+        keep("15-kolono")
+        tap("kolonoskopia")
+        sees("Mniej pewne dopasowania")
+        keep("16-kolonoskopia")
+        tap("Kolonoskopia diagnostyczna")
+        sees("Policz przypadek w Gruperze")
+        keep("17-procedure")
+        tap("Policz przypadek w Gruperze")
+        sees("Gruper JGP")
+        sees("Kolonoskopia diagnostyczna")
+    }
+
+    @Test
+    fun aMisspelledWordSaysWhatItIsReadAs() {
+        type("Procedura, rozpoznanie", "kolanp")
+        sees("Wyniki dla")
+        keep("18-kolanp")
     }
 
     @Test

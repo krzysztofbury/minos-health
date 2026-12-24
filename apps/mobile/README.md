@@ -23,6 +23,10 @@ and the open decisions below come first.
   group cards, catalogue changes and source licences, with system pickers, back
   gesture, share sheet, app shortcuts, background updates and "Szukaj w Minos"
   in the text-selection menu of other apps.
+- **Points first.** Every search result shows what its JGP groups are worth.
+  One list leads with the surest matches; corrected or partial ones wait behind
+  a tap. While a word is unfinished the app offers its completions and never
+  reads the start of a known word as a misspelling, which the site still does.
 - **Private by construction.** A query or a case stays in memory. Neither is
   stored, logged, backed up or sent. Only `data/Updater.kt` opens a connection.
 
@@ -116,13 +120,13 @@ The owner chose this native app over the installable PWA on 2026-12-24
 ([decision](../../docs/v0.0.1/decisions.md#native-android-client-2026-12-24)).
 Still open before a public release:
 
-1. The [commercial model](../../docs/v0.0.1/decisions.md#phased-offline-and-commercial-model)
-   reserves offline calculation for licensed organizations. This app includes the
-   full Gruper offline without an entitlement.
-2. The RSK ICD-10 translation's `CC BY-NC-SA 3.0 IGO` scope must be cleared
+1. The RSK ICD-10 translation's `CC BY-NC-SA 3.0 IGO` scope must be cleared
    before any downloadable data is published
    ([licensing](../../docs/v0.0.1/data-and-licensing.md)). ICD-11 has its own terms.
-3. Publishing the package needs an edge route, storage and a signing procedure.
+2. Publishing the package needs an edge route, storage and a signing procedure.
+   The owner wants this next, in the same spike.
+
+The owner decided on 2026-12-24 that offline Gruper is free for now, like the site.
 
 ## iOS Later
 

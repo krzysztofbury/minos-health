@@ -61,7 +61,7 @@ internal class Dictionary(
 /** A name's typed words and the slots they are ranked by. */
 internal class NameQuery(val typed: List<String>, val slots: List<Slot>, val expansions: List<Correction>) {
     companion object {
-        fun of(typed: List<String>, analyzer: Words, indexes: List<WordIndex>): NameQuery {
+        fun of(typed: List<String>, analyzer: Words, indexes: List<WordIndex>, unfinished: (String) -> Boolean): NameQuery {
             val variants = typed.associateWith(analyzer::variants)
             val knows = { token: String -> indexes.any { it.knows(token, variants.getValue(token)) } }
             val slots = ArrayList<Slot>()
@@ -77,7 +77,7 @@ internal class NameQuery(val typed: List<String>, val slots: List<Slot>, val exp
                     ?: if (isLiteral(token) || knows(token)) null else Vocabulary.segment(token)?.let { Meaning(listOf(token), it) }
                 if (meaning == null) {
                     if (seen.add(token)) {
-                        slots += Slot(token, listOf(Alternative(token, variants.getValue(token), 1.0)), !(analyzer.known(token) || knows(token)))
+                        slots += Slot(token, listOf(Alternative(token, variants.getValue(token), 1.0)), !(analyzer.known(token) || knows(token) || unfinished(token)))
                     }
                     position++
                     continue

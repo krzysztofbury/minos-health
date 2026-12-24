@@ -8,6 +8,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -128,12 +132,22 @@ fun LinkRow(code: String?, label: String, note: String? = null, indent: Int = 0,
             code?.let { CodeChip(it) }
             Column(Modifier.weight(1f).padding(start = if (code == null) 0.dp else 12.dp, top = 2.dp)) {
                 Text(label, style = if (code == null) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
-                value?.let { Text(it, style = MaterialTheme.typography.titleSmall, color = Tokens.inkSoft) }
                 note?.let { Small(it) }
             }
+            value?.let { Text(it, Modifier.padding(start = 12.dp, top = 2.dp), style = MaterialTheme.typography.titleSmall, color = Tokens.accentStrong) }
         }
         HorizontalDivider(color = Tokens.line)
     }
+}
+
+/** A list under a text field: a finger on it wants to read, and the keyboard covers half. */
+@Composable
+fun rememberReadingList(): LazyListState {
+    val list = rememberLazyListState()
+    val focus = LocalFocusManager.current
+    val dragged by list.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragged) { if (dragged) focus.clearFocus() }
+    return list
 }
 
 @Composable

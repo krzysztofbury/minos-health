@@ -14,6 +14,9 @@ data class Hit(
 
 data class Results(val hits: List<Hit>, val more: Boolean, val searchedAs: String? = null)
 
+/** The groups that list a code, and the least and most their hospitalization is worth. */
+data class Worth(val groups: Int, val least: Long?, val most: Long?)
+
 private class Found(val ordinal: Int, val document: Int, val match: String)
 
 /** Lexical search of one dictionary release, in the site's stages and with the site's SQL. */
@@ -34,14 +37,14 @@ internal class DictionarySearch(
         ?: throw BundleException("release has no version number")
     private val allCounts = JSONObject(counts).toString()
 
-    fun search(query: Query, limit: Int): Results {
+    fun search(query: Query, limit: Int, unfinished: (String) -> Boolean): Results {
         val literal = stages(query, limit)
         val rewrites = HashMap<Int, String>()
         var found = withSynonyms(query, limit, literal, rewrites)
         var corrections = emptyList<Correction>()
         if (!query.isCode && found.size <= limit) {
             val names = try {
-                val words = NameQuery.of(query.tokens, analyzer, listOf(dictionary.words))
+                val words = NameQuery.of(query.tokens, analyzer, listOf(dictionary.words), unfinished)
                 dictionary.rank(words, limit + 1 - found.size, found.mapTo(HashSet(), Found::ordinal))
             } catch (limited: LimitReached) {
                 Matches(emptyList(), emptyList())

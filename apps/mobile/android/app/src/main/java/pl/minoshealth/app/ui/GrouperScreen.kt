@@ -7,11 +7,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -60,12 +63,12 @@ import pl.minoshealth.reference.DISCLAIMER
 import pl.minoshealth.reference.Grouping
 import pl.minoshealth.reference.Judged
 import pl.minoshealth.reference.LIMITATIONS
+import pl.minoshealth.reference.Modifier as PointsModifier
 import pl.minoshealth.reference.NEAR_MISS_NOTICE
 import pl.minoshealth.reference.Outcome
 import pl.minoshealth.reference.Status
 import pl.minoshealth.reference.Verdict
 import pl.minoshealth.reference.explanation
-import pl.minoshealth.reference.Modifier as PointsModifier
 
 private sealed interface Asking {
     data object Principal : Asking
@@ -78,6 +81,7 @@ private sealed interface Asking {
     data class ProcedureDay(val index: Int) : Asking
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GrouperScreen(model: GrouperModel, lookup: Lookup, onOpen: (Place) -> Unit) {
     var asking by remember { mutableStateOf<Asking?>(null) }
@@ -107,9 +111,12 @@ fun GrouperScreen(model: GrouperModel, lookup: Lookup, onOpen: (Place) -> Unit) 
             }
             WebLink("Kilka oddziałów lub produkty do rozliczenia", "/gruper")
         }
-        ResultBar(model) {
-            focus.clearFocus()
-            scope.launch { scroll.animateScrollTo(resultTop) }
+        // Why: above the keyboard, a list of what is missing would cover the field being filled in.
+        if (model.answer != Answer.Waiting || !WindowInsets.isImeVisible) {
+            ResultBar(model) {
+                focus.clearFocus()
+                scope.launch { scroll.animateScrollTo(resultTop) }
+            }
         }
     }
 

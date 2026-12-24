@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -60,6 +61,7 @@ import pl.minoshealth.app.ui.Lookup
 import pl.minoshealth.app.ui.MinosTheme
 import pl.minoshealth.app.ui.Place
 import pl.minoshealth.app.ui.SearchScreen
+import pl.minoshealth.app.ui.Searching
 import pl.minoshealth.app.ui.Source
 import pl.minoshealth.app.ui.Tokens
 import pl.minoshealth.app.ui.today
@@ -75,7 +77,7 @@ enum class Tab(val label: String, val icon: Int) {
 /** Screen state for one task; a query or a case lives here and nowhere else. */
 class Screen : ViewModel() {
     var tab by mutableStateOf(Tab.SEARCH)
-    var query by mutableStateOf("")
+    val searching = Searching()
     var dictionary by mutableStateOf(Source.ICD10)
     var catalog by mutableStateOf(CatalogChoice())
 
@@ -86,7 +88,7 @@ class Screen : ViewModel() {
     fun grouper(engine: EngineHost): GrouperModel = grouping ?: GrouperModel(engine, viewModelScope).also { grouping = it }
 
     fun look(text: String) {
-        query = text.trim().replace(Regex("\\s+"), " ").take(256)
+        searching.query = text.trim().replace(Regex("\\s+"), " ").take(256)
         show(Tab.SEARCH)
     }
 
@@ -122,7 +124,10 @@ class MainActivity : ComponentActivity() {
     private fun accept(intent: Intent) {
         when (intent.action) {
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.let { screen.look(it.toString()) }
-            "pl.minoshealth.app.SEARCH" -> screen.look("")
+            "pl.minoshealth.app.SEARCH" -> {
+                screen.look("")
+                screen.searching.wanted++
+            }
             "pl.minoshealth.app.GROUPER" -> screen.show(Tab.GROUPER)
         }
     }
@@ -167,7 +172,11 @@ private fun Shell(app: MinosApp, screen: Screen) {
                 Tab.entries.forEach { tab ->
                     NavigationBarItem(
                         selected = screen.tab == tab,
-                        onClick = { screen.show(tab) },
+                        onClick = {
+                            // Why: the search tab tapped again asks for the field, as in other apps.
+                            if (tab == Tab.SEARCH && screen.tab == tab && screen.pages.isEmpty()) screen.searching.wanted++
+                            screen.show(tab)
+                        },
                         icon = { Icon(painterResource(tab.icon), null) },
                         label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
                         enabled = ready != null || tab == Tab.DATA,
@@ -176,7 +185,8 @@ private fun Shell(app: MinosApp, screen: Screen) {
             }
         },
     ) { inside ->
-        Box(Modifier.fillMaxSize().padding(inside)) {
+        // Why: the keyboard covers the tab bar, so only the rest of its height may shorten a screen.
+        Box(Modifier.fillMaxSize().padding(inside).consumeWindowInsets(inside)) {
             val page = screen.pages.lastOrNull()
             val open: (Place) -> Unit = { screen.pages += it }
             val dataset = ready?.datasetId
@@ -185,14 +195,15 @@ private fun Shell(app: MinosApp, screen: Screen) {
                 when {
                     page != null && dataset != null -> Page(app.engine, page, dataset, screen, open)
                     screen.tab == Tab.DATA -> DataScreen(app, engine, open)
-                    dataset == null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    // Why: typing need not wait for the data to open; the answer does.
+                    dataset == null && (screen.tab != Tab.SEARCH || page != null) -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         CircularProgressIndicator()
                         Text("Otwieram dane", color = Tokens.muted)
                     }
-                    screen.tab == Tab.GROUPER -> GrouperScreen(grouper, lookup, open)
-                    screen.tab == Tab.DICTIONARIES -> DictionaryScreen(app.engine, dataset, screen.dictionary, { screen.dictionary = it }, open)
-                    screen.tab == Tab.GROUPS -> CatalogScreen(app.engine, dataset, screen.catalog, { screen.catalog = it }, open)
-                    else -> SearchScreen(lookup, screen.query, screen.query.isEmpty(), { screen.query = it }) { hit ->
+                    dataset != null && screen.tab == Tab.GROUPER -> GrouperScreen(grouper, lookup, open)
+                    dataset != null && screen.tab == Tab.DICTIONARIES -> DictionaryScreen(app.engine, dataset, screen.dictionary, { screen.dictionary = it }, open)
+                    dataset != null && screen.tab == Tab.GROUPS -> CatalogScreen(app.engine, dataset, screen.catalog, { screen.catalog = it }, open)
+                    else -> SearchScreen(lookup, dataset, screen.searching) { hit ->
                         open(if (hit.source == Source.JGP) Place.Group(hit.code) else Place.Code(hit.source, hit.code))
                     }
                 }
@@ -221,7 +232,10 @@ private fun Page(engine: EngineHost, place: Place, dataset: String, screen: Scre
             }
         }
         when (place) {
-            is Place.Code -> CodeScreen(engine, place, dataset, { day -> replace(place.copy(day = day.takeIf { it != today() })) }, open)
+            is Place.Code -> CodeScreen(engine, place, dataset, { day -> replace(place.copy(day = day.takeIf { it != today() })) }, open) { code ->
+                screen.grouper(engine).take(place.source, code)
+                screen.show(Tab.GROUPER)
+            }
             is Place.Level -> LevelScreen(engine, dataset, place, open)
             is Place.Group -> GroupScreen(engine, place, dataset, { day -> replace(place.copy(day = day.takeIf { it != today() })) }, open)
             is Place.Codes -> CodesScreen(engine, place, dataset, open)
