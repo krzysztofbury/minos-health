@@ -18,6 +18,7 @@ import subprocess
 import tempfile
 import zipfile
 from collections.abc import Iterable, Iterator
+from importlib import import_module
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -49,9 +50,7 @@ class _Generator(Protocol):
 
 
 def _generator() -> _Generator:
-    import morfeusz2
-
-    module = cast(dict[str, object], cast(object, vars(morfeusz2)))
+    module = cast(dict[str, object], vars(import_module("morfeusz2")))
     create = cast(type, module["Morfeusz"])
     found = cast(_Generator, create(dict_name="sgjp", generate=True))
     if found.dict_id() != DICTIONARY_ID:
@@ -158,8 +157,6 @@ def _sign(content: Path, key: Path) -> bytes:
 
 
 def build_package(bundle: Path, output: Path, signing_key: Path | None) -> None:
-    import morfeusz2
-
     if output.exists():
         raise FileExistsError(output)
     with tempfile.TemporaryDirectory() as directory:
@@ -169,7 +166,7 @@ def build_package(bundle: Path, output: Path, signing_key: Path | None) -> None:
             _ = write_word_table(
                 words,
                 bundle_words(connection),
-                cast(str, vars(morfeusz2)["__version__"]),
+                cast(str, vars(import_module("morfeusz2"))["__version__"]),
             )
         members = {
             name: bundle / name

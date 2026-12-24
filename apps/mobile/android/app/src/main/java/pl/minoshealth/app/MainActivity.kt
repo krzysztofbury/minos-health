@@ -132,7 +132,22 @@ private fun Shell(app: MinosApp, screen: Screen) {
             grouper.evaluate()
         }
     }
-    LaunchedEffect(engine) { if (engine == EngineHost.State.NoData || engine == EngineHost.State.Failed) screen.show(Tab.DATA) }
+    val updates by app.updates.state.collectAsStateWithLifecycle()
+    var empty by remember { mutableStateOf(false) }
+    LaunchedEffect(engine, updates.pending) {
+        when (engine) {
+            EngineHost.State.NoData, EngineHost.State.Failed -> {
+                empty = true
+                // Why: with nothing open, a new bundle cannot change a result on screen, so it needs no confirmation.
+                if (updates.pending != null) app.engine.start() else screen.show(Tab.DATA)
+            }
+            is EngineHost.State.Ready -> if (empty) {
+                empty = false
+                screen.show(Tab.SEARCH)
+            }
+            EngineHost.State.Starting -> Unit
+        }
+    }
     BackHandler(enabled = screen.tab != Tab.SEARCH && screen.page == null) { screen.show(Tab.SEARCH) }
 
     Scaffold(

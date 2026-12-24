@@ -135,6 +135,9 @@ authorized and metered online; premium offline calculation is licensed
 separately to an organization or hospital. Accounts, payments, usage storage,
 and exact commercial terms are not part of `v0.0.1`.
 
+A [spike of an offline Android app](apps/mobile/README.md) explores a native
+client. It does not change this direction or the `v0.0.1` scope.
+
 See [the v0.0.1 documentation](docs/v0.0.1/README.md) for accepted decisions
 and the implementation plan.
 

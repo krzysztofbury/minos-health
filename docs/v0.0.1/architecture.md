@@ -168,7 +168,8 @@ accepted for now.
 ```text
 minos-health/
 |-- apps/
-|   `-- web/                       # responsive web client; later installable PWA
+|   |-- web/                       # responsive web client; later installable PWA
+|   `-- mobile/                    # Android app spike; see its README
 |-- src/minos/
 |   |-- domain/
 |   |-- store/
