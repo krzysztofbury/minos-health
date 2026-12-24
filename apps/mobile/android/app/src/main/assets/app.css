@@ -1,0 +1,4 @@
+.site-header, .site-footer, .skip-link { display: none !important; }
+.detail, .flow-panel.is-docked { top: 1rem; }
+.flow-node { scroll-margin-top: 1rem; }
+body { -webkit-tap-highlight-color: transparent; }

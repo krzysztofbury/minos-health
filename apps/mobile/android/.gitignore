@@ -1,0 +1,7 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+native/wheels/
+app/src/main/assets/web/
+app/src/main/res/font/
