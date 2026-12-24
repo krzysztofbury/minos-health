@@ -33,6 +33,10 @@ browser-storage direction in
   there; the signing key never reaches the host. The API and the watcher take no
   part, and the addresses answer 404 until the first release.
 
+- The app reports crashes and anonymous screen counts, and the user can switch
+  this off (owner decision of 2026-12-24). See
+  [Privacy And Observability](#privacy-and-observability).
+
 This does not clear any source for downloadable distribution or approve a public
 release. Those rules below still apply.
 
@@ -1813,6 +1817,31 @@ Privacy review of these events:
 - The maintenance edge does not serve `opinion.js`. Its box has the e-mail and
   the address, the same as any page without JavaScript, and sends no events.
 - A new event needs an entry here, in the allowlist and in the privacy policy.
+
+The Android app counts in its own Plausible site, `app.minoshealth.pl`, never in
+the website's (owner decision of 2026-12-24). It sends exactly two things:
+
+- A pageview with one of eleven fixed screen names, listed in `Reports.kt`. A
+  code page is `/slowniki/kod` whatever the code, so unlike on the website no
+  code or group is named.
+- `Awaria`, after a crash, with four properties: `blad` (the error's class),
+  `miejsce` (up to four file names and line numbers), `ekran` (a screen name)
+  and `wersja` (the app's version). The error's message is never read, because
+  it may quote what was typed.
+
+Privacy review of these reports:
+
+- Counts wait on the phone until it is online, because most use is offline: at
+  most 200 openings and one crash, without times. They are sent at once, so
+  Plausible's visit lengths and times of day mean nothing for the app.
+- There is no identifier. The user agent names the Android and app versions and
+  not the phone's model; Plausible uses it with the IP address as it does on
+  the website.
+- The switch is on the Dane tab. Off, nothing is counted and what waits is
+  deleted.
+- The policy linked from the app describes the website only. It must describe
+  these reports, and the counting before consent needs a legal check, before a
+  public release.
 
 Loguru emits allowlisted structured events to stdout for collection by the
 active platform. It is not the incident model or an external error tracker.

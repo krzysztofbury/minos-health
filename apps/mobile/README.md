@@ -134,8 +134,13 @@ adb push /tmp/parity/data.zip /data/local/tmp/minos-data.zip
   unknown and may be offered a spelling correction the site would not offer.
   The site and phone agree on all results for words the bundle knows.
 - **Real data and phones are unmeasured.** Every check used synthetic bundles.
-- **The app reports nothing.** It has no usage counts, crash reports or logs of
-  its own. What it may send, if anything, is the owner's open decision.
+- **Reports have not reached Plausible yet.** The app counts opened screens and
+  the place of a crash, without anything typed
+  ([decision](../../docs/v0.0.1/decisions.md#privacy-and-observability)). The
+  owner must first add the site `app.minoshealth.pl` and the goal `Awaria` in
+  Plausible, which silently drops events of an unknown site. Debug builds send
+  nothing unless built with `-Pminos.reports=app.minoshealth.pl`. Freezes and
+  crashes in native code are not caught; Google Play reports those.
 - **Only the debug build exists.** No release signing, store listing or
   accessibility audit with TalkBack.
 
@@ -151,6 +156,8 @@ Still open before a public release:
 2. Who holds the release signing key, and where.
 3. Whether each data update on the site should publish a package automatically.
    That would need the signing key, or a second one, on the host.
+4. The privacy policy must describe the app's reports, and counting before the
+   user agrees needs a legal check. Google Play asks for the same facts.
 
 The owner decided on 2026-12-24 that offline Gruper is free for now, like the site.
 

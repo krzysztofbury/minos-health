@@ -7,22 +7,30 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -32,6 +40,7 @@ import kotlinx.coroutines.launch
 import pl.minoshealth.app.BuildConfig
 import pl.minoshealth.app.MinosApp
 import pl.minoshealth.app.data.Release
+import pl.minoshealth.app.data.Reports
 import pl.minoshealth.app.engine.EngineHost
 
 private fun built(release: Release) = polish(release.builtAt.atZone(ZoneId.of("Europe/Warsaw")).toLocalDate())
@@ -61,7 +70,7 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (Place) -> Unit)
                     )
                     else -> {
                         Heading("Wersja z ${built(active)}, ${megabytes(active)}")
-                        Small("Wyszukiwarka i Gruper korzystają tylko z tych danych i nic nie wysyłają.")
+                        Small("Wyszukiwarka i Gruper korzystają tylko z tych danych. Wpisane słowa, kody i przypadki nie opuszczają telefonu.")
                     }
                 }
                 state.pending?.takeIf { engine != EngineHost.State.Starting }?.let { pending ->
@@ -87,6 +96,7 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (Place) -> Unit)
                     Text("Wczytaj z pliku")
                 }
             }
+            Statistics(app.reports)
             Menu {
                 if (engine is EngineHost.State.Ready) {
                     MenuRow("Źródła, wersje i licencje", "Dokumenty NFZ, RSK i WHO, z których powstały dane") { onOpen(Place.Documents) }
@@ -102,6 +112,29 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (Place) -> Unit)
                 MenuRow("Regulamin", "Strona, wymaga internetu", last = true) { open(context, BuildConfig.SITE + "/regulamin") }
             }
             Small("Minos Health ${BuildConfig.VERSION_NAME}. Pokazuje treść oficjalnych słowników i nie zastępuje dokumentacji medycznej ani decyzji NFZ.")
+        }
+    }
+}
+
+/** What the app reports, in the words of the decision that allowed it, and the switch that stops it. */
+@Composable
+private fun Statistics(reports: Reports) {
+    var allowed by remember { mutableStateOf(reports.allowed) }
+    Panel(null) {
+        Row(
+            Modifier.fillMaxWidth().toggleable(allowed, role = Role.Switch) {
+                reports.allowed = it
+                allowed = it
+            },
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Anonimowe statystyki", style = MaterialTheme.typography.titleSmall)
+                Small("Które ekrany są otwierane i w którym miejscu aplikacja przestała działać. Nigdy wpisane słowa, kody ani przypadki. Liczy je Plausible w Unii Europejskiej.")
+                if (!reports.active) Small("Ta wersja testowa niczego nie liczy ani nie wysyła.")
+            }
+            Switch(allowed, onCheckedChange = null)
         }
     }
 }

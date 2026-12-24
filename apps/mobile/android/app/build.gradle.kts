@@ -27,9 +27,12 @@ android {
         debug {
             // Why: the owner tests a bundle before a signing key exists; a release build never can.
             buildConfigField("boolean", "ALLOW_UNSIGNED_IMPORT", "true")
+            // Why: development and test runs must not count as visits unless a build asks for it.
+            buildConfigField("String", "REPORTS", "\"${findProperty("minos.reports") ?: ""}\"")
         }
         release {
             buildConfigField("boolean", "ALLOW_UNSIGNED_IMPORT", "false")
+            buildConfigField("String", "REPORTS", "\"app.minoshealth.pl\"")
             isMinifyEnabled = false
         }
     }

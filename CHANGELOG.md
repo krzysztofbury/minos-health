@@ -139,7 +139,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   data updates. A new `Mobile` workflow compares its answers with the Python
   engine's. Search shows the JGP points on every result and completes an
   unfinished word. The start screen has shortcuts, recently opened codes and the
-  groups hospitals settled most often in the NFZ reports. The site gains three addresses under `/mobile/v1/` for the
+  groups hospitals settled most often in the NFZ reports. The app can count
+  opened screens and crashes anonymously in Plausible, with a switch to turn it
+  off; nothing typed and no code is sent. The site gains three addresses under `/mobile/v1/` for the
   app's data, and `scripts/publish_mobile_package.py` publishes or withdraws a
   signed package there. They answer 404 until then: nothing is published, and
   the open decisions are in [apps/mobile/README.md](apps/mobile/README.md).

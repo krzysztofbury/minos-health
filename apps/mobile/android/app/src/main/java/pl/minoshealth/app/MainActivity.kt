@@ -45,6 +45,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import pl.minoshealth.app.data.Shown
 import pl.minoshealth.app.engine.EngineHost
 import pl.minoshealth.app.ui.CatalogChoice
 import pl.minoshealth.app.ui.CatalogScreen
@@ -85,6 +88,9 @@ class Screen : ViewModel() {
     /** The pages opened over the current tab, the shown one last. */
     val pages = mutableStateListOf<Place>()
     private var grouping: GrouperModel? = null
+
+    /** The screen counted last, so that turning the phone does not count it again. */
+    var counted: String? = null
 
     fun grouper(engine: EngineHost): GrouperModel = grouping ?: GrouperModel(engine, viewModelScope).also { grouping = it }
 
@@ -164,6 +170,14 @@ private fun Shell(app: MinosApp, screen: Screen) {
             EngineHost.State.Starting -> Unit
         }
     }
+    LaunchedEffect(screen.tab, screen.pages.size) {
+        val shown = shown(screen.tab, screen.pages.lastOrNull())
+        val key = "${screen.pages.size}$shown"
+        if (screen.counted != key) {
+            screen.counted = key
+            withContext(Dispatchers.IO) { app.reports.shown(shown) }
+        }
+    }
     BackHandler(enabled = screen.tab != Tab.SEARCH && screen.pages.isEmpty()) { screen.show(Tab.SEARCH) }
 
     Scaffold(
@@ -214,6 +228,22 @@ private fun Shell(app: MinosApp, screen: Screen) {
                 }
             }
         }
+    }
+}
+
+private fun shown(tab: Tab, page: Place?): Shown = when (page) {
+    is Place.Code -> Shown.CODE
+    is Place.Level -> Shown.LEVEL
+    is Place.Group -> Shown.GROUP
+    is Place.Codes -> Shown.CODES
+    is Place.Changes -> Shown.CHANGES
+    Place.Documents -> Shown.DOCUMENTS
+    null -> when (tab) {
+        Tab.SEARCH -> Shown.SEARCH
+        Tab.GROUPER -> Shown.GROUPER
+        Tab.DICTIONARIES -> Shown.DICTIONARIES
+        Tab.GROUPS -> Shown.GROUPS
+        Tab.DATA -> Shown.DATA
     }
 }
 
