@@ -371,6 +371,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The browser checks escape every value they join into page code (Refs #436).
+  CodeQL reported nine `js/bad-code-sanitization` alerts in the grouping, search
+  and search state checks. None was exploitable: the values go to the headless
+  page under test, never into HTML or the Node process. What each check asserts
+  is unchanged.
 - `check_monitoring` no longer has a `message` field or a `pending` list
   (Refs #457). Both were read from the public Uptime Kuma status page, which
   sends every heartbeat with an empty message, so a `pending statistics` report
