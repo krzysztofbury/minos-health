@@ -46,6 +46,7 @@ private fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) 
     TextStyle(fontFamily = Sans, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight)
 
 private val type = Typography(
+    headlineLarge = style(28, 34, FontWeight.Bold),
     headlineMedium = style(26, 32, FontWeight.Bold),
     titleLarge = style(21, 27, FontWeight.Bold),
     titleMedium = style(17, 23, FontWeight.SemiBold),

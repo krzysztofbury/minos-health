@@ -13,10 +13,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.IdlingPolicies
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import pl.minoshealth.app.engine.EngineHost
@@ -32,6 +35,13 @@ class OfflineJourneyTest {
     val screen = createEmptyComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext as MinosApp
+
+    /** An emulator without hardware acceleration needs minutes where a phone needs moments. */
+    @Before
+    fun waitForSlowDevices() {
+        IdlingPolicies.setIdlingResourceTimeout(5, TimeUnit.MINUTES)
+        IdlingPolicies.setMasterPolicyTimeout(5, TimeUnit.MINUTES)
+    }
 
     private fun sees(text: String) = screen.waitUntil(PATIENCE) { screen.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 

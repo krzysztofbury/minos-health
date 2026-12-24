@@ -15,7 +15,7 @@ from importlib.abc import Loader, MetaPathFinder
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 from types import ModuleType
-from typing import NamedTuple, cast, final
+from typing import NamedTuple, cast, final, override
 from urllib.parse import unquote, urlsplit
 
 from .morphology import WordTable, install
@@ -81,6 +81,7 @@ class _AbsentCloudSdk(MetaPathFinder, Loader):
     while any call to create a client fails.
     """
 
+    @override
     def find_spec(
         self, fullname: str, path: object, target: object = None
     ) -> ModuleSpec | None:
@@ -88,6 +89,7 @@ class _AbsentCloudSdk(MetaPathFinder, Loader):
             return None
         return ModuleSpec(fullname, self, is_package=True)
 
+    @override
     def exec_module(self, module: ModuleType) -> None:
         def absent(name: str) -> type[Exception]:
             if name.startswith("__"):
@@ -223,7 +225,7 @@ class Engine:
             nonlocal sent
             if sent:
                 # Why: a disconnect here would cancel the handler; the caller always waits for its answer.
-                await asyncio.Event().wait()
+                _ = await asyncio.Event().wait()
             sent = True
             return {"type": "http.request", "body": body, "more_body": False}
 
