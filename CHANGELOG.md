@@ -23,8 +23,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   search latency stay within run-to-run noise, page trees take about 0.15 s
   longer to build at start and memory after load is about 6 MiB higher. No
   package or licence is added.
-- A broken `dane.gov.pl` listing no longer stops the NFZ run (Refs #520). Since
-  2026-12-24 the publisher answers the listing of the monthly JGP reports with
+- A broken `dane.gov.pl` listing no longer stops the NFZ run (Refs #520). On
+  2026-12-24 the publisher answered the listing of the monthly JGP reports with
   HTTP 400 and its own error document, "all shards failed". The watcher now
   takes exactly that document for an outage of this one source, with the same
   incident and 7 days as an unreachable `dane.gov.pl`. Any other 400 still fails
