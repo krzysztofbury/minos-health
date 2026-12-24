@@ -76,12 +76,23 @@ cd apps/mobile/android
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
+On a device or emulator, `OfflineJourneyTest` searches, groups a case and opens
+a JGP page. It uses a package of the synthetic test bundle:
+
+```sh
+adb push minos-data.zip /data/local/tmp/
+./gradlew :app:connectedDebugAndroidTest
+```
+
 `requirements.txt` pins the phone's Python dependencies and must follow
 `uv.lock`. `LC_ALL` matters: Python 3.14's virtual environment contains a file
 named with a non-ASCII letter that Gradle cannot read under the C locale.
 
 ## Known Limits
 
+- **Time budgets are longer.** The site stops a query after 2.4 seconds to
+  protect other visitors. The phone allows twenty times that, so a slow
+  processor costs seconds rather than results.
 - **Misspelled words.** The Polish analyzer has no Android build, so the
   package carries its answers for every inflected form of every word in the
   bundle. A real Polish word unrelated to anything in the bundle is treated as

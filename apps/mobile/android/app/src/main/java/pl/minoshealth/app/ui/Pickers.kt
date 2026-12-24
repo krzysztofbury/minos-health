@@ -45,6 +45,8 @@ import kotlinx.coroutines.delay
 import pl.minoshealth.app.R
 import pl.minoshealth.app.engine.LookupFailed
 
+private val CODE = Regex("(?=.*\\d)[A-Z0-9][A-Z0-9.\\-]{0,15}")
+
 /** A full screen for one choice: the field on top, answers right under it, the keyboard below. */
 @Composable
 private fun PickerPage(
@@ -96,11 +98,15 @@ fun CodePicker(lookup: Lookup, source: Source, onPick: (Coded) -> Unit, onClose:
     val hint = if (source == Source.ICD10) "Rozpoznanie: kod lub nazwa" else "Procedura: kod lub nazwa"
     PickerPage(hint, query, { query = it }, onClose) {
         val shown = hits
-        if (shown != null && shown.items.isEmpty()) {
+        val typed = query.trim().uppercase()
+        val exact = shown != null && CODE.matches(typed) && shown.items.none { it.code == typed }
+        if (shown != null && shown.items.isEmpty() && !exact) {
             Notice(if (shown.failed) "Nie udało się przeszukać słownika." else "Brak wyników. Sprawdź pisownię.")
         }
         shown?.note?.let { Notice(it) }
         LazyColumn {
+            // Why: as on the website, a coder may enter a valid code the dictionary in force does not list.
+            if (exact) item { HitRow(Hit(source, typed, "Użyj wpisanego kodu", "", "Brak go w słowniku.")) { onPick(Coded(typed, "Kod spoza słownika")) } }
             items(shown?.items.orEmpty(), key = { it.code }) { hit -> HitRow(hit) { onPick(Coded(hit.code, hit.label)) } }
         }
     }
