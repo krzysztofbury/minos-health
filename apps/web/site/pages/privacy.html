@@ -1,5 +1,5 @@
       <div class="shell page-head">
-        <p class="page-meta">Dokument obowiązuje od 22.12.2026</p>
+        <p class="page-meta">Dokument obowiązuje od 24.12.2026</p>
         <h1>Polityka prywatności</h1>
         <p class="page-lead">Opisujemy tutaj, jakie dane mogą być przetwarzane podczas korzystania z minoshealth.pl. Serwis udostępnia wyszukiwarkę rozpoznań ICD-10 PL, procedur ICD-9 PL i grup JGP, przeglądanie słowników oraz grup JGP z warunkami grupowania i punktami bazowymi, Gruper dla zanonimizowanego pobytu, serwer MCP dla agentów AI, strony informacyjne i publiczny rejestr pochodzenia danych. Nie ma kont, płatności ani obsługi danych pacjentów; Gruper i serwer MCP przetwarzają wyłącznie zanonimizowane fakty kliniczne, w pamięci, bez zapisu.</p>
       </div>
@@ -77,6 +77,17 @@
           kliknięć w linki zewnętrzne są wyłączone.
         </p>
         <p>
+          Ramka „Czego brakuje w Minos Health?” w stopce wysyła do Plausible
+          trzy rodzaje zdarzeń: otwarcie ramki, wybraną rolę (kodowanie, lekarz
+          lub lekarka, rozliczenia, programowanie albo inna) i użycie przycisku
+          „Napisz e-mail”. Poza danymi technicznymi opisanymi wyżej zdarzenie
+          zawiera tylko swoją nazwę i część serwisu, na przykład „/gruper” albo
+          „/slowniki”, bez kodu i bez wpisanych danych. Gdy przeglądarka
+          przekazuje sygnał Do Not Track albo Global Privacy Control, nie
+          wysyłamy tych zdarzeń i nie pytamy o rolę. Zwykłe odsłony liczymy
+          także wtedy.
+        </p>
+        <p>
           Pole na stronie Źródła filtruje wyłącznie pobraną publiczną
           projekcję w przeglądarce. Wpisana treść nie jest wysyłana do Minos,
           Plausible ani wydawcy RSK i nie stanowi wyszukiwania medycznego lub
@@ -118,8 +129,8 @@
           ani do serwera i znika razem z historią karty.
         </p>
         <p>
-          Strona główna zlicza w Plausible wyłącznie odsłonę adresu „/”; treść
-          zapytań, podpowiedzi i wyników nie trafia do Plausible. Otwarcie
+          Strona główna zlicza w Plausible wyłącznie odsłonę adresu „/” i
+          zdarzenia ramki w stopce opisane w punkcie 4; treść zapytań, podpowiedzi i wyników nie trafia do Plausible. Otwarcie
           strony kodu lub grupy z wyników jest osobną odsłoną tej strony, bez
           frazy, która do niej doprowadziła. Zapamiętane filtry i oddział
           nie są przekazywane do Plausible ani do API; API otrzymuje tylko wybór
@@ -158,6 +169,14 @@
           niż jest to potrzebne do obsługi sprawy, a następnie do upływu okresu
           niezbędnego do obrony przed roszczeniami lub wykonania obowiązków
           prawnych.
+        </p>
+        <p>
+          Przycisk „Napisz e-mail” w ramce „Czego brakuje w Minos Health?”
+          otwiera w Twoim programie pocztowym wiadomość z tematem i dwoma
+          pytaniami. Nie dopisujemy do niej szukanej frazy, danych z Grupera ani
+          adresu strony. Nic nie jest wysyłane, dopóki nie wyślesz
+          wiadomości, a jej treść nie trafia na serwer Minos Health ani do
+          Plausible.
         </p>
         <p class="callout">
           Nie przesyłaj danych pacjentów, dokumentacji medycznej ani innych
