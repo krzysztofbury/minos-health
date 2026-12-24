@@ -15,6 +15,22 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The NFZ watcher reports a page only when its content changed: the title, date,
+  body text, attached files or links of the article (Refs #346). Before, any byte
+  of the site template opened an incident, about 20 at a time. A page without a
+  complete article fails the run. `minos watcher review-incidents nfz` lists
+  the open incidents in the order in which `resolve-incidents` closes them, with
+  the old and new text of the changed pages. The first run that reads a page after
+  the release records it without comparing it, and opens at most one
+  `nfz_content_baseline` incident, which lists the pages whose bytes changed since
+  they were last read. The control database schema and the cursor format are
+  unchanged, so the previous watcher image still runs on the same database.
+- A failed watcher run now says why in `docker logs` (Refs #455). The `Watcher
+  run failed`, `expired` and `finalization failed` lines name the source, run
+  ID, phase, step, error class, HTTP status, host and attempt, and the
+  `reconciliation failed` line names the source, run ID and phase. Before, the
+  fields were bound but never printed. Production gets this with a later watcher
+  release.
 - Fifteen Python dependencies are updated together (Refs #487), among them
   `rapidfuzz` 3.14.7 to 4.0.1, `fastapi` 0.168.3, `uvicorn` 0.58.0, `mcp` 2.4.0
   and `boto3` 1.45.5. Search answers are unchanged: 5,288 queries, most of them
@@ -134,6 +150,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- Every page asks "Czego brakuje w Minos Health?" in a closed box above the
+  footer links, and a link under search and grouper results opens it
+  (Refs #462). A visitor can tap a role and write an e-mail with two prefilled
+  questions; nothing is stored on the server and the grouper case stays. Seven
+  Plausible events without properties count openings, roles and uses of the
+  e-mail button. They leave the bounce rate alone, and none is sent with Do Not
+  Track or Global Privacy Control on. The privacy policy describes them.
 - The API counts MCP sessions and tool calls per day and tool name, with errors
   (#463). Arguments, answers, addresses and client names are not stored. The
   counts live in one file on the host that survives restarts and colour
