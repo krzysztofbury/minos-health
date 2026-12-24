@@ -9,6 +9,7 @@ from collections import Counter
 from typing import Final, cast
 
 from minos.domain.reference import ArtifactError
+from minos.domain.wards import wards_of_scope
 from minos.http.jgp_condition_pages import (
     HOSPITALIZATION,
     MEASURES,
@@ -17,7 +18,8 @@ from minos.http.jgp_condition_pages import (
     code_link,
     conditions_section,
     group_href,
-    points_short,
+    horizon_text,
+    points_pl,
     source_facts,
     source_positions,
 )
@@ -59,13 +61,6 @@ LAYOUTS: Final = {"1a": NFZ_1A_74_2026, "1ae": NFZ_1AE_74_2026}
 # Measure headers sit in source row 3; row 5 holds column letters.
 HEADER_ROW: Final = "3"
 NBSP: Final = " "
-
-
-def points_pl(hundredths: int) -> str:
-    """Polish points text from exact hundredths: 1287172 -> "12 871,72"."""
-    whole, fraction = divmod(hundredths, 100)
-    grouped = f"{whole:,}".replace(",", NBSP)
-    return f"{grouped},{fraction:02d}"
 
 
 def days_pl(days: int) -> str:
@@ -146,7 +141,8 @@ def date_bar(
             input_class="tree-search-input",
         )
         + (
-            f'<ul class="jgp-quick" aria-label="Dni zmian w katalogu">{links}</ul>'
+            '<div class="jgp-changes"><span class="jgp-changes-label" id="jgp-changes">Zmiany od:</span>'
+            + f'<ul class="jgp-quick" aria-labelledby="jgp-changes">{links}</ul></div>'
             if links
             else ""
         )
@@ -197,7 +193,7 @@ def horizon_note(ruleset: dict[str, object]) -> str:
     """Say when a later day is answered from sources checked before it."""
     if not ruleset.get("service_date_after_knowledge"):
         return ""
-    return f'<p class="jgp-note">Według źródeł sprawdzonych do {_e(display_date(ruleset["knowledge_as_of"]))}.</p>'
+    return f'<p class="jgp-note">{horizon_text(ruleset["knowledge_as_of"])}</p>'
 
 
 def _head(crumbs: list[str]) -> str:
@@ -310,7 +306,8 @@ def _scope_picker(
     service_date: str, scopes: list[dict[str, object]], scope: dict[str, object] | None
 ) -> str:
     links = "".join(
-        f'<li><a href="/jgp/{service_date}/zakres/{item["position"]}"'
+        f'<li data-wards="{" ".join(wards_of_scope(str(item["label"])))}">'
+        + f'<a href="/jgp/{service_date}/zakres/{item["position"]}"'
         + (
             ' aria-current="page"'
             if scope and item["position"] == scope["position"]
@@ -329,7 +326,13 @@ def _scope_picker(
         + '          <details class="jgp-scopes"><summary class="tree-search-input"'
         + ' aria-labelledby="jgp-scope-label jgp-scope-value">'
         + f'<span id="jgp-scope-value">{chosen}</span>{CHEVRON}</summary>'
-        + f"<ul>{reset}{links}</ul></details>\n"
+        + '<div class="jgp-scopes-panel"><div class="jgp-scope-filter" hidden>'
+        + '<label class="visually-hidden" for="jgp-scope-filter">Filtruj zakresy świadczeń</label>'
+        + '<input class="tree-search-input" type="search" id="jgp-scope-filter"'
+        + ' placeholder="np. kardiologia" autocomplete="off" autocapitalize="none"'
+        + ' autocorrect="off" spellcheck="false">'
+        + '<p id="jgp-scope-status" role="status"></p></div>'
+        + f"<ul>{reset}{links}</ul></div></details>\n"
         + "        </div>\n"
     )
 
@@ -529,12 +532,12 @@ def _points_lead(answer: dict[str, object]) -> str:
     }
     headline = values.get(HOSPITALIZATION)
     sentence = (
-        f"Hospitalizacja: <strong>{points_short(cast(int, headline['amount']))}{NBSP}pkt</strong> bazowych"
+        f"Hospitalizacja: <strong>{points_pl(cast(int, headline['amount']))}{NBSP}pkt</strong> bazowych"
         if headline
         else "Brak wartości w katalogu na ten dzień"
     )
     tiles = "".join(
-        f"<div><dt>{_e(label)}</dt><dd>{points_short(cast(int, values[measure]['amount']))}</dd></div>"
+        f"<div><dt>{_e(label)}</dt><dd>{points_pl(cast(int, values[measure]['amount']))}</dd></div>"
         for measure, label in MEASURES.items()
         if measure in values and measure != HOSPITALIZATION
     )

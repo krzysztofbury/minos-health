@@ -67,7 +67,7 @@ def test_shared_comparison_preserves_exact_values_and_reverses_additions(
     assert response.text == client.get(path).text
     assert 'data-group="H21" data-action="Dodana"' in response.text
     assert 'data-group="PZD02" data-action="Zmieniona"' in response.text
-    assert "<td>8 040,00</td><td>12 871,72</td>" in response.text
+    assert "<td>8 040</td><td>12 871,72</td>" in response.text
     assert "brak wartości w katalogu" in response.text
     assert "grupa nieobecna" in response.text
     assert "jgp-catalog-original" in response.text
@@ -85,7 +85,7 @@ def test_shared_comparison_preserves_exact_values_and_reverses_additions(
     )
     assert reverse.status_code == 200
     assert 'data-group="H21" data-action="Usunięta"' in reverse.text
-    assert "<td>12 871,72</td><td>8 040,00</td>" in reverse.text
+    assert "<td>12 871,72</td><td>8 040</td>" in reverse.text
 
 
 def test_a_bundle_without_catalogs_has_nothing_to_compare(tmp_path: Path) -> None:
@@ -116,7 +116,7 @@ def test_same_release_selects_dated_twins_and_scope_from_either_side(
     response = client.get(path)
     assert response.status_code == 200, response.text
     assert re.findall(r'data-group="([A-Z0-9]+)"', response.text) == ["H21"]
-    assert "<td>3 974,00</td><td>3 974,00</td>" in response.text
+    assert "<td>3 974</td><td>3 974</td>" in response.text
     assert "Synthetic § 4 ust. 5." in response.text
     unchanged = client.get(
         comparison_path(
@@ -206,7 +206,7 @@ def test_explicit_releases_compare_retroactive_changes_on_the_same_day(
     )
     response = client.get(path)
     assert response.status_code == 200
-    assert "<td>8 040,00</td><td>12 871,72</td>" in response.text
+    assert "<td>8 040</td><td>12 871,72</td>" in response.text
     assert 'href="https://baw.nfz.gov.pl/NFZ/document/43868/Synthetic"' in response.text
     assert 'href="/jgp/2026-07-10/PZD02"' not in response.text
     missing = client.get(path.replace("jgp-catalog-original", "missing-pinned-release"))
@@ -250,7 +250,7 @@ def test_same_service_start_keeps_both_amendments_selectable(tmp_path: Path) -> 
     with TestClient(create_app(bundle)) as client:
         response = client.get(path)
         assert response.status_code == 200, response.text
-        assert "<td>8 040,00</td><td>12 871,72</td>" in response.text
+        assert "<td>8 040</td><td>12 871,72</td>" in response.text
         assert "Synthetic 74/2026/DSOZ (2026-07-23)" in response.text
         assert "Synthetic 102/2026/DSOZ (2026-09-23)" in response.text
         assert client.get(path.replace("2026-07-10", "2026-06-30")).status_code == 404
@@ -396,8 +396,8 @@ def test_cached_comparisons_are_bundle_local_and_preserve_runtime_identity_check
         with ThreadPoolExecutor(max_workers=4) as workers:
             answers = list(workers.map(fetch, [0, 1, 0, 1]))
         assert answers[0] == answers[2] and answers[1] == answers[3]
-        assert "<td>8 040,00</td><td>12 871,72</td>" in answers[0]
-        assert "<td>8 040,00</td><td>8 888,00</td>" in answers[1]
+        assert "<td>8 040</td><td>12 871,72</td>" in answers[0]
+        assert "<td>8 040</td><td>8 888</td>" in answers[1]
         assert clients[1].get(paths[0]).status_code == 409
         database = first / "minos.db"
         metadata = database.stat()

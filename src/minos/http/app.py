@@ -36,6 +36,7 @@ from minos.domain.search import (
 )
 from minos.grouper.pipeline import PreparedSources
 from minos.http.concepts import CONCEPT_ROUTE, register_concept_routes
+from minos.http.data_versions import with_data_versions
 from minos.http.grouping import (
     WARMUP_LOGGER,
     grouping_phases,
@@ -71,6 +72,7 @@ from minos.http.reference import CapacityError, ReferencePool
 from minos.http.source_pages import SOURCE_ROUTE, register_source_pages
 from minos.store.artifact import dataset_identity
 from minos.store.icd11_maps import map_rows
+from minos.store.jgp_age import groups_under_18
 from minos.store.jgp_condition_reference import (
     characteristics_calendar,
     code_memberships,
@@ -424,6 +426,18 @@ def render_code(
                 raise NoRulesetForDate("no characteristics cover the selected day")
             from minos.store.shared_procedures import shared_procedures
 
+            under_18 = frozenset(
+                code
+                for release in {
+                    cast(str, cast(dict[str, object], item["source"])["release_id"])
+                    for item in memberships
+                    if item["status"] == "covered"
+                }
+                for code in lease.cache.get(
+                    ("groups_under_18", release),
+                    partial(groups_under_18, lease.connection, release),
+                )
+            )
             shared = (
                 shared_procedure_section(
                     shared_procedures(
@@ -447,6 +461,7 @@ def render_code(
                 ),
                 shared=shared,
                 current=service_date is None,
+                under_18=under_18,
             )
         elif service_date is not None:
             raise NoRulesetForDate("bundle has no characteristics")
@@ -1010,7 +1025,7 @@ def create_app(
                 },
             )
         return HTMLResponse(
-            page,
+            with_data_versions(app, page),
             status_code=status,
             headers={
                 "Cache-Control": "no-store"
@@ -1033,8 +1048,9 @@ def create_app(
             None,
         )
         # The static hub this replaces revalidated on every visit (no-cache).
+        hub = tree.hub if tree is not None else hub_page(dictionary, None)
         return HTMLResponse(
-            tree.hub if tree is not None else hub_page(dictionary, None),
+            with_data_versions(app, hub.decode()),
             headers={"Cache-Control": "no-cache"},
         )
 

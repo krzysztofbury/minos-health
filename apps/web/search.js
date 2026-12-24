@@ -41,6 +41,7 @@
   var searchedCode = false;
   var correctedQuery = "";
   var statusNote = { text: "", important: false };
+  var nothingFound = false;
   var start = document.getElementById("start");
   var hero = document.querySelector(".search-hero");
   var boxes = Array.prototype.slice.call(form.querySelectorAll('input[name="system"]'));
@@ -200,7 +201,7 @@
 
   // Why: at 480 px and below the visible label gives its width to the picker, so the first option names the picker instead.
   function nameAllWards() {
-    wardSelect.options[0].textContent = narrowWard.matches ? "Mój oddział: wszystkie" : "Wszystkie oddziały";
+    wardSelect.options[0].textContent = narrowWard.matches ? "Mój oddział (JGP): wszystkie" : "Wszystkie oddziały";
   }
 
   // Why: a ward no catalog group falls in would only hide every group; a remembered one left out stays stored for a later catalog.
@@ -246,8 +247,7 @@
   viewSystems = pendingFragment && pendingFragment.systems;
   viewWard = pendingFragment ? pendingFragment.ward : storedWard;
   if (pendingFragment) input.value = pendingFragment.query;
-  var leftPlace = pendingFragment ? placeFor(normalize(pendingFragment.query)) : null;
-  hero.classList.toggle("is-compact", leftPlace ? leftPlace.compact : Boolean(pendingFragment));
+  hero.classList.toggle("is-compact", Boolean(pendingFragment));
   syncWard();
 
   // Visible dates read DD.MM.RRRR; requests and links keep ISO.
@@ -442,6 +442,18 @@
     statusLine.replaceChildren();
     if (correctedQuery) statusLine.append("Pokazuję wyniki dla: ", element("strong", "", correctedQuery), ".");
     if (statusNote.text && (!correctedQuery || statusNote.important)) statusLine.append((correctedQuery ? " " : "") + statusNote.text);
+    statusLine.classList.toggle("is-empty", nothingFound);
+    if (nothingFound) statusLine.append(...nextSteps());
+  }
+
+  function nextSteps() {
+    var links = Array.from(groups.children).map(function (section) {
+      var system = section.dataset.system;
+      var link = element("a", "", SYSTEMS[system].name);
+      link.href = SYSTEMS[system].path;
+      return link;
+    });
+    return links.reduce(function (nodes, link, index) { return nodes.concat(index ? ", " : " Sprawdź pisownię albo zajrzyj do: ", link); }, []).concat(".");
   }
 
   function usable(item) {
@@ -900,12 +912,12 @@
     if (system === "jgp") renderProcedures(answer, group.extra);
     if (system === "jgp") {
       group.title.textContent = SYSTEMS[system].group + " - stan na " + plDate(answer.service_date);
-      var advanced = element("a", "button button-quiet", "Więcej opcji");
+      var advanced = element("a", "button button-quiet", "Otwórz katalog JGP");
       advanced.href = "/jgp/" + encodeURIComponent(answer.service_date);
       group.foot.append(advanced);
       if (answer.points_label) group.foot.append(element("p", "group-message", "Punkty: " + answer.points_label + "."));
       if (answer.ruleset && answer.ruleset.service_date_after_knowledge) {
-        group.foot.append(element("p", "group-message", "Według źródeł sprawdzonych do " + plDate(answer.ruleset.knowledge_as_of) + "."));
+        group.foot.append(element("p", "group-message", "Zarządzenia NFZ sprawdzone do " + plDate(answer.ruleset.knowledge_as_of) + ". Nowsze mogą to zmienić."));
       }
     }
     if (shown === 0 && !group.extra.hidden) {
@@ -920,7 +932,7 @@
       group.count.textContent = "0 wyników";
       group.body.replaceChildren(element("li", "group-message", answer.status === "not_covered" ? "Brak katalogu JGP obejmującego ten dzień." : SYSTEMS[system].empty));
       if (Array.isArray(answer.suggestions) && answer.suggestions.length) {
-        group.foot.append(element("span", "", "Czy chodziło o:"));
+        group.foot.append(element("span", "did-you-mean", "Czy chodziło o:"));
         answer.suggestions.slice(0, 3).forEach(function (suggestion) {
           var text = typeof suggestion === "string" ? suggestion : suggestion && suggestion.text;
           if (!text) return;
@@ -996,6 +1008,7 @@
     group.answer = null;
     var signal = searchController ? searchController.signal : undefined;
     group.section.setAttribute("aria-busy", "true");
+    group.section.dataset.system = system;
     group.section.dataset.searchState = "pending";
     group.body.hidden = false;
     group.body.replaceChildren();
@@ -1047,6 +1060,11 @@
     return finished && section.dataset.resultCount === "0" && !section.querySelector(".procedure-block:not([hidden])");
   }
 
+  // Why: an empty card is dropped only when it holds no notice and no "Czy chodziło o".
+  function silentSection(section) {
+    return emptySection(section) && !section.querySelector(".result-notes:not([hidden]), .did-you-mean");
+  }
+
   // Why: for a typed code empty sections follow the answers, moved once when the last section settles so arrival order never decides.
   function settleOrder(sections) {
     if (!searchedCode) return;
@@ -1062,13 +1080,14 @@
     if (sections.some(function (section) { return section.dataset.searchState === "pending"; })) return;
     settleOrder(sections);
     var failures = sections.filter(function (section) { return section.dataset.searchState === "failed"; }).length;
-    var total = sections.reduce(function (sum, section) { return sum + Number(section.dataset.resultCount || 0); }, 0);
     if (failures) {
       statusNote = { text: failures === sections.length ? "Nie udało się zakończyć wyszukiwania. Powody i przyciski ponowienia znajdziesz poniżej." : "Część słowników nie odpowiedziała. Dostępne wyniki i opcje ponowienia znajdziesz poniżej.", important: true };
     } else if (sections.some(function (section) { return section.dataset.searchState === "uncovered"; })) {
       statusNote = { text: "Nie wszystkie katalogi obejmują wybrany dzień. Szczegóły znajdziesz poniżej.", important: true };
     } else {
-      statusNote = total ? { text: "Kliknij pozycję, aby zobaczyć jej opis i miejsce w słowniku.", important: false } : { text: "Nic nie znaleziono. Sprawdź pisownię albo wpisz kod.", important: true };
+      nothingFound = sections.every(emptySection);
+      if (nothingFound) sections.filter(silentSection).forEach(function (section) { section.hidden = true; });
+      statusNote = nothingFound ? { text: "Brak wyników dla „" + searchedQuery + "”.", important: true } : { text: "Kliknij pozycję, aby zobaczyć jej opis i miejsce w słowniku.", important: false };
     }
     renderStatus();
     var place = restoring;
@@ -1081,7 +1100,7 @@
     if (restoring || results.hidden || !searchedQuery || !groups.childElementCount) return;
     var open = Array.from(groups.querySelectorAll("details[open][id]")).map(function (node) { return node.id; });
     var focused = document.activeElement, focus = focused && focused.tagName === "A" && groups.contains(focused) ? focused.getAttribute("href") : null;
-    window.history.replaceState({ place: { query: searchedQuery, y: Math.round(window.scrollY), open: open, outside: showOutside, raised: Array.from(raised), focus: focus, compact: hero.classList.contains("is-compact") } }, "", window.location.href);
+    window.history.replaceState({ place: { query: searchedQuery, y: Math.round(window.scrollY), open: open, outside: showOutside, raised: Array.from(raised), focus: focus } }, "", window.location.href);
   }
 
   function placeFor(query) {
@@ -1094,7 +1113,6 @@
       outside: place.outside === true,
       raised: place.raised.slice(0, ORDER.length).filter(function (system) { return ORDER.indexOf(system) >= 0; }),
       focus: typeof place.focus === "string" ? place.focus : null,
-      compact: place.compact !== false,
     };
   }
 
@@ -1132,6 +1150,7 @@
     raised = new Set(place ? place.raised : []);
     restoring = place;
     jgpGroup = null;
+    nothingFound = false;
     statusNote = { text: "", important: false };
     showSpelling();
     if (problem || !systems.length) {
@@ -1142,6 +1161,7 @@
       input.focus();
       return;
     }
+    hero.classList.add("is-compact");
     recordSearch(query, systems, mode);
     searchController = new AbortController();
     start.hidden = true;
@@ -1248,13 +1268,6 @@
     filtersChanged();
     if (removed) preferenceStatus.textContent = "Przywrócono domyślne filtry i usunięto zapamiętany wybór.";
   });
-  document.addEventListener("keydown", function (event) {
-    var tag = document.activeElement && document.activeElement.tagName;
-    if (event.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
-      event.preventDefault();
-      input.focus();
-    }
-  });
 
   // A first submit must not race the exact release pins required by the API.
   input.disabled = true;
@@ -1262,6 +1275,7 @@
   window.MinosRequest("/api/v1/releases")
     .then(function (answer) {
       if (!answer || !Array.isArray(answer.releases)) throw new Error("invalid releases");
+      window.MinosShowVersions(answer);
       // The API lists the release in force today first; the grouper takes it too (#235).
       answer.releases.forEach(function (release) {
         if (SYSTEMS[release.system] && !releases[release.system]) releases[release.system] = release;
@@ -1280,6 +1294,8 @@
       var state = pendingFragment;
       pendingFragment = null;
       if (state) runSearch("none");
+      // Why: a finger would get an on-screen keyboard over the page, and focus the visitor already placed stays there.
+      else if (window.matchMedia("(hover: hover) and (pointer: fine)").matches && document.activeElement === document.body) input.focus({ preventScroll: true });
     })
     .catch(function () {
       setUnavailable("Nie udało się połączyć z wyszukiwarką. Odśwież stronę za chwilę.");

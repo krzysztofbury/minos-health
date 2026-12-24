@@ -92,8 +92,8 @@ try {
     await shot("grouping-empty-" + name, false);
     if (width >= 500) {
       await send("Emulation.setFocusEmulationEnabled", { enabled: true });
-      const tipState = () => evaluate("(() => { const t = document.getElementById('tooltip'), a = document.activeElement; return { open: !t.hidden, expanded: document.querySelector('#age').closest('.field').querySelector('.tip').getAttribute('aria-expanded'), focused: Boolean(a && a.classList.contains('tip')) }; })()");
-      await evaluate("document.querySelector('#age').closest('.field').querySelector('.tip').focus()");
+      const tipState = () => evaluate("(() => { const t = document.getElementById('tooltip'), a = document.activeElement; return { open: !t.hidden, expanded: document.querySelector('.stay-grid .tip').getAttribute('aria-expanded'), focused: Boolean(a && a.classList.contains('tip')) }; })()");
+      await evaluate("document.querySelector('.stay-grid .tip').focus()");
       assert.deepEqual(await tipState(), { open: false, expanded: "false", focused: true }, "tabbing onto a ? opens nothing over the next field");
       await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
       await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
@@ -101,7 +101,7 @@ try {
       await key("Escape");
       assert.deepEqual(await tipState(), { open: false, expanded: "false", focused: true }, "Escape closes the explanation and leaves focus on its ?");
       await blur();
-      const [tx, ty] = await evaluate("(() => { const r = document.querySelector('#age').closest('.field').querySelector('.tip').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
+      const [tx, ty] = await evaluate("(() => { const r = document.querySelector('.stay-grid .tip').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()");
       const reach = await evaluate(`(() => {
         const on = (x, y) => Boolean(document.elementFromPoint(x, y)?.closest(".tip")), span = (from, step) => { let d = 0; while (d < 40 && from(d + 1)) d += 1; return d; };
         const input = document.querySelector("#age").getBoundingClientRect();
@@ -111,9 +111,9 @@ try {
       const move = (x, y) => send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
       await move(tx, ty);
       assert.equal((await tipState()).open, true, "hovering a ? opens its explanation");
-      const placed = await evaluate("(() => { const tip = document.querySelector('#age').closest('.field').querySelector('.tip').getBoundingClientRect(), box = document.getElementById('tooltip').getBoundingClientRect(), field = document.querySelector('#age').getBoundingClientRect(); return { above: box.bottom <= tip.top, clear: box.bottom <= field.top || box.top >= field.bottom, box: [box.left, box.top, box.right, box.bottom] }; })()");
+      const placed = await evaluate("(() => { const tip = document.querySelector('.stay-grid .tip').getBoundingClientRect(), box = document.getElementById('tooltip').getBoundingClientRect(), field = document.querySelector('#age').getBoundingClientRect(); return { above: box.bottom <= tip.top, clear: box.bottom <= field.top || box.top >= field.bottom, box: [box.left, box.top, box.right, box.bottom] }; })()");
       assert.deepEqual([placed.above, placed.clear], [true, true], "with room above, an open explanation sits above its ? and leaves the field uncovered: " + JSON.stringify(placed));
-      assert.ok(await evaluate("(() => { const tip = document.querySelector('#age').closest('.field').querySelector('.tip'), r = tip.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + 2)?.closest('.tip') === tip; })()"), "the band under an open explanation leaves the whole ? to its own taps");
+      assert.ok(await evaluate("(() => { const tip = document.querySelector('.stay-grid .tip'), r = tip.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + 2)?.closest('.tip') === tip; })()"), "the band under an open explanation leaves the whole ? to its own taps");
       await shot("grouping-tip-" + name, false);
       const [gx, gy] = [placed.box[0] + 12, placed.box[3] - 4];
       for (let step = 1; step <= 16; step++) await move(tx + (gx - tx) * step / 16, ty + (gy - ty) * step / 16);
