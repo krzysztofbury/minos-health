@@ -60,7 +60,7 @@
       if (!picker.open) filter.value = "";
       narrow();
       var button = picker.querySelector("summary");
-      list.parentElement.classList.toggle("is-end", button.offsetLeft > button.offsetParent.clientWidth / 2);
+      if (picker.open) list.parentElement.classList.toggle("is-end", button.offsetLeft + button.offsetWidth > list.parentElement.offsetWidth);
       // Why: on a touch screen the keyboard would cover the list just opened.
       if (picker.open && window.matchMedia("(hover: hover) and (pointer: fine)").matches) filter.focus();
     });
