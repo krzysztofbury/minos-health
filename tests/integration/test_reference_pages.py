@@ -103,7 +103,7 @@ def test_an_answered_page_names_the_versions_it_was_answered_from(
     versions = {item["system"]: item["source_version"] for item in reversed(listed)}
 
     assert lines == [
-        "Wersje danych: "
+        "Dane: "
         + f"ICD-10\u00a0{versions['icd10-pl']}, ICD-9\u00a0{versions['icd9-pl']}"
     ]
 
@@ -113,7 +113,7 @@ def test_an_error_page_links_the_versions_without_naming_one(
 ) -> None:
     page = client.get(f"/slowniki/icd-10/{'A' * 20}").text
 
-    assert ">Wersje słowników i data danych JGP</a>" in page
+    assert ">Wersje danych</a>" in page
 
 
 def test_unplaced_icd9_code_has_a_canonical_page(client: TestClient) -> None:

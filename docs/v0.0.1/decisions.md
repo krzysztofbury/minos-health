@@ -2133,15 +2133,18 @@ better defaults, order and wording before hiding anything.
   load, so they ask once. Until then the line links `/zrodla` and names no version,
   because a missing version is better than an old one.
 - **The checked date says what it means.** "Według źródeł sprawdzonych do" read as
-  stale beside today's date. The text now says that the data covers NFZ acts checked
-  up to that day and that later ones may change it.
+  stale beside today's date. The text now says "Zarządzenia NFZ sprawdzone do
+  {data}. Nowsze mogą to zmienić."
+- **Short texts over complete sentences.** The owner asked for plain, brief Polish.
+  "/slowniki" no longer repeats each dictionary's source, which the dictionary's own
+  page names, and the footer says "Dane: ..., JGP: stan na {data}".
 - **One points format.** `points_pl` drops an empty fraction everywhere, the
   comparison page included, and keeps a real one.
 - **The age badge comes from one rule.** `groups_under_18` serves the search and the
   code pages, so both mark the same groups.
 - **An empty search is one line.** Cards that hold no result, suggestion or notice
   are dropped only when every section answered with nothing, so a failure or a day
-  not covered is never hidden behind "Nic nie znaleziono".
+  not covered is never hidden behind "Brak wyników dla „...”".
 - **Enter picks only what is highlighted.** The first Enter highlights the first
   suggestion and a second one picks it. Picking on the first Enter would save one key
   and could put a ward or code in the case that nobody looked at; highlighting on its

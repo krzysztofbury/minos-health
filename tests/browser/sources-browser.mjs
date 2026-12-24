@@ -199,6 +199,8 @@ try {
     };
   })()`);
   assert.equal(history.acts, 1);
+  const folds = await evaluate(client, `[...document.querySelectorAll('.source-card > details:not(.technical-details) > summary')].map(node => node.textContent)`);
+  assert.deepEqual([...new Set(folds.map(text => text.replace(/\d+( wersj[aei])?/, "n")))].sort(), ["Daty i pliki (n)", "Historia (n)"]);
   assert.equal(history.states, 3);
   assert.equal(history.variants, 7);
   assert.match(history.latest, /102\/2026/);

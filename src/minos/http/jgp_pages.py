@@ -141,7 +141,7 @@ def date_bar(
             input_class="tree-search-input",
         )
         + (
-            '<div class="jgp-changes"><span class="jgp-changes-label" id="jgp-changes">Zmiany w katalogu od:</span>'
+            '<div class="jgp-changes"><span class="jgp-changes-label" id="jgp-changes">Zmiany od:</span>'
             + f'<ul class="jgp-quick" aria-labelledby="jgp-changes">{links}</ul></div>'
             if links
             else ""

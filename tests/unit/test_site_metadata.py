@@ -306,11 +306,9 @@ def test_the_footer_links_the_data_versions_and_never_states_one_itself() -> Non
     for name, page in _every_page().items():
         footer = page.split('<footer class="site-footer">')[1]
         lines = re.findall(r'<a id="data-versions"[^>]*>([^<]*)</a>', footer)
-        assert lines == (
-            []
-            if name.startswith("maintenance")
-            else ["Wersje słowników i data danych JGP"]
-        ), name
+        assert lines == ([] if name.startswith("maintenance") else ["Wersje danych"]), (
+            name
+        )
 
 
 def test_only_static_pages_without_their_own_release_read_load_the_versions() -> None:
@@ -337,6 +335,26 @@ def test_the_dictionary_list_leaves_versions_to_the_live_data() -> None:
         "icd11-pl",
     ]
     assert not re.search(r"wersja \d", page)
+    assert re.findall(
+        r'<span class="dictionary-meta">([^<]*)<span data-version="[^"]+"></span></span>',
+        page,
+    ) == ["Rozpoznania", "Procedury", "Rozpoznania, polska wersja przedostateczna"]
+
+
+@pytest.mark.parametrize(
+    ("system", "source"),
+    [
+        ("icd-10", "Rejestru Systemów Kodowania"),
+        ("icd-9", "Centralnych Zasobów Słownikowych NFZ"),
+        ("icd-11", "Rejestru Systemów Kodowania"),
+    ],
+)
+def test_each_dictionary_page_names_the_source_the_list_leaves_out(
+    system: str, source: str
+) -> None:
+    page = (ROOT / f"src/minos/http/hub_{system}.html").read_text()
+
+    assert source in page.split("<main")[1].split("</main>")[0]
 
 
 def test_every_inner_page_has_the_header_search_that_no_browser_submits() -> None:

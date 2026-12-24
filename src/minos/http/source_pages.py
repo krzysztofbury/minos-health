@@ -143,7 +143,7 @@ def _record(
     parts.append(_facts(row, detailed=detailed))
     if preview and source == "nfz":
         parts.append(
-            "<details><summary>Szczegóły i sumy kontrolne</summary>"
+            "<details><summary>Szczegóły</summary>"
             + _facts(row, detailed=True)
             + "</details>"
         )

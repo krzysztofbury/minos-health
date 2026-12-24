@@ -34,7 +34,7 @@ def data_versions(dataset: DatasetManifest) -> str | None:
     ]
     known = dataset.characteristics_knowledge_as_of
     if known is not None:
-        parts.append(f"JGP według zarządzeń NFZ sprawdzonych do {display_date(known)}")
+        parts.append(f"JGP: stan na {display_date(known)}")
     return ", ".join(parts) or None
 
 
@@ -45,5 +45,5 @@ def with_data_versions(app: FastAPI, page: str) -> str:
         return page
     return page.replace(
         DATA_VERSIONS,
-        f'<a id="data-versions" href="/zrodla">Wersje danych: {line}</a>',
+        f'<a id="data-versions" href="/zrodla">Dane: {line}</a>',
     )

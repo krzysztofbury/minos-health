@@ -33,7 +33,7 @@
         item.hidden = names[index].indexOf(query) < 0;
         return !item.hidden;
       });
-      found.textContent = !query ? "" : shown.length ? "Pasuje: " + shown.length + " z " + items.length + " zakresów" : "Brak zakresu o takiej nazwie.";
+      found.textContent = !query ? "" : shown.length ? shown.length + " z " + items.length + " zakresów" : "Brak takiego zakresu.";
       return shown;
     }
     // Why: site.js, which reads the remembered ward, may run after this script.

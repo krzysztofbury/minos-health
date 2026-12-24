@@ -15,7 +15,7 @@
     var found = versions(answer);
     var parts = SYSTEMS.filter(function (item) { return found.has(item[0]); }).map(function (item) { return item[1] + "\u00a0" + found.get(item[0]); });
     var known = /^(\d{4})-(\d{2})-(\d{2})$/.exec((answer.grouping && answer.grouping.characteristics_knowledge_as_of) || "");
-    if (known) parts.push("JGP według zarządzeń NFZ sprawdzonych do " + known[3] + "." + known[2] + "." + known[1]);
+    if (known) parts.push("JGP: stan na " + known[3] + "." + known[2] + "." + known[1]);
     return parts.join(", ");
   }
 
@@ -23,10 +23,11 @@
     if (!answer || !Array.isArray(answer.releases)) return;
     var line = document.getElementById("data-versions");
     var text = versionLine(answer);
-    if (line && text) line.textContent = "Wersje danych: " + text;
+    if (line && text) line.textContent = "Dane: " + text;
     var found = versions(answer);
     document.querySelectorAll("[data-version]").forEach(function (slot) {
-      if (found.has(slot.dataset.version)) slot.textContent = ", wersja " + found.get(slot.dataset.version);
+      var version = found.get(slot.dataset.version);
+      if (version) slot.textContent = slot.dataset.version === "icd11-pl" ? " (" + version + ")" : ", wersja " + version;
     });
   }
   window.MinosShowVersions = showVersions;

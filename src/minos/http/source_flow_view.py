@@ -650,7 +650,7 @@ def render_source_state(
         lines = [
             f"{label}: {', '.join(names)}."
             for state, label in (
-                ("failing", "Błąd lub nieudana próba"),
+                ("failing", "Błąd"),
                 ("unknown", "Brak danych"),
             )
             if (names := [part.title for part in parts if part.node.state == state])
@@ -661,7 +661,7 @@ def render_source_state(
         '<div id="stan-zrodel" class="shell source-state">'
         + _notice(projection, live=live, moment=moment)
         + trouble
-        + '<p class="flow-jump"><a class="card-link" href="#przeplyw">Jak dane trafiają do Minos i stan każdego źródła</a></p></div>'
+        + '<p class="flow-jump"><a class="card-link" href="#przeplyw">Stan źródeł danych</a></p></div>'
     )
 
 

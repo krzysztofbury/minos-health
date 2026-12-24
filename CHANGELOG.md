@@ -17,8 +17,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 - Pages say which data they show in plainer words (Refs #519). The dictionary
   list and a new footer line on every page name the versions of the live data
-  instead of fixed text, a JGP answer says that acts checked after the shown date
+  instead of fixed text, a JGP answer says that orders newer than the shown date
   may change it, and the results name the button that opens the JGP catalog.
+  The dictionary list leaves the sources to the dictionary pages, and labels and
+  messages are shorter.
   Points read the same on every page ("4 067 pkt", a fraction only when there is
   one), the days on which the catalog changes have a label, and a closed group
   row on a code page shows the age condition below 18.
@@ -39,7 +41,7 @@ signed-release and deployment-acceptance gates remain #41/#27.
   and 145 px higher on a phone. The four source chips share a row at 1280 px.
 - Long lists are shorter to work with (Refs #519). "Zakres świadczeń" in the JGP
   catalog can be filtered by typing and puts the remembered ward first. "Mój oddział"
-  says that it narrows the JGP groups. The source page opens with its catalog, about
+  says that it applies to JGP only. The source page opens with its catalog, about
   1,280 px higher on a phone, and each card shows source, date and status with the rest
   one tap away; failures stay above the catalog and the diagram follows it.
 - A dictionary is one click away from every page, two taps on a phone (Refs #519).

@@ -106,7 +106,7 @@ specialty names, each in code order, and a typed number matches code prefixes. W
 an age entered, the wards that contradict it come last (the children's ones for an
 adult, the adult ones with a children's code for a child), so "chir" for a patient
 of 54 starts with 4500; the ward remembered from the home search leads the ones
-that fit and says "Twój oddział z wyszukiwarki" (#519). The ward remembered
+that fit and says "Twój oddział" (#519). The ward remembered
 on the home search (localStorage `minos.search.ward.v1`) is the default ward;
 the grouper only reads that key, with the home search's checks (exactly the
 three fields, version 1, a ward this bundle offers, an expiry no more than 90
@@ -175,7 +175,7 @@ checklist as painted, the service date, the day up to which NFZ acts were checke
 the API's own reference-result disclaimer. The text goes to the clipboard only; nothing
 is sent, stored or counted, and it holds no field of the case beyond what the
 checklist shows (matched codes, age, length of stay, discharge mode). A result that no
-longer matches the form is refused with "Nie skopiowano: wynik jest nieaktualny.", and
+longer matches the form is refused with "Nie skopiowano, wynik nieaktualny.", and
 no button appears without a qualifying group.
 
 The builder supports repeated diagnoses, procedure occurrences and ward stays.

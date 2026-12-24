@@ -433,8 +433,8 @@ UNDER_18_BADGE: Final = (
 def horizon_text(knowledge_as_of: object) -> str:
     """What a date before the chosen day means: later acts may not be in yet."""
     return (
-        "Dane JGP uwzględniają zarządzenia NFZ sprawdzone do"
-        + f" {_e(display_date(knowledge_as_of))}; późniejsze mogą je zmienić."
+        "Zarządzenia NFZ sprawdzone do"
+        + f" {_e(display_date(knowledge_as_of))}. Nowsze mogą to zmienić."
     )
 
 

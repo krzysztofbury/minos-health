@@ -623,7 +623,7 @@
     if (entry.channel === "order") article.append(element("p", "card-notice", "Dokument BAW: " + entry.baw_document_id + ". Historię aktu znajdziesz w zakładce Zarządzenia NFZ."));
     if (entry.display_evidence) links.append(externalLink(entry.display_evidence.source_url, "Informacja o wersji CZS ↗"));
     var details = element("details", "technical-details");
-    details.append(element("summary", "", "Szczegóły i sumy kontrolne"));
+    details.append(element("summary", "", "Szczegóły"));
     if (more.childElementCount) details.append(more);
     if (state.sourcePages) {
       var sourceLink = element("a", "card-link", "Wszystkie publikacje tego źródła");
@@ -682,7 +682,7 @@
       states.get(id).push(doc);
     });
     var count = states.size;
-    summary.textContent = "Daty i historia (" + count + (count === 1 ? " wersja" : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? " wersje" : " wersji") + ")";
+    summary.textContent = "Historia (" + count + (count === 1 ? " wersja" : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? " wersje" : " wersji") + ")";
     states.forEach(function (documents, id) {
       var amendment = card.byId.get(id);
       var section = element("section", "act-state");
@@ -771,7 +771,7 @@
     }
     if (card.status === "missing") article.append(element("p", "card-notice", "Nie znaleziono w ostatnim sprawdzeniu RSK. Pokazujemy poprzedni zapis."));
     var details = element("details");
-    details.append(element("summary", "", "Daty i pliki w RSK (" + card.files.length + ")"));
+    details.append(element("summary", "", "Daty i pliki (" + card.files.length + ")"));
     if (card.files.length) details.append(fileList(card));
     else details.append(element("p", "card-notice", "Źródło nie podało plików."));
     if (card.notices && card.notices.length) {

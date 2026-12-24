@@ -449,11 +449,11 @@
   function nextSteps() {
     var links = Array.from(groups.children).map(function (section) {
       var system = section.dataset.system;
-      var link = element("a", "", system === "jgp" ? "katalog JGP" : "słownik " + SYSTEMS[system].name);
+      var link = element("a", "", SYSTEMS[system].name);
       link.href = SYSTEMS[system].path;
       return link;
     });
-    return links.reduce(function (nodes, link, index) { return nodes.concat(index ? ", " : " Sprawdź pisownię albo otwórz: ", link); }, []).concat(".");
+    return links.reduce(function (nodes, link, index) { return nodes.concat(index ? ", " : " Sprawdź pisownię albo zajrzyj do: ", link); }, []).concat(".");
   }
 
   function usable(item) {
@@ -917,7 +917,7 @@
       group.foot.append(advanced);
       if (answer.points_label) group.foot.append(element("p", "group-message", "Punkty: " + answer.points_label + "."));
       if (answer.ruleset && answer.ruleset.service_date_after_knowledge) {
-        group.foot.append(element("p", "group-message", "Dane JGP uwzględniają zarządzenia NFZ sprawdzone do " + plDate(answer.ruleset.knowledge_as_of) + "; późniejsze mogą je zmienić."));
+        group.foot.append(element("p", "group-message", "Zarządzenia NFZ sprawdzone do " + plDate(answer.ruleset.knowledge_as_of) + ". Nowsze mogą to zmienić."));
       }
     }
     if (shown === 0 && !group.extra.hidden) {
@@ -1087,7 +1087,7 @@
     } else {
       nothingFound = sections.every(emptySection);
       if (nothingFound) sections.filter(silentSection).forEach(function (section) { section.hidden = true; });
-      statusNote = nothingFound ? { text: "Nic nie znaleziono dla „" + searchedQuery + "”.", important: true } : { text: "Kliknij pozycję, aby zobaczyć jej opis i miejsce w słowniku.", important: false };
+      statusNote = nothingFound ? { text: "Brak wyników dla „" + searchedQuery + "”.", important: true } : { text: "Kliknij pozycję, aby zobaczyć jej opis i miejsce w słowniku.", important: false };
     }
     renderStatus();
     var place = restoring;

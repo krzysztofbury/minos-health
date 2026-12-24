@@ -15,8 +15,8 @@ const RELEASES = {
 };
 
 function open({ load = false, answer = RELEASES, ok = true, stored = null } = {}) {
-  const line = { textContent: "Wersje słowników", hasAttribute: name => load && name === "data-load" };
-  const slots = ["icd10-pl", "icd9-pl", "icd10-gm"].map(version => ({ dataset: { version }, textContent: "" }));
+  const line = { textContent: "Wersje danych", hasAttribute: name => load && name === "data-load" };
+  const slots = ["icd10-pl", "icd9-pl", "icd10-gm", "icd11-pl"].map(version => ({ dataset: { version }, textContent: "" }));
   const asked = [];
   const window = { fetch: async url => { asked.push(url); return { ok, json: async () => answer }; }, localStorage: { getItem: key => key === "minos.search.ward.v1" ? stored : null } };
   const document = { getElementById: id => id === "data-versions" ? line : null, querySelector: () => null, querySelectorAll: selector => selector === "[data-version]" ? slots : [], addEventListener() {} };
@@ -29,8 +29,8 @@ test("the footer names the release the API lists first, not an older one", async
   await page.settled();
 
   assert.deepEqual(page.asked, ["/api/v1/releases"]);
-  assert.equal(page.line.textContent, "Wersje danych: ICD-10 015, ICD-9 5.91, ICD-11 2026-01, JGP według zarządzeń NFZ sprawdzonych do 13.10.2026");
-  assert.deepEqual(page.slots.map(slot => slot.textContent), [", wersja 015", ", wersja 5.91", ""]);
+  assert.equal(page.line.textContent, "Dane: ICD-10 015, ICD-9 5.91, ICD-11 2026-01, JGP: stan na 13.10.2026");
+  assert.deepEqual(page.slots.map(slot => slot.textContent), [", wersja 015", ", wersja 5.91", "", " (2026-01)"]);
 });
 
 test("a page that loads the releases itself asks for them only once", () => {
@@ -46,8 +46,8 @@ test("a failed or empty answer leaves the plain link without a version", async (
     const page = open({ load: true, ...change });
     await page.settled();
 
-    assert.equal(page.line.textContent, "Wersje słowników");
-    assert.deepEqual(page.slots.map(slot => slot.textContent), ["", "", ""]);
+    assert.equal(page.line.textContent, "Wersje danych");
+    assert.deepEqual(page.slots.map(slot => slot.textContent), ["", "", "", ""]);
   }
 });
 

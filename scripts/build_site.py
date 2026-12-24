@@ -159,7 +159,7 @@ def _dictionary_tabs(current: str) -> str:
 # Why: the maintenance edge has no search, so it has no ward picker either.
 WARD_PICKER = (
     '            <div class="ward">\n'
-    + '              <label class="ward-label" for="ward-select">Mój oddział <span>(zawęża grupy JGP)</span></label>\n'
+    + '              <label class="ward-label" for="ward-select">Mój oddział <span>(tylko JGP)</span></label>\n'
     + '              <select id="ward-select" name="ward" aria-describedby="ward-hint">\n'
     + '                <option value="">Wszystkie oddziały</option>\n'
     + "".join(

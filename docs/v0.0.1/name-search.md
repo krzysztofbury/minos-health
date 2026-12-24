@@ -417,8 +417,8 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
   three show (four when that is all) and the rest unfold in place; past the
   ten the answer carries, the fold links to the code page for the rest.
 - When no section found anything, one line replaces the empty cards (#519):
-  "Nic nie znaleziono dla „...”. Sprawdź pisownię albo otwórz: katalog JGP,
-  słownik ICD-10, słownik ICD-9." with a link to each searched dictionary. A
+  "Brak wyników dla „...”. Sprawdź pisownię albo zajrzyj do: JGP, ICD-10,
+  ICD-9." with a link to each searched dictionary. A
   card stays when it holds a "Czy chodziło o" suggestion or a notice; a failed
   section or a day not covered keeps all cards and its own status.
 - The sections' `spelling` answers become one correction in the status line
@@ -426,7 +426,7 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
   (`source` `spelling`, `typed_kept` false) is said there: "Pokazuję wyniki
   dla: przepuklina pachwinowa.", the typed query with that word replaced. The
   correction replaces the routine status ("Kliknij pozycję...") and keeps a
-  failure, a day not covered and "Nic nie znaleziono" after it. At 360 px the
+  failure, a day not covered and "Brak wyników dla „...”" after it. At 360 px the
   status line keeps two lines' height from the first "Szukam w:", so neither
   the final status nor a correction from a slower section moves painted
   cards. A failure or not-covered note after a correction can add one line
@@ -456,7 +456,7 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
 
 ### My Ward
 
-"Mój oddział (zawęża grupy JGP)" under the source chips narrows JGP groups to one
+"Mój oddział (tylko JGP)" under the source chips narrows JGP groups to one
 ward and leaves the ICD results alone, which its label says. The JGP catalog reads
 the same remembered ward: "Zakres świadczeń" lists that ward's scopes first, marked
 "Twój oddział", and has a field that filters the 68 scopes by name. It never opens a

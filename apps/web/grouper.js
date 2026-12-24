@@ -54,7 +54,7 @@
   function tipButton(text, about) { var b = el("button", "?", "tip"); b.type = "button"; b.dataset.tip = text; b.setAttribute("aria-label", "Wyjaśnienie: " + about); b.setAttribute("aria-expanded", "false"); return b; }
   function calendarButton(kind, label) {
     var NS = "http://www.w3.org/2000/svg", b = el("button", undefined, "picker-button"), svg = document.createElementNS(NS, "svg"), rect = document.createElementNS(NS, "rect"), path = document.createElementNS(NS, "path");
-    b.type = "button"; b.dataset.picker = kind; b.title = "Kalendarz (w polu: strzałka w dół)"; b.setAttribute("aria-label", label);
+    b.type = "button"; b.dataset.picker = kind; b.title = "Kalendarz (klawisz ↓)"; b.setAttribute("aria-label", label);
     svg.setAttribute("viewBox", "0 0 20 20"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("focusable", "false");
     [["x", "2.5"], ["y", "4"], ["width", "15"], ["height", "13.5"], ["rx", "2"]].forEach(function (a) { rect.setAttribute(a[0], a[1]); });
     path.setAttribute("d", "M2.5 8h15M6.5 2v4M13.5 2v4");
@@ -279,7 +279,7 @@
       hits.forEach(function (hit, index) { var item = el("li", undefined, "suggestion"); item.id = id + "-" + index; item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false"); settings.render(hit).forEach(function (node) { item.append(node); }); item.addEventListener("pointerdown", function (event) { event.preventDefault(); }); item.addEventListener("click", function () { choose(hit); }); list.append(item); });
       list.hidden = !hits.length; input.setAttribute("aria-expanded", String(!!hits.length));
       fit();
-      if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Strzałki lub Enter zaznaczają podpowiedź, kolejny Enter ją wybiera." : settings.empty);
+      if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Enter zaznacza, drugi Enter wybiera." : settings.empty);
     }
     // Why: on a phone a list opened low on the screen falls below the fold and the keyboard, so the field rises to the top once; after that the list takes the larger room, below or above.
     function fit() {
@@ -411,7 +411,7 @@
         var official = specialtyByCode.get(entry.code), text = el("span", undefined, "suggestion-label");
         if (entry.everyday) text.append(el("span", entry.everyday, "suggestion-strong"), el("span", official ? specialtyName(official) : "", "suggestion-meta"));
         else text.append(el("span", official ? official.name : entry.code), el("span", official && official.derived ? "dla dzieci, § 9 ust. 4" : official ? official.section : "", "suggestion-meta"));
-        if (entry.own) text.append(el("span", "Twój oddział z wyszukiwarki", "suggestion-meta"));
+        if (entry.own) text.append(el("span", "Twój oddział", "suggestion-meta"));
         return [chip(entry.code), text];
       },
       pick: wardPick,
@@ -451,7 +451,7 @@
   function defaultWard() {
     var first = wards[0], ward = rememberedWard();
     if (!first || wards.length > 1 || first.search.input.value || !ward) return;
-    var picked = wardPick(ward); first.search.set({ value: picked.value, label: picked.label, hint: picked.hint + " (Twój oddział z wyszukiwarki)" }); wardOptions();
+    var picked = wardPick(ward); first.search.set({ value: picked.value, label: picked.label, hint: picked.hint + " (Twój oddział)" }); wardOptions();
   }
   /* Official names for specialties and discharge modes; older bundles keep the interim choices.
      Annex 4 names of up to 204 characters overflow a select, so the list shows a
@@ -725,18 +725,18 @@
       "Punkty: " + points(worth(top)) + ", " + basis(top) + (worth(top) !== top.base_points.total_hundredths ? "; bazowe " + points(top.base_points.total_hundredths) : "")];
     if (applied.length) lines.push("Zastosowano: " + applied.map(modifierName).join(", "));
     lines = lines.concat(top.final_points ? top.final_points.notes : [], "Katalog " + top.catalog + (top.product_code ? ", produkt " + top.product_code : ""), note);
-    if (valid.length > 1) lines.push("Warunki spełnia też: " + valid.slice(1).map(function (group) { return group.group + " " + group.title + " (" + points(worth(group)) + ")"; }).join("; "));
+    if (valid.length > 1) lines.push("Inne możliwe grupy: " + valid.slice(1).map(function (group) { return group.group + " " + group.title + " (" + points(worth(group)) + ")"; }).join("; "));
     lines = lines.concat("", "Dlaczego ta grupa:", reasonLines(top));
     if (routingNote(top)) lines.push(routingNote(top));
     lines.push("", "Dzień świadczenia: " + pl(data.service_date));
-    if (data.sources.catalog_knowledge_as_of) lines.push("Katalog JGP według zarządzeń NFZ sprawdzonych do " + pl(data.sources.catalog_knowledge_as_of));
+    if (data.sources.catalog_knowledge_as_of) lines.push("Zarządzenia NFZ sprawdzone do " + pl(data.sources.catalog_knowledge_as_of));
     return lines.concat(data.disclaimer, "minoshealth.pl/gruper").join("\n").replace(/\u00a0/g, " ");
   }
   function copyRow(text) {
     var row = el("div", undefined, "result-copy"), said = el("span"); said.setAttribute("role", "status");
     button(row, "Kopiuj wynik", "button button-quiet", function () {
-      if (result.classList.contains("is-stale")) { said.textContent = "Nie skopiowano: wynik jest nieaktualny."; return; }
-      navigator.clipboard.writeText(text()).then(function () { said.textContent = "Skopiowano"; }, function () { said.textContent = "Nie udało się skopiować. Spróbuj ponownie."; });
+      if (result.classList.contains("is-stale")) { said.textContent = "Nie skopiowano, wynik nieaktualny."; return; }
+      navigator.clipboard.writeText(text()).then(function () { said.textContent = "Skopiowano"; }, function () { said.textContent = "Nie udało się skopiować."; });
     });
     row.append(said); return row;
   }

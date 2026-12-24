@@ -87,7 +87,7 @@ try {
         };
         await search(asked);
         const status = "document.getElementById('results-status')";
-        assert.equal(await evaluate(`${status}.textContent`), `Nic nie znaleziono dla „${asked}”. Sprawdź pisownię albo otwórz: katalog JGP, słownik ICD-10, słownik ICD-9.`);
+        assert.equal(await evaluate(`${status}.textContent`), `Brak wyników dla „${asked}”. Sprawdź pisownię albo zajrzyj do: JGP, ICD-10, ICD-9.`);
         assert.deepEqual(await evaluate(`[...${status}.querySelectorAll('a')].map(link => link.getAttribute('href'))`), ["/jgp", "/slowniki/icd-10", "/slowniki/icd-9"]);
         assert.deepEqual(await evaluate("[...document.querySelectorAll('.result-group')].map(card => card.checkVisibility())"), [false, false, false], "no empty card stays");
         await fits(`with a long empty query at ${width}`);
@@ -98,7 +98,7 @@ try {
         await evaluate("window.answer = { 'icd10-pl': { results: [{ code: 'J18', label: 'Zapalenie płuc', match_type: 'exact_code' }] } }; true");
         await search("j18");
         assert.deepEqual(await evaluate("[...document.querySelectorAll('.result-group')].map(card => card.checkVisibility())"), [true, true, true], "one answer keeps every searched source in sight");
-        assert.ok(!(await evaluate(`${status}.textContent`)).includes("Nic nie znaleziono"));
+        assert.ok(!(await evaluate(`${status}.textContent`)).includes("Brak wyników dla"));
         await search("<b>x</b>");
         assert.equal(await evaluate(`${status}.querySelector('b')`), null, "the query is text, never markup");
         await evaluate("window.fetch = window.realFetch; true");
@@ -148,6 +148,7 @@ try {
         await fits(`with the ward list at ${width}`);
 
         await wards("chir", "54");
+        assert.equal(await evaluate("document.querySelector('#wards .field-hint').textContent"), "Enter zaznacza, drugi Enter wybiera.");
         assert.deepEqual(await evaluate(marked), [], "nothing is highlighted on its own");
         await key("Enter");
         assert.deepEqual([await evaluate(marked), await evaluate(`${field}.value`)], [["4500"], "chir"], "the first Enter highlights and picks nothing");
@@ -196,6 +197,7 @@ try {
         for (const input of ["admitted", "discharged"]) {
           const lines = await evaluate(`(() => { const box = document.getElementById("${input}").getBoundingClientRect(), button = document.querySelector("[data-input=${input}]").getBoundingClientRect(); return { inside: button.left >= box.left && button.right <= box.right && button.top >= box.top && button.bottom <= box.bottom }; })()`);
           assert.ok(lines.inside, `the ${input} calendar button sits in its field at ${width}`);
+          assert.equal(await evaluate(`document.querySelector("[data-input=${input}]").title`), "Kalendarz (klawisz ↓)");
           const room = await evaluate(`(() => { const input = document.getElementById("${input}"), style = getComputedStyle(input), pen = document.createElement("canvas").getContext("2d"); pen.font = style.font; return input.offsetWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2 - pen.measureText(input.placeholder).width; })()`);
           assert.ok(room >= 0, `the ${input} placeholder is not cut off at ${width}: ${room}`);
         }
@@ -211,8 +213,9 @@ try {
         await remember("chirurgia-onkologiczna");
         await load();
         assert.equal(await evaluate(`${field}.value`), "4540");
+        assert.ok(await evaluate("document.querySelector('#wards .field-hint').textContent.endsWith('(Twój oddział)')"));
         assert.deepEqual(await wards("chir", "54"), ["4540", "4500", "4530", "4501", "4541"], "the remembered ward leads");
-        assert.ok(await evaluate("document.querySelector('#wards [role=option]').textContent.includes('Twój oddział')"));
+        assert.equal(await evaluate("document.querySelector('#wards [role=option] .suggestion-meta:last-child').textContent"), "Twój oddział");
         assert.deepEqual(await wards("chir", "5"), ["4501", "4530", "4541", "4540", "4500"], "but not when it contradicts the age");
         await evaluate("localStorage.clear()");
       }
@@ -331,13 +334,13 @@ try {
         await send("Input.insertText", { text: `  ${typed} ` });
         const left = await evaluate(shown);
         assert.ok(left.includes(wanted) && left.length < names.length, `"${typed}" narrows the scopes at ${width}`);
-        assert.equal(await evaluate("document.getElementById('jgp-scope-status').textContent"), `Pasuje: ${left.length} z ${names.length} zakresów`);
+        assert.equal(await evaluate("document.getElementById('jgp-scope-status').textContent"), `${left.length} z ${names.length} zakresów`);
         await fits(`with the scopes open at ${width}`);
         assert.ok(await evaluate("(() => { const button = document.querySelector('.jgp-scopes summary').getBoundingClientRect(), list = document.querySelector('.jgp-scopes-panel').getBoundingClientRect(); return list.left <= button.left + 1 && list.right >= button.right - 1; })()"), `the list opens under its button at ${width}`);
         await shot(`scopes-${name}`);
         await evaluate(`${box}.select()`);
         await send("Input.insertText", { text: "nie ma takiego zakresu" });
-        assert.deepEqual([await evaluate(shown), await evaluate("document.getElementById('jgp-scope-status').textContent")], [[], "Brak zakresu o takiej nazwie."]);
+        assert.deepEqual([await evaluate(shown), await evaluate("document.getElementById('jgp-scope-status').textContent")], [[], "Brak takiego zakresu."]);
         await key("Enter");
         await key("Escape");
         assert.deepEqual(await evaluate(`[${panel}.open, document.activeElement === ${panel}.querySelector("summary")]`), [false, true]);
@@ -382,7 +385,7 @@ try {
       await wait("location.pathname.includes('/zakres/')");
       assert.equal(await evaluate("document.getElementById('jgp-scope-value').textContent"), only, "Enter opens the only match");
       await open("/");
-      assert.equal(await evaluate("document.querySelector('label[for=ward-select]').innerText"), "Mój oddział (zawęża grupy JGP)");
+      assert.equal(await evaluate("document.querySelector('label[for=ward-select]').innerText"), "Mój oddział (tylko JGP)");
     },
     async "dictionary menu"() {
       const hub = path => `.site-nav a[href='${path}']`, item = path => `document.querySelector(${jsLiteral(hub(path))})`;
@@ -504,7 +507,7 @@ try {
         "Uwaga do punktów.",
         "Katalog 1a, produkt 5.51.01.0006072",
         "Najwyższa wartość z 2 spełniających grup; wybór należy do świadczeniodawcy.",
-        "Warunki spełnia też: F73 Inne operacje przepuklin (3 000 pkt)",
+        "Inne możliwe grupy: F73 Inne operacje przepuklin (3 000 pkt)",
         "",
         "Dlaczego ta grupa:",
         "- spełniony: Wszystkie poniższe warunki",
@@ -514,7 +517,7 @@ try {
         "    - niespełniony: Tryb wypisu 9 (w przypadku: brak danych)",
         "",
         "Dzień świadczenia: 05.12.2026",
-        "Katalog JGP według zarządzeń NFZ sprawdzonych do 13.10.2026",
+        "Zarządzenia NFZ sprawdzone do 13.10.2026",
         "Wynik referencyjny, nie decyzja NFZ.",
         "minoshealth.pl/gruper",
       ].join("\n");
@@ -533,12 +536,12 @@ try {
         assert.equal(await evaluate(`document.activeElement === ${copy}`), true, "focus stays");
         await shot(`copy-${name}`);
         await evaluate(`navigator.clipboard.writeText = () => { delete navigator.clipboard.writeText; return Promise.reject(new Error("denied")); }; ${copy}.click()`);
-        await wait(`${said} === "Nie udało się skopiować. Spróbuj ponownie."`);
+        await wait(`${said} === "Nie udało się skopiować."`);
         await fits(`with a refused copy at ${width}`);
         await set("#age", "");
         await wait("document.querySelector('.grouper-result.is-stale')");
         await evaluate(`navigator.clipboard.writeText("before").then(() => ${copy}.click())`);
-        await wait(`${said} === "Nie skopiowano: wynik jest nieaktualny."`);
+        await wait(`${said} === "Nie skopiowano, wynik nieaktualny."`);
         assert.equal(await evaluate("navigator.clipboard.readText()"), "before", "an outdated result is never copied");
         await set("#age", "54");
         await wait("!document.querySelector('.grouper-result.is-stale')");

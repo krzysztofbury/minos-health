@@ -149,7 +149,7 @@ def test_trouble_with_a_source_is_named_above_the_catalog(tmp_path: Path) -> Non
 
     line = _state_above_the_catalog(_page(_public(tmp_path, document)))
 
-    assert "Błąd lub nieudana próba: dane.gov.pl, zbiór 2581." in line
+    assert "Błąd: dane.gov.pl, zbiór 2581." in line
     assert "Brak danych: Baza Aktów Własnych (BAW)." in line
 
 
@@ -157,6 +157,7 @@ def test_working_sources_raise_no_alarm_above_the_catalog(tmp_path: Path) -> Non
     line = _state_above_the_catalog(_page(_public(tmp_path, _projection())))
 
     assert "Stan z 15.12.2026 05:00" in line
+    assert line.endswith("Stan źródeł danych")
     assert "Błąd" not in line and "Brak danych" not in line
 
 

@@ -51,7 +51,7 @@ def test_points_use_polish_format_from_exact_hundredths(
 def test_the_days_the_catalog_changes_are_named_beside_the_dates() -> None:
     bar = date_bar("2026-07-01", "", CALENDAR)
 
-    assert 'id="jgp-changes">Zmiany w katalogu od:</span>' in bar
+    assert 'id="jgp-changes">Zmiany od:</span>' in bar
     assert '<ul class="jgp-quick" aria-labelledby="jgp-changes">' in bar
 
 
@@ -60,8 +60,7 @@ def test_a_day_past_the_checked_acts_says_what_the_earlier_date_means() -> None:
 
     assert horizon_note(RULESET) == ""
     assert (
-        "Dane JGP uwzględniają zarządzenia NFZ sprawdzone do 02.10.2026;"
-        " późniejsze mogą je zmienić."
+        "Zarządzenia NFZ sprawdzone do 02.10.2026. Nowsze mogą to zmienić."
     ) in horizon_note(ruleset)
 
 

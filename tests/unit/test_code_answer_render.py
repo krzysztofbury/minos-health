@@ -229,10 +229,10 @@ def test_a_diagnosis_day_past_the_sources_says_so() -> None:
     panel = _panel([answer])
 
     assert (
-        "Dane JGP uwzględniają zarządzenia NFZ sprawdzone do 13.10.2026; późniejsze mogą je zmienić."
+        "Zarządzenia NFZ sprawdzone do 13.10.2026. Nowsze mogą to zmienić."
         in panel.sources
     )
-    assert "zarządzenia NFZ sprawdzone" not in panel.lead
+    assert "Zarządzenia NFZ sprawdzone" not in panel.lead
 
 
 def test_a_closed_row_names_an_age_condition_below_18_like_the_search_does() -> None:

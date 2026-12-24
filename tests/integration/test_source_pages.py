@@ -126,7 +126,7 @@ def test_only_the_preview_folds_the_facts_of_an_nfz_publication(
         json.loads((ROOT / "tests/fixtures/nfz_projection.json").read_bytes()),
     )
     _ = publish(tmp_path / "nfz", "NFZ", nfz)
-    fold = "<summary>Szczegóły i sumy kontrolne</summary>"
+    fold = "<summary>Szczegóły</summary>"
     with TestClient(create_app(bundle, public_directory=tmp_path)) as client:
         preview = client.get("/zrodla").text.split('data-fallback-source="')
         cards = {part.split('"')[0]: part for part in preview[1:]}

@@ -154,7 +154,7 @@ try {
         };
       })()`);
       assert.equal(flow.afterCatalog, true);
-      assert.match(flow.state, /Błąd lub nieudana próba: .*dane\.gov\.pl, zbiór 2581/, "a failing source is named above the catalog");
+      assert.match(flow.state, /Błąd: .*dane\.gov\.pl, zbiór 2581/, "a failing source is named above the catalog");
       assert.ok(flow.catalogTop < 700, `the catalog starts in the first screen: ${flow.catalogTop}`);
       assert.equal(flow.detailsShown, true, "without JavaScript the details list is not shown");
       assert.match(flow.failing, /^failing\|.*Błąd.*Serwis odpowiada błędem HTTP 503 \(próba 3 z 3\)\. Obserwator NFZ nie kończy sprawdzeń od 14\.12\.2026 05:00/s);
