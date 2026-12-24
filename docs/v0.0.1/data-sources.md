@@ -218,6 +218,16 @@ links. A stable URL is not a content identity. New general-news items are
 classified by references such as `JGP`, `DSOZ`, `ICD-9`, `1a`, and `1ae`;
 classification should assist review, not automatically promote rules.
 
+The bytes of an NFZ page change every few days while its article stays the same:
+asset versions, social media tags, menu links and the "Metryka" revision table
+come and go with the site template. The watcher therefore compares the content of
+an order, notice, news or draft page (#346): the title, date, body text, attached
+files and links inside its `news-module` element. Formatting, scripts, pictures,
+videos and everything outside the element do not count. The whole page is still
+archived on every run. A page without exactly one complete article, or with a file
+listed outside it, fails the run as a `parse_error`; it never counts as unchanged.
+The links are part of the content because NFZ also attaches files as plain links.
+
 ## ICD-9 PL
 
 NFZ CZS is authoritative. Its public help explicitly documents automated
@@ -642,11 +652,14 @@ which leaves through a Finnish address, gets no answer (#344). While the
 listing is unreachable the NFZ run goes on without it: the statistics state
 keeps its month and report, records when the outage began and raises one
 `jgp_statistics_unreachable` incident. After 7 days the run fails, so the
-owner hears of it. A listing that answers with a changed shape still fails the
-run at once. Meanwhile the public NFZ provenance has no statistics entry, so a
-pending monthly report is not reported until the listing answers again. A
-watcher image older than this rule refuses a cursor that records an outage:
-roll forward, or clear that entry, rather than roll back.
+owner hears of it. The same holds when the publisher's own search is broken: it
+then answers HTTP 400 with an error document whose `detail` is
+`all shards failed` (seen on 2026-12-24, #520). Any other 400, and a listing that
+answers with a changed shape, still fails the run at once. Meanwhile the public
+NFZ provenance has no statistics entry, so a pending monthly report is not
+reported until the listing answers again. A watcher image older than this rule
+refuses a cursor that records an outage: roll forward, or clear that entry,
+rather than roll back.
 
 The production watcher therefore reads the listing through `minos-dane-gov`, a
 Cloudflare Worker (#349). A Worker runs in the Cloudflare location the

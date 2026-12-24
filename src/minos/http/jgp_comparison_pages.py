@@ -3,6 +3,7 @@
 from html import escape
 
 from minos.domain.reference import ArtifactError
+from minos.http.jgp_condition_pages import points_pl
 from minos.http.jgp_pages import (
     BASE_POINTS_LABEL,
     LAYOUTS,
@@ -10,7 +11,6 @@ from minos.http.jgp_pages import (
     days_pl,
     marker_meaning,
     measure_labels,
-    points_pl,
     provenance,
 )
 from minos.http.pages import (
@@ -52,7 +52,7 @@ def comparison_link(
     path = comparison_path(
         dataset, day, day, previous, release, scope_identity(scope) if scope else ALL
     )
-    return f'<p><a class="dictionary-tab" href="{_e(path)}">Porównaj daty i wydania katalogu</a></p>'
+    return f'<p class="jgp-compare"><a href="{_e(path)}">Porównaj daty i wydania katalogu</a></p>'
 
 
 def _value(entry: Entry | None, measure: str) -> str:

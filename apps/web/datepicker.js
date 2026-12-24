@@ -31,9 +31,11 @@
     var picker = document.getElementById("picker");
     if (!picker) { picker = el("div", undefined, "picker"); picker.id = "picker"; picker.setAttribute("role", "dialog"); picker.setAttribute("aria-label", "Kalendarz"); picker.hidden = true; document.body.append(picker); }
     var pickerInput = null, pickerKind = "date", view = { year: 2026, month: 0 }, cursor = "";
+    // Why: a form may place the button after its fields, so the button can name its input.
+    function inputOf(button) { return button.dataset.input ? document.getElementById(button.dataset.input) : button.parentElement.querySelector("input"); }
     function openPicker(button) {
       if (options.beforeOpen) options.beforeOpen();
-      pickerInput = button.parentElement.querySelector("input"); pickerKind = button.dataset.picker;
+      pickerInput = inputOf(button); pickerKind = button.dataset.picker;
       var chosen = pickerKind === "date" ? iso(pickerInput.value) : (isoMonth(pickerInput.value) ? isoMonth(pickerInput.value) + "-01" : "");
       cursor = chosen || (options.fallback && options.fallback()) || todayIso();
       view = { year: +cursor.slice(0, 4), month: +cursor.slice(5, 7) - 1 };
@@ -105,9 +107,14 @@
     });
     document.addEventListener("click", function (event) {
       var opener = event.target.closest && event.target.closest(".picker-button");
-      if (opener) { if (!picker.hidden && pickerInput === opener.parentElement.querySelector("input")) closePicker(true); else openPicker(opener); return; }
+      if (opener) { if (!picker.hidden && pickerInput === inputOf(opener)) closePicker(true); else openPicker(opener); return; }
       // The path, not the target: the arrows re-render, so a click on one ends on a detached node.
       if (!picker.hidden && !event.composedPath().includes(picker)) closePicker(false);
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "ArrowDown" || event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey || !event.target.matches || !event.target.matches("input.date-pl, input.month-pl")) return;
+      var button = Array.from(document.querySelectorAll(".picker-button")).find(function (item) { return inputOf(item) === event.target; });
+      if (button) { event.preventDefault(); openPicker(button); }
     });
     if (options.mask) {
       document.addEventListener("input", function (event) {

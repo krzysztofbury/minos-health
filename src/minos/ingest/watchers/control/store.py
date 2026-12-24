@@ -45,6 +45,7 @@ from minos.ingest.watchers.control.models import (
     ObservationDraft,
     PersistedSourceState,
     ReconcilableStatus,
+    RecordedPage,
     RecoveryReceipt,
     RetryPolicy,
     RunClaim,
@@ -65,6 +66,7 @@ _MAX_OBSERVATION_BLOBS_PER_COMMIT = 1024
 _MAX_CHANGES_PER_COMMIT = 256
 _MAX_INCIDENTS_PER_COMMIT = 256
 _MAX_PENDING_BAW_DISPATCHES = 8
+_MAX_RECORDED_PAGES = 100_000
 _MAX_RECONCILABLE_RUNS = 1000
 _MAX_PUBLIC_HISTORY_REVISIONS = 512
 _MAX_PUBLIC_HISTORY_INPUT_ROWS = 16_384
@@ -1511,6 +1513,42 @@ class ControlStore:
         for (document_id,) in rows:
             _validate_baw_document_id(document_id)
         return tuple(document_id for (document_id,) in rows)
+
+    def load_recorded_pages(self, source_id: str) -> dict[str, RecordedPage]:
+        """Read each page's last recorded content, however long ago it changed.
+
+        A run records a page's content only when it differs from the last one, so
+        the newest record per page is what that page last said.
+        """
+        self._require_open()
+        _validate_identifier(source_id, "source ID", 64)
+        rows = cast(
+            list[tuple[object, object, str, int]],
+            self._connection.execute(
+                """
+                SELECT json_extract(metadata_json, '$.content.page'),
+                       json_extract(metadata_json, '$.content.sha256'),
+                       observation_id, MAX(state_revision)
+                FROM observations
+                WHERE source_id = ?
+                  AND json_extract(metadata_json, '$.content.page') IS NOT NULL
+                GROUP BY 1
+                LIMIT ?
+                """,
+                (source_id, _MAX_RECORDED_PAGES + 1),
+            ).fetchall(),
+        )
+        _reject_truncated_rows(rows, _MAX_RECORDED_PAGES, "recorded page")
+        pages: dict[str, RecordedPage] = {}
+        for page, digest, observation_id, _revision in rows:
+            if (
+                not isinstance(page, str)
+                or not isinstance(digest, str)
+                or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+            ):
+                raise ControlStorageError("stored page content is invalid")
+            pages[page] = RecordedPage(digest, observation_id)
+        return pages
 
     def _commit_prepared_observations(
         self,

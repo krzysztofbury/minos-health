@@ -357,6 +357,13 @@ WARDS: tuple[Ward, ...] = tuple(
 )
 
 
+def wards_of_scope(label: str) -> tuple[str, ...]:
+    """The wards that settle under a scope label, whatever the marker."""
+    return tuple(
+        ward.slug for ward in WARDS if any(scope == label for scope, _ in ward.scopes)
+    )
+
+
 def wards_of(marks: Iterable[tuple[str, int]]) -> tuple[str, ...]:
     """The wards a catalog row's scope marks place it in, in WARDS order.
 

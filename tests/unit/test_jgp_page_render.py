@@ -4,12 +4,14 @@ from typing import final, override
 import pytest
 
 from minos.domain.reference import ArtifactError
+from minos.http.jgp_condition_pages import points_pl
 from minos.http.jgp_pages import (
+    date_bar,
     days_pl,
     error_page,
+    horizon_note,
     index_page,
     measure_labels,
-    points_pl,
 )
 from minos.ingest.jgp_catalog_layout import NFZ_1A_74_2026, NFZ_1AE_74_2026
 
@@ -34,15 +36,32 @@ RULESET: dict[str, object] = {
     ("hundredths", "text"),
     [
         (1287172, f"12{NBSP}871,72"),
-        (64100, "641,00"),
+        (64100, "641"),
+        (64150, "641,50"),
         (5, "0,05"),
-        (10_000_000, f"100{NBSP}000,00"),
+        (10_000_000, f"100{NBSP}000"),
     ],
 )
 def test_points_use_polish_format_from_exact_hundredths(
     hundredths: int, text: str
 ) -> None:
     assert points_pl(hundredths) == text
+
+
+def test_the_days_the_catalog_changes_are_named_beside_the_dates() -> None:
+    bar = date_bar("2026-07-01", "", CALENDAR)
+
+    assert 'id="jgp-changes">Zmiany od:</span>' in bar
+    assert '<ul class="jgp-quick" aria-labelledby="jgp-changes">' in bar
+
+
+def test_a_day_past_the_checked_acts_says_what_the_earlier_date_means() -> None:
+    ruleset = {**RULESET, "service_date_after_knowledge": True}
+
+    assert horizon_note(RULESET) == ""
+    assert (
+        "Zarządzenia NFZ sprawdzone do 02.10.2026. Nowsze mogą to zmienić."
+    ) in horizon_note(ruleset)
 
 
 def test_financed_days_have_their_own_unit() -> None:

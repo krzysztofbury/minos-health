@@ -633,6 +633,41 @@ docker compose --project-name minos --file /opt/minos/compose.yaml \
   exec --no-TTY watcher /app/.venv/bin/minos watcher status rsk --json
 ```
 
+The NFZ watcher opens `nfz_detail_changed` (an order),
+`nfz_signal_bytes_changed` (news or a draft order) and `nfz_jgp_detail_changed`
+(a JGP notice) only when the content of the page changed
+([what counts](data-sources.md#nfz-grouper-algorithm-and-operational-guidance)).
+Show the open incidents of a source, with the old and new text of the changed
+pages, optionally of one `--category`:
+
+```sh
+docker compose --project-name minos --file /opt/minos/compose.yaml \
+  exec --no-TTY watcher /app/.venv/bin/minos watcher review-incidents nfz
+```
+
+The command reads the database read-only and shows ten incidents, oldest first,
+in the order in which `resolve-incidents` closes them. When more are open, it
+ends with the `--offset` that shows the next ten. So with the same `--category`,
+every incident that `resolve-incidents` would close can be read first.
+
+For a changed page it prints one line per removed (`-`) or added (`+`) title,
+date, file, link or sentence; for an incident without stored text it says so. The
+text comes from the control database, which keeps a page's content only when it is
+first seen or changes: at most 64 KiB per page and 768 KiB per run, and the
+command says when a page was cut. Incidents, status, logs, alerts and the public
+projection hold no page text.
+
+The first run of a watcher that compares content has no earlier text. It records
+the content of every page without an incident per page, and opens one
+`nfz_content_baseline` incident with the addresses of the pages whose bytes
+changed since the run before: check those by hand once. A known page which that
+run did not read gets the same treatment when a later run first reads it, so a
+later run can open another `nfz_content_baseline` incident. Incidents from before
+the first run have no stored text; close them with `--created-before` that run.
+The cursor format did not change, so an older watcher runs on the same database
+after a rollback. It compares whole pages again, and the next newer watcher still
+reports content that changed in between.
+
 An incident stays open until the owner closes it after review. Close one
 source's open incidents of one category, oldest first and at most 1000 per call,
 optionally only those created at or before a UTC time; `--dry-run` reports what
@@ -677,9 +712,10 @@ places carry these fields of a failed run:
 | `attempt`, `max_attempts` | The in-run attempt that failed and the run's retry policy limit |
 
 A `timeout`, refused connection, TLS failure, `source_refused` or 408, 429 and
-5xx status is retried inside the run, so it usually reports `attempt <max>/<max>`; a
-`parse_error` or another status fails on `attempt 1`. The durable schedule then
-retries the run later, so one outage is several failed runs.
+5xx status is retried inside the run, so it usually reports `attempt <max>/<max>`,
+as does the `dane.gov.pl` 400 for a broken search; a `parse_error` or another
+status fails on `attempt 1`. The durable schedule then retries the run later, so
+one outage is several failed runs.
 
 `minos watcher status <source> --json` shows, per source, `latest_failure`
 (the newest failed or expired run with its times, `error_category` and the
@@ -787,6 +823,14 @@ calls `dane.gov.pl` directly, as local runs and tests do.
   `ALLOWED_COLOS` variable (`WAW,HEL`). Elsewhere it answers 503 at once. An
   upstream timeout (20 seconds) or network error answers 504. The watcher
   treats both as the `jgp_statistics_unreachable` outage with its 7-day grace.
+- The Worker passes on a 400 from `dane.gov.pl`. When its body is the publisher's
+  `all shards failed` error document, the search behind the listing is broken and
+  the watcher treats it as the same outage; the incident then shows
+  `http_status` 400 (#520). Another 400 fails the NFZ run at once. When the
+  search works, page 0, a non-numeric page or a bad page size gets 422 and an
+  unknown sort field 200, but a page far past the end (`page=100000`) gets this
+  same document. The watcher cannot ask for that page: the client and the Worker
+  stop at page 20 (checked on 2026-12-24).
 
 When that incident opens while the proxy is configured, run the smoke below
 and read `x-minos-colo`. If it is outside `ALLOWED_COLOS`, Cloudflare moved the

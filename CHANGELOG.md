@@ -15,6 +15,54 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Pages say which data they show in plainer words (Refs #519). The dictionary
+  list and a new footer line on every page name the versions of the live data
+  instead of fixed text, a JGP answer says that orders newer than the shown date
+  may change it, and the results name the button that opens the JGP catalog.
+  The dictionary list leaves the sources to the dictionary pages, and labels and
+  messages are shorter.
+  Points read the same on every page ("4 067 pkt", a fraction only when there is
+  one), the days on which the catalog changes have a label, and a closed group
+  row on a code page shows the age condition below 18.
+- "poniżej 18 r.ż." no longer marks a group an adult can get (Refs #519). F11F, B31
+  and BU18G lose the badge in the search as well, because only one of their
+  alternatives asks for an age below 18.
+- A search that finds nothing shows one line instead of three empty cards: what
+  was searched, to check the spelling, and a link to each searched dictionary
+  (Refs #519).
+- The grouper takes fewer keys and taps (Refs #519). Wards that fit the entered age
+  lead the ward suggestions, the ward remembered from the search first; a ward that
+  contradicts the age can be changed to its counterpart in one tap ("Zmień na
+  4500"). Enter highlights the first suggestion and a second Enter picks it, so
+  nothing is picked unseen. Admission, discharge and age follow each other in the
+  Tab order, ArrowDown opens the calendar from the field, and the dates are no longer
+  cut off.
+- Search works from every page and its results start higher (Refs #519). Inner
+  pages have a search field in the header, "/" focuses the search everywhere, and
+  the home page starts in the search field on a computer. After a search the heading
+  gives its space to the results: the first one starts about 175 px higher at 1280 px
+  and 145 px higher on a phone. The four source chips share a row at 1280 px.
+- Long lists are shorter to work with (Refs #519). "Zakres świadczeń" in the JGP
+  catalog can be filtered by typing and puts the remembered ward first. "Mój oddział"
+  says that it applies to JGP only. The source page opens with its catalog, about
+  1,280 px higher on a phone, and each card shows source, date and status with the rest
+  one tap away; failures stay above the catalog and the diagram follows it.
+- A dictionary is one click away from every page, two taps on a phone (Refs #519).
+  "Słowniki" in the header lists ICD-10, ICD-9 and ICD-11 on hover or keyboard focus
+  and in the open menu.
+- "Kopiuj wynik" in the grouper copies the leading group, points, reasons, service
+  date, catalog date and the reference-result note as plain text (Refs #519). An
+  outdated result is not copied, and nothing leaves the browser.
+- The NFZ watcher reports a page only when its content changed: the title, date,
+  body text, attached files or links of the article (Refs #346). Before, any byte
+  of the site template opened an incident, about 20 at a time. A page without a
+  complete article fails the run. `minos watcher review-incidents nfz` lists
+  the open incidents in the order in which `resolve-incidents` closes them, with
+  the old and new text of the changed pages. The first run that reads a page after
+  the release records it without comparing it, and opens at most one
+  `nfz_content_baseline` incident, which lists the pages whose bytes changed since
+  they were last read. The control database schema and the cursor format are
+  unchanged, so the previous watcher image still runs on the same database.
 - A failed watcher run now says why in `docker logs` (Refs #455). The `Watcher
   run failed`, `expired` and `finalization failed` lines name the source, run
   ID, phase, step, error class, HTTP status, host and attempt, and the
@@ -29,6 +77,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
   search latency stay within run-to-run noise, page trees take about 0.15 s
   longer to build at start and memory after load is about 6 MiB higher. No
   package or licence is added.
+- A broken `dane.gov.pl` listing no longer stops the NFZ run (Refs #520). On
+  2026-12-24 the publisher answered the listing of the monthly JGP reports with
+  HTTP 400 and its own error document, "all shards failed". The watcher now
+  takes exactly that document for an outage of this one source, with the same
+  incident and 7 days as an unreachable `dane.gov.pl`. Any other 400 still fails
+  the run at once.
 - An RSK outage no longer stops the NFZ watcher (Refs #510). RSK answers
   addresses outside Poland with an HTML page since 2026-12-24, and the NFZ run
   needs RSK only to cross-check the ICD-9 version. It now goes on without that

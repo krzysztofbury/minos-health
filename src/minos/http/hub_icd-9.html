@@ -31,6 +31,7 @@
     <script defer src="/plausible-init.js"></script>
     <script async src="https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js"></script>
     <script defer src="/opinion.js"></script>
+    <script defer src="/site.js"></script>
     <script defer src="/request.js"></script>
     <script defer src="/dictionary.js"></script>
   </head>
@@ -42,9 +43,18 @@
           <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="7"/><path d="M7 24V8h4.6L16 16.4 20.4 8H25v16h-4.2v-9L16 23.6 11.2 15v9z"/></svg>
           <span class="brand-name">Minos <span>Health</span></span>
         </a>
+        <button class="find-toggle" id="find-toggle" type="button" aria-expanded="false" aria-controls="header-find" aria-label="Szukaj" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>
+        <form class="header-find" id="header-find" role="search" aria-label="Szukaj w całym serwisie" autocomplete="off" novalidate data-home-search>
+          <div class="header-find-box">
+            <label class="visually-hidden" for="header-query">Kod lub nazwa</label>
+            <input id="header-query" name="q" type="search" maxlength="120" spellcheck="false" enterkeyhint="search" autocapitalize="none" autocorrect="off" placeholder="Kod lub nazwa" aria-keyshortcuts="/" disabled>
+            <button type="submit" aria-label="Szukaj" disabled><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>
+            <kbd class="search-key" aria-hidden="true">/</kbd>
+          </div>
+        </form>
         <nav class="site-nav" aria-label="Główna nawigacja">
             <a href="/">Wyszukiwarka</a>
-            <a href="/slowniki" aria-current="page">Słowniki</a>
+            <div class="nav-group"><a href="/slowniki" aria-current="page">Słowniki</a><ul><li><a href="/slowniki/icd-10">ICD-10</a></li><li><a href="/slowniki/icd-9">ICD-9</a></li><li><a href="/slowniki/icd-11">ICD-11</a></li></ul></div>
             <a href="/jgp">Grupy JGP</a>
             <a href="/gruper">Gruper</a>
             <a href="/zrodla">Źródła danych</a>
@@ -53,7 +63,7 @@
           <summary class="menu-toggle"><span class="menu-icon" aria-hidden="true"></span><span class="menu-label">Menu</span></summary>
           <nav class="menu-nav" aria-label="Menu">
             <a href="/">Wyszukiwarka</a>
-            <a href="/slowniki" aria-current="page">Słowniki</a>
+            <div class="nav-group"><a href="/slowniki" aria-current="page">Słowniki</a><ul><li><a href="/slowniki/icd-10">ICD-10</a></li><li><a href="/slowniki/icd-9">ICD-9</a></li><li><a href="/slowniki/icd-11">ICD-11</a></li></ul></div>
             <a href="/jgp">Grupy JGP</a>
             <a href="/gruper">Gruper</a>
             <a href="/zrodla">Źródła danych</a>
@@ -105,6 +115,7 @@
     <footer class="site-footer">
       <div class="shell site-footer-inner">
         <p class="footer-note">Minos Health pokazuje treść oficjalnych słowników i nie zastępuje dokumentacji medycznej ani decyzji NFZ. <strong>Nie wpisuj danych pacjentów.</strong></p>
+        <p class="footer-data"><a id="data-versions" href="/zrodla">Wersje danych</a></p>
         <details class="opinion" id="opinion" data-event="Opinia: otwarcie">
           <summary><span class="chevron" aria-hidden="true"></span>Czego brakuje w Minos Health?</summary>
           <div class="opinion-body">

@@ -183,7 +183,7 @@ try {
   await wait("document.querySelector('.result-group').dataset.searchState === 'failed'");
   await wait(settled);
   assert.equal(await evaluate("document.querySelector('#results-status').textContent.includes('Część słowników nie odpowiedziała')"), true);
-  assert.equal(await evaluate("document.querySelector('#results-status').textContent.includes('Nic nie znaleziono')"), false);
+  assert.equal(await evaluate("document.querySelector('#results-status').textContent.includes('Brak wyników dla')"), false);
   await snapshot("mobile-partial-timeout");
   await evaluate("window.fetch=window.originalFetch; document.querySelector('.result-group-foot button').click()");
   await wait(ready);

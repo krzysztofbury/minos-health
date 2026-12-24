@@ -16,8 +16,8 @@ from typing import Literal, final
 from urllib.parse import quote
 
 from minos.domain.wards import WARDS
-from minos.http.pages import not_found_content
-from minos.http.source_flow_view import render_source_flow
+from minos.http.pages import DATA_VERSIONS, SEARCH_ICON, not_found_content
+from minos.http.source_flow_view import render_source_flow, render_source_state
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "apps/web"
@@ -32,7 +32,10 @@ PLAUSIBLE = (
     '    <script defer src="/plausible-init.js"></script>\n'
     + '    <script async src="https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js"></script>\n'
 )
-OPINION_SCRIPT = '    <script defer src="/opinion.js"></script>\n'
+SITE_SCRIPTS = (
+    '    <script defer src="/opinion.js"></script>\n'
+    + '    <script defer src="/site.js"></script>\n'
+)
 OPINION_MAILTO = html.escape(
     "mailto:kontakt@minoshealth.pl?subject="
     + quote("Opinia o Minos Health")
@@ -41,6 +44,25 @@ OPINION_MAILTO = html.escape(
         "Czego brakuje?\r\n\r\n\r\nDo czego tego używasz?\r\n\r\n\r\n"
         + "Nie wpisuj danych pacjentów."
     )
+)
+DICTIONARIES = (("icd-10", "ICD-10"), ("icd-9", "ICD-9"), ("icd-11", "ICD-11"))
+# Why: the field stays disabled until site.js runs, so no browser sends a query in a URL.
+HEADER_SEARCH = (
+    '        <button class="find-toggle" id="find-toggle" type="button"'
+    + ' aria-expanded="false" aria-controls="header-find" aria-label="Szukaj" hidden>'
+    + f"{SEARCH_ICON}</button>\n"
+    + '        <form class="header-find" id="header-find" role="search"'
+    + ' aria-label="Szukaj w całym serwisie" autocomplete="off" novalidate data-home-search>\n'
+    + '          <div class="header-find-box">\n'
+    + '            <label class="visually-hidden" for="header-query">Kod lub nazwa</label>\n'
+    + '            <input id="header-query" name="q" type="search" maxlength="120"'
+    + ' spellcheck="false" enterkeyhint="search" autocapitalize="none" autocorrect="off"'
+    + ' placeholder="Kod lub nazwa" aria-keyshortcuts="/" disabled>\n'
+    + '            <button type="submit" aria-label="Szukaj" disabled>'
+    + f"{SEARCH_ICON}</button>\n"
+    + '            <kbd class="search-key" aria-hidden="true">/</kbd>\n'
+    + "          </div>\n"
+    + "        </form>\n"
 )
 FONT_PRELOAD = (
     '    <link rel="preload" href="/fonts/atkinson-next-400.woff2" as="font"'
@@ -137,7 +159,7 @@ def _dictionary_tabs(current: str) -> str:
 # Why: the maintenance edge has no search, so it has no ward picker either.
 WARD_PICKER = (
     '            <div class="ward">\n'
-    + '              <label class="ward-label" for="ward-select">Mój oddział</label>\n'
+    + '              <label class="ward-label" for="ward-select">Mój oddział <span>(tylko JGP)</span></label>\n'
     + '              <select id="ward-select" name="ward" aria-describedby="ward-hint">\n'
     + '                <option value="">Wszystkie oddziały</option>\n'
     + "".join(
@@ -275,6 +297,7 @@ PAGES = (
         script="/sources.js",
         values={
             "initial_catalog": "<p>Katalog online jest dostępny po włączeniu JavaScript. Oficjalne źródła są podlinkowane poniżej.</p>",
+            "source_state": render_source_state(None, live=False),
             "source_flow": render_source_flow(None, live=False),
         },
     ),
@@ -321,7 +344,6 @@ PAGES = (
         "noindex, nofollow",
         None,
         ("validation",),
-        script="/not-found.js",
         values={"not_found": not_found_content()},
     ),
     Page(
@@ -347,7 +369,14 @@ def _nav(mode: Mode, current: str | None) -> str:
     links: list[str] = []
     for path, label in items:
         state = ' aria-current="page"' if path == current else ""
-        links.append(f'            <a href="{path}"{state}>{label}</a>')
+        link = f'<a href="{path}"{state}>{label}</a>'
+        if path == "/slowniki":
+            entries = "".join(
+                f'<li><a href="/slowniki/{slug}">{name}</a></li>'
+                for slug, name in DICTIONARIES
+            )
+            link = f'<div class="nav-group">{link}<ul>{entries}</ul></div>'
+        links.append(f"            {link}")
     return "\n".join(links)
 
 
@@ -371,6 +400,14 @@ def _footer_nav(mode: Mode) -> str:
         ("mailto:kontakt@minoshealth.pl", "kontakt@minoshealth.pl"),
     )
     return "\n".join(f'          <a href="{href}">{label}</a>' for href, label in links)
+
+
+def _data_versions(mode: Mode, load: bool = False) -> str:
+    """The link /site.js or the API fills with the versions of the live data."""
+    if mode == "maintenance":
+        return ""
+    anchor = DATA_VERSIONS.replace(" href=", " data-load href=", int(load))
+    return f'        <p class="footer-data">{anchor}</p>\n'
 
 
 def _fill(template: str, values: dict[str, str]) -> str:
@@ -413,7 +450,7 @@ def render_page(page: Page, mode: Mode) -> str:
     )
     if page.source in ("privacy.html", "terms.html"):
         content = _legal_contents(content)
-    scripts = PLAUSIBLE + (OPINION_SCRIPT if mode == "validation" else "")
+    scripts = PLAUSIBLE + (SITE_SCRIPTS if mode == "validation" else "")
     if page.script:
         if page.script in ("/search.js", "/dictionary.js", "/grouper.js"):
             scripts += '    <script defer src="/request.js"></script>\n'
@@ -436,6 +473,17 @@ def render_page(page: Page, mode: Mode) -> str:
             if mode == "validation"
             else "summary",
             "nav": _nav(mode, page.nav),
+            "data_versions": _data_versions(
+                mode,
+                # Why: search and grouper pass on their own answer; a page shown while the API is away has nobody to ask.
+                load=page.script not in ("/search.js", "/grouper.js", "/dictionary.js")
+                and page.output != "unavailable.html",
+            ),
+            "header_search": HEADER_SEARCH
+            if mode == "validation"
+            and page.path != "/"
+            and page.output != "unavailable.html"
+            else "",
             "footer_nav": _footer_nav(mode),
             "opinion_mailto": OPINION_MAILTO,
             "content": content.rstrip("\n"),
@@ -559,8 +607,8 @@ def render_site(mode: Mode) -> dict[str, bytes]:
             "dictionary.js",
             "jgp.js",
             "grouper.js",
-            "not-found.js",
             "opinion.js",
+            "site.js",
         ):
             files[name] = (WEB / name).read_bytes()
         for name in FONTS:
@@ -704,12 +752,14 @@ def render_page_shell(nav: str = "/slowniki", body_class: str = "page-code") -> 
             "robots": "{{robots}}",
             "path": "{{path}}",
             "preload": FONT_PRELOAD,
-            "scripts": PLAUSIBLE + OPINION_SCRIPT,
+            "scripts": PLAUSIBLE + SITE_SCRIPTS,
             "body_class": page.body_class,
             "head_extra": "{{head_extra}}",
             "social_image": SOCIAL_IMAGE,
             "twitter_card": "summary_large_image",
             "nav": _nav("validation", page.nav),
+            "data_versions": _data_versions("validation"),
+            "header_search": HEADER_SEARCH,
             "footer_nav": _footer_nav("validation"),
             "opinion_mailto": OPINION_MAILTO,
             "content": "{{content}}",

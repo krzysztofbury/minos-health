@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, datetime
 from typing import ClassVar, cast, final
@@ -40,6 +40,7 @@ from minos.ingest.watchers.control import (
     JsonValue,
     ObservationBlob,
     ObservationDraft,
+    RecordedPage,
 )
 from minos.ingest.watchers.czs.client import (
     CzsRetryableError,
@@ -65,6 +66,11 @@ from minos.ingest.watchers.eli.client import (
     findings,
 )
 from minos.ingest.watchers.failure import mark_step, transport_failure_details
+from minos.ingest.watchers.nfz.article import (
+    ContentBudget,
+    NfzArticle,
+    parse_article,
+)
 from minos.ingest.watchers.nfz.discovery import (
     MAX_HOSPITAL_LISTING_PAGES,
     HospitalOrderCandidate,
@@ -263,6 +269,35 @@ class _Cursor(BaseModel):
 
 
 @final
+class _PageContents:
+    """Compares each page of a run with the last content recorded for it."""
+
+    def __init__(self, recorded: Mapping[str, RecordedPage]) -> None:
+        self._recorded = recorded
+        self._budget = ContentBudget()
+        self.unverified: list[JsonValue] = []
+
+    def compare(
+        self,
+        page: str,
+        url: str,
+        article: NfzArticle,
+        known_digest: str | None,
+        digest: str,
+    ) -> tuple[dict[str, JsonValue], RecordedPage | None]:
+        """Return the content to record, if any, and the content it replaces."""
+        recorded = self._recorded.get(page)
+        if recorded is not None and recorded.sha256 == article.sha256:
+            return {}, None
+        content: dict[str, JsonValue] = {"content": self._budget.record(page, article)}
+        if known_digest is None:
+            return content, None
+        if recorded is None and known_digest != digest:
+            self.unverified.append(url)
+        return content, recorded
+
+
+@final
 class NfzSourceCollector:
     def __init__(
         self,
@@ -355,6 +390,7 @@ class NfzSourceCollector:
         rsk = dict(prior.rsk)
         reported_disagreements = set(prior.reported_disagreements)
         archived: set[str] = set()
+        contents = _PageContents(context.recorded_pages)
         with (
             self._nfz_client_factory() as nfz_client,
             self._baw_client_factory() as baw_client,
@@ -366,6 +402,7 @@ class NfzSourceCollector:
                 self._require_deadline(context)
                 mark_step("nfz:order_detail")
                 detail, document_id = fetch_order_detail_evidence(nfz_client, candidate)
+                article = parse_article(detail.body, candidate.url)
                 mark_step("nfz:baw_order_detail")
                 baw_response = get_json(
                     baw_client, f"/api/documents/4/details/{document_id}/null"
@@ -376,6 +413,11 @@ class NfzSourceCollector:
                 )
                 baw_digest = self._archive(
                     context, baw_response.body, "application/json", archived
+                )
+                key = str(document_id)
+                page = f"order:{key}"
+                content, replaced = contents.compare(
+                    page, candidate.url, article, details.get(key), detail_digest
                 )
                 observation = self._observation(
                     context,
@@ -388,17 +430,16 @@ class NfzSourceCollector:
                         "published_date": candidate.published_date,
                         "baw_metadata_sha256": baw_digest,
                         "response_headers": cast(dict[str, JsonValue], detail.headers),
+                        **content,
                     },
                     (ObservationBlob("baw_metadata", 0, baw_digest),),
                 )
                 observations.append(observation)
-                key = str(document_id)
                 if key not in details:
                     if len(details) >= _MAX_KNOWN_DOCUMENTS:
                         raise SourceDriftWatcherError(
                             "NFZ seen-document cursor is full"
                         )
-                    details[key] = detail_digest
                     dispatches.append(
                         BawDispatchDraft(
                             document_id, candidate.url, observation.observation_id
@@ -417,27 +458,18 @@ class NfzSourceCollector:
                             },
                         )
                     )
-                elif details[key] != detail_digest:
+                elif replaced is not None:
                     incidents.append(
-                        IncidentDraft(
-                            _digest(
-                                [
-                                    "nfz_detail_changed",
-                                    document_id,
-                                    details[key],
-                                    detail_digest,
-                                    context.run.identity.run_id,
-                                ]
-                            ),
+                        self._content_incident(
+                            context,
                             "nfz_detail_changed",
-                            {
-                                "document_id": document_id,
-                                "old_sha256": details[key],
-                                "new_sha256": detail_digest,
-                            },
+                            page,
+                            {"document_id": document_id},
+                            (details[key], replaced),
+                            (observation, article),
                         )
                     )
-                    details[key] = detail_digest
+                details[key] = detail_digest
             baseline_notice_recorded = self._collect_signals(
                 context,
                 nfz_client,
@@ -445,6 +477,7 @@ class NfzSourceCollector:
                 changes,
                 incidents,
                 signals,
+                contents,
                 archived,
                 prior.baseline_notice_recorded or "news:8987" in signals,
             )
@@ -456,7 +489,16 @@ class NfzSourceCollector:
                 incidents,
                 signals,
                 jgp_files,
+                contents,
                 archived,
+            )
+        if contents.unverified:
+            incidents.append(
+                IncidentDraft(
+                    _digest(["nfz_content_baseline", context.run.identity.run_id]),
+                    "nfz_content_baseline",
+                    {"unverified_pages": contents.unverified},
+                )
             )
         with self._czs_client_factory() as czs_client:
             icd9_symbol = ""
@@ -1134,6 +1176,7 @@ class NfzSourceCollector:
         incidents: list[IncidentDraft],
         signals: dict[str, str],
         prior_files: dict[str, str],
+        contents: _PageContents,
         archived: set[str],
     ) -> None:
         self._require_deadline(context)
@@ -1170,7 +1213,13 @@ class NfzSourceCollector:
             mark_step("nfz:jgp_detail")
             detail = fetch_signal_detail(client, item)
             files = parse_jgp_files(detail.body, item.item_id)
+            article = parse_article(detail.body, item.url)
             detail_digest = self._archive(context, detail.body, "text/html", archived)
+            key = f"jgp:{item.item_id}"
+            old_detail = signals.get(key)
+            content, replaced = contents.compare(
+                key, item.url, article, old_detail, detail_digest
+            )
             observation = self._observation(
                 context,
                 "nfz_jgp_detail",
@@ -1182,11 +1231,10 @@ class NfzSourceCollector:
                     "published_date": item.published_date,
                     "file_urls": cast(list[JsonValue], list(files)),
                     "response_headers": cast(dict[str, JsonValue], detail.headers),
+                    **content,
                 },
             )
             observations.append(observation)
-            key = f"jgp:{item.item_id}"
-            old_detail = signals.get(key)
             if old_detail is None:
                 if len(signals) >= _MAX_SIGNALS:
                     raise SourceDriftWatcherError("NFZ JGP cursor is full")
@@ -1209,24 +1257,15 @@ class NfzSourceCollector:
                         },
                     )
                 )
-            elif old_detail != detail_digest:
+            elif replaced is not None:
                 incidents.append(
-                    IncidentDraft(
-                        _digest(
-                            [
-                                "nfz_jgp_detail_changed",
-                                key,
-                                old_detail,
-                                detail_digest,
-                                context.run.identity.run_id,
-                            ]
-                        ),
+                    self._content_incident(
+                        context,
                         "nfz_jgp_detail_changed",
-                        {
-                            "item_id": item.item_id,
-                            "old_sha256": old_detail,
-                            "new_sha256": detail_digest,
-                        },
+                        key,
+                        {"item_id": item.item_id},
+                        (old_detail, replaced),
+                        (observation, article),
                     )
                 )
             signals[key] = detail_digest
@@ -1323,6 +1362,7 @@ class NfzSourceCollector:
         changes: list[ChangeDraft],
         incidents: list[IncidentDraft],
         signals: dict[str, str],
+        contents: _PageContents,
         archived: set[str],
         baseline_notice_recorded: bool,
     ) -> bool:
@@ -1380,7 +1420,13 @@ class NfzSourceCollector:
                     raise NfzListingError(
                         "NFZ baseline JGP notice lost its settlement references"
                     )
+                article = parse_article(detail.body, item.url)
                 digest = self._archive(context, detail.body, "text/html", archived)
+                key = f"{channel}:{item.item_id}"
+                previous = signals.get(key)
+                content, replaced = contents.compare(
+                    key, item.url, article, previous, digest
+                )
                 observation = self._observation(
                     context,
                     "nfz_signal_detail",
@@ -1393,11 +1439,10 @@ class NfzSourceCollector:
                         "published_date": item.published_date,
                         "summary": item.summary,
                         "response_headers": cast(dict[str, JsonValue], detail.headers),
+                        **content,
                     },
                 )
                 observations.append(observation)
-                key = f"{channel}:{item.item_id}"
-                previous = signals.get(key)
                 if previous is None:
                     if len(signals) >= _MAX_SIGNALS:
                         raise SourceDriftWatcherError("NFZ signal cursor is full")
@@ -1420,25 +1465,15 @@ class NfzSourceCollector:
                             },
                         )
                     )
-                elif previous != digest:
+                elif replaced is not None:
                     incidents.append(
-                        IncidentDraft(
-                            _digest(
-                                [
-                                    "nfz_signal_bytes_changed",
-                                    key,
-                                    previous,
-                                    digest,
-                                    context.run.identity.run_id,
-                                ]
-                            ),
+                        self._content_incident(
+                            context,
                             "nfz_signal_bytes_changed",
-                            {
-                                "channel": channel,
-                                "item_id": item.item_id,
-                                "old_sha256": previous,
-                                "new_sha256": digest,
-                            },
+                            key,
+                            {"channel": channel, "item_id": item.item_id},
+                            (previous, replaced),
+                            (observation, article),
                         )
                     )
                 signals[key] = digest
@@ -1494,6 +1529,40 @@ class NfzSourceCollector:
             self._now_ms(),
             metadata,
             blobs,
+        )
+
+    def _content_incident(
+        self,
+        context: CollectionContext,
+        category: str,
+        page: str,
+        identity: dict[str, JsonValue],
+        old: tuple[str, RecordedPage],
+        new: tuple[ObservationDraft, NfzArticle],
+    ) -> IncidentDraft:
+        """Name both contents by digest and observation, never by their text."""
+        old_digest, recorded = old
+        observation, article = new
+        return IncidentDraft(
+            _digest(
+                [
+                    category,
+                    page,
+                    recorded.sha256,
+                    article.sha256,
+                    context.run.identity.run_id,
+                ]
+            ),
+            category,
+            {
+                **identity,
+                "old_sha256": old_digest,
+                "new_sha256": observation.response_sha256,
+                "old_content_sha256": recorded.sha256,
+                "new_content_sha256": article.sha256,
+                "old_observation_id": recorded.observation_id,
+                "new_observation_id": observation.observation_id,
+            },
         )
 
     def _outage_within_grace(

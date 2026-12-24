@@ -5,7 +5,7 @@ from typing import cast
 import pytest
 
 from minos.domain.reference import ArtifactError
-from minos.domain.wards import WARDS, wards_of
+from minos.domain.wards import WARDS, wards_of, wards_of_scope
 from minos.ingest.jgp_catalog_layout import SCOPE_LABELS
 
 GASTRO = "gastroenterologia / gastroenterologia dla dzieci"
@@ -20,6 +20,15 @@ def test_every_catalog_scope_column_places_every_marker_in_a_ward() -> None:
         for label, markers in ward.scopes:
             covered.setdefault(label, set()).update(markers)
     assert covered == {label: {1, 2, 3} for label in SCOPE_LABELS}
+
+
+def test_a_scope_names_every_ward_that_settles_under_it() -> None:
+    assert wards_of_scope(GASTRO) == (
+        "gastroenterologia",
+        "gastroenterologia-dla-dzieci",
+    )
+    assert wards_of_scope("chirurgia ogólna") == ("chirurgia-ogolna",)
+    assert wards_of_scope("nowy zakres") == ()
 
 
 def test_a_two_name_column_splits_adults_and_children_by_marker() -> None:

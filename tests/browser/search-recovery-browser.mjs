@@ -95,7 +95,7 @@ try {
       await submit("zawal serca");
       await wait("document.querySelector('.result-group')?.dataset.searchState === 'failed'");
       assert.equal(await evaluate("window.calls"), mode === "busy" ? 2 : 1);
-      assert.ok(await evaluate("!document.querySelector('#results-status').textContent.includes('Nic nie znaleziono')"));
+      assert.ok(await evaluate("!document.querySelector('#results-status').textContent.includes('Brak wyników dla')"));
       await snapshot(`${name}-${mode}`);
       await evaluate("window.fault=''; document.querySelector('.result-group-foot button').click()");
       await wait(ready);
@@ -103,7 +103,7 @@ try {
     }
     await evaluate("window.fault='empty'; window.calls=0");
     await submit("zawal serca"); await wait(ready);
-    assert.ok(await evaluate("document.querySelector('#results-status').textContent.includes('Nic nie znaleziono')"));
+    assert.ok(await evaluate("document.querySelector('#results-status').textContent.includes('Brak wyników dla')"));
     await evaluate("window.fault='slow'");
     await submit("zawal serca");
     await evaluate("window.fault=''");

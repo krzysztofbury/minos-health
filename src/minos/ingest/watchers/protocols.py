@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol, final, get_args
 
 from minos.ingest.watchers.archive import BlobArchive
@@ -13,6 +13,7 @@ from minos.ingest.watchers.control import (
     IncidentDraft,
     JsonValue,
     ObservationDraft,
+    RecordedPage,
     RecoveryReceipt,
     RunClaim,
     ScheduledRunMode,
@@ -133,6 +134,9 @@ class CollectionContext:
     archive: BlobArchive
     pending_baw_dispatches: tuple[BawDispatchRequest, ...] = ()
     retained_baw_roots: tuple[int, ...] = ()
+    recorded_pages: Mapping[str, RecordedPage] = field(
+        default_factory=dict[str, RecordedPage]
+    )
 
 
 @dataclass(frozen=True, slots=True)

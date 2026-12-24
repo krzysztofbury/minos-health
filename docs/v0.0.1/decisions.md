@@ -1700,6 +1700,23 @@ and dropping the listing (no automatic detection of a new month).
   installs it on the live host because the Ansible playbook does not run over
   the live deployment.
 
+### NFZ Pages Compare By Content, Kept In Observations (#346, 2026-12-24)
+
+The NFZ watcher compares the article of a page, not its bytes. The last known
+content of each page lives in the metadata of the observation that recorded it,
+and the source cursor keeps the page digests it always had.
+
+- A content digest in the cursor was rejected: an older watcher refuses a cursor
+  it does not know, and after a committed run a rollback must work on the current
+  database. Now both versions read the same database in either order.
+- Content is written only when it differs from the last record, so the newest
+  record of a page is what the page last said, however long ago.
+- The text stays in the control database, bounded per page and per run, because
+  the watcher can write to the R2 archive but not read it back.
+- The first run cannot tell a real edit from a template change in a page whose
+  bytes differ. It names those pages in one incident instead of passing them as
+  unchanged.
+
 ### An HTML Page Is A Refusal, Not A Format Change (#510, 2026-12-24)
 
 RSK blocks foreign addresses with an HTML page under status 200. The watcher
@@ -2167,6 +2184,69 @@ release itself is the owner's, by the checklist in
   the size bound allows at most three more. The 4 GiB floor for free disk is
   unchanged, so a long row of updates without a code release would stop updates and
   report it, not remove a rollback target.
+
+### Fewer Steps In Search, Grouper, Filters And Menus (#519, 2026-12-24)
+
+The owner's design check, built in one pull request. The rule for each choice was
+better defaults, order and wording before hiding anything.
+
+- **Versions come from the live data.** The API writes the footer line on the pages
+  it renders. The static pages get it from `/site.js`, which reads
+  `/api/v1/releases`; the search and the grouper pass on the answer they already
+  load, so they ask once. Until then the line links `/zrodla` and names no version,
+  because a missing version is better than an old one.
+- **The checked date says what it means.** "Według źródeł sprawdzonych do" read as
+  stale beside today's date. The text now says "Zarządzenia NFZ sprawdzone do
+  {data}. Nowsze mogą to zmienić."
+- **Short texts over complete sentences.** The owner asked for plain, brief Polish.
+  "/slowniki" no longer repeats each dictionary's source, which the dictionary's own
+  page names, and the footer says "Dane: ..., JGP: sprawdzone do {data}", since
+  "stan na" already names the service day.
+- **One points format.** `points_pl` drops an empty fraction everywhere, the
+  comparison page included, and keeps a real one.
+- **The age badge comes from one rule.** `groups_under_18` serves the search and the
+  code pages, so both mark the same groups. A group is marked when every way into it
+  needs an age below 18, so a group an adult can get (F11F, B31, BU18G) is not. Some
+  rows of the children's groups leave the age out, so one such condition is enough
+  for a group in NFZ's own sections for children (P and PZ) or with a newborn in its
+  title ("Noworodek", "noworodka": N22 and N24 need it). Section N is no such sign,
+  because it holds the maternity groups too.
+- **An empty search is one line.** Cards that hold no result, suggestion or notice
+  are dropped only when every section answered with nothing, so a failure or a day
+  not covered is never hidden behind "Brak wyników dla „...”".
+- **Enter picks only what is highlighted.** The first Enter highlights the first
+  suggestion and a second one picks it. Picking on the first Enter would save one key
+  and could put a ward or code in the case that nobody looked at; highlighting on its
+  own while typing would do the same to a coder who presses Enter to finish a field.
+- **Age orders the wards, it does not filter them.** A ward that contradicts the age
+  goes last, even the remembered one, and stays reachable by a longer query or its code.
+- **Date fields before their buttons.** Admission, discharge and age come first in the
+  Tab order (two presses instead of five) and the calendar and help buttons right
+  after them. They keep their Tab stops instead of `tabindex="-1"`, so nobody needs
+  to know the ArrowDown shortcut.
+- **One search handover.** The header field and the not-found page share one handler
+  in `/site.js`, which replaces `/not-found.js`, and use the existing `/#q=` address.
+  A field that searched in place on every page would have needed the result code and
+  its requests everywhere.
+- **The header menu starts at 64rem.** With the search field in the header the five
+  links no longer fit beside it below that width, so the menu button takes over there
+  instead of at 55rem.
+- **The catalog before the diagram.** `/zrodla` opens with its catalog; the diagram
+  follows it. A failed check, missing data and the notice stand above with a link to the
+  diagram, so a problem is seen earlier than before, not later.
+- **One disclosure on a source card.** The card keeps the source, date and status in
+  view. Files, checksums and history open with one tap instead of three separate ones.
+- **The remembered ward orders the scopes, it does not choose one.** `/jgp` marks and
+  lists it first and keeps "Wszystkie zakresy", because a scope chosen for the visitor
+  would hide groups without a word.
+- **"Słowniki" stays a link with its list under it.** ICD-10, ICD-9 and ICD-11 show on
+  hover and on keyboard focus, Escape closes them, and the phone menu lists them openly.
+  A button that opens a menu would have added a click for everyone who wants the page
+  that compares the dictionaries.
+- **A copied result carries its own limits.** "Kopiuj wynik" copies the reasons, both
+  dates, every other qualifying group and the reference-result sentence with the code,
+  so a group code pasted elsewhere cannot look like a decision. An outdated result is
+  refused in words rather than through a disabled button, which would not say why.
 
 ## Open Gates
 
