@@ -410,8 +410,18 @@ try {
       await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
     }
 
+    const typed = "JSON.stringify([location.href, document.getElementById('group-answer').textContent, Array.from(document.querySelectorAll('#group-form input, #group-form select')).map(control => [control.value, control.checked])])";
+    const entered = await evaluate(typed), asked = grouped.length;
+    await click(".opinion-open");
+    await wait("document.getElementById('opinion').open && document.activeElement === document.querySelector('#opinion > summary')");
+    await pause(700);
+    assert.equal(await evaluate(typed), entered, "opening the opinion box keeps the entered case");
+    assert.equal(grouped.length, asked, "opening the opinion box asks the grouper nothing");
+    await shot("grouping-opinion-" + name, false);
+
     await click("#clear-case");
     await wait("document.querySelector('.needs-item') !== null");
+    assert.equal(await evaluate("document.querySelector('.opinion-open').checkVisibility()"), false);
     assert.equal(await evaluate("document.querySelector('#principal input').value + document.getElementById('admitted').value"), "");
     assert.equal(await evaluate("document.querySelectorAll('.verdict-group').length"), 0);
   }

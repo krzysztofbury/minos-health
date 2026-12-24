@@ -7,10 +7,15 @@ const source = await readFile(new URL("../../infra/ansible/files/plausible-init.
 const SITE = "https://minoshealth.pl";
 const HASH = "a".repeat(64);
 
-function record(address, { canonical, referrer = "", event = {} } = {}) {
+const OPINION_EVENTS = [
+  "Opinia: otwarcie", "Opinia: rola kodowanie", "Opinia: rola lekarz", "Opinia: rola rozliczenia",
+  "Opinia: rola programowanie", "Opinia: rola inna", "Opinia: e-mail",
+];
+
+function record(address, { canonical, referrer = "", event = {}, navigator = {} } = {}) {
   const location = new URL(address, SITE);
   const served = canonical === undefined ? location.pathname : canonical;
-  const window = { location };
+  const window = { location, navigator };
   const document = {
     querySelector: selector => selector === 'link[rel="canonical"]' && served !== null ? { href: SITE + served } : null,
   };
@@ -70,4 +75,35 @@ test("a referrer is cut to its origin", () => {
     ["", null],
   ];
   assert.deepEqual(cases.map(([referrer]) => [referrer, record("/", { referrer }).r]), cases);
+});
+
+test("each opinion event carries only its name and the site section", () => {
+  const cases = [
+    ["/", "/"], ["/gruper", "/gruper"], ["/slowniki/icd-10/J18.9", "/slowniki"], ["/jgp/2026-07-01/A01", "/jgp"],
+    ["/zrodla/rsk/00CD10", "/zrodla"], ["/slowniki/icd-10#kod=E11", "/slowniki"],
+  ];
+  for (const n of OPINION_EVENTS) {
+    for (const [address, section] of cases) {
+      const sent = record(address, { referrer: "https://www.google.com/", event: { n, p: { kod: "J18.9" }, $: { amount: 1 } } });
+      assert.deepEqual({ ...sent }, { n, u: SITE + section, d: "minoshealth.pl", r: null });
+    }
+  }
+  assert.equal(recorded("/jan-kowalski", { canonical: "/404", event: { n: OPINION_EVENTS[0] } }), "/404");
+  assert.equal(record("/nowa-strona/tekst", { event: { n: OPINION_EVENTS[0] } }), null);
+});
+
+test("an event outside the exact list is dropped", () => {
+  for (const n of ["Opinia", "Opinia: rola", "opinia: otwarcie", "Opinia: e-mail ", "Opinia: rola lekarz J18.9", "Form: Submission", "toString"]) {
+    assert.equal(record("/", { event: { n } }), null, n);
+  }
+});
+
+test("Do Not Track or Global Privacy Control stops opinion events and leaves pageviews", () => {
+  for (const navigator of [{ doNotTrack: "1" }, { globalPrivacyControl: true }]) {
+    for (const n of OPINION_EVENTS) assert.equal(record("/", { navigator, event: { n } }), null);
+    assert.equal(recorded("/", { navigator }), "/");
+  }
+  for (const navigator of [{ doNotTrack: "0" }, { doNotTrack: null, globalPrivacyControl: false }, { doNotTrack: "unspecified" }]) {
+    assert.equal(recorded("/", { navigator, event: { n: OPINION_EVENTS[0] } }), "/");
+  }
 });

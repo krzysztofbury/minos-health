@@ -255,7 +255,8 @@ checks are never mixed into the trace of the actual reported encounter.
   `grouping_unavailable` or `evaluation_limit` (422), `busy` (429),
   `evaluation_timeout` (504), `unavailable` (503), `request_timeout` (408).
 - No body/query logging, encounter persistence or analytics of its content;
-  Plausible counts only the pageview of `/gruper`. The page writes no
+  Plausible counts only the pageview of `/gruper` and the opinion box events
+  (#462), which carry no part of the case. The page writes no
   localStorage or sessionStorage and reads only `minos.search.ward.v1`. JSON is returned only to the caller. Edge request buffering
   and response buffering are disabled, and request buffers cover the body cap.
   The route rejects URL query parameters. API responses are `no-store`.

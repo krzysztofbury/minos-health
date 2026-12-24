@@ -30,6 +30,7 @@
 {{head_extra}}
     <script defer src="/plausible-init.js"></script>
     <script async src="https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js"></script>
+    <script defer src="/opinion.js"></script>
   </head>
   <body class="page-sources">
     <a class="skip-link" href="#main">Przejdź do treści</a>
@@ -64,6 +65,32 @@
     <footer class="site-footer">
       <div class="shell site-footer-inner">
         <p class="footer-note">Minos Health pokazuje treść oficjalnych słowników i nie zastępuje dokumentacji medycznej ani decyzji NFZ. <strong>Nie wpisuj danych pacjentów.</strong></p>
+        <details class="opinion" id="opinion" data-event="Opinia: otwarcie">
+          <summary>Czego brakuje w Minos Health?</summary>
+          <div class="opinion-body">
+            <div id="opinion-roles" role="group" aria-labelledby="opinion-role" hidden>
+              <p class="opinion-question" id="opinion-role">W jakiej roli tu jesteś?</p>
+              <div class="opinion-choices">
+                <button class="button button-quiet" type="button" aria-pressed="false" data-event="Opinia: rola kodowanie">Kodowanie</button>
+                <button class="button button-quiet" type="button" aria-pressed="false" data-event="Opinia: rola lekarz">Lekarz / lekarka</button>
+                <button class="button button-quiet" type="button" aria-pressed="false" data-event="Opinia: rola rozliczenia">Rozliczenia</button>
+                <button class="button button-quiet" type="button" aria-pressed="false" data-event="Opinia: rola programowanie">Programowanie</button>
+                <button class="button button-quiet" type="button" aria-pressed="false" data-event="Opinia: rola inna">Inna rola</button>
+              </div>
+              <p class="opinion-status" role="status"></p>
+            </div>
+            <p class="opinion-question">Czego brakuje? Do czego tego używasz?</p>
+            <p>Napisz w dwóch zdaniach:</p>
+            <p><a class="button" href="mailto:kontakt@minoshealth.pl?subject=Opinia%20o%20Minos%20Health&amp;body=Czego%20brakuje%3F%0D%0A%0D%0A%0D%0ADo%20czego%20tego%20u%C5%BCywasz%3F%0D%0A%0D%0A%0D%0ANie%20wpisuj%20danych%20pacjent%C3%B3w." data-event="Opinia: e-mail">Napisz e-mail</a></p>
+            <div class="opinion-address">
+              <span id="opinion-address">kontakt@minoshealth.pl</span>
+              <button class="link-button" id="opinion-copy" type="button" hidden>Kopiuj adres</button>
+              <span id="opinion-copied" role="status"></span>
+            </div>
+            <p>Chcesz odpowiedzi? Dopisz to w wiadomości.</p>
+            <p><strong>Nie wpisuj danych pacjentów.</strong></p>
+          </div>
+        </details>
         <nav class="footer-nav" aria-label="Informacje o serwisie">
           <a href="/zrodla">Źródła danych</a>
           <a href="/dla-agentow">Dla agentów AI (MCP)</a>

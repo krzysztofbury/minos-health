@@ -283,6 +283,17 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .site-footer-inner { display: grid; gap: 0.5rem; padding-block: 1.5rem; }
 .footer-note { color: var(--muted); font-size: var(--text-sm); text-wrap: balance; }
 .footer-note strong { color: var(--ink-soft); font-weight: 600; white-space: nowrap; }
+.site-footer .opinion > summary { display: list-item; width: fit-content; min-height: 44px; padding-block: 0.6rem; color: var(--accent); font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
+.opinion-body { display: grid; justify-items: start; gap: 0.5rem; max-width: 36rem; padding-block: 0.25rem 1rem; color: var(--ink-soft); font-size: var(--text-sm); }
+.opinion-question { color: var(--ink); font-size: var(--text-md); font-weight: 600; }
+.opinion-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+.opinion-choices .button[aria-disabled="true"] { color: var(--muted); background: var(--surface); cursor: default; transform: none; }
+.opinion-choices .button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-tint); }
+.opinion-status { min-height: 1lh; margin-top: 0.35rem; }
+.opinion-address { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; min-height: 44px; }
+.opinion-address > #opinion-address { color: var(--ink); font-weight: 600; user-select: all; }
+.opinion-open { margin-top: 0.75rem; }
+#group-answer:empty + .opinion-open { display: none; }
 .footer-nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; font-size: var(--text-sm); }
 .footer-nav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-soft); }
 
@@ -1057,7 +1068,7 @@ details[open] > summary > .chevron { transform: rotate(45deg); }
   .filter:has(input:checked), [role="treeitem"][aria-selected="true"] > .tree-row { outline: 2px solid Highlight; }
 }
 @media print {
-  .site-header, .site-footer, .search-form, .filters, .tree-search { display: none; }
+  .site-header, .site-footer, .search-form, .filters, .tree-search, .opinion-open { display: none; }
   body { background: #fff; }
 }
 /* Source-backed JGP comparisons share the catalog shell and remain readable
