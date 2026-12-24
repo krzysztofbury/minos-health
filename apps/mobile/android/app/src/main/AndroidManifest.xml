@@ -14,9 +14,6 @@
         android:theme="@style/Theme.Minos"
         android:usesCleartextTraffic="false">
 
-        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
-        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
-
         <activity
             android:name=".MainActivity"
             android:exported="true"

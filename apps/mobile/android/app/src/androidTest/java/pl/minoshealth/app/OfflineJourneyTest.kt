@@ -1,9 +1,7 @@
 package pl.minoshealth.app
 
-import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
-import android.webkit.WebView
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -63,7 +61,7 @@ class OfflineJourneyTest {
     }
 
     /** Opens the app with text shared from another one, as "Szukaj w Minos" does. */
-    private fun look(text: String): Activity {
+    private fun look(text: String) {
         if (app.engine.state.value !is EngineHost.State.Ready) {
             runBlocking { app.updates.import { File("/data/local/tmp/minos-data.zip").inputStream() } }
             app.engine.start()
@@ -71,7 +69,7 @@ class OfflineJourneyTest {
         }
         val start = Intent(Intent.ACTION_PROCESS_TEXT).setClass(app, MainActivity::class.java)
             .setType("text/plain").putExtra(Intent.EXTRA_PROCESS_TEXT, text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return instrumentation.startActivitySync(start)
+        instrumentation.startActivitySync(start)
     }
 
     @Test
@@ -108,26 +106,15 @@ class OfflineJourneyTest {
 
     @Test
     fun theJgpCatalogueOpensFromThePhone() {
-        val activity = look("A01")
+        look("A01")
         sees("Zabiegi wewnątrzczaszkowe")
         screen.onAllNodesWithText("JGP").onLast().performClick()
-        var title = ""
-        screen.waitUntil(PATIENCE) {
-            instrumentation.runOnMainSync { title = page(activity.window.decorView)?.takeIf { it.progress == 100 }?.title.orEmpty() }
-            title.contains("JGP")
-        }
-        Thread.sleep(SETTLE)
+        sees("Grupy JGP")
+        sees("Katalog 1a")
         keep("4-jgp")
-    }
-
-    private fun page(view: android.view.View): WebView? = when (view) {
-        is WebView -> view
-        is android.view.ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { page(view.getChildAt(it)) }
-        else -> null
     }
 
     private companion object {
         const val PATIENCE = 300_000L
-        const val SETTLE = 5_000L
     }
 }

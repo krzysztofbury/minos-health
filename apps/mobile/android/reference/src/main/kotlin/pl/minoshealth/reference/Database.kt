@@ -10,7 +10,7 @@ import java.io.IOException
 private const val READ_ONLY = 0x01
 private const val URI = 0x40
 private const val NO_MUTEX = 0x8000
-private val NAME = Regex(":([a-z_]+)")
+private val NAME = Regex(":([a-z][a-z0-9_]*)")
 
 /** The bundle is damaged or of a format this app does not read. */
 class BundleException(message: String) : IOException(message)
@@ -80,6 +80,9 @@ class Database(file: File) : AutoCloseable {
 
 internal fun SQLiteStatement.int(column: Int): Int = getLong(column).toInt()
 internal fun SQLiteStatement.textOrNull(column: Int): String? = if (isNull(column)) null else getText(column)
+
+internal fun SQLiteStatement.longOrNull(column: Int): Long? = if (isNull(column)) null else getLong(column)
+internal fun SQLiteStatement.day(column: Int): java.time.LocalDate = java.time.LocalDate.parse(getText(column))
 
 internal object Resources {
     private val sql = java.util.concurrent.ConcurrentHashMap<String, String>()

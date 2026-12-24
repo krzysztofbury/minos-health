@@ -29,7 +29,7 @@ class MinosApp : Application() {
             store,
             BuildConfig.ALLOW_UNSIGNED_IMPORT,
         )
-        engine = EngineHost(this, store, scope, updates::refresh)
+        engine = EngineHost(store, scope, updates::refresh)
         engine.start()
         if (signature.configured) UpdateWorker.schedule(this)
     }

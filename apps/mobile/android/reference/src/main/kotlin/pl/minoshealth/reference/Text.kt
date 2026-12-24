@@ -7,7 +7,7 @@ import java.util.Locale
 class QueryRefused : Exception()
 
 /** A query reaches more of the bundle than one search may read. */
-internal class LimitReached : Exception()
+internal class LimitReached : java.io.IOException()
 
 internal const val MAX_WORD = 64
 private const val MAX_QUERY = 256
@@ -66,3 +66,6 @@ internal class Query(
         }
     }
 }
+
+/** Source text on one line, without the workbook's line breaks and double spaces. */
+internal fun String.squeezed(): String = replace(SPACE, " ").trim()

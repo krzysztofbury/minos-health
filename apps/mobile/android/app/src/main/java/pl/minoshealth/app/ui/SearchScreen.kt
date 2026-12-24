@@ -51,13 +51,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import java.io.IOException
 import kotlinx.coroutines.delay
-import org.json.JSONException
 import pl.minoshealth.app.R
-import pl.minoshealth.app.engine.LookupFailed
 
-private const val SETTLE_MS = 180L
+private const val SETTLE_MS = 60L
 private const val FIRST = 5
 private const val ALL = 20
 
@@ -79,7 +76,7 @@ private class SourceChoice(context: Context) {
 }
 
 @Composable
-fun SearchScreen(lookup: Lookup, query: String, focus: Boolean, onQuery: (String) -> Unit, onOpen: (String) -> Unit) {
+fun SearchScreen(lookup: Lookup, query: String, focus: Boolean, onQuery: (String) -> Unit, onOpen: (Hit) -> Unit) {
     val context = LocalContext.current
     val choice = remember { SourceChoice(context) }
     val field = remember { FocusRequester() }
@@ -100,15 +97,7 @@ fun SearchScreen(lookup: Lookup, query: String, focus: Boolean, onQuery: (String
         delay(SETTLE_MS)
         val found = mutableListOf<Hits>()
         for (source in Source.entries.filter { it in choice.selected }) {
-            found += try {
-                lookup.search(source, query.trim(), if (source in expanded) ALL else FIRST)
-            } catch (error: LookupFailed) {
-                Hits(source, emptyList(), false, null, failed = true)
-            } catch (error: IOException) {
-                Hits(source, emptyList(), false, null, failed = true)
-            } catch (error: JSONException) {
-                Hits(source, emptyList(), false, null, failed = true)
-            }
+            found += lookup.search(source, query.trim(), if (source in expanded) ALL else FIRST)
             answers = found.toList()
         }
         working = false
@@ -165,7 +154,7 @@ fun SearchScreen(lookup: Lookup, query: String, focus: Boolean, onQuery: (String
                 }
                 shown.filter { it.items.isNotEmpty() || it.failed }.forEach { hits ->
                     item(key = hits.source.name) { SectionHead(hits) }
-                    items(hits.items, key = { it.source.name + it.path }) { hit -> HitRow(hit) { focusManager.clearFocus(); onOpen(hit.path) } }
+                    items(hits.items, key = { it.source.name + it.code }) { hit -> HitRow(hit) { focusManager.clearFocus(); onOpen(hit) } }
                     if (hits.more && hits.source !in expanded) {
                         item(key = hits.source.name + "-more") {
                             TextButton(onClick = { expanded = expanded + hits.source }, Modifier.padding(start = 4.dp)) {

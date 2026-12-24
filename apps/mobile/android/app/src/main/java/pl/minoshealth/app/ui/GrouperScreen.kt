@@ -54,8 +54,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 import pl.minoshealth.app.R
+import pl.minoshealth.reference.Checked
+import pl.minoshealth.reference.DISCLAIMER
+import pl.minoshealth.reference.Grouping
+import pl.minoshealth.reference.Judged
+import pl.minoshealth.reference.LIMITATIONS
+import pl.minoshealth.reference.NEAR_MISS_NOTICE
+import pl.minoshealth.reference.Outcome
+import pl.minoshealth.reference.Status
+import pl.minoshealth.reference.Verdict
+import pl.minoshealth.reference.explanation
+import pl.minoshealth.reference.Modifier as PointsModifier
 
 private sealed interface Asking {
     data object Principal : Asking
@@ -69,7 +79,7 @@ private sealed interface Asking {
 }
 
 @Composable
-fun GrouperScreen(model: GrouperModel, lookup: Lookup, onOpen: (String) -> Unit) {
+fun GrouperScreen(model: GrouperModel, lookup: Lookup, onOpen: (Place) -> Unit) {
     var asking by remember { mutableStateOf<Asking?>(null) }
     val scroll = rememberScrollState()
     var resultTop by remember { mutableIntStateOf(0) }
@@ -93,9 +103,9 @@ fun GrouperScreen(model: GrouperModel, lookup: Lookup, onOpen: (String) -> Unit)
                 color = Tokens.muted,
             )
             Column(Modifier.onGloballyPositioned { resultTop = it.positionInParent().y.roundToInt() }) {
-                Outcome(model, onOpen)
+                Assessment(model, onOpen)
             }
-            TextButton(onClick = { onOpen("/gruper") }) { Text("Kilka oddziałów, produkty lub inna data świadczenia") }
+            WebLink("Kilka oddziałów lub produkty do rozliczenia", "/gruper")
         }
         ResultBar(model) {
             focus.clearFocus()
@@ -180,16 +190,6 @@ private fun CaseForm(model: GrouperModel, ask: (Asking) -> Unit) {
 }
 
 @Composable
-private fun Panel(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = MaterialTheme.shapes.large, color = Tokens.surface, border = BorderStroke(1.dp, Tokens.line)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
-    }
-}
-
-@Composable
 private fun Choice(label: String, value: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(onClick, modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, border = BorderStroke(1.dp, Tokens.lineStrong)) {
         Column(Modifier.defaultMinSize(minHeight = 56.dp).padding(14.dp, 9.dp), verticalArrangement = Arrangement.Center) {
@@ -222,21 +222,18 @@ private fun CodeRow(item: Coded, note: String, onClick: (() -> Unit)?, onRemove:
 @Composable
 private fun ResultBar(model: GrouperModel, onShow: () -> Unit) {
     val missing = model.case.missing()
-    val verdict = model.verdict
-    val text = when (verdict) {
-        Verdict.Waiting -> "Brakuje: " + missing.first() +
+    val answer = model.answer
+    val text = when (answer) {
+        Answer.Waiting -> "Brakuje: " + missing.first() +
             if (missing.size > 1) " i jeszcze ${missing.size - 1}" else ""
-        Verdict.Working -> "Sprawdzam warunki grup"
-        is Verdict.Failed -> "Brak wyniku"
-        is Verdict.Ready -> {
-            val top = if (verdict.answer.getString("status") == "evaluated") Rules.ranked(verdict.answer).firstOrNull() else null
-            top?.let { it.getString("group") + " · " + points(Rules.total(it)) } ?: "Żadna grupa nie spełnia warunków"
-        }
+        Answer.Working -> "Sprawdzam warunki grup"
+        is Answer.Failed -> "Brak wyniku"
+        is Answer.Ready -> answer.grouping.ranking.firstOrNull()?.let { it.code + " · " + points(it.total) } ?: "Żadna grupa nie spełnia warunków"
     }
-    val ready = verdict is Verdict.Ready
+    val ready = answer is Answer.Ready
     Surface(color = if (ready) Tokens.accentStrong else Tokens.surface, contentColor = if (ready) Tokens.surface else Tokens.ink) {
-        Column(Modifier.clickable(enabled = ready || verdict is Verdict.Failed, onClick = onShow)) {
-            if (verdict == Verdict.Working) LinearProgressIndicator(Modifier.fillMaxWidth()) else HorizontalDivider(color = Tokens.line)
+        Column(Modifier.clickable(enabled = ready || answer is Answer.Failed, onClick = onShow)) {
+            if (answer == Answer.Working) LinearProgressIndicator(Modifier.fillMaxWidth()) else HorizontalDivider(color = Tokens.line)
             Row(Modifier.fillMaxWidth().padding(16.dp, 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text,
@@ -250,26 +247,20 @@ private fun ResultBar(model: GrouperModel, onShow: () -> Unit) {
 }
 
 @Composable
-private fun Outcome(model: GrouperModel, onOpen: (String) -> Unit) {
-    when (val verdict = model.verdict) {
-        Verdict.Waiting, Verdict.Working -> Unit
-        is Verdict.Failed -> Panel("Brak wyniku") {
-            Text(verdict.message, style = MaterialTheme.typography.bodyMedium)
+private fun Assessment(model: GrouperModel, onOpen: (Place) -> Unit) {
+    when (val answer = model.answer) {
+        Answer.Waiting, Answer.Working -> Unit
+        is Answer.Failed -> Panel("Brak wyniku") {
+            Text(answer.message, style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = model::evaluate) { Text("Spróbuj ponownie") }
         }
-        is Verdict.Ready -> Result(model, verdict.answer, onOpen)
+        is Answer.Ready -> Result(model, answer.grouping, onOpen)
     }
 }
 
 @Composable
-private fun Result(model: GrouperModel, answer: JSONObject, onOpen: (String) -> Unit) {
-    if (answer.getString("status") != "evaluated") {
-        Panel("Brak oceny") { Text("Zestaw reguł nie pozwala ocenić tego raportu produktów.", style = MaterialTheme.typography.bodyMedium) }
-        return
-    }
-    val ranked = Rules.ranked(answer)
-    val groups = answer.getJSONArray("groups").objects()
-    val date = answer.getString("service_date")
+private fun Result(model: GrouperModel, grouping: Grouping, onOpen: (Place) -> Unit) {
+    val ranked = grouping.ranking
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (ranked.isEmpty()) {
             Panel("Żadna grupa nie spełnia obsługiwanych warunków") {
@@ -281,44 +272,34 @@ private fun Result(model: GrouperModel, answer: JSONObject, onOpen: (String) -> 
             Text(note, style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
         }
         ranked.forEachIndexed { index, group ->
-            GroupCard(model, group, index == 0) { onOpen("/jgp/$date/${group.getString("group")}") }
+            GroupCard(model, group, index == 0) { onOpen(Place.Group(group.code, grouping.day)) }
         }
-        NearMisses(answer, groups)
-        Candidates(groups.filter { it.getString("status") != "valid" }, open = ranked.isEmpty())
-        Folded("Zakres oceny i założenia", false) {
-            answer.getJSONArray("limitations").strings().forEach {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
-            }
-        }
-        Text(answer.getString("disclaimer"), style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
+        NearMisses(grouping)
+        Candidates(grouping.groups.filter { it.status != Status.VALID }, open = ranked.isEmpty())
+        Folded("Zakres oceny i założenia", false) { LIMITATIONS.forEach { Small(it) } }
+        Small(DISCLAIMER)
     }
 }
 
 @Composable
-private fun GroupCard(model: GrouperModel, group: JSONObject, first: Boolean, onOpen: () -> Unit) {
+private fun GroupCard(model: GrouperModel, group: Judged, first: Boolean, onOpen: () -> Unit) {
     val case = model.case
     val border = if (first) BorderStroke(2.dp, Tokens.accent) else BorderStroke(1.dp, Tokens.line)
     Surface(shape = MaterialTheme.shapes.large, color = Tokens.surface, border = border) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(points(Rules.total(group)), style = if (first) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge)
-            Text(Rules.basis(group, case.declared.isNotEmpty()), style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
+            Text(points(group.total), style = if (first) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge)
+            Small(Rules.basis(group, case.declared.isNotEmpty()))
             Row(Modifier.clickable(onClick = onOpen).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                CodeChip(group.getString("group"))
-                Text(group.getString("title"), Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
+                CodeChip(group.code)
+                Text(group.title, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
                 Icon(painterResource(R.drawable.ic_chevron), "Karta grupy", tint = Tokens.accent)
             }
-            val product = group.text("product_code")?.let { ", produkt $it" }.orEmpty()
-            Text("Katalog ${group.getString("catalog")}$product", style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
-            val final = group.optJSONObject("final_points")
-            final?.optJSONArray("notes")?.strings().orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.muted) }
-            val offered = final?.optJSONArray("modifiers")?.objects().orEmpty().filter { it.getString("outcome") in setOf("possible", "applied") }
+            Small("Katalog ${group.catalog}" + group.product?.let { ", produkt $it" }.orEmpty())
+            group.final?.notes.orEmpty().forEach { Small(it) }
+            val offered = group.final?.modifiers.orEmpty().filter { it.outcome != Outcome.REJECTED }
             if (offered.isNotEmpty()) {
                 HorizontalDivider(color = Tokens.line)
-                Text(
-                    "Zaznacz modyfikator tylko, jeśli dokumentacja i umowa potwierdzają wszystkie warunki.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Tokens.muted,
-                )
+                Small("Zaznacz modyfikator tylko, jeśli dokumentacja i umowa potwierdzają wszystkie warunki.")
                 offered.forEach { ModifierRow(model, it) }
             }
             Folded("Dlaczego ta grupa?", false) { Trace(group) }
@@ -327,96 +308,73 @@ private fun GroupCard(model: GrouperModel, group: JSONObject, first: Boolean, on
 }
 
 @Composable
-private fun ModifierRow(model: GrouperModel, modifier: JSONObject) {
-    val symbol = modifier.getString("symbol")
-    val applied = modifier.getString("outcome") == "applied"
+private fun ModifierRow(model: GrouperModel, modifier: PointsModifier) {
+    val symbol = modifier.symbol
     val case = model.case
     fun toggle() = model.change(case.copy(declared = if (symbol in case.declared) case.declared - symbol else case.declared + symbol))
     Row(Modifier.fillMaxWidth().clickable { toggle() }, verticalAlignment = Alignment.CenterVertically) {
         Checkbox(symbol in case.declared, onCheckedChange = { toggle() })
         Column {
             Text("Potwierdzam warunki: " + Rules.modifierName(modifier), style = MaterialTheme.typography.bodyMedium)
-            Text(
-                if (applied) "zastosowano" else "wartość +" + points(modifier.long("would_add_hundredths")),
-                style = MaterialTheme.typography.bodySmall,
-                color = Tokens.muted,
-            )
+            Small(if (modifier.outcome == Outcome.APPLIED) "zastosowano" else "wartość +" + points(modifier.wouldAdd))
         }
     }
 }
 
 @Composable
-private fun Trace(group: JSONObject) {
-    val marks = mapOf("met" to ("✓" to Tokens.ok), "not_met" to ("✗" to Tokens.bad), "undetermined" to ("?" to Tokens.warn))
-    val spoken = mapOf("met" to "spełniony", "not_met" to "niespełniony", "undetermined" to "nierozstrzygnięty")
+private fun Trace(group: Judged) {
     val lines = Rules.tree(group)
     if (lines.isEmpty()) Text("Brak warunków do oceny w źródle.", style = MaterialTheme.typography.bodySmall)
     lines.forEach { line ->
-        val (mark, color) = marks[line.verdict] ?: ("?" to Tokens.warn)
+        val (mark, color, spoken) = when (line.verdict) {
+            Verdict.MET -> Triple("✓", Tokens.ok, "spełniony")
+            Verdict.NOT_MET -> Triple("✗", Tokens.bad, "niespełniony")
+            Verdict.UNDETERMINED -> Triple("?", Tokens.warn, "nierozstrzygnięty")
+        }
         Row(Modifier.padding(start = (line.depth.coerceAtMost(5) * 14).dp)) {
-            Text(mark, Modifier.semantics { contentDescription = spoken[line.verdict] ?: "nierozstrzygnięty" }, color = color, fontWeight = FontWeight.Bold)
+            Text(mark, Modifier.semantics { contentDescription = spoken }, color = color, fontWeight = FontWeight.Bold)
             Column(Modifier.padding(start = 8.dp)) {
                 Text(line.text, style = MaterialTheme.typography.bodySmall)
-                if (line.detail.isNotEmpty()) Text(line.detail, style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
+                if (line.detail.isNotEmpty()) Small(line.detail)
             }
         }
     }
-    val base = group.getJSONObject("base_points")
-    val row = group.long("catalog_row")?.let { " Katalog ${group.getString("catalog")}, wiersz $it." }.orEmpty()
-    Text(
-        "Punkty bazowe: ${points(base.long("total_hundredths"))}. ${base.getString("explanation")}$row",
-        style = MaterialTheme.typography.bodySmall,
-        color = Tokens.muted,
-    )
+    val row = group.row?.let { " Katalog ${group.catalog}, wiersz $it." }.orEmpty()
+    Small("Punkty bazowe: ${points(group.base.total)}. ${explanation(group.base.reason)}$row")
 }
 
 @Composable
-private fun NearMisses(answer: JSONObject, groups: List<JSONObject>) {
-    val misses = answer.getJSONArray("near_misses").objects()
-    if (misses.isEmpty()) return
+private fun NearMisses(grouping: Grouping) {
+    if (grouping.nearMisses.isEmpty()) return
     Panel("Do sprawdzenia w dokumentacji") {
-        Text(misses.first().getString("explanation"), style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
-        misses.forEach { miss ->
-            val group = groups.find { it.getString("group") == miss.getString("group") && it.getString("catalog") == miss.getString("catalog") }
-            val rule = group?.getJSONArray("trace")?.objects()?.find { it.getInt("node") == miss.getInt("node") }
+        Small(NEAR_MISS_NOTICE)
+        grouping.nearMisses.forEach { miss ->
+            val group = grouping.groups.find { it.code == miss.group && it.catalog == miss.catalog }
+            val rule: Checked? = group?.trace?.find { it.node == miss.node }
             val seen = rule?.let(Rules::observed).orEmpty()
             val condition = rule?.let { " Warunek grupy: " + Rules.describe(it) + (if (seen.isEmpty()) "" else "; $seen") + "." }.orEmpty()
-            val title = group?.let { " (${it.getString("title")})" }.orEmpty()
-            Text(
-                "${miss.getString("group")}$title: sprawdź ${Rules.facts[miss.getString("fact")]}.$condition",
-                style = MaterialTheme.typography.bodySmall,
-            )
+            val title = group?.let { " (${it.title})" }.orEmpty()
+            Text("${miss.group}$title: sprawdź ${Rules.facts[miss.fact]}.$condition", style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 @Composable
-private fun Candidates(rest: List<JSONObject>, open: Boolean) {
+private fun Candidates(rest: List<Judged>, open: Boolean) {
     if (rest.isEmpty()) return
     Folded("Pozostali kandydaci (${rest.size})", open) {
-        listOf("invalid" to "Nie spełniają warunków", "undetermined" to "Nierozstrzygnięte").forEach { (status, title) ->
-            val part = rest.filter { it.getString("status") == status }
+        listOf(Status.INVALID to "Nie spełniają warunków", Status.UNDETERMINED to "Nierozstrzygnięte").forEach { (status, title) ->
+            val part = rest.filter { it.status == status }
             if (part.isNotEmpty()) Text("$title (${part.size})", style = MaterialTheme.typography.titleSmall)
             part.forEach { group ->
                 Row(Modifier.padding(vertical = 4.dp)) {
-                    CodeChip(group.getString("group"))
+                    CodeChip(group.code)
                     Column(Modifier.padding(start = 10.dp)) {
-                        Text(group.getString("title"), style = MaterialTheme.typography.bodyMedium)
-                        Text(Rules.firstReason(group), style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
+                        Text(group.title, style = MaterialTheme.typography.bodyMedium)
+                        Small(Rules.firstReason(group))
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun Folded(title: String, open: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    var shown by remember(title) { mutableStateOf(open) }
-    Column {
-        TextButton(onClick = { shown = !shown }) { Text(if (shown) "Ukryj: $title" else title) }
-        AnimatedVisibility(shown) {
-            Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
         }
     }
 }

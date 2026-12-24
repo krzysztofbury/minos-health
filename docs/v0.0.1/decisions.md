@@ -13,8 +13,14 @@ the installable PWA as the offline client. This replaces the PWA and
 browser-storage direction in
 [Phased Offline And Commercial Model](#phased-offline-and-commercial-model).
 
-- The app lives in `apps/mobile` and runs the canonical Python engine on the
-  phone, so no grouping rule is written twice.
+- The app lives in `apps/mobile`. The owner chose each platform's own
+  technology over Python on the phone: Kotlin on Android, Swift on iOS.
+- Search, grouping and page rules are therefore written a second time, in
+  `apps/mobile/android/reference`. The Python engine stays canonical. The
+  Kotlin code reads the site's own SQL and vocabulary files, and the `Mobile`
+  workflow compares its answers with the engine's over synthetic data. A rule
+  change in `src/minos/grouper` or `src/minos/domain` needs the same change in
+  Kotlin, or that workflow fails.
 - Data sync is one way: the phone pulls complete releases from the site and
   sends nothing back.
 - An iOS app is intended to follow. The website stays the online client.

@@ -1,35 +1,21 @@
 package pl.minoshealth.app.engine
 
-import android.content.Context
 import android.os.SystemClock
-import com.chaquo.python.PyException
-import com.chaquo.python.PyObject
-import com.chaquo.python.Python
-import com.chaquo.python.android.AndroidPlatform
 import java.io.IOException
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import pl.minoshealth.app.data.DatasetStore
+import pl.minoshealth.app.ui.today
+import pl.minoshealth.reference.Reference
 
-class Answer(val status: Int, val contentType: String, val location: String, val body: ByteArray)
-
-class LookupFailed(val code: String) : Exception(code)
-
-/** The canonical Python engine, holding the active bundle open for the process. */
-class EngineHost(
-    private val context: Context,
-    private val store: DatasetStore,
-    private val scope: CoroutineScope,
-    private val changed: () -> Unit,
-) {
+/** The active bundle, held open for the process and read on one thread. */
+class EngineHost(private val store: DatasetStore, private val scope: CoroutineScope, private val changed: () -> Unit) {
     sealed interface State {
         data object NoData : State
         data object Starting : State
@@ -40,79 +26,63 @@ class EngineHost(
     private val mutable = MutableStateFlow<State>(State.Starting)
     val state: StateFlow<State> = mutable.asStateFlow()
     val timings = Timings()
-    private val switching = Mutex()
-    // Why: Python runs one lookup at a time anyway, and a queued one whose query changed is dropped unstarted.
+
+    // Why: a bundle is read by one thread at a time, and a queued lookup whose query changed is dropped unstarted.
     private val lane = Dispatchers.IO.limitedParallelism(1)
 
-    @Volatile
-    private var engine: PyObject? = null
+    // Why: only the lane reads or replaces it, so no lookup meets a closed bundle.
+    private var reference: Reference? = null
 
     /** Activate a pending bundle, if any, and open the active one. */
     fun start() {
-        scope.launch(Dispatchers.IO) {
-            switching.withLock {
-                mutable.value = State.Starting
-                val old = engine
-                engine = null
-                old?.runCatching { callAttr("close") }
-                var installed = store.activatePending()
-                while (installed != null) {
-                    val opened = open(installed)
-                    if (opened != null) {
-                        engine = opened
-                        break
-                    }
-                    installed = store.rollBack()
-                    if (installed == null) {
-                        mutable.value = State.Failed
-                        changed()
-                        return@withLock
-                    }
+        mutable.value = State.Starting
+        scope.launch(lane) {
+            reference?.close()
+            reference = null
+            var installed = store.activatePending()
+            while (installed != null) {
+                reference = open(installed)
+                if (reference != null) break
+                installed = store.rollBack()
+                if (installed == null) {
+                    mutable.value = State.Failed
+                    changed()
+                    return@launch
                 }
-                changed()
-                mutable.value = installed?.let { State.Ready(it.release.datasetId) } ?: State.NoData
             }
+            changed()
+            mutable.value = installed?.let { State.Ready(it.release.datasetId) } ?: State.NoData
+            // Why: the first case would otherwise wait while the day's rules are read.
+            reference?.runCatching { prepare(today()) }
         }
     }
 
-    private fun open(installed: DatasetStore.Installed): PyObject? = try {
-        val begun = SystemClock.elapsedRealtime()
-        if (!Python.isStarted()) Python.start(AndroidPlatform(context))
-        Python.getInstance().getModule("minos_mobile.host").callAttr("open_engine", installed.directory.path)
-            .also { timings.add("Start silnika", SystemClock.elapsedRealtime() - begun) }
-    } catch (error: PyException) {
-        // Why: the message may carry paths; its class is enough to tell an altered bundle from a bug.
-        android.util.Log.e("minos", "engine refused a bundle: " + error.message?.substringBefore('\n')?.take(160))
-        null
-    }
-
-    fun request(method: String, path: String, body: ByteArray = ByteArray(0)): Answer {
-        val running = engine ?: throw IOException("engine is not running")
-        try {
-            val begun = SystemClock.elapsedRealtime()
-            val answer = running.callAttr("request", method, path, body).asList()
-            timings.add(Timings.kind(path), SystemClock.elapsedRealtime() - begun)
-            return Answer(
-                answer[0].toInt(),
-                answer[1].toString(),
-                answer[2].toString(),
-                answer[3].toJava(ByteArray::class.java),
-            )
-        } catch (error: PyException) {
-            android.util.Log.w("minos", "$path failed: " + error.message?.substringBefore(':'))
-            throw IOException("engine request failed")
+    private fun open(installed: DatasetStore.Installed): Reference? {
+        val began = SystemClock.elapsedRealtimeNanos()
+        val opened = try {
+            Reference(installed.directory)
+        } catch (error: IOException) {
+            // Why: a message may carry paths; its class is enough to tell an altered bundle from a bug.
+            android.util.Log.e("minos", "a bundle was refused: " + error.javaClass.simpleName)
+            return null
+        }
+        return try {
+            val day: LocalDate = today()
+            for (system in listOf("icd10-pl", "icd9-pl")) opened.edition(system, day)?.let { opened.search(system, it.id, "zapalenie", 1, day) }
+            opened.groups("zapalenie", 1, day)
+            timings.add("Otwarcie danych", SystemClock.elapsedRealtimeNanos() - began)
+            opened
+        } catch (error: IOException) {
+            android.util.Log.e("minos", "a bundle could not be read: " + error.javaClass.simpleName)
+            opened.close()
+            null
         }
     }
 
-    suspend fun json(method: String, path: String, body: JSONObject? = null): JSONObject =
-        withContext(lane) {
-            val answer = request(method, path, body?.toString()?.toByteArray() ?: ByteArray(0))
-            val json = JSONObject(answer.body.toString(Charsets.UTF_8))
-            if (answer.status != 200) {
-                val code = json.optJSONObject("error")?.optString("code") ?: "unavailable"
-                android.util.Log.w("minos", "$path answered ${answer.status} $code")
-                throw LookupFailed(code)
-            }
-            json
-        }
+    /** Reads the bundle off the main thread; [kind] names the work in the timings and never the question. */
+    suspend fun <T> ask(kind: String, read: (Reference) -> T): T = withContext(lane) {
+        val open = reference ?: throw IOException("no bundle is open")
+        val began = SystemClock.elapsedRealtimeNanos()
+        read(open).also { timings.add(kind, SystemClock.elapsedRealtimeNanos() - began) }
+    }
 }

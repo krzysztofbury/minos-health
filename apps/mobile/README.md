@@ -7,23 +7,22 @@ and the open decisions below come first.
 ## How It Works
 
 ```text
-Compose screens ─┐                      ┌─ minos.db, manifest.json, review.txt
-WebView pages ───┴─ minos_mobile.Engine ┴─ morphology.db
-                    (the FastAPI app, in process, no socket)
+:app  Compose screens ── EngineHost ── :reference  Kotlin rules ── minos.db
+                                       (the site's own SQL)        morphology.db
 ```
 
-- **One engine.** `engine/minos_mobile` runs the repository's own Python
-  package on the phone through [Chaquopy](https://chaquo.com/chaquopy/) and
-  calls its ASGI application in memory. No grouping, point or search rule is
-  written a second time. `tests/integration/test_mobile_engine.py` compares the
-  phone's answers with the site's byte for byte and runs the golden cases.
-- **Native where it helps.** Search, the Gruper form with its pickers and
-  result, navigation, back gesture, share sheet, app shortcuts, background
-  updates and "Szukaj w Minos" in the text-selection menu of other apps.
-- **The site's pages for the rest.** Code cards, dictionaries, JGP catalogue
-  and rule sheets, comparisons, sources, and the full Gruper form (several
-  wards, settlement products) are the site's rendered pages in a WebView.
-  Every request is answered on the phone; any other host is refused.
+- **Native Kotlin.** The owner chose each platform's own technology over Python
+  on the phone. `android/reference` is a plain Kotlin module that searches,
+  groups and reads pages. It runs the SQL in `database/reference` and the
+  vocabulary in `src/minos/store/data`, packed at build time.
+- **Two copies of the rules, one guard.** The Python engine stays canonical.
+  `scripts/build_mobile_parity.py` records its answers over a full-size
+  synthetic bundle, and the Kotlin tests must give the same ones. The `Mobile`
+  workflow runs this on every pull request that touches either side.
+- **Native screens.** Search, Gruper, dictionaries, code cards, JGP catalogue,
+  group cards, catalogue changes and source licences, with system pickers, back
+  gesture, share sheet, app shortcuts, background updates and "Szukaj w Minos"
+  in the text-selection menu of other apps.
 - **Private by construction.** A query or a case stays in memory. Neither is
   stored, logged, backed up or sent. Only `data/Updater.kt` opens a connection.
 
@@ -31,8 +30,8 @@ WebView pages ───┴─ minos_mobile.Engine ┴─ morphology.db
 
 Sync is one way. The phone downloads a whole package, checks it in a staging
 directory, and moves it into place. The running bundle changes only at the next
-start or when the user taps "Włącz teraz". A bundle the engine refuses gives way
-to the previous one.
+start or when the user taps "Włącz teraz". A bundle the app refuses gives way
+to the previous one. File hashes are checked at install, not at every start.
 
 The website must publish three files, which it does **not** do yet:
 
@@ -64,51 +63,51 @@ uv run python scripts/build_mobile_package.py --bundle BUNDLE \
 
 ## Build
 
-Needs JDK 17+, Android SDK 37.1, NDK 28, Python 3.14, uv, Rust with the
-`aarch64-linux-android` and `x86_64-linux-android` targets, maturin and CMake.
+Needs JDK 17+ and Android SDK 37.1. The fonts are committed;
+`scripts/build_mobile_fonts.py` makes them again from the site's.
 
 ```sh
-export ANDROID_NDK_HOME=... LC_ALL=C.UTF-8
-apps/mobile/android/native/build-wheels.sh        # once per dependency change
-apps/mobile/android/native/build-wheels.sh minos  # after a change in src/minos
-uv run --with fonttools --with brotli python scripts/build_mobile_web.py
 cd apps/mobile/android
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-On a device or emulator, `OfflineJourneyTest` searches, groups a case and opens
-a JGP page. It uses a package of the synthetic test bundle:
+Compare the app with the site. The second command also drives the real screens
+on this computer; add `-Pminos.pictures=DIRECTORY` to keep pictures of them:
+
+```sh
+uv run python -m scripts.build_mobile_parity --output /tmp/parity
+cd apps/mobile/android
+./gradlew :reference:test :app:testDebugUnitTest \
+  -Pminos.parity=/tmp/parity -Pminos.package=/tmp/parity/data.zip
+```
+
+`OfflineJourneyTest` does a shorter journey on a device or emulator, with a
+package of the synthetic test bundle:
 
 ```sh
 adb push minos-data.zip /data/local/tmp/
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-`requirements.txt` pins the phone's Python dependencies and must follow
-`uv.lock`. `LC_ALL` matters: Python 3.14's virtual environment contains a file
-named with a non-ASCII letter that Gradle cannot read under the C locale.
-
 ## Known Limits
 
-- **WebView pages are not proven on a device yet.** The stock WebView 113 of the
-  Android 14 x86_64 emulator image crashed under software emulation even on a
-  one-line page. The pages were crawled in desktop Chromium with the app's
-  assets, script, policy and engine instead. When a renderer dies on a phone,
-  the app stays open and offers to load the page again.
-- **Live source checks need the site.** The sources page shows its diagram and
-  schedule offline, and says that the current status is unavailable.
-- **Time budgets are longer.** The site stops a query after 2.4 seconds to
-  protect other visitors. The phone allows twenty times that, so a slow
-  processor costs seconds rather than results.
+- **Gruper takes one ward.** Stays with several wards and settlement products
+  open the website, which needs a connection. So do the privacy policy and terms.
+- **Left out of the group card:** the site's condition tree, which repeats the
+  condition text. "Co się zmieniło?" compares the two sides of a catalogue
+  change, without the site's choice of scope and release. That comparison has
+  its own test and is not checked against the site's.
+- **One schema.** The app reads bundle schema 14 only. A new schema needs an app
+  release first; `tests/unit/test_mobile_reference.py` fails until it is handled.
 - **Misspelled words.** The Polish analyzer has no Android build, so the
   package carries its answers for every inflected form of every word in the
   bundle. A real Polish word unrelated to anything in the bundle is treated as
   unknown and may be offered a spelling correction the site would not offer.
   The site and phone agree on all results for words the bundle knows.
-- **Real data is unmeasured.** Start time, memory and search latency were
-  observed only with a small synthetic bundle. The debug build lists its own
-  timings at the bottom of the Dane tab; it keeps durations, never queries.
-- **Only the debug build exists.** No release signing, store listing, CI job or
+- **Real data and phones are unmeasured.** Every check used synthetic bundles.
+  The debug build lists its own timings at the bottom of the Dane tab; it keeps
+  durations, never queries.
+- **Only the debug build exists.** No release signing, store listing or
   accessibility audit with TalkBack.
 
 ## Open Decisions
@@ -127,7 +126,7 @@ Still open before a public release:
 
 ## iOS Later
 
-The engine, package format, update contract and web pages carry over: CPython
-3.14 supports iOS as an embedded framework. The Compose screens do not; the
-three Kotlin packages `data`, `engine` and `ui` mark what a Swift app would
-write again.
+An iOS app will be Swift. The package format, update contract, SQL and recorded
+answers carry over, so a Swift port can be held to the same comparison. Sharing
+the `reference` module through Kotlin Multiplatform is the alternative to a
+third copy of the rules; that choice is open.

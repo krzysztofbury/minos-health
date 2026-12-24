@@ -40,7 +40,7 @@ private fun megabytes(release: Release) = "${(release.sizeBytes + 999_999) / 1_0
 
 /** What data the phone holds, how old it is, and the only two ways to replace it. */
 @Composable
-fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (String) -> Unit) {
+fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (Place) -> Unit) {
     val state by app.updates.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -86,10 +86,10 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (String) -> Unit
             Text("Wczytaj z pliku")
         }
         if (engine is EngineHost.State.Ready) {
-            TextButton(onClick = { onOpen("/zrodla") }) { Text("Źródła i wersje dokumentów") }
+            TextButton(onClick = { onOpen(Place.Documents) }) { Text("Źródła, wersje i licencje") }
         }
-        TextButton(onClick = { onOpen("/polityka-prywatnosci") }) { Text("Polityka prywatności serwisu") }
-        TextButton(onClick = { onOpen("/regulamin") }) { Text("Regulamin") }
+        WebLink("Polityka prywatności serwisu", "/polityka-prywatnosci")
+        WebLink("Regulamin", "/regulamin")
         TextButton(onClick = {
             try {
                 context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:kontakt@minoshealth.pl")))

@@ -134,10 +134,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
-- A spike of an Android app lives in `apps/mobile`: native search and Gruper
-  screens over the unchanged Python engine, running in process and fully
-  offline, with signed one-way data updates. The website, API and data builds
-  are unchanged. Nothing is published; open decisions are in
+- A spike of an Android app lives in `apps/mobile`: native Kotlin search,
+  Gruper, dictionaries and JGP catalogue, fully offline, with signed one-way
+  data updates. A new `Mobile` workflow compares its answers with the Python
+  engine's. The website, API and data builds are unchanged. Nothing is published; open decisions are in
   [apps/mobile/README.md](apps/mobile/README.md).
 - Every page asks "Czego brakuje w Minos Health?" in a closed box above the
   footer links, and a link under search and grouper results opens it

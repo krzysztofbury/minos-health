@@ -1,10 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("com.chaquo.python")
 }
-
-val wheels = rootProject.layout.projectDirectory.dir("native/wheels").asFile
 
 android {
     namespace = "pl.minoshealth.app"
@@ -42,25 +39,29 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    testOptions.unitTests.isReturnDefaultValues = true
+    testOptions.unitTests {
+        isReturnDefaultValues = true
+        isIncludeAndroidResources = true
+        all { test ->
+            (findProperty("minos.package") as String?)?.let { test.systemProperty("minos.package", it); test.inputs.file(it) }
+            (findProperty("minos.pictures") as String?)?.let { test.systemProperty("minos.pictures", it) }
+            test.testLogging.showStandardStreams = true
+            test.maxHeapSize = "2g"
+            test.maxParallelForks = 2
+        }
+    }
 }
 
-chaquopy {
-    defaultConfig {
-        version = "3.14"
-        (findProperty("minos.python") as String?)?.let { buildPython(it) }
-        pip {
-            // Why: the default adds chaquo.com, a second source for names PyPI already answers.
-            options("--no-deps", "--index-url", "https://pypi.org/simple", "--find-links", wheels.path)
-            install("-r", "requirements.txt")
-        }
-        // Why: the engine reads its SQL and pinned tables as files beside its modules.
-        extractPackages("minos")
+// Why: the screens run on this computer's JVM in tests, which needs the driver's desktop build.
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("androidx.sqlite:sqlite-bundled")).using(module("androidx.sqlite:sqlite-bundled-jvm:2.7.1"))
+        substitute(module("androidx.sqlite:sqlite")).using(module("androidx.sqlite:sqlite-jvm:2.7.1"))
     }
-    sourceSets.getByName("main") { srcDir("../../engine") }
 }
 
 dependencies {
+    implementation(project(":reference"))
     val compose = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(compose)
     implementation("androidx.compose.material3:material3")
@@ -70,12 +71,14 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.work:work-runtime:2.12.0")
-    implementation("androidx.webkit:webkit:1.18.0")
     androidTestImplementation(compose)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("junit:junit:4.13.2")
+    testImplementation(compose)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("org.json:json:20250517")
 }

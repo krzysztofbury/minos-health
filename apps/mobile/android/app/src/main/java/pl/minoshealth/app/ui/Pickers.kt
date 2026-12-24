@@ -42,13 +42,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
-import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.coroutines.delay
 import pl.minoshealth.app.R
-import pl.minoshealth.app.engine.LookupFailed
+import pl.minoshealth.reference.Scope
+import pl.minoshealth.reference.Ward
 
 private val CODE = Regex("(?=.*\\d)[A-Z0-9][A-Z0-9.\\-]{0,15}")
 
@@ -106,14 +106,8 @@ fun CodePicker(lookup: Lookup, source: Source, onPick: (Coded) -> Unit, onClose:
             hits = null
             return@LaunchedEffect
         }
-        delay(150)
-        hits = try {
-            lookup.search(source, query.trim(), 20)
-        } catch (error: LookupFailed) {
-            Hits(source, emptyList(), false, null, failed = true)
-        } catch (error: IOException) {
-            Hits(source, emptyList(), false, null, failed = true)
-        }
+        delay(60)
+        hits = lookup.search(source, query.trim(), 20)
     }
     val hint = if (source == Source.ICD10) "Rozpoznanie: kod lub nazwa" else "Procedura: kod lub nazwa"
     PickerPage(hint, query, { query = it }, onClose) {
@@ -126,7 +120,7 @@ fun CodePicker(lookup: Lookup, source: Source, onPick: (Coded) -> Unit, onClose:
         shown?.note?.let { Notice(it) }
         LazyColumn {
             // Why: as on the website, a coder may enter a valid code the dictionary in force does not list.
-            if (exact) item { HitRow(Hit(source, typed, "Użyj wpisanego kodu", "", "Brak go w słowniku.")) { onPick(Coded(typed, "Kod spoza słownika")) } }
+            if (exact) item { HitRow(Hit(source, typed, "Użyj wpisanego kodu", "Brak go w słowniku.")) { onPick(Coded(typed, "Kod spoza słownika")) } }
             items(shown?.items.orEmpty(), key = { it.code }) { hit -> HitRow(hit) { onPick(Coded(hit.code, hit.label)) } }
         }
     }
@@ -157,6 +151,17 @@ fun WardPicker(wards: List<Ward>, onPick: (Ward) -> Unit, onClose: () -> Unit) {
                     HorizontalDivider(color = Tokens.line)
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun ScopePicker(scopes: List<Scope>, onPick: (Scope) -> Unit, onClose: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val words = fold(query).split(' ').filter { it.isNotEmpty() }
+    PickerPage("Zakres świadczeń", query, { query = it }, onClose) {
+        LazyColumn {
+            items(scopes.filter { scope -> fold(scope.label).let { text -> words.all(text::contains) } }) { scope -> LinkRow(null, scope.label) { onPick(scope) } }
         }
     }
 }

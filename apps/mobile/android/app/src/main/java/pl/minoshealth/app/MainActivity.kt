@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
-import android.view.ViewGroup
-import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -28,15 +25,13 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,36 +39,48 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import java.util.Locale
-import java.util.concurrent.Executors
 import pl.minoshealth.app.engine.EngineHost
+import pl.minoshealth.app.ui.CatalogChoice
+import pl.minoshealth.app.ui.CatalogScreen
+import pl.minoshealth.app.ui.ChangesScreen
+import pl.minoshealth.app.ui.CodeScreen
+import pl.minoshealth.app.ui.CodesScreen
 import pl.minoshealth.app.ui.DataScreen
+import pl.minoshealth.app.ui.DictionaryScreen
+import pl.minoshealth.app.ui.DocumentsScreen
 import pl.minoshealth.app.ui.GrouperModel
 import pl.minoshealth.app.ui.GrouperScreen
+import pl.minoshealth.app.ui.GroupScreen
+import pl.minoshealth.app.ui.LevelScreen
 import pl.minoshealth.app.ui.Lookup
-import pl.minoshealth.app.ui.MinosPage
 import pl.minoshealth.app.ui.MinosTheme
-import pl.minoshealth.app.ui.ORIGIN
+import pl.minoshealth.app.ui.Place
 import pl.minoshealth.app.ui.SearchScreen
+import pl.minoshealth.app.ui.Source
 import pl.minoshealth.app.ui.Tokens
+import pl.minoshealth.app.ui.today
 
-enum class Tab(val label: String, val icon: Int, val page: String?) {
-    SEARCH("Szukaj", R.drawable.ic_search, null),
-    GROUPER("Gruper", R.drawable.ic_grouper, null),
-    DICTIONARIES("Słowniki", R.drawable.ic_book, "/slowniki"),
-    GROUPS("JGP", R.drawable.ic_layers, "/jgp"),
-    DATA("Dane", R.drawable.ic_data, null),
+enum class Tab(val label: String, val icon: Int) {
+    SEARCH("Szukaj", R.drawable.ic_search),
+    GROUPER("Gruper", R.drawable.ic_grouper),
+    DICTIONARIES("Słowniki", R.drawable.ic_book),
+    GROUPS("JGP", R.drawable.ic_layers),
+    DATA("Dane", R.drawable.ic_data),
 }
 
 /** Screen state for one task; a query or a case lives here and nowhere else. */
 class Screen : ViewModel() {
     var tab by mutableStateOf(Tab.SEARCH)
     var query by mutableStateOf("")
-    var page by mutableStateOf<String?>(null)
+    var dictionary by mutableStateOf(Source.ICD10)
+    var catalog by mutableStateOf(CatalogChoice())
+
+    /** The pages opened over the current tab, the shown one last. */
+    val pages = mutableStateListOf<Place>()
     private var grouping: GrouperModel? = null
 
     fun grouper(engine: EngineHost): GrouperModel = grouping ?: GrouperModel(engine, viewModelScope).also { grouping = it }
@@ -85,7 +92,7 @@ class Screen : ViewModel() {
 
     fun show(next: Tab) {
         tab = next
-        page = null
+        pages.clear()
     }
 }
 
@@ -126,6 +133,7 @@ private fun Shell(app: MinosApp, screen: Screen) {
     val engine by app.engine.state.collectAsStateWithLifecycle()
     val lookup = remember { Lookup(app.engine) }
     val grouper = screen.grouper(app.engine)
+    val kept = rememberSaveableStateHolder()
     val ready = engine as? EngineHost.State.Ready
 
     LaunchedEffect(ready?.datasetId) {
@@ -150,7 +158,7 @@ private fun Shell(app: MinosApp, screen: Screen) {
             EngineHost.State.Starting -> Unit
         }
     }
-    BackHandler(enabled = screen.tab != Tab.SEARCH && screen.page == null) { screen.show(Tab.SEARCH) }
+    BackHandler(enabled = screen.tab != Tab.SEARCH && screen.pages.isEmpty()) { screen.show(Tab.SEARCH) }
 
     Scaffold(
         containerColor = Tokens.canvas,
@@ -169,71 +177,56 @@ private fun Shell(app: MinosApp, screen: Screen) {
         },
     ) { inside ->
         Box(Modifier.fillMaxSize().padding(inside)) {
-            val page = screen.page ?: screen.tab.page
-            when {
-                screen.tab == Tab.DATA && screen.page == null -> DataScreen(app, engine) { screen.page = it }
-                page != null && (ready != null || screen.tab == Tab.DATA) -> Page(app, page, ready?.datasetId, screen)
-                ready == null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    CircularProgressIndicator()
-                    Text("Otwieram dane", color = Tokens.muted)
+            val page = screen.pages.lastOrNull()
+            val open: (Place) -> Unit = { screen.pages += it }
+            val dataset = ready?.datasetId
+            // Why: going back must return to the same row of the same list.
+            kept.SaveableStateProvider("${screen.tab}/${screen.pages.size}/$page") {
+                when {
+                    page != null && dataset != null -> Page(app.engine, page, dataset, screen, open)
+                    screen.tab == Tab.DATA -> DataScreen(app, engine, open)
+                    dataset == null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        CircularProgressIndicator()
+                        Text("Otwieram dane", color = Tokens.muted)
+                    }
+                    screen.tab == Tab.GROUPER -> GrouperScreen(grouper, lookup, open)
+                    screen.tab == Tab.DICTIONARIES -> DictionaryScreen(app.engine, dataset, screen.dictionary, { screen.dictionary = it }, open)
+                    screen.tab == Tab.GROUPS -> CatalogScreen(app.engine, dataset, screen.catalog, { screen.catalog = it }, open)
+                    else -> SearchScreen(lookup, screen.query, screen.query.isEmpty(), { screen.query = it }) { hit ->
+                        open(if (hit.source == Source.JGP) Place.Group(hit.code) else Place.Code(hit.source, hit.code))
+                    }
                 }
-                screen.tab == Tab.GROUPER -> GrouperScreen(grouper, lookup) { screen.page = it }
-                else -> SearchScreen(lookup, screen.query, screen.query.isEmpty(), { screen.query = it }) { screen.page = it }
             }
         }
     }
 }
 
-/** A page of the site, with the system's back gesture and share sheet. */
+/** A page over a tab, with the system's back gesture and share sheet. */
 @Composable
-private fun Page(app: MinosApp, path: String, datasetId: String?, screen: Screen) {
+private fun Page(engine: EngineHost, place: Place, dataset: String, screen: Screen, open: (Place) -> Unit) {
     val context = LocalContext.current
-    val root = screen.page == null
-    var moves by remember { mutableIntStateOf(0) }
-    var attempt by remember { mutableIntStateOf(0) }
-    var lost by remember(path, datasetId, attempt) { mutableStateOf(false) }
-    val executor = remember { Executors.newSingleThreadExecutor() }
-    // Why: a new bundle must not leave a page of the old one on screen.
-    val view = remember(path, datasetId, attempt) {
-        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        MinosPage(context, app.engine, executor, { target, fragment ->
-            if (target == "/gruper") screen.show(Tab.GROUPER)
-            else screen.look(fragment?.let { android.net.Uri.parse("$ORIGIN/?$it").getQueryParameter("q") }.orEmpty())
-        }, { moves += 1 }, { lost = true }).also { it.open(path) }
-    }
-    DisposableEffect(view) { onDispose { view.destroy() } }
-    DisposableEffect(Unit) { onDispose { executor.shutdown() } }
-    val within = moves >= 0 && !lost && view.canGoBack()
-    val back = { if (within) view.goBack() else screen.page = null }
-    BackHandler(enabled = within || !root, onBack = back)
-
-    Column(Modifier.fillMaxSize().imePadding()) {
-        if (within || !root) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "Wróć") }
-                val title = view.title.orEmpty().substringBefore(" | ").substringBefore(" – ").takeIf { !it.startsWith("http") && !it.startsWith("minoshealth.pl") }
-                Text(title.orEmpty(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+    val back: () -> Unit = { screen.pages.removeAt(screen.pages.lastIndex) }
+    // Why: another day answers the same question again, so it replaces the page and adds no step to go back through.
+    val replace: (Place) -> Unit = { screen.pages[screen.pages.lastIndex] = it }
+    BackHandler(onBack = back)
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = back) { Icon(painterResource(R.drawable.ic_back), "Wróć") }
+            Text(place.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            place.address?.let { address ->
                 IconButton(onClick = {
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, view.url)
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address)
                     context.startActivity(Intent.createChooser(send, null))
                 }) { Icon(painterResource(R.drawable.ic_share), "Udostępnij") }
             }
         }
-        if (lost) {
-            Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-                Text("System zamknął tę stronę. Wyszukiwanie i Gruper działają dalej.", textAlign = TextAlign.Center)
-                TextButton(onClick = { attempt += 1 }) { Text("Otwórz ponownie") }
-            }
-        } else AndroidView(
-            factory = { android.widget.FrameLayout(it) },
-            modifier = Modifier.fillMaxSize(),
-            update = { frame ->
-                if (view.parent !== frame) {
-                    (view.parent as? ViewGroup)?.removeView(view)
-                    frame.removeAllViews()
-                    frame.addView(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                }
-            },
-        )
+        when (place) {
+            is Place.Code -> CodeScreen(engine, place, dataset, { day -> replace(place.copy(day = day.takeIf { it != today() })) }, open)
+            is Place.Level -> LevelScreen(engine, dataset, place, open)
+            is Place.Group -> GroupScreen(engine, place, dataset, { day -> replace(place.copy(day = day.takeIf { it != today() })) }, open)
+            is Place.Codes -> CodesScreen(engine, place, dataset, open)
+            is Place.Changes -> ChangesScreen(engine, place, dataset, open)
+            Place.Documents -> DocumentsScreen(engine, dataset)
+        }
     }
 }

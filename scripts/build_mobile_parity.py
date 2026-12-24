@@ -33,6 +33,7 @@ from minos.http import app as http
 from minos.http.grouping import evaluate
 from minos.http.reference import ReferencePool
 from scripts import mobile_parity_groups as parity
+from scripts import mobile_parity_pages
 from scripts.build_mobile_package import build_package
 from tests.fixtures.icd9_xml import XML as ICD9
 from tests.fixtures.jgp_acts import build_acts
@@ -390,6 +391,9 @@ def main() -> None:
     _ = (output / "groups.json").write_text(
         json.dumps(grouped(output / "bundle"), ensure_ascii=False)
     )
+    with closing(ReferencePool(output / "bundle", capacity=1)) as pool:
+        shown_pages = mobile_parity_pages.pages(pool, DAY)
+    _ = (output / "pages.json").write_text(json.dumps(shown_pages, ensure_ascii=False))
     _ = (output / "search.json").write_text(json.dumps(recorded, ensure_ascii=False))
 
 
