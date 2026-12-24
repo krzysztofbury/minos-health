@@ -14,7 +14,7 @@ import re
 import time
 from contextlib import closing
 from dataclasses import dataclass
-from typing import ClassVar, cast, final, override
+from typing import ClassVar, Literal, cast, final, override
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -32,6 +32,7 @@ LISTING_URL = (
     f"https://{_HOST}/1.4/datasets/2581/resources?per_page={_PAGE}&sort=-data_date"
 )
 _MAX_BYTES = 256 * 1024
+_MAX_ERROR_BYTES = 4096
 PROXY_COLO_HEADER = "x-minos-colo"
 # The Worker aborts its upstream call after 20 s and answers 504; the client
 # waits longer so that answer, not a client timeout, ends a slow call.
@@ -75,6 +76,20 @@ class _Listing(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
     meta: _Meta
     data: list[_Resource] = Field(max_length=_PAGE)
+
+
+class _SearchFailure(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
+    status: Literal["400 Bad Request"]
+    code: Literal["400_bad_request"]
+    detail: Literal["all shards failed"]
+
+
+class _SearchFailureDocument(BaseModel):
+    """The publisher's own answer while the search behind the listing is broken."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
+    errors: tuple[_SearchFailure]
 
 
 def listing_url(page: int) -> str:
@@ -263,6 +278,37 @@ def _sleep_within(seconds: float, deadline: float | None) -> None:
     time.sleep(seconds)
 
 
+def _read_json(response: httpx.Response, limit: int) -> bytes:
+    media = cast(str, response.headers.get("content-type", ""))
+    if media.split(";", 1)[0].strip().lower() not in (
+        "application/json",
+        "application/vnd.api+json",
+    ):
+        raise DaneGovSourceError("dane.gov.pl answer is not JSON")
+    if (
+        cast(str, response.headers.get("content-encoding", "identity")).lower()
+        != "identity"
+    ):
+        raise DaneGovSourceError("dane.gov.pl response encoding is unsupported")
+    parts: list[bytes] = []
+    size = 0
+    for part in response.iter_bytes(65_536):
+        size += len(part)
+        if size > limit:
+            raise DaneGovSourceError("dane.gov.pl response exceeds its byte limit")
+        parts.append(part)
+    return b"".join(parts)
+
+
+def _is_search_failure(response: httpx.Response) -> bool:
+    body = _read_json(response, _MAX_ERROR_BYTES)
+    try:
+        _ = _SearchFailureDocument.model_validate_json(body)
+    except ValidationError:
+        return False
+    return True
+
+
 def _fetch_page_once(
     client: httpx.Client, url: str, *, timeout: float | None = None
 ) -> tuple[bytes, dict[str, str], str | None, _Listing]:
@@ -281,26 +327,11 @@ def _fetch_page_once(
         note_rejected_response(response)
         if response.status_code in _RETRYABLE_STATUSES:
             raise DaneGovRetryableError("dane.gov.pl request temporarily failed")
+        if response.status_code == 400 and _is_search_failure(response):
+            raise DaneGovRetryableError("dane.gov.pl search is broken")
         if response.status_code != 200:
             raise DaneGovSourceError("dane.gov.pl request was rejected")
-        media = cast(str, response.headers.get("content-type", ""))
-        if media.split(";", 1)[0].strip().lower() not in (
-            "application/json",
-            "application/vnd.api+json",
-        ):
-            raise DaneGovSourceError("dane.gov.pl answer is not JSON")
-        if (
-            cast(str, response.headers.get("content-encoding", "identity")).lower()
-            != "identity"
-        ):
-            raise DaneGovSourceError("dane.gov.pl response encoding is unsupported")
-        parts: list[bytes] = []
-        size = 0
-        for part in response.iter_bytes(65_536):
-            size += len(part)
-            if size > _MAX_BYTES:
-                raise DaneGovSourceError("dane.gov.pl response exceeds its byte limit")
-            parts.append(part)
+        body = _read_json(response, _MAX_BYTES)
         headers: dict[str, str] = {}
         for key in ("content-type", "content-length", "last-modified", "etag"):
             value = cast(str | None, response.headers.get(key))
@@ -311,7 +342,6 @@ def _fetch_page_once(
                     raise DaneGovSourceError("dane.gov.pl selected header is invalid")
                 headers[key] = value
         colo = cast(str | None, response.extensions.get(_COLO_EXTENSION))
-    body = b"".join(parts)
     try:
         listing = _Listing.model_validate_json(body)
     except ValidationError:

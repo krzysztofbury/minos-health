@@ -1,0 +1,1 @@
+{"jsonapi": {"version": "1.4"}, "errors": [{"id": "feabea83-f5b7-4fe5-8f15-a0269c2d1c2c", "status": "400 Bad Request", "code": "400_bad_request", "title": "400 Bad Request", "detail": "all shards failed"}]}
