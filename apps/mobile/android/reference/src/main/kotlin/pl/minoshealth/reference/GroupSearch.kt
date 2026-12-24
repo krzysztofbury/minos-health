@@ -50,12 +50,7 @@ private class Lists(database: Database, release: String) {
         procedures = byProcedure
         diagnoses = byDiagnosis
         catalogs.forEach { define(database, release, it) }
-        under18 = database.rows(
-            """SELECT group_code, json_extract(payload_json,'$.payload.comparison'), json_extract(payload_json,'$.payload.threshold')
-            FROM group_condition WHERE release_id=:release AND kind='patient_age'""",
-            "release" to release,
-        ) { row -> row.getText(0).takeIf { (row.textOrNull(1) == "lt" && row.int(2) <= 18) || (row.textOrNull(1) == "le" && row.int(2) <= 17) } }
-            .filterNotNullTo(HashSet())
+        under18 = groupsUnder18(database, release)
         listed = procedures.keys.sorted()
         definingListed = defining.keys.sorted()
     }

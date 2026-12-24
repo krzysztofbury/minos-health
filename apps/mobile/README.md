@@ -126,6 +126,8 @@ adb push /tmp/parity/data.zip /data/local/tmp/minos-data.zip
   condition text. "Co się zmieniło?" compares the two sides of a catalogue
   change, without the site's choice of scope and release. That comparison has
   its own test and is not checked against the site's.
+- **Not in the app yet from #519:** the "below 18" mark on closed group rows and
+  copying a grouping result as text. The search order that came with it is there.
 - **One schema.** The app reads bundle schema 14 only. A new schema needs an app
   release first; `tests/unit/test_mobile_reference.py` fails until it is handled.
 - **Misspelled words.** The Polish analyzer has no Android build, so the
