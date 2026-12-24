@@ -81,11 +81,11 @@ cd apps/mobile/android
   -Pminos.parity=/tmp/parity -Pminos.package=/tmp/parity/data.zip
 ```
 
-`OfflineJourneyTest` does a shorter journey on a device or emulator, with a
-package of the synthetic test bundle:
+`OfflineJourneyTest` does a shorter journey on a device or emulator, with the
+same package:
 
 ```sh
-adb push minos-data.zip /data/local/tmp/
+adb push /tmp/parity/data.zip /data/local/tmp/minos-data.zip
 ./gradlew :app:connectedDebugAndroidTest
 ```
 

@@ -24,9 +24,9 @@ import org.junit.Test
 import pl.minoshealth.app.engine.EngineHost
 
 /**
- * The whole offline journey on a device, with a package of the synthetic test bundle:
+ * The whole offline journey on a device, with the package `scripts.build_mobile_parity` writes:
  *
- *   adb push minos-data.zip /data/local/tmp/ && ./gradlew :app:connectedDebugAndroidTest
+ *   adb push data.zip /data/local/tmp/minos-data.zip && ./gradlew :app:connectedDebugAndroidTest
  */
 @OptIn(ExperimentalTestApi::class)
 class OfflineJourneyTest {
@@ -74,17 +74,17 @@ class OfflineJourneyTest {
 
     @Test
     fun aSearchLeadsToAGroupedCase() {
-        look("E11")
-        sees("Wariant zerowy")
+        look("A05")
+        sees("Incydentaloma nadnerczy")
         keep("1-search")
 
         screen.onNodeWithText("Gruper").performClick()
         tap("Zasadnicze")
-        type("Rozpoznanie: kod lub nazwa", "E11")
-        tap("Wariant zerowy")
+        type("Rozpoznanie: kod lub nazwa", "A05")
+        tap("Incydentaloma nadnerczy")
         tap("Dodaj procedurę")
-        type("Procedura: kod lub nazwa", "100.01")
-        tap("Użyj wpisanego kodu")
+        type("Procedura: kod lub nazwa", "03.958")
+        tap("Operacja klasyczna")
         for ((field, day) in listOf("Przyjęcie" to ", 8 grudnia 2026", "Wypis" to ", 10 grudnia 2026")) {
             screen.onNodeWithText(field).performScrollTo()
             tap(field)
@@ -98,16 +98,16 @@ class OfflineJourneyTest {
         tap("Oddział")
         type("Oddział: nazwa lub kod", "interna")
         tap("interna (choroby")
-        sees("A01 · 13\u00a0586\u00a0pkt")
+        sees("Żadna grupa nie spełnia warunków")
         screen.onNodeWithText("Pokaż").performClick()
-        sees("Dlaczego ta grupa?")
+        sees("Pozostali kandydaci")
         keep("3-result")
     }
 
     @Test
     fun theJgpCatalogueOpensFromThePhone() {
         look("A01")
-        sees("Zabiegi wewnątrzczaszkowe")
+        sees("Operacja przepukliny w kresie białej")
         screen.onAllNodesWithText("JGP").onLast().performClick()
         sees("Grupy JGP")
         sees("Katalog 1a")

@@ -54,6 +54,7 @@ class DatasetStoreTest {
         assertEquals(Reason.UNSIGNED, refused(packages.build('c', "2026-12-21T10:00:00Z", signed = false)))
         assertEquals(Reason.BAD_SIGNATURE, refused(Packages().build('c', "2026-12-21T10:00:00Z")))
         assertEquals(Reason.INCOMPATIBLE, refused(packages.build('c', "2026-12-21T10:00:00Z", schema = 99)))
+        assertEquals(Reason.INCOMPATIBLE, refused(packages.build('c', "2026-12-21T10:00:00Z", schema = 13)))
         assertEquals(Reason.UNREADABLE, refused(packages.build('c', "2026-12-21T10:00:00Z", extra = "../escape")))
         assertEquals(Reason.OLDER, refused(packages.build('c', "2026-11-01T10:00:00Z")))
         val cut = new.zip.copyOf(new.zip.size / 2)

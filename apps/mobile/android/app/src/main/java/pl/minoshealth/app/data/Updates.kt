@@ -94,7 +94,7 @@ class Updates(
         ReleaseRejected.Reason.UNSIGNED -> "Plik nie ma podpisu Minos, więc go odrzucono."
         ReleaseRejected.Reason.BAD_SIGNATURE -> "Podpis danych jest nieprawidłowy, więc je odrzucono."
         ReleaseRejected.Reason.ALTERED -> "Dane są uszkodzone lub niepełne, więc je odrzucono."
-        ReleaseRejected.Reason.INCOMPATIBLE -> "Te dane wymagają nowszej wersji aplikacji."
+        ReleaseRejected.Reason.INCOMPATIBLE -> "Te dane wymagają innej wersji aplikacji."
         ReleaseRejected.Reason.OLDER -> "Te dane są starsze niż używane."
         ReleaseRejected.Reason.TOO_LARGE -> "Plik jest większy niż dozwolony."
         ReleaseRejected.Reason.UNREADABLE -> "To nie jest pakiet danych Minos."

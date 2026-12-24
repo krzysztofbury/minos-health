@@ -8,6 +8,7 @@ import java.time.Instant
 import java.util.Base64
 import org.json.JSONException
 import org.json.JSONObject
+import pl.minoshealth.reference.Reference
 
 class ReleaseRejected(val reason: Reason) : Exception(reason.name) {
     enum class Reason { UNREADABLE, UNSIGNED, BAD_SIGNATURE, INCOMPATIBLE, ALTERED, OLDER, TOO_LARGE }
@@ -29,7 +30,6 @@ data class Release(
         const val SIGNATURE = "release.sig"
         const val MAX_DESCRIPTOR_BYTES = 64 * 1024
         const val FORMAT = 1
-        const val MAX_SCHEMA = 14
         const val MAX_DATASET_BYTES = 1536L * 1024 * 1024
         val FILES = setOf("minos.db", "manifest.json", "review.txt", "morphology.db")
         private val DIGEST = Regex("[0-9a-f]{64}")
@@ -39,7 +39,7 @@ data class Release(
                 val json = JSONObject(content.toString(Charsets.UTF_8))
                 if (json.getInt("format") != FORMAT) reject(ReleaseRejected.Reason.INCOMPATIBLE)
                 val schema = json.getInt("schema_version")
-                if (schema !in 8..MAX_SCHEMA) reject(ReleaseRejected.Reason.INCOMPATIBLE)
+                if (schema != Reference.SCHEMA) reject(ReleaseRejected.Reason.INCOMPATIBLE)
                 val listed = json.getJSONObject("files")
                 val files = listed.keys().asSequence().associateWith { name ->
                     val file = listed.getJSONObject(name)
