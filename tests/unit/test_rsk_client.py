@@ -14,6 +14,7 @@ from minos.ingest.watchers.models import HttpObservation
 from minos.ingest.watchers.rsk.client import (
     RskDeadlineExceededError,
     RskProtocolError,
+    RskRefusedError,
     RskSizeMismatchError,
     RskSourceDriftError,
     create_rsk_client,
@@ -313,18 +314,85 @@ def test_settings_reject_source_redirects() -> None:
         )
 
 
-def test_metadata_rejects_html_content_type() -> None:
-    body = b"<html></html>"
+_HTML_PAGE = b'<!DOCTYPE html>\n<html lang="pl"><title>404</title></html>'
+
+
+@pytest.mark.parametrize(
+    ("body", "headers"),
+    [
+        (_HTML_PAGE, {"Server": "BigIP"}),
+        (b"\xef\xbb\xbf \n" + _HTML_PAGE, {}),
+        (b"<HTML></HTML>", {"Content-Type": "application/json"}),
+        (b"Access denied", {"Content-Type": "text/html; charset=utf-8"}),
+    ],
+    ids=["no content type", "byte order mark", "labelled as JSON", "labelled as HTML"],
+)
+def test_an_html_page_instead_of_metadata_is_a_refusal_not_a_changed_format(
+    body: bytes, headers: dict[str, str]
+) -> None:
+    calls = 0
 
     def handler(_: httpx.Request) -> httpx.Response:
-        return _streaming_response(body, content_type="text/html")
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, stream=httpx.ByteStream(body), headers=headers)
 
     with _client(httpx.MockTransport(handler)) as client:
-        observation = get_default_rsk_role_catalog(client, _settings())
+        with pytest.raises(RskRefusedError) as raised:
+            _ = get_default_rsk_role_catalog(client, _settings())
 
-    assert observation.body == body
-    with pytest.raises(RskProtocolError, match="content type"):
-        _ = parse_rsk_role_catalog(observation)
+    assert raised.value.host == "rsk3.ezdrowie.gov.pl"
+    assert calls == 1
+
+
+def test_other_unexpected_metadata_is_still_a_changed_format() -> None:
+    for body, content_type in ((b"<xml/>", "application/xml"), (b"[]", "text/plain")):
+        with _client(
+            httpx.MockTransport(
+                lambda _, body=body, content_type=content_type: _streaming_response(
+                    body, content_type=content_type
+                )
+            )
+        ) as client:
+            observation = get_default_rsk_role_catalog(client, _settings())
+        with pytest.raises(RskProtocolError, match="content type"):
+            _ = parse_rsk_role_catalog(observation)
+
+
+@pytest.mark.parametrize(
+    ("chunks", "error"),
+    [
+        ((_HTML_PAGE,), RskRefusedError),
+        ((b" \n", _HTML_PAGE), RskRefusedError),
+        ((b'<?xml version="1.0"?><root/>',), RskSizeMismatchError),
+        ((), RskSizeMismatchError),
+    ],
+    ids=["page", "split page", "changed file", "empty"],
+)
+def test_a_download_of_another_length_is_a_refusal_only_when_it_is_a_page(
+    chunks: tuple[bytes, ...], error: type[Exception]
+) -> None:
+    destination = BytesIO()
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            stream=_ChunkedStream(*chunks),
+            headers={"Content-Length": str(sum(map(len, chunks)))},
+        )
+
+    with _client(httpx.MockTransport(handler)) as client:
+        with pytest.raises(error):
+            _ = download_rsk_file(
+                client,
+                _settings(),
+                _FILE_UUID,
+                expected_size_bytes=1000,
+                expected_extension="xml",
+                destination=destination,
+            )
+
+    assert destination.getvalue() == b""
 
 
 def test_metadata_preserves_body_before_rejecting_content_encoding() -> None:
@@ -551,8 +619,11 @@ def test_download_rejects_content_length_that_differs_from_metadata() -> None:
     def handler(_: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
-            content=b"abc",
-            headers={"Content-Type": "application/octet-stream"},
+            stream=httpx.ByteStream(b"abc"),
+            headers={
+                "Content-Type": "application/octet-stream",
+                "Content-Length": "3",
+            },
         )
 
     with _client(httpx.MockTransport(handler)) as client:
@@ -600,7 +671,7 @@ def test_download_rejects_html_before_writing() -> None:
         return _streaming_response(body, content_type="application/octet-stream")
 
     with _client(httpx.MockTransport(handler)) as client:
-        with pytest.raises(RskProtocolError, match="HTML"):
+        with pytest.raises(RskRefusedError):
             _ = download_rsk_file(
                 client,
                 _settings(),
@@ -628,7 +699,7 @@ def test_download_rejects_split_html_prefix_before_writing() -> None:
         )
 
     with _client(httpx.MockTransport(handler)) as client:
-        with pytest.raises(RskProtocolError, match="HTML"):
+        with pytest.raises(RskRefusedError):
             _ = download_rsk_file(
                 client,
                 _settings(),
@@ -649,7 +720,7 @@ def test_download_rejects_html_root_after_xml_declaration() -> None:
         return _streaming_response(body, content_type="application/xml")
 
     with _client(httpx.MockTransport(handler)) as client:
-        with pytest.raises(RskProtocolError, match="HTML"):
+        with pytest.raises(RskRefusedError):
             _ = download_rsk_file(
                 client,
                 _settings(),

@@ -296,7 +296,7 @@ def _dane_gov_transport(state: dict[str, bool]) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-def _rsk_icd9_transport() -> httpx.MockTransport:
+def _rsk_icd9_transport(state: dict[str, bool]) -> httpx.MockTransport:
     payload = cast(
         dict[str, object],
         json.loads(
@@ -313,6 +313,22 @@ def _rsk_icd9_transport() -> httpx.MockTransport:
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/api/rsk/resource/basic-info/00CD09"
+        if state.get("rsk_html"):
+            return httpx.Response(
+                200,
+                stream=httpx.ByteStream(b'<!DOCTYPE html>\n<html lang="pl"></html>'),
+                headers={"server": "BigIP"},
+            )
+        if state.get("rsk_busy"):
+            return httpx.Response(503)
+        if state.get("rsk_silent"):
+            raise httpx.ReadTimeout("timed out", request=request)
+        if state.get("rsk_late"):
+            state["rsk_retried"] = state.get("rsk_waited", False)
+            state["rsk_waited"] = True
+            return httpx.Response(503)
+        if state.get("rsk_forbidden"):
+            return httpx.Response(403)
         return httpx.Response(
             200,
             stream=httpx.ByteStream(body),
@@ -582,7 +598,10 @@ def _setup(
                     else None,
                 ),
                 rsk_client_factory=lambda settings: create_rsk_client(
-                    settings, transport=_rsk_icd9_transport()
+                    settings,
+                    transport=_rsk_icd9_transport(
+                        eli_state if eli_state is not None else {}
+                    ),
                 ),
                 now_ms=nfz_now_ms,
             ),
@@ -626,6 +645,11 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
         return None
 
     monkeypatch.setattr("minos.ingest.watchers.dane_gov.client.time.sleep", _no_sleep)
+    monkeypatch.setattr("minos.ingest.watchers.rsk.client._sleep", _no_sleep)
+    monkeypatch.setattr(
+        "minos.ingest.watchers.rsk.client._monotonic",
+        lambda: time.monotonic() + (61 if eli_state.get("rsk_waited") else 0),
+    )
     zip_seconds = count(1_767_225_600, 2)
 
     def advancing_zip_timestamp(_seconds: float | None = None) -> time.struct_time:
@@ -1225,6 +1249,85 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
         }
         assert "worker.test" not in cast(str, metadata_json)
         eli_state["dane_proxied"] = False
+        # Why: RSK blocks foreign addresses (#510), and only the cross-check reads it.
+        steady = store.load_source_state("nfz").cursor
+        assert "rsk" not in steady
+        for shift_days, flag, green in (
+            (-8, "rsk_html", True),
+            (-3, "rsk_silent", True),
+            (-2, "rsk_late", True),
+            (-1.5, "rsk_busy", True),
+            (0, "rsk_html", False),
+        ):
+            eli_state[flag] = True
+            nfz_clock_shift_ms[0] = int(shift_days * day_ms)
+            skipped = store.claim_manual("nfz")
+            ahead = store.load_source_state("nfz").cursor
+            if green:
+                _ = orchestrator.run_claim(skipped, skipped.retry_policy)
+                outage = dict(store.load_source_state("nfz").cursor)
+                assert list(cast(dict[str, object], outage.pop("rsk"))) == [
+                    "unreachable_since"
+                ]
+                assert outage == steady
+                kinds = {
+                    kind
+                    for (kind,) in _query(
+                        database,
+                        "SELECT observation_kind FROM observations WHERE run_id = "
+                        + f"'{skipped.identity.run_id}'",
+                    )
+                }
+                assert {
+                    "nfz_order_detail",
+                    "nfz_signal_detail",
+                    "czs_dictionary",
+                    "aotmit_tariff_notice",
+                    "eli_dictionary",
+                    "jgp_statistics_report",
+                } <= kinds
+                assert "rsk_icd9_crosscheck" not in kinds
+            else:
+                with pytest.raises(RetryableWatcherError):
+                    _ = orchestrator.run_claim(skipped, skipped.retry_policy)
+                assert store.load_source_state("nfz").cursor == ahead
+            eli_state[flag] = eli_state["rsk_waited"] = False
+        assert eli_state["rsk_retried"] is False
+        assert _query(
+            database,
+            "SELECT details_json FROM incidents WHERE incident_category = 'rsk_icd9_crosscheck_unreachable'",
+        ) == [
+            (
+                '{"error_class":"source_refused","grace_days":7,'
+                + '"host":"rsk3.ezdrowie.gov.pl","http_status":null}',
+            )
+        ]
+        final_failure = cast(
+            dict[str, object],
+            json.loads(
+                cast(
+                    str,
+                    _query(
+                        database,
+                        "SELECT details_json FROM incidents WHERE incident_category = 'collection_failure' ORDER BY rowid DESC LIMIT 1",
+                    )[0][0],
+                )
+            ),
+        )
+        assert (final_failure["step"], final_failure["error_class"]) == (
+            "nfz:rsk_icd9_catalog",
+            "source_refused",
+        )
+        nfz_clock_shift_ms[0] = 0
+        answered = store.claim_manual("nfz")
+        _ = orchestrator.run_claim(answered, answered.retry_policy)
+        assert store.load_source_state("nfz").cursor == steady
+        eli_state["rsk_forbidden"] = True
+        rejected = store.claim_manual("nfz")
+        with pytest.raises(SourceDriftWatcherError):
+            _ = orchestrator.run_claim(rejected, rejected.retry_policy)
+        eli_state["rsk_forbidden"] = False
+        assert store.load_source_state("nfz").cursor == steady
         amended_cursor = store.load_source_state("nfz").cursor
         eli_state["html"] = True
         blocked = store.claim_manual("nfz")

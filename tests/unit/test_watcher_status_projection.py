@@ -24,6 +24,7 @@ from minos.domain.source_status import StatusObject, build_status_projection
 from minos.http.source_reader import (
     _file as read_public_file,  # pyright: ignore[reportPrivateUsage]
 )
+from minos.http.source_status_models import SourceStatusProjection
 from minos.ingest.watchers.archive import (
     BlobArchiveVerificationError,
     BlobStagingArea,
@@ -442,6 +443,30 @@ def test_unattributable_failure_stays_on_the_watcher_node(
     nodes = _nodes(projection)
     assert nodes["watchers:nfz"]["result"] == "failing"
     assert nodes["publishers:dane_gov"]["result"] == "ok"
+
+
+def test_a_refusal_reaches_the_page_in_a_class_the_deployed_reader_knows() -> None:
+    snapshot = _snapshot(
+        latest_failure={
+            "run_id": "run-1",
+            "phase": "collect",
+            "step": "nfz:rsk_icd9_catalog",
+            "error_class": "source_refused",
+            "http_status": None,
+            "host": "rsk3.ezdrowie.gov.pl",
+            "attempt": 3,
+            "max_attempts": 3,
+            "started_at": "2026-12-14T04:00:00.000Z",
+            "finished_at": "2026-12-14T04:01:00.000Z",
+        },
+    )
+
+    projection = build_status_projection(snapshot, {}, generated_at=_NOW)
+
+    rsk = _nodes(projection)["publishers:rsk"]
+    assert rsk["result"] == "failing"
+    assert cast(dict[str, object], rsk["reason"])["error_class"] == "connection_refused"
+    _ = SourceStatusProjection.model_validate(projection)
 
 
 def test_projection_carries_no_host_url_run_id_or_unknown_category() -> None:

@@ -153,7 +153,7 @@
     "src/minos/ingest/watchers/czs/display.py": 1,
     "src/minos/ingest/watchers/dane_gov/client.py": 7,
     "src/minos/ingest/watchers/eli/client.py": 10,
-    "src/minos/ingest/watchers/nfz/collector.py": 14,
+    "src/minos/ingest/watchers/nfz/collector.py": 10,
     "src/minos/ingest/watchers/nfz/public_models.py": 3,
     "src/minos/ingest/watchers/nfz/publication.py": 1,
     "src/minos/ingest/watchers/preflight.py": 1,
