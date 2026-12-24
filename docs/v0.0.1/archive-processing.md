@@ -583,8 +583,10 @@ The runner, still under the deployment lock:
    host for explicit operator recovery.
 4. Requires the public `/readyz` to serve the candidate's dataset identity
    within a minute, else rolls back (`activation failed: verify`).
-5. Writes the host receipt, prunes to the live release plus one rollback, and
-   deletes the accepted copy.
+5. Writes the host receipt, prunes to the live release and its way back to the
+   release before the last code release, data updates in between included (see
+   [Retention](../validation/validation-deploy.md#retention)), and deletes the
+   accepted copy.
 6. Writes `activation/outcome.json` (root-owned, readable by the processor)
    and runs `minos processor finalize`, which appends the receipt to the R2
    `deployment-receipts/` chain and pushes `data-activation`: up with `idle`,
@@ -619,6 +621,109 @@ targets): the first phase C run took 44 seconds, judged `icd10-pl` as
 `release_content_unchanged`, finalized `idle` to `data-activation` and left
 `accepted/` empty. The owner then listed `icd10-pl` and `icd9-pl` in
 `/etc/minos/processor/activation.json`.
+
+## Schema 14 Release Rehearsal (#497)
+
+Evidence (2026-12-24, workstation shared with other work, one run each unless
+stated, nothing on the host). A disposable Compose project ran the real
+`processor_host.py` and `validation_host.py` with the live production pair and the
+images from the tree. Revision `e78b1b4` was rebuilt from its own source, because
+its published images need a registry login. The processor container had 0.5 CPU,
+512 MiB, no swap and no network. Paths, names, the registry pull, the archive
+reader, Kuma and the receipt bucket were stand-ins. The two updates were stand-ins
+too: ICD-10 `016` and ICD-9 generation 95, each with one changed title.
+
+**Judging one update:**
+
+| | Schema 13, ICD-10 | Schema 14, ICD-10 | Schema 14, ICD-9 |
+| --- | ---: | ---: | ---: |
+| Propose | 1.3 s | 1.5 s | 3.7 s |
+| First build | 585 s | 300 s | 297 s |
+| Second build | 725 s | 326 s | 298 s |
+| Full check | 13.9 s | 6.3 s | 6.3 s |
+| Compare with history check | 9.1 s | 30.9 s | 34.2 s |
+| Acceptance | 52.3 s | 23.1 s | 22.2 s |
+| Whole container | 1,391 s | 694 s | 665 s |
+| Process memory, builds | 217 MiB | 242 MiB | 241 MiB |
+| Process memory, acceptance | 471 MiB | 466 MiB | 474 MiB |
+| Work directory, peak | 2,131 MiB | 731 MiB | 737 MiB |
+| Candidate database | 961.7 MiB | 169.9 MiB | 171.2 MiB |
+
+The schema 13 column is the old image, on a busier machine: after the rollback one
+judgment there took about 1,050 seconds. No run had an OOM kill, and in each the two
+builds gave the same digest. The peak of the work directory includes the packing
+step.
+
+- **Free disk.** Two builds, the packed copy and the inputs need 0.8 GiB instead of
+  2.1, so the 4 GiB floor leaves room. It stays, because a bundle may still grow to
+  1 GiB.
+- **The 4-hour cap.** The November judgment took 82 minutes on the host and 779
+  seconds on the workstation, 6.3 times as long. By that ratio schema 14 needs about
+  75 minutes on the host for one release and schema 13 now 2 to 2.5 hours. One run
+  judges both dictionaries, so two waiting releases take about 2.5 hours on schema 14 and
+  3.7 on schema 13, close to the cap. These are estimates; the first judgment on the host
+  is the measurement.
+
+**The order of the release.** Schema 13 was live with an accepted candidate that no
+one had activated. The release to schema 14 took 17 seconds to move the edge. The next
+run judged the publisher file again, because a verdict names the live database, dropped
+the old candidate, activated the new one and cleared the size warning. A second update
+did the same for ICD-9. A further run found nothing to judge; it reported the missing
+rank list of generation 95, as for any new generation. The schema 13 bundle and both
+images stayed through all cleanups. With the cleanup from before #497 the first update
+would have deleted them.
+
+**The way back.** From schema 14 one rollback restored the production pair in 16.5
+seconds. After two data updates three rollbacks did, in 10.0, 10.5 and 16.2 seconds,
+without a pull. The old processor image then read the state file as the new one had left
+it and judged both updates again on schema 13, in 2,085 seconds for the two. It activated
+the newer one, ICD-9, and its cleanup removed the schema 14 bundles and images and kept
+the production pair. The next run refused ICD-10 (`candidate_build_failed`): with
+both updates a schema 13 database passes the 1 GiB bound. So schema 13 has room for one
+more dictionary release, with or without a rollback, and schema 14 took both.
+
+**API start and load** (`scripts/measure_api_load.py local`, 512 MiB, four starts for
+each cell, two with the bundle out of the page cache):
+
+| | Old image, schema 13 | New image, schema 14 | New image, schema 13 |
+| --- | ---: | ---: | ---: |
+| Ready, 1 CPU | 5.6-16.7 s | 3.8-4.4 s | 8.5-10.2 s |
+| `search_warm`, 1 CPU | 6.7-18.4 s | 4.6-5.2 s | 9.4-11.7 s |
+| Ready, 0.25 CPU | 20.5-23.3 s | 16.9-17.6 s | 31.8-34.3 s |
+| `search_warm`, 0.25 CPU | 24.2-29.2 s | 21.4-22.3 s | 34.9-40.9 s |
+| Process memory, start | 308-331 MiB | 303-332 MiB | 317-332 MiB |
+| Process memory, after load | 355-357 MiB | 356-358 MiB | 356-358 MiB |
+
+The new image starts more slowly on the schema 13 bundle because that bundle's receipt
+names older checking code, so the start runs the full conditions check. A release
+never pairs them: the new image comes with its own bundle, and a rollback restores the
+old image.
+
+p50 and p95 in ms at 1 CPU, lowest and highest of the four runs:
+
+| | One user, schema 13 | One user, schema 14 | Four users, schema 13 | Four users, schema 14 |
+| --- | ---: | ---: | ---: | ---: |
+| Code page | 3-4, 4-6 | 4-5, 5-11 | 16-60, 61-168 | 20-29, 68-70 |
+| JGP group page | 3-4, 5-6 | 4, 6-7 | 17-51, 50-184 | 24-65, 75-79 |
+| Search | 6, 21-41 | 7, 11-13 | 16-21, 63-72 | 20-30, 69-76 |
+| Gruper | 10-12, 50-61 | 10-12, 44-58 | 25-80, 37-84 | 22-44, 22-83 |
+| MCP `search_codes` | 22-23, 22-62 | 22-24, 24-32 | 94-96, 102-251 | 102-125, 107-158 |
+| MCP `get_code` | 6-7, 7-8 | 7-8, 8-14 | 12-31, 21-67 | 21-30, 68-73 |
+| MCP `group_case` | 12-14, 14-15 | 13, 14-21 | 24-68, 39-94 | 28-68, 45-76 |
+
+Every request was answered or refused with the closed `busy`; no 5xx and no OOM kill.
+CPU time for each request, measured in process on the same 3,247 requests, shows what
+the load hides: a code page takes 2.3 ms on schema 14 instead of 2.0, code details
+1.25 instead of 1.07, a tree step 1.14 instead of 0.95, and MCP `get_code` 4.9 instead of
+4.4. Searches, groupings, JGP pages and comparisons cost the same or a little less.
+With the CPU full (0.25 CPU, eight users) `get_code` had a p50 of 794-899 ms instead of
+602-703.
+
+**Same answers.** 430,537 requests, refusals included, went to the old image's code on
+the live bundle and to this code on the schema 14 bundle. Every status and body was the
+same once the dataset and database digests were masked. 17,450 were groupings (16,306
+evaluated, 1,144 with an unsupported product report). 1,862 catalog comparisons, asked
+in a second pass, were equal too.
 
 ## Deferred Target (#21/#141)
 

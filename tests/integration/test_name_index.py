@@ -37,7 +37,6 @@ from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from minos.store.reference_build import (
     migrations_for,
     reference_sql,
-    schema_version_for,
 )
 from minos.store.search import search_reference
 from minos.store.word_index import word_columns
@@ -95,7 +94,7 @@ def test_stored_indexes_are_schema_13_with_identical_bytes(
 
 def test_the_production_manifest_builds_a_bundle_with_stored_indexes() -> None:
     manifest = DatasetManifest.model_validate_json(PRODUCTION.read_bytes())
-    assert schema_version_for(manifest) == 13
+    assert manifest.name_index == "stored"
 
 
 def test_stored_indexes_need_the_schema_12_dataset(tmp_path: Path) -> None:
