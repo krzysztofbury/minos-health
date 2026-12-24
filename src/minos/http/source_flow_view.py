@@ -589,6 +589,82 @@ PANEL = (
 )
 
 
+def _watchers(projection: SourceStatusProjection | None) -> dict[str, WatcherStatus]:
+    return {} if projection is None else {s.watcher_id: s for s in projection.watchers}
+
+
+def _publisher_parts(
+    projection: SourceStatusProjection | None, *, live: bool, moment: datetime
+) -> list[_Part]:
+    publishers = (
+        {} if projection is None else {s.publisher_id: s for s in projection.publishers}
+    )
+    watchers = _watchers(projection)
+    return [
+        _publisher(
+            definition,
+            publishers.get(definition.publisher_id),
+            watchers.get(definition.watcher_id),
+            live=live and projection is not None,
+            server=live,
+            now=moment,
+        )
+        for definition in PUBLISHERS
+    ]
+
+
+def _notice(
+    projection: SourceStatusProjection | None, *, live: bool, moment: datetime
+) -> str:
+    watchers = _watchers(projection)
+    if projection is None or not live:
+        return f'<p class="flow-notice is-unavailable">{_e(UNAVAILABLE)}</p>'
+    if all(
+        _overdue(watchers.get(watcher.watcher_id), moment)
+        or watchers.get(watcher.watcher_id) is None
+        for watcher in WATCHERS
+    ):
+        return (
+            '<p class="flow-notice is-stale">Monitor źródeł nie raportuje.'
+            + " Żaden obserwator nie zapisał zaplanowanego sprawdzenia; stan poniżej może być nieaktualny."
+            + f' Sprawdź <a href="{STATUS_PAGE}">status.minoshealth.pl</a>.</p>'
+        )
+    return (
+        '<p class="flow-notice">Stan z '
+        + _time(projection.generated_at)
+        + ". Pokazujemy także nieudane sprawdzenia.</p>"
+    )
+
+
+def render_source_state(
+    projection: SourceStatusProjection | None,
+    *,
+    live: bool,
+    now: datetime | None = None,
+) -> str:
+    """The state above the catalog: the diagram that details it comes after."""
+    moment = now or datetime.now(UTC)
+    trouble = ""
+    if projection is not None:
+        parts = _publisher_parts(projection, live=live, moment=moment)
+        lines = [
+            f"{label}: {', '.join(names)}."
+            for state, label in (
+                ("failing", "Błąd lub nieudana próba"),
+                ("unknown", "Brak danych"),
+            )
+            if (names := [part.title for part in parts if part.node.state == state])
+        ]
+        if lines:
+            trouble = f'<p class="flow-notice is-stale">{_e(" ".join(lines))}</p>'
+    return (
+        '<div id="stan-zrodel" class="shell source-state">'
+        + _notice(projection, live=live, moment=moment)
+        + trouble
+        + '<p class="flow-jump"><a class="card-link" href="#przeplyw">Jak dane trafiają do Minos i stan każdego źródła</a></p></div>'
+    )
+
+
 def render_source_flow(
     projection: SourceStatusProjection | None,
     *,
@@ -598,12 +674,7 @@ def render_source_flow(
 ) -> str:
     """The flow section; `live=False` is the static edge build without state."""
     moment = now or datetime.now(UTC)
-    watchers = (
-        {} if projection is None else {s.watcher_id: s for s in projection.watchers}
-    )
-    publishers = (
-        {} if projection is None else {s.publisher_id: s for s in projection.publishers}
-    )
+    watchers = _watchers(projection)
     available = live and projection is not None
     refresh = ""
     if live:
@@ -611,36 +682,8 @@ def render_source_flow(
         stale_at = _stale_at(watchers.values(), moment)
         if stale_at is not None:
             refresh += f' data-stale-at="{_e(stale_at)}"'
-    if projection is None or not available:
-        notice = f'<p class="flow-notice is-unavailable">{_e(UNAVAILABLE)}</p>'
-    elif all(
-        _overdue(watchers.get(watcher.watcher_id), moment)
-        or watchers.get(watcher.watcher_id) is None
-        for watcher in WATCHERS
-    ):
-        notice = (
-            '<p class="flow-notice is-stale">Monitor źródeł nie raportuje.'
-            + " Żaden obserwator nie zapisał zaplanowanego sprawdzenia; stan poniżej może być nieaktualny."
-            + f' Sprawdź <a href="{STATUS_PAGE}">status.minoshealth.pl</a>.</p>'
-        )
-    else:
-        notice = (
-            '<p class="flow-notice">Stan z '
-            + _time(projection.generated_at)
-            + ". Pokazujemy także nieudane sprawdzenia.</p>"
-        )
     parts = [
-        *(
-            _publisher(
-                definition,
-                publishers.get(definition.publisher_id),
-                watchers.get(definition.watcher_id),
-                live=available,
-                server=live,
-                now=moment,
-            )
-            for definition in PUBLISHERS
-        ),
+        *_publisher_parts(projection, live=live, moment=moment),
         *(
             _watcher(
                 definition,
@@ -672,8 +715,7 @@ def render_source_flow(
         f'<section id="przeplyw" class="shell source-flow"{refresh} aria-labelledby="flow-title">'
         + '<h2 id="flow-title">Jak dane trafiają do Minos</h2>'
         + '<p class="flow-lead">Minos codziennie sprawdza oficjalne serwisy wydawców, zapisuje zmiany i kilka razy dziennie aktualizuje dane w słownikach, gruperze i na stronach JGP.</p>'
-        + notice
-        + '<p class="flow-jump"><a class="card-link" href="#catalog">Przejdź do katalogu wersji</a></p>'
+        + _notice(projection, live=live, moment=moment)
         + f'<div class="graph-card" data-live="{"true" if available else "false"}">'
         + '<div class="graph-meta">'
         + (_legend() if available else "")

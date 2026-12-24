@@ -140,7 +140,9 @@ try {
         const node = id => section.querySelector('.graph-node[data-node="' + id + '"]');
         const box = section.querySelector(".graph-card").getBoundingClientRect();
         return {
-          beforeCatalog: Boolean(section.compareDocumentPosition(document.querySelector("#catalog")) & Node.DOCUMENT_POSITION_FOLLOWING),
+          afterCatalog: Boolean(section.compareDocumentPosition(document.querySelector("#catalog")) & Node.DOCUMENT_POSITION_PRECEDING),
+          state: document.querySelector("#stan-zrodel").textContent,
+          catalogTop: Math.floor(document.querySelector("#catalog").getBoundingClientRect().top + scrollY),
           detailsShown: section.querySelector(".flow-details").getClientRects().length > 0,
           failing: card("dane_gov").dataset.state + "|" + card("dane_gov").textContent,
           failingNode: node("publisher:dane_gov").dataset.state + "|" + node("publisher:dane_gov").textContent,
@@ -151,7 +153,9 @@ try {
           height: Math.ceil(box.height), top: Math.floor(box.top + scrollY),
         };
       })()`);
-      assert.equal(flow.beforeCatalog, true);
+      assert.equal(flow.afterCatalog, true);
+      assert.match(flow.state, /Błąd lub nieudana próba: .*dane\.gov\.pl, zbiór 2581/, "a failing source is named above the catalog");
+      assert.ok(flow.catalogTop < 700, `the catalog starts in the first screen: ${flow.catalogTop}`);
       assert.equal(flow.detailsShown, true, "without JavaScript the details list is not shown");
       assert.match(flow.failing, /^failing\|.*Błąd.*Serwis odpowiada błędem HTTP 503 \(próba 3 z 3\)\. Obserwator NFZ nie kończy sprawdzeń od 14\.12\.2026 05:00/s);
       assert.match(flow.failingNode, /^failing\|.*dane\.gov\.pl, zbiór 2581.*Błąd$/s);
@@ -356,11 +360,14 @@ try {
   await evaluate("window.flowSamePage = true; document.querySelector('.graph-node[data-node=\"publisher:dane_gov\"]').click()");
   await wait(`${panel}.open && ${panel}.dataset.state === "failing"`);
   assert.equal(await evaluate('document.querySelector("[data-publisher=dane_gov]").dataset.state'), "failing");
+  const trouble = () => evaluate('document.querySelector("#stan-zrodel").textContent.includes("dane.gov.pl")');
+  assert.equal(await trouble(), true);
   const published = Date.now();
   await publishStatus(document => Object.assign(document.publishers.find(node => node.publisher_id === "dane_gov"), { result: "ok", failing_since: null, failed_runs: null, reason: null }));
   for (let attempt = 0; attempt < 140 && await evaluate('document.querySelector("[data-publisher=dane_gov]").dataset.state') !== "ok"; attempt += 1) await new Promise(resolve => setTimeout(resolve, 500));
   const visibleRefreshMs = Date.now() - published;
   assert.ok(visibleRefreshMs <= 60000, `visible refresh took ${visibleRefreshMs} ms`);
+  assert.equal(await trouble(), false, "the state above the catalog follows the refresh");
   assert.deepEqual(await evaluate(`({ same: window.flowSamePage, open: ${panel}.open, state: ${panel}.dataset.state, title: document.querySelector("#flow-panel-title").textContent, focus: document.activeElement.id })`),
     { same: true, open: true, state: "ok", title: "dane.gov.pl, zbiór 2581", focus: "flow-panel-title" });
   await key("Escape", "Escape", 27);

@@ -456,9 +456,14 @@ screens at 1280 px and just below the first screen at 360 px (1.07 screens).
 
 ### My Ward
 
-"Mój oddział" under the source chips narrows JGP groups to one ward. A ward is
-an everyday name over the catalog's "Zakresy świadczeń" columns (attachment 1a
-and 1ae): `minos.domain.wards` names, for each of the 68 reviewed column
+"Mój oddział (zawęża grupy JGP)" under the source chips narrows JGP groups to one
+ward and leaves the ICD results alone, which its label says. The JGP catalog reads
+the same remembered ward: "Zakres świadczeń" lists that ward's scopes first, marked
+"Twój oddział", and has a field that filters the 68 scopes by name. It never opens a
+scope on its own.
+
+A ward is an everyday name over the catalog's "Zakresy świadczeń" columns
+(attachment 1a and 1ae): `minos.domain.wards` names, for each of the 68 reviewed column
 labels, the wards it belongs to and the column markers that place a group
 there. A two-name column such as "gastroenterologia / gastroenterologia dla
 dzieci" splits by the catalog legend: marker 1 is the adult ward, 2 the
@@ -517,7 +522,7 @@ script reads it before the first search, so painted points never move for
 it. The picker shares one row with its clear button, which appears beside it
 and moves nothing below. At 480 px (30rem) and below the visible label gives its
 width to the picker (it stays the picker's label for assistive technology) and
-the first option reads "Mój oddział: wszystkie"; at 430 and 360 px every children's ward
+the first option reads "Mój oddział (JGP): wszystkie"; at 430 and 360 px every children's ward
 then shows at least its "dla", so it never reads as the adult ward. At 360x780 the first points for
 "kolonoskopia" sit at 0.94 screens (0.87 before the picker) with or without a
 ward: the ward adds no row above the first group, which the browser check
@@ -597,7 +602,8 @@ a reload or Back from a newer search renders the search again with those
 settings, opens the folds (at most 100 ids and four raised sources are read back) without their animation and scrolls back once the
 search has settled and fonts have loaded. A wheel, touch or key press before
 then cancels the jump. The entry also keeps the result link that had focus, so
-Back from a procedure page returns focus to the link that opened it. Browser scroll restoration is manual on this page, as
+Back from a procedure page returns focus to the link that opened it. Browser
+scroll restoration is manual on this page, as
 the browser would restore the scroll before the results exist. The query still reaches the server
 only in POST bodies: no request URL or referrer carries the fragment, and the
 analytics transform (`plausible-init.js`) sends only the page path and

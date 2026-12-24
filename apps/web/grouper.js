@@ -4,7 +4,7 @@
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
   var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8, TIP_GAP_PX = 8, TIP_GRACE_MS = 150;
   // Why: typing settles before a request, requests start at most once per 1.1 s and nothing retries between them, under the edge's 10 per 10 s per-client rule.
-  var SETTLE_MS = 500, SPACING_MS = 1100, WARD_KEY = "minos.search.ward.v1", WARD_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+  var SETTLE_MS = 500, SPACING_MS = 1100;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
   var result = document.getElementById("group-result"), head = document.getElementById("result-head");
   var siteHeader = document.querySelector(".site-header");
@@ -422,17 +422,7 @@
     };
   }
   // Why: the ward chosen on the home search is the likeliest ward of a stay, so it is the default; the grouper only reads it and writes nothing.
-  function rememberedWard() {
-    try {
-      var raw = window.localStorage.getItem(WARD_KEY), now = Date.now();
-      if (!raw || raw.length > 256) return null;
-      var stored = JSON.parse(raw);
-      if (!stored || typeof stored !== "object" || Array.isArray(stored) || Object.keys(stored).sort().join(",") !== "expires_at_ms,version,ward") return null;
-      if (stored.version !== 1 || typeof stored.ward !== "string" || !everydayBySlug.has(stored.ward)) return null;
-      if (!Number.isSafeInteger(stored.expires_at_ms) || stored.expires_at_ms <= now || stored.expires_at_ms > now + WARD_TTL_MS) return null;
-      return everydayBySlug.get(stored.ward);
-    } catch (error) { return null; }
-  }
+  function rememberedWard() { return everydayBySlug.get(window.MinosRememberedWard()) || null; }
   function childrens(entry) { return entry.derived || /dzieci|dziecię|pediatr|noworod|neonatolog/i.test(entry.name); }
   function caseAge() { return /^\d{1,3}$/.test(value("age")) ? Number(value("age")) : null; }
   function ageClash(entry, age) {

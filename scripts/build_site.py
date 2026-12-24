@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from minos.domain.wards import WARDS
 from minos.http.pages import DATA_VERSIONS, SEARCH_ICON, not_found_content
-from minos.http.source_flow_view import render_source_flow
+from minos.http.source_flow_view import render_source_flow, render_source_state
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "apps/web"
@@ -158,7 +158,7 @@ def _dictionary_tabs(current: str) -> str:
 # Why: the maintenance edge has no search, so it has no ward picker either.
 WARD_PICKER = (
     '            <div class="ward">\n'
-    + '              <label class="ward-label" for="ward-select">Mój oddział</label>\n'
+    + '              <label class="ward-label" for="ward-select">Mój oddział <span>(zawęża grupy JGP)</span></label>\n'
     + '              <select id="ward-select" name="ward" aria-describedby="ward-hint">\n'
     + '                <option value="">Wszystkie oddziały</option>\n'
     + "".join(
@@ -296,6 +296,7 @@ PAGES = (
         script="/sources.js",
         values={
             "initial_catalog": "<p>Katalog online jest dostępny po włączeniu JavaScript. Oficjalne źródła są podlinkowane poniżej.</p>",
+            "source_state": render_source_state(None, live=False),
             "source_flow": render_source_flow(None, live=False),
         },
     ),

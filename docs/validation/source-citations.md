@@ -52,7 +52,12 @@ algorithm is not covered by a successful small fixture replay.
   fetch preserves its server-rendered section until a validated retry succeeds.
   API-free maintenance retains its static catalog and official links; it does
   not advertise the API-backed source-detail routes.
-- Above the catalog, `/zrodla` renders the data flow (#432): publishers, the
+- The catalog comes first and the data flow after it (#519). Above the catalog a
+  short state block (`#stan-zrodel`) repeats the notice of the flow, names each
+  publisher whose check failed or that has no data, and links to the flow. A card
+  shows the source, its date and its status; files, checksums, history and the other
+  links are in one disclosure on the card.
+- Below the catalog, `/zrodla` renders the data flow (#432): publishers, the
   watchers and the data update, and the served dictionaries, grouper and JGP
   pages, with each schedule. The API adds the live state from
   `status/sources.json`, validated again against the allowlist
@@ -86,8 +91,8 @@ algorithm is not covered by a successful small fixture replay.
   query-free path only, the file's bytes as JSON, `no-store`. While the tab is
   visible, `/sources.js` reads it every 50 seconds; when its `generated_at`
   differs from the one the page was rendered from (the section's
-  `data-status`), it fetches `/zrodla` once and replaces only the flow section,
-  reopening an open detail and keeping focus. It also re-renders once when the next
+  `data-status`), it fetches `/zrodla` once and replaces only the state block and the
+  flow section, reopening an open detail and keeping focus. It also re-renders once when the next
   watcher passes its 2-hour grace (`data-stale-at`), so an open tab never
   keeps a stale "Działa". A hidden tab sends nothing and polls at once when
   shown again after a full interval.

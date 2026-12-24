@@ -178,6 +178,15 @@ try {
     injectedImages: 0, noDownloadLinks: true, collapsed: true, overflow: false,
   });
   assert.equal(await evaluate(client, `document.querySelector('a[href="https://baw.nfz.gov.pl/NFZ/document/44042/Zarzadzenie-46_2026_DSOZ"]') !== null`), true);
+  const cardFacts = await evaluate(client, `[...document.querySelectorAll('.source-card')].map(card => {
+    const facts = where => [...card.querySelectorAll(where + ' > dl.card-facts > div')].map(row => [...row.children].map(node => node.textContent));
+    return { face: facts(':scope'), folded: facts(':scope > details') };
+  })`);
+  const ends = part => cardFacts.flatMap(card => card[part]).filter(([label]) => label === "Ważność wg źródła").map(([, value]) => value);
+  assert.ok(ends("face").length && ends("face").every(value => value.startsWith("Do ")), "an end date stays on the card");
+  assert.ok(ends("folded").length && ends("folded").every(value => value === "Nie podano daty końcowej"), "only a missing end date is folded");
+  assert.ok(cardFacts.every(({ face }) => face.some(([label]) => label === "Ostatnio sprawdzono")), "every card shows when it was checked");
+  assert.ok(cardFacts.every(({ folded }) => folded.length), "every card's disclosure holds the facts that left its face");
   const history = await evaluate(client, `(() => {
     const card = [...document.querySelectorAll('.source-card')].find(node => node.querySelector('h3').textContent === 'Zarządzenie 46/2026/DSOZ');
     card.querySelector('.act-history').open = true;
@@ -323,13 +332,13 @@ try {
   const mobile = await evaluate(client, `(() => ({
     cards: document.querySelectorAll(".source-card").length,
     overflow: document.documentElement.scrollWidth > innerWidth,
-    jumpTop: document.querySelector('#przeplyw a[href="#catalog"]').getBoundingClientRect().top,
+    jumpTop: document.querySelector('#stan-zrodel a[href="#przeplyw"]').getBoundingClientRect().top,
     searchTop: (() => { document.getElementById("catalog").scrollIntoView(); const top = document.getElementById("source-search").getBoundingClientRect().top; scrollTo(0, 0); return top; })(),
     firstHeight: document.querySelector(".source-card").getBoundingClientRect().height,
   }))()`);
   assert.equal(mobile.cards, 4);
   assert.equal(mobile.overflow, false);
-  assert.ok(mobile.jumpTop < 844, `catalog link starts below first viewport: ${mobile.jumpTop}`);
+  assert.ok(mobile.jumpTop < 844, `the link to the source states starts below the first viewport: ${mobile.jumpTop}`);
   assert.ok(mobile.searchTop >= 0 && mobile.searchTop < 844, `search is not in view at the catalog: ${mobile.searchTop}`);
   assert.ok(mobile.firstHeight < 450, `collapsed card is too tall: ${mobile.firstHeight}`);
   await screenshot(client, "sources-mobile.png");

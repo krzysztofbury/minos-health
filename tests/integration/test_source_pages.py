@@ -28,6 +28,8 @@ from tests.unit.test_sources_page import (
     _projection,  # pyright: ignore[reportPrivateUsage]
 )
 
+ROOT = Path(__file__).resolve().parents[2]
+
 
 @pytest.fixture(scope="module")
 def bundle(tmp_path_factory: pytest.TempPathFactory) -> Path:
@@ -113,6 +115,28 @@ def test_initial_html_and_citation_survive_new_publications(
         )
         assert client.get("/zrodla/rsk/obserwacje/123-" + "a" * 64).status_code == 404
         assert client.get("/zrodla/rsk/00CD10/strona/999").status_code == 404
+
+
+def test_only_the_preview_folds_the_facts_of_an_nfz_publication(
+    bundle: Path, tmp_path: Path
+) -> None:
+    _ = publish(tmp_path, "RSK", rsk())
+    nfz = cast(
+        dict[str, object],
+        json.loads((ROOT / "tests/fixtures/nfz_projection.json").read_bytes()),
+    )
+    _ = publish(tmp_path / "nfz", "NFZ", nfz)
+    fold = "<summary>Szczegóły i sumy kontrolne</summary>"
+    with TestClient(create_app(bundle, public_directory=tmp_path)) as client:
+        preview = client.get("/zrodla").text.split('data-fallback-source="')
+        cards = {part.split('"')[0]: part for part in preview[1:]}
+        listing = client.get("/zrodla/nfz").text
+
+    assert (fold in cards["nfz"], fold in cards["rsk"]) == (True, False)
+    assert "SHA-256" in cards["nfz"].split(fold)[1].split("</details>")[0]
+    assert "SHA-256" not in cards["nfz"].split(fold)[0]
+    assert fold not in listing
+    assert "SHA-256" in listing
 
 
 @pytest.mark.parametrize(

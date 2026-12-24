@@ -14,11 +14,11 @@ const RELEASES = {
   grouping: { characteristics_knowledge_as_of: "2026-10-13" },
 };
 
-function open({ load = false, answer = RELEASES, ok = true } = {}) {
+function open({ load = false, answer = RELEASES, ok = true, stored = null } = {}) {
   const line = { textContent: "Wersje słowników", hasAttribute: name => load && name === "data-load" };
   const slots = ["icd10-pl", "icd9-pl", "icd10-gm"].map(version => ({ dataset: { version }, textContent: "" }));
   const asked = [];
-  const window = { fetch: async url => { asked.push(url); return { ok, json: async () => answer }; } };
+  const window = { fetch: async url => { asked.push(url); return { ok, json: async () => answer }; }, localStorage: { getItem: key => key === "minos.search.ward.v1" ? stored : null } };
   const document = { getElementById: id => id === "data-versions" ? line : null, querySelector: () => null, querySelectorAll: selector => selector === "[data-version]" ? slots : [], addEventListener() {} };
   vm.runInNewContext(source, { window, document, URLSearchParams });
   return { window, line, slots, asked, settled: () => new Promise(resolve => setTimeout(resolve, 0)) };
@@ -61,4 +61,16 @@ test("a search from any page opens the home search in the fragment", () => {
     [" \t\n", "/"],
   ];
   assert.deepEqual(cases.map(([query]) => [query, window.MinosHomeSearch(query)]), cases);
+});
+
+test("a remembered ward counts only in the exact shape and time the home search writes", () => {
+  const day = 24 * 60 * 60 * 1000, good = { version: 1, ward: "kardiologia", expires_at_ms: Date.now() + 90 * day - 1000 };
+  const read = record => open({ stored: typeof record === "string" ? record : JSON.stringify(record) }).window.MinosRememberedWard();
+  assert.equal(read(good), "kardiologia");
+  for (const bad of [
+    "{", "null", "[]", JSON.stringify(good) + " ".repeat(200),
+    { ...good, version: 2 }, { ...good, ward: 7 }, { ...good, name: "x" }, { ...good, expires_at_ms: Date.now() - 1 },
+    { ...good, expires_at_ms: Date.now() + 91 * day }, { ...good, expires_at_ms: String(good.expires_at_ms) },
+  ]) assert.equal(read(bad), "", JSON.stringify(bad));
+  assert.equal(open().window.MinosRememberedWard(), "");
 });

@@ -201,7 +201,7 @@
 
   // Why: at 480 px and below the visible label gives its width to the picker, so the first option names the picker instead.
   function nameAllWards() {
-    wardSelect.options[0].textContent = narrowWard.matches ? "Mój oddział: wszystkie" : "Wszystkie oddziały";
+    wardSelect.options[0].textContent = narrowWard.matches ? "Mój oddział (JGP): wszystkie" : "Wszystkie oddziały";
   }
 
   // Why: a ward no catalog group falls in would only hide every group; a remembered one left out stays stored for a later catalog.

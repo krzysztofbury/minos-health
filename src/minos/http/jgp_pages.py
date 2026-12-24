@@ -9,6 +9,7 @@ from collections import Counter
 from typing import Final, cast
 
 from minos.domain.reference import ArtifactError
+from minos.domain.wards import wards_of_scope
 from minos.http.jgp_condition_pages import (
     HOSPITALIZATION,
     MEASURES,
@@ -305,7 +306,8 @@ def _scope_picker(
     service_date: str, scopes: list[dict[str, object]], scope: dict[str, object] | None
 ) -> str:
     links = "".join(
-        f'<li><a href="/jgp/{service_date}/zakres/{item["position"]}"'
+        f'<li data-wards="{" ".join(wards_of_scope(str(item["label"])))}">'
+        + f'<a href="/jgp/{service_date}/zakres/{item["position"]}"'
         + (
             ' aria-current="page"'
             if scope and item["position"] == scope["position"]
@@ -324,7 +326,13 @@ def _scope_picker(
         + '          <details class="jgp-scopes"><summary class="tree-search-input"'
         + ' aria-labelledby="jgp-scope-label jgp-scope-value">'
         + f'<span id="jgp-scope-value">{chosen}</span>{CHEVRON}</summary>'
-        + f"<ul>{reset}{links}</ul></details>\n"
+        + '<div class="jgp-scopes-panel"><div class="jgp-scope-filter" hidden>'
+        + '<label class="visually-hidden" for="jgp-scope-filter">Filtruj zakresy świadczeń</label>'
+        + '<input class="tree-search-input" type="search" id="jgp-scope-filter"'
+        + ' placeholder="np. kardiologia" autocomplete="off" autocapitalize="none"'
+        + ' autocorrect="off" spellcheck="false">'
+        + '<p id="jgp-scope-status" role="status"></p></div>'
+        + f"<ul>{reset}{links}</ul></div></details>\n"
         + "        </div>\n"
     )
 

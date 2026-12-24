@@ -132,7 +132,40 @@ def test_every_publisher_reports_ok_with_its_last_check_in_polish_time(
         assert f'href="{publisher.official_url}"' in card
     assert "Stan z 15.12.2026 05:00" in _text(html)
     assert "<code>0123456789ab</code>" in html
-    assert html.index('id="przeplyw"') < html.index('id="catalog"')
+    assert html.index('id="stan-zrodel"') < html.index('id="catalog"')
+    assert html.index('id="catalog"') < html.index('id="przeplyw"')
+
+
+def _state_above_the_catalog(html: str) -> str:
+    return _text(html.split('id="stan-zrodel"')[1].split("</div>")[0])
+
+
+def test_trouble_with_a_source_is_named_above_the_catalog(tmp_path: Path) -> None:
+    document = _projection()
+    _node(document, "publishers", "dane_gov").update(
+        result="failing", failing_since="2026-12-14T04:00:00.000Z"
+    )
+    _node(document, "publishers", "baw").update(result="unknown")
+
+    line = _state_above_the_catalog(_page(_public(tmp_path, document)))
+
+    assert "Błąd lub nieudana próba: dane.gov.pl, zbiór 2581." in line
+    assert "Brak danych: Baza Aktów Własnych (BAW)." in line
+
+
+def test_working_sources_raise_no_alarm_above_the_catalog(tmp_path: Path) -> None:
+    line = _state_above_the_catalog(_page(_public(tmp_path, _projection())))
+
+    assert "Stan z 15.12.2026 05:00" in line
+    assert "Błąd" not in line and "Brak danych" not in line
+
+
+def test_a_silent_monitor_is_named_above_the_catalog(tmp_path: Path) -> None:
+    late = datetime(2027, 1, 15, 12, tzinfo=UTC)
+
+    line = _state_above_the_catalog(_page(_public(tmp_path, _projection()), late))
+
+    assert "Monitor źródeł nie raportuje." in line
 
 
 def test_a_changed_publisher_shows_its_last_change(tmp_path: Path) -> None:
@@ -396,7 +429,7 @@ def test_the_static_edge_build_shows_the_flow_without_live_state() -> None:
         for watcher in WATCHERS:
             assert f'data-watcher="{watcher.watcher_id}"' in html
         assert "pełna weryfikacja w niedziele o 05:00 (w czasie letnim 06:00)" in html
-        assert html.index('id="przeplyw"') < html.index('id="catalog"')
+        assert html.index('id="catalog"') < html.index('id="przeplyw"')
 
 
 def test_schedules_read_in_polish_time_for_both_seasons() -> None:

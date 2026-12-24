@@ -127,7 +127,10 @@ def test_catalog_lists_the_release_for_the_day_by_chapter(client: TestClient) ->
         in page
     )
     assert '<meta name="twitter:card" content="summary_large_image">' in page
-    assert 'href="/jgp/2026-07-10/zakres/15">chirurgia ogólna</a>' in page
+    assert (
+        '<li data-wards="chirurgia-ogolna"><a href="/jgp/2026-07-10/zakres/15">chirurgia ogólna</a>'
+        in page
+    )
     assert "?" not in "".join(re.findall(r'href="(?!mailto:)([^"]*)"', page))
 
 

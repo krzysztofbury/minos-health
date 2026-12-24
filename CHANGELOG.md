@@ -37,6 +37,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
   the home page starts in the search field on a computer. After a search the heading
   gives its space to the results: the first one starts about 175 px higher at 1280 px
   and 145 px higher on a phone. The four source chips share a row at 1280 px.
+- Long lists are shorter to work with (Refs #519). "Zakres świadczeń" in the JGP
+  catalog can be filtered by typing and puts the remembered ward first. "Mój oddział"
+  says that it narrows the JGP groups. The source page opens with its catalog, about
+  1,280 px higher on a phone, and each card shows source, date and status with the rest
+  one tap away; failures stay above the catalog and the diagram follows it.
 - The NFZ watcher reports a page only when its content changed: the title, date,
   body text, attached files or links of the article (Refs #346). Before, any byte
   of the site template opened an incident, about 20 at a time. A page without a

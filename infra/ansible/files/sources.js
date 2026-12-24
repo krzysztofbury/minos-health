@@ -2620,25 +2620,20 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     var entry = card.entry;
     var article = element("article", "source-card");
     article.append(element("span", "source-tag", card.subtitle), element("h3", "", card.title));
-    if (state.sourcePages) {
-      var sourceLink = element("a", "card-link", "Wszystkie publikacje tego źródła");
-      sourceLink.href = "/zrodla/nfz";
-      article.append(sourceLink);
-    }
-    var facts = element("dl", "card-facts");
+    var facts = element("dl", "card-facts"), more = element("dl", "card-facts");
     fact(facts, "Ostatnio sprawdzono", formatDate(entry.observed_at));
     if (Object.hasOwn(entry, "version")) fact(facts, "Wersja wg wydawcy", card.version);
     if (Object.hasOwn(entry, "published_date")) fact(facts, "Data publikacji", formatDate(entry.published_date));
     if (entry.channel === "czs") {
-      fact(facts, "Generacja techniczna", String(entry.generation));
-      fact(facts, "Czas generacji wg źródła", entry.generated_at + (/Z$|[+-]\d{2}:\d{2}$/.test(entry.generated_at) ? "" : " (strefa niepodana)"));
+      fact(more, "Generacja techniczna", String(entry.generation));
+      fact(more, "Czas generacji wg źródła", entry.generated_at + (/Z$|[+-]\d{2}:\d{2}$/.test(entry.generated_at) ? "" : " (strefa niepodana)"));
       if (entry.code === "MODTAR") {
-        fact(facts, "Zakres słownika", entry.year + " / " + entry.grouper_type);
-        fact(facts, "Ważny od wg wydawcy", formatDate(entry.publisher_valid_from));
+        fact(more, "Zakres słownika", entry.year + " / " + entry.grouper_type);
+        fact(more, "Ważny od wg wydawcy", formatDate(entry.publisher_valid_from));
       }
     }
     if (entry.channel === "eli") {
-      fact(facts, "Akt", eliAddress(entry.eli) + " (tekst jednolity " + eliAddress(entry.base_eli) + ")");
+      fact(more, "Akt", eliAddress(entry.eli) + " (tekst jednolity " + eliAddress(entry.base_eli) + ")");
       fact(facts, "Status wg Sejm ELI", entry.in_force === "IN_FORCE" ? "obowiązuje" : entry.in_force);
       fact(facts, "Zmiany od przeglądu", entry.findings.length ? entry.findings.map(eliFinding).join("; ") : "brak");
     }
@@ -2652,7 +2647,13 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     if (entry.channel === "order") article.append(element("p", "card-notice", "Dokument BAW: " + entry.baw_document_id + ". Historię aktu znajdziesz w zakładce Zarządzenia NFZ."));
     if (entry.display_evidence) links.append(externalLink(entry.display_evidence.source_url, "Informacja o wersji CZS ↗"));
     var details = element("details", "technical-details");
-    details.append(element("summary", "", "Źródła i sumy kontrolne"));
+    details.append(element("summary", "", "Szczegóły i sumy kontrolne"));
+    if (more.childElementCount) details.append(more);
+    if (state.sourcePages) {
+      var sourceLink = element("a", "card-link", "Wszystkie publikacje tego źródła");
+      sourceLink.href = "/zrodla/nfz";
+      details.append(sourceLink);
+    }
     details.append(element("span", "technical", "Odczyt (UTC): " + entry.observed_at + " · SHA-256 odpowiedzi źródła: " + entry.sha256));
     if (entry.display_evidence) details.append(element("span", "technical", "SHA-256 informacji o wersji CZS: " + entry.display_evidence.sha256));
     if (entry.base_evidence) details.append(element("span", "technical", "Akt bazowy " + entry.base_eli + ", odczyt (UTC): " + entry.base_evidence.observed_at + " · SHA-256: " + entry.base_evidence.sha256));
@@ -2705,7 +2706,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       states.get(id).push(doc);
     });
     var count = states.size;
-    summary.textContent = "Historia (" + count + (count === 1 ? " wersja" : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? " wersje" : " wersji") + ")";
+    summary.textContent = "Daty i historia (" + count + (count === 1 ? " wersja" : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? " wersje" : " wersji") + ")";
     states.forEach(function (documents, id) {
       var amendment = card.byId.get(id);
       var section = element("section", "act-state");
@@ -2753,41 +2754,48 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
   function sourceTag(source) {
     return SOURCE_TAGS[source] || "NFZ";
   }
+  // Why: the card's one disclosure already held its files or history, so the facts that moved off its face cost one tap, not two.
+  function cardMore(details, facts, card) {
+    var head = [facts];
+    if (state.sourcePages) {
+      var datasetLink = element("a", "card-link", "Zestaw i obserwacje w Minos");
+      datasetLink.href = "/zrodla/" + card.source + "/" + card.id;
+      head.push(datasetLink);
+    }
+    details.querySelector("summary").after(...head);
+    return details;
+  }
   function renderCard(card, evidence) {
     if (card.source === "nfz") return renderNfzCard(card);
     var article = element("article", "source-card");
     var overline = element("div", "card-overline");
     overline.append(element("span", "source-tag", sourceTag(card.source)));
     article.append(overline, element("h3", "", card.title), element("p", "card-lead", card.subtitle));
-    if (state.sourcePages) {
-      var datasetLink = element("a", "card-link", "Zestaw i obserwacje w Minos");
-      datasetLink.href = "/zrodla/" + card.source + "/" + card.id;
-      article.append(datasetLink);
-    }
     if (evidence && evidence.length) {
       var matches = element("ul", "match-evidence");
       evidence.forEach(function (label) { matches.append(element("li", "", label)); });
       article.append(element("p", "match-label", "Dopasowanie w metadanych:"), matches);
     }
-    var facts = element("dl", "card-facts");
+    var facts = element("dl", "card-facts"), more = element("dl", "card-facts");
+    var ended = card.validity !== null && Date.parse(card.validity) < Date.now();
     fact(facts, card.source === "rsk" ? "Wersja w RSK" : "Status w bazie NFZ", card.version);
     fact(facts, "Ostatnio sprawdzono", formatDate(card.observed));
-    if (card.source === "rsk") fact(facts, "Wersja ważna od wg RSK", formatDate(card.validFrom));
-    else fact(facts, "Data aktu pierwotnego", formatDate(card.original.act_date));
-    fact(facts, "Ważność wg źródła", card.validity === null ? "Nie podano daty końcowej" : "Do " + formatDate(card.validity), card.validity !== null && Date.parse(card.validity) < Date.now() ? "is-expired" : "");
+    if (card.source === "rsk") fact(more, "Wersja ważna od wg RSK", formatDate(card.validFrom));
+    else fact(more, "Data aktu pierwotnego", formatDate(card.original.act_date));
+    fact(card.validity === null ? more : facts, "Ważność wg źródła", card.validity === null ? "Nie podano daty końcowej" : "Do " + formatDate(card.validity), ended ? "is-expired" : "");
     if (card.source === "baw" && card.document.service_applicability_date !== null) {
       fact(facts, "Dotyczy świadczeń od", formatDate(card.document.service_applicability_date));
     }
     article.append(facts);
     if (card.source === "baw") {
       if (card.document.service_applicability_date === null) article.append(element("p", "card-notice", "Okres stosowania do rozliczeń sprawdź w treści zarządzenia."));
-      article.append(bawHistory(card));
+      article.append(cardMore(bawHistory(card), more, card));
       if (card.document.source_url) article.append(externalLink(card.document.source_url, card.document.lineage && card.document.lineage.automatic_type === 3 ? "Najnowszy tekst po zmianach ↗" : "Otwórz zarządzenie w bazie NFZ ↗"));
       return article;
     }
     if (card.status === "missing") article.append(element("p", "card-notice", "Nie znaleziono w ostatnim sprawdzeniu RSK. Pokazujemy poprzedni zapis."));
     var details = element("details");
-    details.append(element("summary", "", "Pliki w RSK (" + card.files.length + ")"));
+    details.append(element("summary", "", "Daty i pliki w RSK (" + card.files.length + ")"));
     if (card.files.length) details.append(fileList(card));
     else details.append(element("p", "card-notice", "Źródło nie podało plików."));
     if (card.notices && card.notices.length) {
@@ -2796,7 +2804,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       details.append(element("p", "card-notice", "Komunikaty źródła:"), notices);
     }
     details.append(technicalDetails(card, card.files, "rsk"));
-    article.append(details);
+    article.append(cardMore(details, more, card));
     return article;
   }
   function allCards(rsk, baw, nfz) {
@@ -3412,6 +3420,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     fresh = document.adoptNode(fresh);
     linkCatalog(fresh);
     swap(current, fresh);
+    var line = document.getElementById("stan-zrodel"), freshLine = parsed.getElementById("stan-zrodel");
+    if (line && freshLine) line.replaceWith(document.adoptNode(freshLine));
     var notice = fresh.querySelector(".flow-notice");
     announce.textContent = "Zaktualizowano stan źródeł. " + (notice ? notice.textContent : "");
     return { staleAt: parseStaleAt(fresh.getAttribute("data-stale-at")) };

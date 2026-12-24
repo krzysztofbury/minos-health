@@ -196,7 +196,7 @@ try {
       const widest = Math.max(...[...select.options].map(option => option.textContent).filter(text => text.endsWith(" dla dzieci")).map(text => canvas.measureText(text.slice(0, -" dzieci".length)).width));
       return { label: select.labels[0].textContent, labelShown: select.labels[0].getBoundingClientRect().width > 1, first: select.options[0].textContent, children: widest <= room };
     })()`);
-    assert.deepEqual(picker, width <= 480 ? { label: "Mój oddział", labelShown: false, first: "Mój oddział: wszystkie", children: true } : { label: "Mój oddział", labelShown: true, first: "Wszystkie oddziały", children: true }, name + ": at 480 px and below the label gives the picker its width, the first option names the picker, and every children's ward shows its 'dla'");
+    assert.deepEqual(picker, width <= 480 ? { label: "Mój oddział (zawęża grupy JGP)", labelShown: false, first: "Mój oddział (JGP): wszystkie", children: true } : { label: "Mój oddział (zawęża grupy JGP)", labelShown: true, first: "Wszystkie oddziały", children: true }, name + ": at 480 px and below the label gives the picker its width, the first option names the picker, and every children's ward shows its 'dla'");
     const image = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
     await writeFile(path.join(output, "ward-" + name + ".png"), Buffer.from(image.data, "base64"));
 

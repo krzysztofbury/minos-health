@@ -39,6 +39,20 @@
       .catch(function () { /* Why: the line already links the sources page and names no version. */ });
   }
 
+  var WARD_KEY = "minos.search.ward.v1", WARD_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+  // Why: the home search owns this record and clears a bad one; other pages only read it, so a bad one reads as none.
+  window.MinosRememberedWard = function () {
+    try {
+      var raw = window.localStorage.getItem(WARD_KEY), now = Date.now();
+      if (!raw || raw.length > 256) return "";
+      var stored = JSON.parse(raw);
+      if (!stored || typeof stored !== "object" || Array.isArray(stored) || Object.keys(stored).sort().join(",") !== "expires_at_ms,version,ward") return "";
+      if (stored.version !== 1 || typeof stored.ward !== "string") return "";
+      if (!Number.isSafeInteger(stored.expires_at_ms) || stored.expires_at_ms <= now || stored.expires_at_ms > now + WARD_TTL_MS) return "";
+      return stored.ward;
+    } catch (error) { return ""; }
+  };
+
   // Why: the query travels in the fragment, which never reaches the server or its logs.
   function homeSearch(text) {
     var query = String(text).replace(/\s+/g, " ").trim();

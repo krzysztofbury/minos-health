@@ -2159,6 +2159,14 @@ better defaults, order and wording before hiding anything.
 - **The header menu starts at 64rem.** With the search field in the header the five
   links no longer fit beside it below that width, so the menu button takes over there
   instead of at 55rem.
+- **The catalog before the diagram.** `/zrodla` opens with its catalog; the diagram
+  follows it. A failed check, missing data and the notice stand above with a link to the
+  diagram, so a problem is seen earlier than before, not later.
+- **One disclosure on a source card.** The card keeps the source, date and status in
+  view. Files, checksums and history open with one tap instead of three separate ones.
+- **The remembered ward orders the scopes, it does not choose one.** `/jgp` marks and
+  lists it first and keeps "Wszystkie zakresy", because a scope chosen for the visitor
+  would hide groups without a word.
 
 ## Open Gates
 

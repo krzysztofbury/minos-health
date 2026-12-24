@@ -341,7 +341,10 @@ def test_pinned_nginx_and_installed_browser_render_sources_page(
     )
     projection_path.mkdir(parents=True)
     fixture_file = projection_path / "rsk.json"
-    _ = fixture_file.write_text(json.dumps(_projection(), ensure_ascii=False))
+    rsk = _projection()
+    for entry in cast(list[dict[str, object]], rsk["entries"]):
+        entry["valid_to"] = "2026-12-01T22:59:59Z"
+    _ = fixture_file.write_text(json.dumps(rsk, ensure_ascii=False))
     (public_root / "current").symlink_to("generations/fixture")
     baw_path = (
         public_root / "baw" / "generations" / "fixture" / "api" / "v1" / "provenance"

@@ -311,6 +311,79 @@ try {
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
       await send("Emulation.setEmulatedMedia", { features: [] });
     },
+    async filters() {
+      const shown = "[...document.querySelectorAll('.jgp-scopes li[data-wards]')].filter(item => item.checkVisibility()).map(item => item.querySelector('a').firstChild.textContent)";
+      const box = "document.getElementById('jgp-scope-filter')", panel = "document.querySelector('.jgp-scopes')";
+      for (const [name, width, height] of WIDTHS) {
+        const fine = width > 700;
+        await size(width, height); await send("Emulation.setTouchEmulationEnabled", { enabled: !fine, maxTouchPoints: 1 });
+        await open("/jgp");
+        await evaluate("localStorage.clear()");
+        await open("/jgp");
+        await evaluate(`${panel}.querySelector("summary").click()`);
+        await wait(`${box}.checkVisibility()`);
+        const names = await evaluate(shown);
+        assert.ok(names.length > 1);
+        assert.equal(await evaluate("document.querySelector('.jgp-scopes .badge')"), null, "no ward remembered, none marked");
+        assert.equal(await evaluate(`document.activeElement === ${box}`), fine, "only a keyboard and mouse start in the filter");
+        await evaluate(`${box}.focus()`);
+        const wanted = names.at(-1), typed = wanted.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replaceAll("ł", "l").toUpperCase();
+        await send("Input.insertText", { text: `  ${typed} ` });
+        const left = await evaluate(shown);
+        assert.ok(left.includes(wanted) && left.length < names.length, `"${typed}" narrows the scopes at ${width}`);
+        assert.equal(await evaluate("document.getElementById('jgp-scope-status').textContent"), `Pasuje: ${left.length} z ${names.length} zakresów`);
+        await fits(`with the scopes open at ${width}`);
+        assert.ok(await evaluate("(() => { const button = document.querySelector('.jgp-scopes summary').getBoundingClientRect(), list = document.querySelector('.jgp-scopes-panel').getBoundingClientRect(); return list.left <= button.left + 1 && list.right >= button.right - 1; })()"), `the list opens under its button at ${width}`);
+        await shot(`scopes-${name}`);
+        await evaluate(`${box}.select()`);
+        await send("Input.insertText", { text: "nie ma takiego zakresu" });
+        assert.deepEqual([await evaluate(shown), await evaluate("document.getElementById('jgp-scope-status').textContent")], [[], "Brak zakresu o takiej nazwie."]);
+        await key("Enter");
+        await key("Escape");
+        assert.deepEqual(await evaluate(`[${panel}.open, document.activeElement === ${panel}.querySelector("summary")]`), [false, true]);
+        await evaluate(`${panel}.querySelector("summary").click()`);
+        await wait(`${box}.checkVisibility()`);
+        await evaluate(`${box}.focus()`);
+        await send("Input.insertText", { text: "nie ma takiego zakresu" });
+        await wait(`${shown}.length === 0`);
+        await evaluate(`${panel}.querySelector("summary").click()`);
+        await wait(`${box}.value === ""`);
+        await evaluate(`${panel}.querySelector("summary").click()`);
+        await wait(`${box}.checkVisibility()`);
+        await wait(`${shown}.length === ${names.length}`);
+        await evaluate(`${box}.focus()`); await key("Enter");
+        await send("Input.insertText", { text: "i" });
+        assert.ok((await evaluate(shown)).length > 1);
+        await key("Enter");
+        assert.equal(await evaluate("location.pathname"), "/jgp", "Enter with no text or several matches opens nothing");
+
+        const [ward, own] = await evaluate(`(() => { const items = [...document.querySelectorAll(".jgp-scopes li[data-wards]")], ward = items.at(-1).dataset.wards.split(" ")[0]; return [ward, items.filter(item => item.dataset.wards.split(" ").includes(ward)).map(item => item.querySelector("a").firstChild.textContent)]; })()`);
+        assert.ok(ward);
+        for (const [stored, expected] of [[{ expires_at_ms: "Date.now() + 60000" }, own], [{ expires_at_ms: "Date.now() - 1" }, []]]) {
+          await evaluate(`localStorage.setItem("minos.search.ward.v1", JSON.stringify({ version: 1, ward: ${jsLiteral(ward)}, expires_at_ms: ${stored.expires_at_ms} }))`);
+          const record = await evaluate("localStorage.getItem('minos.search.ward.v1')");
+          await open("/jgp");
+          await evaluate(`${panel}.querySelector("summary").click()`);
+          await wait(`${box}.checkVisibility()`);
+          assert.deepEqual(await evaluate("[...document.querySelectorAll('.jgp-scopes li:has(.badge) a')].map(link => link.firstChild.textContent)"), expected, "the remembered ward is marked");
+          assert.deepEqual((await evaluate(shown)).slice(0, expected.length), expected, "and leads the list");
+          assert.equal(await evaluate("localStorage.getItem('minos.search.ward.v1')"), record, "the page only reads the record");
+        }
+        await evaluate("localStorage.clear()");
+      }
+      await size(1280, 800); await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await open("/jgp");
+      await evaluate(`${panel}.querySelector("summary").click()`);
+      await wait(`document.activeElement === ${box}`);
+      const all = await evaluate(shown), folded = all.map(text => text.toLowerCase());
+      const only = all.find(text => folded.filter(other => other.includes(text.toLowerCase())).length === 1);
+      await send("Input.insertText", { text: only });
+      await key("Enter");
+      await wait("location.pathname.includes('/zakres/')");
+      assert.equal(await evaluate("document.getElementById('jgp-scope-value').textContent"), only, "Enter opens the only match");
+      await open("/");
+      assert.equal(await evaluate("document.querySelector('label[for=ward-select]').innerText"), "Mój oddział (zawęża grupy JGP)");
+    },
   };
 
   for (const [name, check] of Object.entries(checks)) {
