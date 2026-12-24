@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { jsLiteral } from "./js-literal.mjs";
 import { launchChrome } from "./launch-chrome.mjs";
 
 const [, , executable, url, output, bodyFile, expected, product = "5.52.01.0001363", optionsJson = "{}"] = process.argv;
@@ -49,8 +50,8 @@ try {
   const wait = async expression => { for (let i = 0; i < 400; i++) { if (await evaluate(expression)) return; await new Promise(r => setTimeout(r, 50)); } throw new Error("Grouping browser timed out: " + expression); };
   const pause = ms => new Promise(r => setTimeout(r, ms));
   const shot = async (name, full = true) => { const image = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: full }); await writeFile(path.join(output, name + ".png"), Buffer.from(image.data, "base64")); };
-  const q = selector => JSON.stringify(selector);
-  const set = async (selector, value) => evaluate(`(() => { const e=document.querySelector(${q(selector)}); e.focus(); e.value=${JSON.stringify(value)}; e.dispatchEvent(new Event('input',{bubbles:true})); e.blur(); })()`);
+  const q = jsLiteral;
+  const set = async (selector, value) => evaluate(`(() => { const e=document.querySelector(${q(selector)}); e.focus(); e.value=${jsLiteral(value)}; e.dispatchEvent(new Event('input',{bubbles:true})); e.blur(); })()`);
   const click = async selector => evaluate(`document.querySelector(${q(selector)}).click()`);
   const key = async name => { const code = { ArrowDown: 40, Enter: 13, Escape: 27, Tab: 9 }[name]; await send("Input.dispatchKeyEvent", { type: "keyDown", key: name, windowsVirtualKeyCode: code }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, windowsVirtualKeyCode: code }); };
   // Why: a clerk types one character at a time, which exercises the masks and the settle delay.
@@ -372,7 +373,7 @@ try {
     await wait("document.querySelectorAll('#products .fact-row').length === 1 && !document.getElementById('product-list').hidden");
     await set("#products .fact-row input", product);
     await set("#products .fact-row .date-pl", pl(e.admitted_on));
-    await evaluate(`(() => { const e=document.querySelectorAll('#products .fact-row .date-pl')[1]; e.value=${JSON.stringify(pl(e.admitted_on))}; e.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await evaluate(`(() => { const e=document.querySelectorAll('#products .fact-row .date-pl')[1]; e.value=${jsLiteral(pl(e.admitted_on))}; e.dispatchEvent(new Event('input',{bubbles:true})); })()`);
     await wait(`(document.querySelector('.product-effects') || {textContent: ''}).textContent.includes(${JSON.stringify(product)}) && ${settled}`);
     await shot("grouping-products-" + name);
     // Why: a missing product could exclude procedures, so an incomplete report is refused before any request.

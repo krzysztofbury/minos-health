@@ -91,7 +91,7 @@ modeled error classification. Minos owns content addressing, single-part conditi
 policy, bounded conflict handling, and native checksum verification; transfer
 manager helpers are not used.
 
-RapidFuzz (MIT, locked to 3.14.6) owns bounded Levenshtein scoring for offline
+RapidFuzz (MIT) owns bounded Levenshtein scoring for offline
 spelling suggestions. Minos supplies a release/language-scoped vocabulary derived
 from source text, explicit score cutoffs, stable ordering and resource limits.
 Suggestions never silently correct codes or trigger a replacement query. No

@@ -44,9 +44,9 @@ labelled context evidence, adding `api: 1`. It does not interpret a status/date
 as billability or select latest versions. Concept-detail/service-date endpoints
 and the complete product API remain separate work.
 
-The API pins FastAPI 0.142.2 (MIT) and Uvicorn 0.54.0 (BSD-3-Clause) in its own
+The API pins FastAPI (MIT) and Uvicorn (BSD-3-Clause) in its own
 optional boundary; they do not enter the watcher runtime. Starlette's maintained
-test client uses development-only HTTPX2 2.13.1 (BSD-3-Clause). No OpenTelemetry
+test client uses development-only HTTPX2 (BSD-3-Clause). No OpenTelemetry
 SDK/exporter is installed; the validation runtime explicitly disables its SDK.
 Uvicorn access logs are disabled. Application events contain only generated
 request IDs, allowlisted routes/methods, status classes, bounded durations and

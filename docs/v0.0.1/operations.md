@@ -1228,8 +1228,9 @@ monthly and a monitor held down would hide a real failure for days. A failure
 during that one window, about six hours, sends no second alert. Kuma only notifies
 on a change, so a report arriving while the monitor is already down sends none
 either; the heartbeat history in Kuma's signed-in UI still shows the pending
-message. `check_monitoring` cannot see it, because the public status page
-omits push messages (#457). Re-pin it in
+message. `check_monitoring` does not report it, because the public status page
+omits push messages (#457); on the host, the processor's summary line carries it
+as `pending_statistics` (`journalctl -u minos-processor.service`). Re-pin it in
 `manifests/sources/jgp-statistics.json` with `scripts/extract_jgp_statistics.py`
 and release; the message clears on the next run.
 
@@ -1238,9 +1239,9 @@ and release; the message clears on the next run.
 its database takes 70% of the size limit or more, or the next ICD-9 update or
 JGP act would not fit the manifest. Updates still work; at the limit itself every
 new candidate fails to build. Each limit alerts once, then stays visible as
-`pending ...` with the monitor up, and like `manual statistics` it sends no
-second alert if the monitor was already down. It clears on the first run after a
-live bundle leaves room. Raising a limit or dropping a release is an owner
+`pending ...` with the monitor up (`pending_capacity` in the processor's summary
+line), and like `manual statistics` it sends no second alert if the monitor was
+already down. It clears on the first run after a live bundle leaves room. Raising a limit or dropping a release is an owner
 decision: each loaded release also takes API memory.
 
 `rejected <system> history/live_release_rows_changed` or
