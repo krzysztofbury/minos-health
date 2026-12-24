@@ -30,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +74,11 @@ fun GrouperScreen(model: GrouperModel, lookup: Lookup, onOpen: (String) -> Unit)
     val scroll = rememberScrollState()
     var resultTop by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     val case = model.case
+
+    // Why: the age keyboard would otherwise come back over the case once a picker closes.
+    LaunchedEffect(asking) { if (asking != null) focus.clearFocus() }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -92,7 +97,10 @@ fun GrouperScreen(model: GrouperModel, lookup: Lookup, onOpen: (String) -> Unit)
             }
             TextButton(onClick = { onOpen("/gruper") }) { Text("Kilka oddziałów, produkty lub inna data świadczenia") }
         }
-        ResultBar(model) { scope.launch { scroll.animateScrollTo(resultTop) } }
+        ResultBar(model) {
+            focus.clearFocus()
+            scope.launch { scroll.animateScrollTo(resultTop) }
+        }
     }
 
     val close = { asking = null }

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -38,6 +39,7 @@ class MinosPage(
     private val executor: ExecutorService,
     private val onNative: (path: String, fragment: String?) -> Unit,
     private val onMoved: () -> Unit,
+    private val onLost: () -> Unit,
 ) : WebView(context) {
     private val style = context.assets.open("app.css").use { it.readBytes().toString(Charsets.UTF_8) }
     private val script = context.assets.open("app.js").use { it.readBytes().toString(Charsets.UTF_8) }
@@ -114,6 +116,12 @@ class MinosPage(
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = onMoved()
 
+        // Why: unanswered, a renderer that crashes or is reclaimed for memory takes the app and the open case with it.
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            onLost()
+            return true
+        }
+
         override fun onPageFinished(view: WebView, url: String) = onMoved()
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
@@ -164,7 +172,7 @@ class MinosPage(
         val PAGES = mapOf(
             "/gruper" to "grouper.html",
             "/slowniki" to "dictionaries.html",
-            "/polityka-prywatnosci" to "privacy.html",
+            "/polityka-prywatnosci" to "privacy-policy.html",
             "/regulamin" to "terms.html",
         )
         val TYPES = mapOf(

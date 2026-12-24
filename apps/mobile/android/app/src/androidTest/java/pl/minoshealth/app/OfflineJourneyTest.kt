@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -109,7 +110,7 @@ class OfflineJourneyTest {
     fun theJgpCatalogueOpensFromThePhone() {
         val activity = look("A01")
         sees("Zabiegi wewnątrzczaszkowe")
-        screen.onNodeWithText("JGP").performClick()
+        screen.onAllNodesWithText("JGP").onLast().performClick()
         var title = ""
         screen.waitUntil(PATIENCE) {
             instrumentation.runOnMainSync { title = page(activity.window.decorView)?.takeIf { it.progress == 100 }?.title.orEmpty() }

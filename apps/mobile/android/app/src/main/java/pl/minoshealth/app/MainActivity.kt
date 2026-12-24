@@ -28,6 +28,8 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -188,18 +190,20 @@ private fun Page(app: MinosApp, path: String, datasetId: String?, screen: Screen
     val context = LocalContext.current
     val root = screen.page == null
     var moves by remember { mutableIntStateOf(0) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var lost by remember(path, datasetId, attempt) { mutableStateOf(false) }
     val executor = remember { Executors.newSingleThreadExecutor() }
     // Why: a new bundle must not leave a page of the old one on screen.
-    val view = remember(path, datasetId) {
+    val view = remember(path, datasetId, attempt) {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         MinosPage(context, app.engine, executor, { target, fragment ->
             if (target == "/gruper") screen.show(Tab.GROUPER)
             else screen.look(fragment?.let { android.net.Uri.parse("$ORIGIN/?$it").getQueryParameter("q") }.orEmpty())
-        }) { moves += 1 }.also { it.open(path) }
+        }, { moves += 1 }, { lost = true }).also { it.open(path) }
     }
     DisposableEffect(view) { onDispose { view.destroy() } }
     DisposableEffect(Unit) { onDispose { executor.shutdown() } }
-    val within = moves >= 0 && view.canGoBack()
+    val within = moves >= 0 && !lost && view.canGoBack()
     val back = { if (within) view.goBack() else screen.page = null }
     BackHandler(enabled = within || !root, onBack = back)
 
@@ -215,7 +219,12 @@ private fun Page(app: MinosApp, path: String, datasetId: String?, screen: Screen
                 }) { Icon(painterResource(R.drawable.ic_share), "Udostępnij") }
             }
         }
-        AndroidView(
+        if (lost) {
+            Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                Text("System zamknął tę stronę. Wyszukiwanie i Gruper działają dalej.", textAlign = TextAlign.Center)
+                TextButton(onClick = { attempt += 1 }) { Text("Otwórz ponownie") }
+            }
+        } else AndroidView(
             factory = { android.widget.FrameLayout(it) },
             modifier = Modifier.fillMaxSize(),
             update = { frame ->

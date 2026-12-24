@@ -90,6 +90,13 @@ named with a non-ASCII letter that Gradle cannot read under the C locale.
 
 ## Known Limits
 
+- **WebView pages are not proven on a device yet.** The stock WebView 113 of the
+  Android 14 x86_64 emulator image crashed under software emulation even on a
+  one-line page. The pages were crawled in desktop Chromium with the app's
+  assets, script, policy and engine instead. When a renderer dies on a phone,
+  the app stays open and offers to load the page again.
+- **Live source checks need the site.** The sources page shows its diagram and
+  schedule offline, and says that the current status is unavailable.
 - **Time budgets are longer.** The site stops a query after 2.4 seconds to
   protect other visitors. The phone allows twenty times that, so a slow
   processor costs seconds rather than results.
