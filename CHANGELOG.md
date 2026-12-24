@@ -24,6 +24,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   Points read the same on every page ("4 067 pkt", a fraction only when there is
   one), the days on which the catalog changes have a label, and a closed group
   row on a code page shows the age condition below 18.
+- "poniżej 18 r.ż." no longer marks a group an adult can get (Refs #519). F11F, B31
+  and BU18G lose the badge in the search as well, because only one of their
+  alternatives asks for an age below 18.
 - A search that finds nothing shows one line instead of three empty cards: what
   was searched, to check the spelling, and a link to each searched dictionary
   (Refs #519).
