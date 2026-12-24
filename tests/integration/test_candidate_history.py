@@ -241,6 +241,15 @@ def pair(
     return Pair(live, candidate, change)
 
 
+def test_a_candidate_is_built_in_the_storage_format_of_the_live_bundle(
+    pair: Pair,
+) -> None:
+    live, candidate = map(read_artifact_manifest, (pair.live, pair.candidate))
+
+    assert live.schema_version == (14 if live.dataset.record_storage else 13)
+    assert candidate.schema_version == live.schema_version
+
+
 def _refusal(
     built: sqlite3.Connection, served: sqlite3.Connection, change: Transition
 ) -> str | None:

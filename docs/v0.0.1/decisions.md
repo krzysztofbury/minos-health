@@ -1869,7 +1869,7 @@ now every release was a full copy. Served answers do not change.
 - **Dropped in schema 14:** the full-text index over descriptions, the
   description ids and one description index. No query used them.
 - **Opt-in by the dataset manifest** (`"record_storage": "shared"`). The reviewed
-  production manifest does not set it, so builds stay on schema 13, and older
+  production manifest sets it since the sixth step (below), and older
   bundles still open. `014_shared_records.sql` may change until a released bundle
   uses it and is frozen after that. An image from before this change refuses a
   schema 14 bundle, so the two are released and rolled back together.
@@ -1984,7 +1984,7 @@ search answer stays the same.
 
 Fifth step of the same plan, for what was left in schema 14. Every answer stays the
 same. The database takes 167 MiB instead of 232, and the prototype of the plan took
-194. Of those 27 MiB, statistics are 2 and map titles stored once about 5. The rest is
+194. Of those 26 MiB, statistics are 2 and map titles stored once about 5. The rest is
 probably in the JGP acts: the plan estimated 8 to 12 MiB for each new act, and the
 stand-in adds 3.8. The prototype's sizes by table were not published to confirm it.
 
@@ -2016,6 +2016,28 @@ stand-in adds 3.8. The prototype's sizes by table were not published to confirm 
   are the only copy of the normalized form; four small tables with text keys (0.7 MiB
   together); and `search_document_record_exact`, which two search stages read. Every
   index that is left is used by the API, the build or the processor.
+
+### Release Of Schema 14 And Its Way Back (#497, 2026-12-24)
+
+Sixth step of the same plan. The reviewed production manifest builds schema 14. The
+release itself is the owner's, by the checklist in
+[validation-deploy.md](../validation/validation-deploy.md#release-to-schema-14-497).
+
+- **A merge changes nothing that is live.** An unattended update copies the manifest
+  of the live bundle, its format included, so it builds schema 13 until a schema 14
+  bundle is released and schema 14 after that. The API image does not carry the
+  source manifests.
+- **A cleanup keeps code releases, not steps.** `prune --keep 1` counted every step
+  back, and the processor runs it after each data update. The first update after a
+  release therefore deleted the bundle and images of the release before, and a
+  rollback could only undo the update. Now it keeps the way back through all data
+  updates to the release before the last code release. Keeping only that last target
+  was not enough: a rollback goes back one step at a time and needs each bundle.
+- **What it costs.** Each data update keeps its bundle until the cleanup after the
+  next code release, about 170 MiB on schema 14 and up to 1 GiB on schema 13, where
+  the size bound allows at most three more. The 4 GiB floor for free disk is
+  unchanged, so a long row of updates without a code release would stop updates and
+  report it, not remove a rollback target.
 
 ## Open Gates
 

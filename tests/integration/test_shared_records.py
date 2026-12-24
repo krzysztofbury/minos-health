@@ -966,9 +966,13 @@ def test_release_comparison_reads_shared_records(
     assert copied.changes == shared.changes == mixed.changes
 
 
-def test_shared_records_are_opt_in_on_a_schema_13_dataset() -> None:
+def test_the_production_manifest_builds_shared_records_and_can_leave_them_out() -> None:
     raw = cast("dict[str, object]", json.loads(PRODUCTION.read_bytes()))
-    assert schema_version_for(DatasetManifest.model_validate(raw, strict=False)) == 13
+    copied = {key: value for key, value in raw.items() if key != "record_storage"}
+    assert [
+        schema_version_for(DatasetManifest.model_validate(value, strict=False))
+        for value in (raw, copied)
+    ] == [14, 13]
     with pytest.raises(ValidationError, match="extend a stored name index dataset"):
         _ = DatasetManifest.model_validate_json(
             json.dumps({**raw, "name_index": None, "record_storage": "shared"})

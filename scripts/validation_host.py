@@ -57,6 +57,7 @@ EDGE_IMAGE = re.compile(
 REVISION = re.compile(r"[a-f0-9]{40}")
 # A code release stages under its source revision; a data-only activation
 # (#141 phase C) keeps the live images and stages under its database digest.
+DATA_STAGE = "data-"
 STAGE_KEY = re.compile(r"[a-f0-9]{40}|data-[a-f0-9]{64}")
 DIGEST = re.compile(r"[a-f0-9]{64}")
 # Why: the API image's user; it writes daily MCP usage counts here (#463).
@@ -425,7 +426,8 @@ def stage_key(params: dict[str, object], deployment: dict[str, str]) -> str:
     key = cast(str, params.get("stage_key", deployment["source_revision"]))
     require(bool(STAGE_KEY.fullmatch(key)), "stage key is not exact")
     require(
-        key in (deployment["source_revision"], "data-" + deployment["database_sha256"]),
+        key
+        in (deployment["source_revision"], DATA_STAGE + deployment["database_sha256"]),
         "stage key does not name this deployment",
     )
     return key
@@ -1287,7 +1289,7 @@ def stage_data(layout: Layout, params: dict[str, object]) -> dict[str, object]:
         for name in ("api_image", "edge_image", "database_sha256")
     }
     _install_bundle_directory(layout, Path(cast(str, params["bundle"])), database)
-    key = "data-" + database
+    key = DATA_STAGE + database
     directory = layout.stage(key)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     write_once(directory / "deployment.json", canonical(deployment))
@@ -1432,20 +1434,25 @@ def rollback(layout: Layout, params: dict[str, object]) -> dict[str, object]:
 
 
 def _rollback_chain(layout: Layout, keep: int) -> list[Path]:
-    """Follow live -> previous releases through retained rollback files."""
+    """Follow live -> previous releases through retained rollback files.
+
+    ``keep`` counts code releases. A data update on top of one is a step of its
+    own on the way back, so it is kept and not counted: otherwise the first
+    unattended update after a release would delete that release's way back.
+    """
     _, compose = load_compose(layout.compose)
     revision = live_revision(layout, live_identities(compose))
     require(revision is not None, "live release has no staged revision record")
     chain: list[Path] = []
-    for _ in range(keep):
-        source = layout.rollback(cast(str, revision))
-        if not source.is_file():
+    releases = 0
+    while revision is not None and releases < keep:
+        source = layout.rollback(revision)
+        if source in chain or not source.is_file():
             break
         chain.append(source)
+        releases += not revision.startswith(DATA_STAGE)
         _, previous = load_compose(source)
         revision = live_revision(layout, live_identities(previous))
-        if revision is None:
-            break
     return chain
 
 

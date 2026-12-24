@@ -42,6 +42,7 @@ from minos.ingest.watchers.rsk.public_models import (
 from minos.ingest.watchers.uptime_kuma import UptimeKumaClient, UptimeKumaTargets
 from minos.store.artifact import ARTIFACT_MANIFEST_NAME, ArtifactManifest
 from minos.store.reference import read_artifact_manifest
+from tests.integration import test_candidate_history as history
 from tests.integration import test_icd9_candidate as icd9
 from tests.integration import test_icd10_candidate as icd10
 from tests.integration.test_conditions_receipt import WRONG_CONDITIONS, reseal
@@ -703,6 +704,28 @@ def test_accepted_bundle_is_handed_over_with_its_request(
         hashlib.sha256((bundle / "minos.db").read_bytes()).hexdigest()
         == (request["database_sha256"])
     )
+
+
+@pytest.mark.parametrize(("storage", "schema"), [(None, 13), ("shared", 14)])
+def test_an_update_keeps_the_storage_format_of_the_live_bundle(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    storage: str | None,
+    schema: int,
+) -> None:
+    bundle = history._live(tmp_path, storage)  # pyright: ignore[reportPrivateUsage]
+    czs = icd9._generation()  # pyright: ignore[reportPrivateUsage]
+    _ = icd9._archive(tmp_path, czs)  # pyright: ignore[reportPrivateUsage]
+    run = _Run(tmp_path, bundle, acceptance=_acceptance(tmp_path))
+    _nfz(run.public, czs)
+
+    code, _ = run(capsys)
+
+    [accepted] = [path for path in run.accepted.iterdir() if path.is_dir()]
+    built = read_artifact_manifest(accepted)
+    assert code == 0
+    assert read_artifact_manifest(bundle).schema_version == schema
+    assert (built.schema_version, built.dataset.record_storage) == (schema, storage)
 
 
 def test_freed_build_memory_is_returned_before_acceptance_starts(

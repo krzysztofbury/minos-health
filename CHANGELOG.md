@@ -17,11 +17,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 - A bundle can store each fact of the code lists once instead of once per
   release (Refs #497). The dataset manifest turns this on with
-  `"record_storage": "shared"` (reference schema 14); the reviewed production
-  manifest does not yet, so the next bundle stays schema 13. On the live dataset
-  the database takes 167 MiB instead of 871 with the same rows, and app start takes
-  half the time. A new ICD-10 release with one changed title adds 2.5 MiB instead of
-  91, a new JGP act with one changed code and price 3.8 instead of 68, and a monthly
+  `"record_storage": "shared"` (reference schema 14). The reviewed production
+  manifest now does, so the next bundle is schema 14; it goes live with a release
+  of its own, and until then the processor keeps building schema 13. On the live
+  dataset the database takes 167 MiB instead of 871 with the same rows, and a cold
+  API start takes 3.8 s instead of 5.7 on a workstation at the production limits. A new
+  ICD-10 release with one changed title adds 2.5 MiB instead of 91, a new JGP act with one changed code and price 3.8 instead of 68, and a monthly
   statistics report 0.3. Building such a bundle needs free disk for a second copy of
   its database. Group pages, statistics, ICD-11 maps, comparisons and groupings are
   the same. In such a bundle the view `jgp_change`
@@ -33,6 +34,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
   compares every row two bundles serve across the two formats. The history check covers the new
   tables, a later table keyed by `id` alone and later columns of `name_index`,
   and refuses a later column of a shared table until it compares that column.
+- The cleanup after an unattended data update keeps the way back to the release
+  before the last code release (Refs #497). It counted a data update as a release,
+  so the first update after a release deleted the bundle and images that a rollback
+  of that release needs. `prune --keep` now counts code releases and keeps the data
+  updates between them, so each update keeps its bundle until the cleanup after the
+  next code release. The processor uses this once its host copy is installed again.
 - The escalation policy gives an approver the same answer as the `approver`
   skill (Refs #503). An audit baseline whose counts only go down, and where
   nothing besides the counts changes, no longer escalates; one with a raised

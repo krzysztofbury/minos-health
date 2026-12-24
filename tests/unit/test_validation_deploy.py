@@ -28,7 +28,7 @@ from scripts.deploy_validation import (
     bundle_archive,
     parse_host_answer,
 )
-from scripts.processor_host import MIN_FREE_BYTES
+from scripts.processor_host import MIN_FREE_BYTES, ValidationActivator
 from scripts.validation_host import HostError, swap_identities
 from tests.fixtures.fake_docker import service_config
 
@@ -233,13 +233,15 @@ def docker_state(site: tuple[Path, Path, Path]) -> dict[str, object]:
     )
 
 
-def staged(site: tuple[Path, Path, Path], host: Host) -> dict[str, object]:
+def staged(
+    site: tuple[Path, Path, Path], host: Host, previous: dict[str, str] = PREVIOUS
+) -> dict[str, object]:
     root, bundle, base = site
     plan = host("inspect", {})
     database = hashlib.sha256((bundle / "minos.db").read_bytes()).hexdigest()
     params: dict[str, object] = {
         "deployment": deployment(database),
-        "previous": PREVIOUS,
+        "previous": previous,
         "compose_sha256": plan["compose_sha256"],
     }
     prepared = host("prepare", params)
@@ -1608,6 +1610,138 @@ def test_processor_activator_retries_after_a_restored_failed_start(
     assert restored == before
     assert second == first
     assert activated["status"] == "activated"
+
+
+def _activator(
+    site: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> ValidationActivator:
+    root, _, base = site
+    monkeypatch.setenv("PATH", f"{base / 'bin'}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(base / "docker-state.json"))
+    activator = ValidationActivator(root)
+    fixed_memory(activator, monkeypatch)
+    return activator
+
+
+def _activate_data(activator: ValidationActivator, base: Path, number: int) -> str:
+    """One unattended data update, through the runner's own cleanup."""
+    bundle = base / f"update-{number}"
+    bundle.mkdir()
+    for name in ("manifest.json", "minos.db", "review.txt"):
+        _ = (bundle / name).write_bytes(f"{name} {number}".encode())
+    database = hashlib.sha256((bundle / "minos.db").read_bytes()).hexdigest()
+    staged_data = activator.stage(bundle, database)
+    _ = activator.activate(staged_data)
+    activator.finish(staged_data, {"operator": "minos-processor"})
+    return cast(str, staged_data["stage_key"])
+
+
+@pytest.mark.parametrize("updates", [1, 2, 3])
+def test_data_updates_never_cost_the_way_back_to_the_release_before_the_code(
+    site: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, updates: int
+) -> None:
+    root, _, base = site
+    before_code = (
+        root / "validation-rollback" / OLD_REVISION / "compose.yaml"
+    ).read_bytes()
+    staged_release = root / "validation-stage" / OLD_REVISION / "compose.json"
+    _ = staged_release.write_bytes((root / "compose.yaml").read_bytes())
+    activator = _activator(site, monkeypatch)
+
+    stages = [_activate_data(activator, base, number) for number in range(updates)]
+
+    remaining = set(cast(dict[str, object], docker_state(site)["images"]))
+    assert {"older-api", "older-edge"} <= remaining
+    assert not {"stale-api", "stale-watcher"} & remaining
+    # Why: walking back needs every bundle on the way, not only the last one.
+    for stage in (*reversed(stages), OLD_REVISION):
+        assert activator.rollback(stage)["status"] == "restored"
+    assert (root / "compose.yaml").read_bytes() == before_code
+
+
+def test_prune_counts_code_releases_not_the_data_updates_between_them(
+    site: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    update = _activate_data(_activator(site, monkeypatch), site[2], 0)
+    host = host_for(site)
+    live = cast(dict[str, str], host("inspect", {})["live"])
+    _ = host("activate", staged(site, host, live))
+
+    kept = {
+        keep: cast(list[str], host("prune", {"keep": keep})["retained_compose"])
+        for keep in (1, 2)
+    }
+
+    newest = f"validation-rollback/{NEW_REVISION}/compose.yaml"
+    assert newest in kept[1]
+    assert f"validation-rollback/{update}/compose.yaml" not in kept[1]
+    assert [path for path in kept[2] if path.startswith("validation-rollback/")] == [
+        newest,
+        f"validation-rollback/{update}/compose.yaml",
+        f"validation-rollback/{OLD_REVISION}/compose.yaml",
+    ]
+
+
+def test_prune_ends_the_chain_at_a_release_without_a_stage_record(
+    site: tuple[Path, Path, Path],
+) -> None:
+    dry = host_for(site)("prune", {"keep": 5})
+
+    assert [
+        path
+        for path in cast(list[str], dry["retained_compose"])
+        if path.startswith("validation-rollback/")
+    ] == [f"validation-rollback/{OLD_REVISION}/compose.yaml"]
+
+
+def test_prune_on_a_first_release_has_no_way_back_to_keep(
+    site: tuple[Path, Path, Path],
+) -> None:
+    root, _, _ = site
+    (root / "validation-rollback" / OLD_REVISION / "compose.yaml").unlink()
+
+    dry = host_for(site)("prune", {"keep": 1})
+
+    assert not [
+        path
+        for path in cast(list[str], dry["retained_compose"])
+        if path.startswith("validation-rollback/")
+    ]
+    assert dry["bundles"] == [OLDER_DB]
+
+
+def test_prune_stops_on_rollback_files_that_name_each_other(
+    site: tuple[Path, Path, Path],
+) -> None:
+    root, _, _ = site
+    first, second = "data-" + "7" * 64, "data-" + "8" * 64
+    for stage, target in ((first, "8" * 64), (second, "7" * 64)):
+        directory = root / "validation-stage" / stage
+        directory.mkdir()
+        _ = (directory / "deployment.json").write_text(
+            json.dumps(
+                {
+                    "api_image": OLD_API,
+                    "edge_image": OLD_EDGE,
+                    "source_revision": OLD_REVISION,
+                    "database_sha256": stage.removeprefix("data-"),
+                }
+            )
+        )
+        source = root / "validation-rollback" / stage / "compose.yaml"
+        source.parent.mkdir(parents=True)
+        _ = source.write_text(json.dumps(compose(root, OLD_API, OLD_EDGE, target)))
+    _ = (root / "compose.yaml").write_text(
+        json.dumps(compose(root, OLD_API, OLD_EDGE, "7" * 64))
+    )
+
+    retained = host_for(site)("prune", {"keep": 1})["retained_compose"]
+
+    assert [
+        path
+        for path in cast(list[str], retained)
+        if path.startswith("validation-rollback/")
+    ] == [f"validation-rollback/{stage}/compose.yaml" for stage in (first, second)]
 
 
 @pytest.mark.parametrize(
