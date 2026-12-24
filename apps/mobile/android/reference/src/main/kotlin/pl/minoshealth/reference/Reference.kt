@@ -27,6 +27,8 @@ class Reference(directory: File) : AutoCloseable {
 
     /** Every published dictionary in the bundle, the supporting ones included. */
     val editions: List<Edition> = Edition.read(database)
+    /** Whether any dictionary is a test fixture, whose names, codes and points mean nothing. */
+    val invented: Boolean = editions.any { edition -> (edition.notices + edition.license).any { it.contains("synthetic", ignoreCase = true) } }
     private val trees = HashMap<String, Tree>()
     private val catalog by lazy(LazyThreadSafetyMode.NONE) { CatalogReader(database, knowledge) }
 

@@ -18,7 +18,7 @@ class EngineHost(private val store: DatasetStore, private val scope: CoroutineSc
     sealed interface State {
         data object NoData : State
         data object Starting : State
-        data class Ready(val datasetId: String) : State
+        data class Ready(val datasetId: String, val invented: Boolean) : State
         data object Failed : State
     }
 
@@ -49,7 +49,7 @@ class EngineHost(private val store: DatasetStore, private val scope: CoroutineSc
                 }
             }
             changed()
-            mutable.value = installed?.let { State.Ready(it.release.datasetId) } ?: State.NoData
+            mutable.value = installed?.let { State.Ready(it.release.datasetId, reference?.invented == true) } ?: State.NoData
             // Why: the first case would otherwise wait while the day's rules are read.
             reference?.runCatching { prepare(today()) }
         }

@@ -141,6 +141,8 @@ adb push /tmp/parity/data.zip /data/local/tmp/minos-data.zip
   unknown and may be offered a spelling correction the site would not offer.
   The site and phone agree on all results for words the bundle knows.
 - **Real data and phones are unmeasured.** Every check used synthetic bundles.
+  Their names are real phrases joined at random, so the app shows "Dane próbne"
+  above every screen while a dictionary's licence or notices say "synthetic".
 - **Reports have not reached Plausible yet.** The app counts opened screens and
   the place of a crash, without anything typed
   ([decision](../../docs/v0.0.1/decisions.md#privacy-and-observability)). The

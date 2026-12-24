@@ -82,6 +82,14 @@ fun TitleBand(title: String, action: @Composable () -> Unit = {}, content: @Comp
     content()
 }
 
+/** Stays above every screen while a test bundle is open: its names look real enough to be taken for errors. */
+@Composable
+fun InventedData() = Text(
+    "Dane próbne: nazwy, kody i punkty są zmyślone.",
+    Modifier.fillMaxWidth().background(Tokens.warnBackground).padding(16.dp, 8.dp),
+    style = MaterialTheme.typography.labelMedium, color = Tokens.warn,
+)
+
 /** The one number a page is opened for. */
 @Composable
 fun Points(amount: String, note: String, modifier: Modifier = Modifier) {

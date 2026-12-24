@@ -62,6 +62,7 @@ import pl.minoshealth.app.ui.DocumentsScreen
 import pl.minoshealth.app.ui.GrouperModel
 import pl.minoshealth.app.ui.GrouperScreen
 import pl.minoshealth.app.ui.GroupScreen
+import pl.minoshealth.app.ui.InventedData
 import pl.minoshealth.app.ui.LevelScreen
 import pl.minoshealth.app.ui.Lookup
 import pl.minoshealth.app.ui.MinosTheme
@@ -216,30 +217,33 @@ private fun Shell(app: MinosApp, screen: Screen) {
         },
     ) { inside ->
         // Why: the keyboard covers the tab bar, so only the rest of its height may shorten a screen.
-        Box(Modifier.fillMaxSize().background(Tokens.accentStrong).padding(inside).consumeWindowInsets(inside).background(Tokens.canvas)) {
-            val page = screen.pages.lastOrNull()
-            val open: (Place) -> Unit = { screen.pages += it }
-            val dataset = ready?.datasetId
-            // Why: going back must return to the same row of the same list.
-            kept.SaveableStateProvider("${screen.tab}/${screen.pages.size}/$page") {
-                when {
-                    page != null && dataset != null -> Page(app.engine, page, dataset, screen, open)
-                    screen.tab == Tab.DATA -> DataScreen(app, engine, open)
-                    // Why: typing need not wait for the data to open; the answer does.
-                    dataset == null && (screen.tab != Tab.SEARCH || page != null) -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        CircularProgressIndicator()
-                        Text("Otwieram dane", color = Tokens.muted)
+        Column(Modifier.fillMaxSize().background(Tokens.accentStrong).padding(inside).consumeWindowInsets(inside).background(Tokens.canvas)) {
+            if (ready?.invented == true) InventedData()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val page = screen.pages.lastOrNull()
+                val open: (Place) -> Unit = { screen.pages += it }
+                val dataset = ready?.datasetId
+                // Why: going back must return to the same row of the same list.
+                kept.SaveableStateProvider("${screen.tab}/${screen.pages.size}/$page") {
+                    when {
+                        page != null && dataset != null -> Page(app.engine, page, dataset, screen, open)
+                        screen.tab == Tab.DATA -> DataScreen(app, engine, open)
+                        // Why: typing need not wait for the data to open; the answer does.
+                        dataset == null && (screen.tab != Tab.SEARCH || page != null) -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            CircularProgressIndicator()
+                            Text("Otwieram dane", color = Tokens.muted)
+                        }
+                        dataset != null && screen.tab == Tab.GROUPER -> GrouperScreen(grouper, lookup, open)
+                        dataset != null && screen.tab == Tab.DICTIONARIES -> DictionaryScreen(app.engine, dataset, screen.dictionary, { screen.dictionary = it }, open)
+                        dataset != null && screen.tab == Tab.GROUPS -> CatalogScreen(app.engine, dataset, screen.catalog, screen.filter, { screen.catalog = it }, open)
+                        else -> SearchScreen(
+                            lookup, dataset, screen.searching,
+                            go = { next, dictionary ->
+                                dictionary?.let { screen.dictionary = it }
+                                screen.show(next)
+                            },
+                        ) { hit -> open(if (hit.source == Source.JGP) Place.Group(hit.code) else Place.Code(hit.source, hit.code)) }
                     }
-                    dataset != null && screen.tab == Tab.GROUPER -> GrouperScreen(grouper, lookup, open)
-                    dataset != null && screen.tab == Tab.DICTIONARIES -> DictionaryScreen(app.engine, dataset, screen.dictionary, { screen.dictionary = it }, open)
-                    dataset != null && screen.tab == Tab.GROUPS -> CatalogScreen(app.engine, dataset, screen.catalog, screen.filter, { screen.catalog = it }, open)
-                    else -> SearchScreen(
-                        lookup, dataset, screen.searching,
-                        go = { next, dictionary ->
-                            dictionary?.let { screen.dictionary = it }
-                            screen.show(next)
-                        },
-                    ) { hit -> open(if (hit.source == Source.JGP) Place.Group(hit.code) else Place.Code(hit.source, hit.code)) }
                 }
             }
         }

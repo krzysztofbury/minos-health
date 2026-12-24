@@ -190,7 +190,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 - A spike of an Android app lives in `apps/mobile`: native Kotlin search,
   Gruper, dictionaries and JGP catalogue, fully offline, with signed one-way
-  data updates that arrive and take over without the user doing anything. A new `Mobile` workflow compares its answers with the Python
+  data updates that arrive and take over without the user doing anything. Test
+  data with invented names is marked as such above every screen. A new `Mobile` workflow compares its answers with the Python
   engine's. Search shows the JGP points on every result and completes an
   unfinished word. The start screen has shortcuts, recently opened codes and the
   groups hospitals settled most often in the NFZ reports. The app can count

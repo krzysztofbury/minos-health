@@ -115,6 +115,16 @@ class JourneyTest {
     }
 
     @Test
+    fun aTestBundleSaysSoOnEveryScreen() {
+        val notice = "Dane próbne: nazwy, kody i punkty są zmyślone."
+        listOf("Gruper", "Słowniki", "JGP", "Dane").forEach {
+            sees(notice)
+            tap(it, last = true)
+        }
+        sees(notice)
+    }
+
+    @Test
     fun theStartScreenLeadsToTheDictionaryItNames() {
         tap("Słownik ICD-9")
         sees("ICD-9 procedury, wersja")
