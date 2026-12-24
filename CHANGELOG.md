@@ -25,6 +25,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - A search that finds nothing shows one line instead of three empty cards: what
   was searched, to check the spelling, and a link to each searched dictionary
   (Refs #519).
+- The grouper takes fewer keys and taps (Refs #519). Wards that fit the entered age
+  lead the ward suggestions, the ward remembered from the search first; a ward that
+  contradicts the age can be changed to its counterpart in one tap ("Zmień na
+  4500"). Enter highlights the first suggestion and a second Enter picks it, so
+  nothing is picked unseen. Admission, discharge and age follow each other in the
+  Tab order, ArrowDown opens the calendar from the field, and the dates are no longer
+  cut off.
 - The NFZ watcher reports a page only when its content changed: the title, date,
   body text, attached files or links of the article (Refs #346). Before, any byte
   of the site template opened an incident, about 20 at a time. A page without a

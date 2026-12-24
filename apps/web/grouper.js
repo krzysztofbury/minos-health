@@ -54,7 +54,7 @@
   function tipButton(text, about) { var b = el("button", "?", "tip"); b.type = "button"; b.dataset.tip = text; b.setAttribute("aria-label", "Wyjaśnienie: " + about); b.setAttribute("aria-expanded", "false"); return b; }
   function calendarButton(kind, label) {
     var NS = "http://www.w3.org/2000/svg", b = el("button", undefined, "picker-button"), svg = document.createElementNS(NS, "svg"), rect = document.createElementNS(NS, "rect"), path = document.createElementNS(NS, "path");
-    b.type = "button"; b.dataset.picker = kind; b.setAttribute("aria-label", label);
+    b.type = "button"; b.dataset.picker = kind; b.title = "Kalendarz (w polu: strzałka w dół)"; b.setAttribute("aria-label", label);
     svg.setAttribute("viewBox", "0 0 20 20"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("focusable", "false");
     [["x", "2.5"], ["y", "4"], ["width", "15"], ["height", "13.5"], ["rx", "2"]].forEach(function (a) { rect.setAttribute(a[0], a[1]); });
     path.setAttribute("d", "M2.5 8h15M6.5 2v4M13.5 2v4");
@@ -212,8 +212,9 @@
     var dates = el("div", undefined, "field-grid fact-details"); row.append(dates);
     var start = dateField(dates, "Przyjęcie na oddział"), end = dateField(dates, "Wypis z oddziału");
     var note = el("p", undefined, "field-hint ward-age-note"); note.id = search.input.id + "-note"; note.setAttribute("aria-live", "polite"); search.hint.after(note);
+    var swap = button(note.parentElement, "", "button button-quiet ward-swap", function () { swapWard(ward, swap.value); }); swap.hidden = true; note.after(swap);
     search.input.setAttribute("aria-describedby", search.input.getAttribute("aria-describedby") + " " + note.id);
-    var ward = { id: "ward" + (++nextId), row: row, title: title, search: search, start: start, end: end, dates: dates, note: note };
+    var ward = { id: "ward" + (++nextId), row: row, title: title, search: search, start: start, end: end, dates: dates, note: note, swap: swap };
     ward.remove = button(top, "Usuń", "link-button", function () {
       if (wards.length === 1) return;
       search.close(); wards.splice(wards.indexOf(ward), 1); row.remove(); wardOptions(); refresh(0);
@@ -278,7 +279,7 @@
       hits.forEach(function (hit, index) { var item = el("li", undefined, "suggestion"); item.id = id + "-" + index; item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false"); settings.render(hit).forEach(function (node) { item.append(node); }); item.addEventListener("pointerdown", function (event) { event.preventDefault(); }); item.addEventListener("click", function () { choose(hit); }); list.append(item); });
       list.hidden = !hits.length; input.setAttribute("aria-expanded", String(!!hits.length));
       fit();
-      if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Strzałki i Enter wybierają podpowiedź." : settings.empty);
+      if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Strzałki lub Enter zaznaczają podpowiedź, kolejny Enter ją wybiera." : settings.empty);
     }
     // Why: on a phone a list opened low on the screen falls below the fold and the keyboard, so the field rises to the top once; after that the list takes the larger room, below or above.
     function fit() {
@@ -330,13 +331,19 @@
       if (event.key === "Escape") { if (options.length) event.preventDefault(); close(); return; }
       if (event.key === "ArrowDown" && !options.length && !event.isComposing) { event.preventDefault(); if (!event.repeat) reopen(); return; }
       if (!options.length || event.isComposing) return;
-      if (event.key === "Enter" && active >= 0) { event.preventDefault(); choose(options[active]); }
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault(); active = (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
-        Array.from(list.children).forEach(function (node, i) { node.setAttribute("aria-selected", String(i === active)); });
-        input.setAttribute("aria-activedescendant", list.children[active].id); list.children[active].scrollIntoView({ block: "nearest" });
+      // Why: a wrong ward or code costs more than one key, so Enter only picks what is already highlighted, and a held key never picks.
+      if (event.key === "Enter") {
+        event.preventDefault();
+        if (event.repeat) return;
+        if (active >= 0) choose(options[active]); else mark(0);
       }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); mark(event.key === "ArrowDown" ? active + 1 : Math.max(active, 0) - 1); }
     });
+    function mark(index) {
+      active = (index + options.length) % options.length;
+      Array.from(list.children).forEach(function (node, i) { node.setAttribute("aria-selected", String(i === active)); });
+      input.setAttribute("aria-activedescendant", list.children[active].id); list.children[active].scrollIntoView({ block: "nearest" });
+    }
     input.addEventListener("blur", close);
     if (window.visualViewport) {
       input.addEventListener("focus", function () { window.visualViewport.addEventListener("resize", fit); });
@@ -380,23 +387,31 @@
   function wardSearch() {
     return {
       tip: "Specjalność komórki organizacyjnej (część VIII kodu resortowego), ta sama co w sprawozdaniu świadczenia. Szukaj nazwą oddziału, np. interna, albo wpisz 4 cyfry. Kod decyduje o wyłączeniu pobytu z grupowania.",
+      scope: function () { return value("age"); },
       placeholder: "np. chirurgia ogólna, interna albo 4500", idle: "Szukaj nazwą oddziału albo wpisz kod.", empty: "Brak takiego oddziału. Wpisz 4-cyfrowy kod specjalności z dokumentacji.", failed: "", delay: 60,
       lookup: function (query, done) {
-        var q = fold(query), digits = /^\d+$/.test(q), seen = {}, hits = [];
-        function take(entry, rank) { if (seen[entry.code]) return; seen[entry.code] = true; hits.push({ entry: entry, rank: rank, order: hits.length }); }
+        var q = fold(query), digits = /^\d+$/.test(q), seen = {}, hits = [], age = caseAge(), own = rememberedWard();
+        function take(entry, rank) {
+          if (seen[entry.code]) return;
+          seen[entry.code] = true;
+          entry = Object.assign({}, entry, { own: !!own && own.code === entry.code });
+          hits.push({ entry: entry, clash: ageClash(specialtyByCode.get(entry.code), age) ? 1 : 0, rank: entry.own ? -3 : rank });
+        }
         if (digits) specialties.forEach(function (entry) { if (entry.code.indexOf(q) === 0) take({ code: entry.code, everyday: everydayOf(entry.code) }, entry.rank); });
         else {
           everyday.forEach(function (ward) { if (ward.folded.indexOf(q) === 0) take(ward, -2); });
           everyday.forEach(function (ward) { if (ward.folded.indexOf(q) > 0 || ward.official.indexOf(q) >= 0) take(ward, -1); });
           specialties.forEach(function (entry) { if (entry.folded.indexOf(q) >= 0) take({ code: entry.code }, entry.rank); });
         }
-        hits.sort(function (a, b) { return a.rank - b.rank || a.order - b.order; });
+        // Why: a ward that contradicts the entered age goes last, the remembered one too, but every match stays in reach of a longer query.
+        hits.sort(function (a, b) { return a.clash - b.clash || a.rank - b.rank || a.entry.code.localeCompare(b.entry.code); });
         done(hits.slice(0, 8).map(function (hit) { return hit.entry; })); return null;
       },
       render: function (entry) {
         var official = specialtyByCode.get(entry.code), text = el("span", undefined, "suggestion-label");
         if (entry.everyday) text.append(el("span", entry.everyday, "suggestion-strong"), el("span", official ? specialtyName(official) : "", "suggestion-meta"));
         else text.append(el("span", official ? official.name : entry.code), el("span", official && official.derived ? "dla dzieci, § 9 ust. 4" : official ? official.section : "", "suggestion-meta"));
+        if (entry.own) text.append(el("span", "Twój oddział z wyszukiwarki", "suggestion-meta"));
         return [chip(entry.code), text];
       },
       pick: wardPick,
@@ -419,17 +434,28 @@
     } catch (error) { return null; }
   }
   function childrens(entry) { return entry.derived || /dzieci|dziecię|pediatr|noworod|neonatolog/i.test(entry.name); }
+  function caseAge() { return /^\d{1,3}$/.test(value("age")) ? Number(value("age")) : null; }
+  function ageClash(entry, age) {
+    if (!entry || age === null) return null;
+    var kids = childrens(entry), other = specialtyByCode.get(String(Number(entry.code) + (kids ? -1 : 1)).padStart(4, "0"));
+    if (kids && age >= 18) return { kids: true, other: entry.derived && other && !other.derived ? other : null };
+    return !kids && age < 18 && other && other.derived ? { kids: false, other: other } : null;
+  }
+  function swapWard(ward, codeValue) {
+    var picked = wardPick({ code: codeValue, everyday: everydayOf(codeValue) }), keyboard = ward.swap.matches(":focus-visible");
+    ward.search.set({ value: picked.value, label: picked.label, hint: picked.hint }); touched.add(ward.search.input); wardOptions();
+    if (keyboard) ward.search.input.focus();
+    refresh(0);
+  }
   // Why: the ward remembered from the home search follows a case silently, so a children's ward on an adult, or an adult ward with a children's code on a child, is named beside it.
   function wardAgeNotes() {
-    var age = /^\d{1,3}$/.test(value("age")) ? Number(value("age")) : null;
+    var age = caseAge();
     wards.forEach(function (ward) {
-      var entry = specialtyByCode.get(ward.search.input.value.trim()), text = "";
-      if (entry && age !== null) {
-        var kids = childrens(entry), other = specialtyByCode.get(String(Number(entry.code) + (kids ? -1 : 1)).padStart(4, "0"));
-        if (kids && age >= 18) text = "Pacjent ma 18 lat lub więcej, a to oddział dla dzieci." + (entry.derived && other && !other.derived ? " Dla dorosłych: " + other.code + " (" + other.name + ")." : " Sprawdź oddział.");
-        else if (!kids && age < 18 && other && other.derived) text = "Pacjent ma mniej niż 18 lat, a to oddział dla dorosłych. Dla dzieci: " + other.code + " (" + specialtyName(other) + ").";
-      }
+      var clash = ageClash(specialtyByCode.get(ward.search.input.value.trim()), age), other = clash && clash.other, text = "";
+      if (clash && clash.kids) text = "Pacjent ma 18 lat lub więcej, a to oddział dla dzieci." + (other ? " Dla dorosłych: " + other.code + " (" + other.name + ")." : " Sprawdź oddział.");
+      else if (clash) text = "Pacjent ma mniej niż 18 lat, a to oddział dla dorosłych. Dla dzieci: " + other.code + " (" + specialtyName(other) + ").";
       if (ward.note.textContent !== text) ward.note.textContent = text;
+      ward.swap.hidden = !other; ward.swap.value = other ? other.code : ""; ward.swap.textContent = other ? "Zmień na " + other.code : "";
     });
   }
   function defaultWard() {

@@ -102,7 +102,11 @@ ward takes the odd code one above its adult ward by paragraph 9 section 4
 them as `wards` (`slug`, `name`, `specialty`), only those whose code the
 bundle lists; MCP `get_case_dictionaries` lists them as `everyday_wards`
 (`name`, `specialty`). The search offers matching everyday names first, then official
-specialty names, and a typed number matches code prefixes. The ward remembered
+specialty names, each in code order, and a typed number matches code prefixes. With
+an age entered, the wards that contradict it come last (the children's ones for an
+adult, the adult ones with a children's code for a child), so "chir" for a patient
+of 54 starts with 4500; the ward remembered from the home search leads the ones
+that fit and says "Twój oddział z wyszukiwarki" (#519). The ward remembered
 on the home search (localStorage `minos.search.ward.v1`) is the default ward;
 the grouper only reads that key, with the home search's checks (exactly the
 three fields, version 1, a ward this bundle offers, an expiry no more than 90
@@ -110,13 +114,17 @@ days ahead), and writes nothing. Each ward names an age mismatch under its
 field: a children's ward (a code derived by § 9 ust. 4, or a name for
 children, newborns or paediatrics) with an age of 18 or more, or an adult ward
 whose children's code exists with an age under 18, which the note names
-("Dla dzieci: 4501"). The note never blocks grouping; it stays in the page as
+("Dla dzieci: 4501"). When that counterpart exists, "Zmień na 4501" under the note
+sets it in one tap. The note never blocks grouping; it stays in the page as
 a polite live region that describes the ward field, empty and taking no room
 when there is no mismatch, so a screen reader hears it when it appears.
 Diagnoses and procedures
 are found by name or code through the POST search API's name search, showing
 eight suggestions without ranges and without a category whose subcodes are
-offered, and saying which typed word was corrected. A closed suggestion list
+offered, and saying which typed word was corrected. Enter never picks a suggestion that is not
+highlighted (#519): the first Enter or an arrow key highlights one, the next Enter
+picks it, and a held Enter does nothing. The highlighted row has a frame that a row
+under the pointer does not. A closed suggestion list
 opens again on ArrowDown, and on focus while the field holds text that is not
 a picked suggestion (the ARIA combobox pattern). Reopening reuses the last
 answer for the same text, service day and release, an empty one included, a held ArrowDown opens it
@@ -141,7 +149,10 @@ pointer leaves both, and a band bridges the gap to the `?`. Each `?` answers
 taps across 44 px without taking the field's own taps, and Escape closes the
 tooltip with focus left on its `?`. Dates are typed
 as DD.MM.RRRR (months MM.RRRR) whatever the browser language and can be picked
-from a Polish calendar (keyboard: arrows, PageUp/PageDown, Enter, Escape). The
+from a Polish calendar (keyboard: arrows, PageUp/PageDown, Enter, Escape), which
+opens from its button or with ArrowDown in the field. Admission, discharge and age
+follow each other in the Tab order; their two calendar buttons and the age `?` come
+right after them (#519), placed over their fields by grid area. The
 service date and the reporting month default to the discharge date (shown with
 its value), with another date as the other choice. Discharge mode is a select of the official annex 4 codes; ward
 specialty is a search over annex 2 names, hospital wards first, with derived

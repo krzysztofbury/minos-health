@@ -122,6 +122,22 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 /* Field anatomy: a fixed-height label row, then the control, so a row of
    fields always aligns whatever explanations a single field carries. */
 .field { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+/* Why: the three fields come first in the Tab order and their buttons after them, so each button is placed over its own field by area. */
+.stay-grid { grid-template: "la lb lc" auto "ca cb cc" auto "ea ea ea" auto "eb eb eb" auto "ec ec ec" auto / minmax(9.9rem, 1.2fr) minmax(9.9rem, 1.2fr) minmax(5.5rem, 0.8fr); gap: 0 0.6rem; }
+.stay-grid .field { display: contents; }
+.stay-grid :is(.control, .field-error) { margin-top: 0.35rem; }
+.stay-grid .field:nth-child(1) .field-label { grid-area: la; }
+.stay-grid .field:nth-child(1) .control, .stay-grid [data-input="admitted"] { grid-area: ca; }
+.stay-grid .field:nth-child(1) .field-error { grid-area: ea; }
+.stay-grid .field:nth-child(2) .field-label { grid-area: lb; }
+.stay-grid .field:nth-child(2) .control, .stay-grid [data-input="discharged"] { grid-area: cb; }
+.stay-grid .field:nth-child(2) .field-error { grid-area: eb; }
+.stay-grid .field:nth-child(3) .field-label, .stay-grid > .tip { grid-area: lc; }
+.stay-grid .field:nth-child(3) .control { grid-area: cc; }
+.stay-grid .field:nth-child(3) .field-error { grid-area: ec; }
+.stay-grid > .picker-button { position: relative; top: auto; right: auto; place-self: center end; margin: 0.35rem 0.25rem 0 0; transform: none; }
+.stay-grid > .tip { place-self: center start; margin-left: 2.6rem; }
+.ward-swap { justify-self: start; align-self: start; }
 .field-label { display: flex; align-items: center; gap: 0.4rem; min-height: 1.75rem; color: var(--ink-soft); font-size: var(--text-sm); font-weight: 600; }
 .page-grouper .field-label label { display: inline; }
 .optional { color: var(--muted); font-weight: 400; }
@@ -129,7 +145,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .control { position: relative; }
 .page-grouper .control-suffix input:not([type="radio"]):not([type="checkbox"]) { padding-right: 3rem; }
 .suffix { position: absolute; top: 50%; right: 0.8rem; color: var(--muted); font-size: var(--text-sm); transform: translateY(-50%); pointer-events: none; }
-.page-grouper .control-picker input:not([type="radio"]):not([type="checkbox"]) { padding-right: 2.9rem; }
+.page-grouper .control-picker input:not([type="radio"]):not([type="checkbox"]) { padding-right: 2.8rem; }
 .picker-button { position: absolute; top: 50%; right: 0.25rem; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; padding: 0; border: 0; border-radius: 6px; color: var(--accent); background: none; cursor: pointer; transform: translateY(-50%); }
 @media (hover: hover) and (pointer: fine) { .picker-button:hover { background: var(--accent-tint); } }
 .picker-button svg { width: 1.25rem; height: 1.25rem; }
@@ -240,6 +256,8 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 @media (max-width: 60rem) { .grouper { grid-template-columns: minmax(0, 1fr); gap: 1rem; } html:has(.result-peek) { scroll-padding-bottom: 4.5rem; } }
 @media (max-width: 36rem) {
   .field-grid, .field-grid-3 { grid-template-columns: minmax(0, 1fr); }
+  .stay-grid { grid-template: "la" auto "ca" auto "ea" auto "lb" auto "cb" auto "eb" auto "lc" auto "cc" auto "ec" auto / minmax(0, 1fr); }
+  .stay-grid .field:not(:first-child) .field-label, .stay-grid > .tip { margin-top: 1rem; }
   .verdict-points { justify-items: start; text-align: left; }
   .grouper-form { --form-pad: 1.1rem; }
   .grouper-result { padding: 1.1rem; }
@@ -350,8 +368,9 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .suggestions.is-above { top: auto; bottom: calc(100% + 0.4rem); }
 .suggestions { position: absolute; z-index: 10; left: 0; right: 0; top: calc(100% + 0.4rem); max-height: 22rem; margin: 0; padding: 0.35rem; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); list-style: none; }
 .suggestion { display: grid; grid-template-columns: auto 1fr auto; align-items: baseline; gap: 0.75rem; min-height: 44px; padding: 0.55rem 0.7rem; border-radius: var(--radius); cursor: pointer; }
-.suggestion[aria-selected="true"] { background: var(--accent-tint); }
-@media (hover: hover) and (pointer: fine) { .suggestion:hover { background: var(--accent-tint); } }
+/* Why: Enter picks the highlighted row, so a row under a resting pointer must not look the same. */
+.suggestion[aria-selected="true"] { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--accent-tint); }
+@media (hover: hover) and (pointer: fine) { .suggestion:not([aria-selected="true"]):hover { background: var(--canvas); } }
 .suggestion-label { display: -webkit-box; overflow: hidden; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .suggestion-system { color: var(--muted); font-size: var(--text-xs); white-space: nowrap; }
 .filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0; padding: 0; border: 0; }

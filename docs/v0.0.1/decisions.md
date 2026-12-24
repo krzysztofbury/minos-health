@@ -2142,6 +2142,16 @@ better defaults, order and wording before hiding anything.
 - **An empty search is one line.** Cards that hold no result, suggestion or notice
   are dropped only when every section answered with nothing, so a failure or a day
   not covered is never hidden behind "Nic nie znaleziono".
+- **Enter picks only what is highlighted.** The first Enter highlights the first
+  suggestion and a second one picks it. Picking on the first Enter would save one key
+  and could put a ward or code in the case that nobody looked at; highlighting on its
+  own while typing would do the same to a coder who presses Enter to finish a field.
+- **Age orders the wards, it does not filter them.** A ward that contradicts the age
+  goes last, even the remembered one, and stays reachable by a longer query or its code.
+- **Date fields before their buttons.** Admission, discharge and age come first in the
+  Tab order (two presses instead of five) and the calendar and help buttons right
+  after them. They keep their Tab stops instead of `tabindex="-1"`, so nobody needs
+  to know the ArrowDown shortcut.
 
 ## Open Gates
 
