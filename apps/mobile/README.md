@@ -37,7 +37,8 @@ directory, and moves it into place. The running bundle changes only at the next
 start or when the user taps "Włącz teraz". A bundle the app refuses gives way
 to the previous one. File hashes are checked at install, not at every start.
 
-The website must publish three files, which it does **not** do yet:
+The edge serves three files from the public directory, and answers 404 for each
+until an operator publishes a package. Nothing is published yet:
 
 | Path | Content |
 | --- | --- |
@@ -49,6 +50,8 @@ A daily check on unmetered Wi-Fi reads the two small files and downloads the
 package only when it is newer. A package can also be opened from a file, for a
 hospital with no internet at all. Release builds accept only signed packages;
 debug builds also import unsigned ones.
+
+### Publishing A Release
 
 Make a signing key once and keep the private half out of the repository:
 
@@ -64,6 +67,28 @@ Package a promoted bundle:
 uv run python scripts/build_mobile_package.py --bundle BUNDLE \
   --output minos-data.zip --signing-key release-key.private.pem
 ```
+
+Publish it, once the site serves that same bundle:
+
+```sh
+uv run python -m scripts.publish_mobile_package status
+uv run python -m scripts.publish_mobile_package publish \
+  --package minos-data.zip --redistribution-cleared
+uv run python -m scripts.publish_mobile_package withdraw
+```
+
+- `publish` makes every check the phone makes, with the public key the app
+  carries, before anything is uploaded. The host then refuses a package whose
+  database is not the one the site serves, or that is older than the published one.
+- The new release replaces the old one in a single rename. The command then reads
+  it back through the public address, including a resumed download.
+- `--redistribution-cleared` is the owner's statement that every source in the
+  package may be downloaded. Without it nothing is sent.
+- `withdraw` removes the files at once. Phones keep what they have installed.
+- It changes no container. `publish` and `withdraw` change the live host, so the
+  release approval in [AGENTS.md](../../AGENTS.md) applies.
+- A data update on the site does not publish a package by itself. `status` shows
+  `matches_site: false` until the next one, and phones stay on the older release.
 
 ## Build
 
@@ -123,8 +148,9 @@ Still open before a public release:
 1. The RSK ICD-10 translation's `CC BY-NC-SA 3.0 IGO` scope must be cleared
    before any downloadable data is published
    ([licensing](../../docs/v0.0.1/data-and-licensing.md)). ICD-11 has its own terms.
-2. Publishing the package needs an edge route, storage and a signing procedure.
-   The owner wants this next, in the same spike.
+2. Who holds the release signing key, and where.
+3. Whether each data update on the site should publish a package automatically.
+   That would need the signing key, or a second one, on the host.
 
 The owner decided on 2026-12-24 that offline Gruper is free for now, like the site.
 

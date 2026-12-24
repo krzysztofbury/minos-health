@@ -28,6 +28,11 @@ browser-storage direction in
 - Offline Gruper is free for now, like the site. This suspends, and does not
   remove, the plan below to license offline calculation to organizations.
 
+- The site publishes updates as three static files under `/mobile/v1/`, served by
+  the edge from the public directory. `scripts/publish_mobile_package.py` puts them
+  there; the signing key never reaches the host. The API and the watcher take no
+  part, and the addresses answer 404 until the first release.
+
 This does not clear any source for downloadable distribution or approve a public
 release. Those rules below still apply.
 

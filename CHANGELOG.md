@@ -137,8 +137,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - A spike of an Android app lives in `apps/mobile`: native Kotlin search,
   Gruper, dictionaries and JGP catalogue, fully offline, with signed one-way
   data updates. A new `Mobile` workflow compares its answers with the Python
-  engine's. The website, API and data builds are unchanged. Nothing is published; open decisions are in
-  [apps/mobile/README.md](apps/mobile/README.md).
+  engine's. Search shows the JGP points on every result and completes an
+  unfinished word. The site gains three addresses under `/mobile/v1/` for the
+  app's data, and `scripts/publish_mobile_package.py` publishes or withdraws a
+  signed package there. They answer 404 until then: nothing is published, and
+  the open decisions are in [apps/mobile/README.md](apps/mobile/README.md).
 - Every page asks "Czego brakuje w Minos Health?" in a closed box above the
   footer links, and a link under search and grouper results opens it
   (Refs #462). A visitor can tap a role and write an e-mail with two prefilled

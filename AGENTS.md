@@ -170,8 +170,10 @@ Releases ([validation deployment guide](docs/validation/validation-deploy.md)):
   `scripts/deploy_kuma.py` release one service each: `plan`, `stage`,
   `activate`, then `rollback --plan` if needed. `deploy_tunnel` also releases
   the cloudflared configuration rendered from its template (#438).
+- `scripts/publish_mobile_package.py` publishes or withdraws the Android data
+  package: `status`, `publish`, `withdraw`. It changes no container.
 - Every host-changing command holds `/opt/minos/.validation-deploy.lock`.
-  Read-only: `inspect`, each tool's `plan`, and `prune` without `--apply`.
+  Read-only: `inspect`, `status`, each tool's `plan`, and `prune` without `--apply`.
   Everything else changes the host, including `verify`, which writes a receipt.
 
 Human gates:
