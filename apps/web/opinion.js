@@ -13,7 +13,14 @@
     if (typeof window.plausible === "function") window.plausible(name, { interactive: false });
   }
 
-  box.addEventListener("toggle", function () { count(box); });
+  function reveal() {
+    if (box.getBoundingClientRect().bottom > window.innerHeight) box.scrollIntoView({ block: "start" });
+  }
+
+  box.addEventListener("toggle", function () {
+    count(box);
+    if (box.open) reveal();
+  });
   box.querySelector("a[data-event]").addEventListener("click", function (event) { count(event.currentTarget); });
 
   document.querySelectorAll(".opinion-open").forEach(function (button) {
@@ -21,7 +28,7 @@
     button.addEventListener("click", function () {
       box.open = true;
       summary.focus({ preventScroll: true });
-      box.scrollIntoView({ block: "start" });
+      reveal();
     });
   });
 
@@ -44,11 +51,16 @@
   if (!navigator.clipboard) return;
   var copy = document.getElementById("opinion-copy");
   var copied = document.getElementById("opinion-copied");
+  var label = copy.textContent;
   var timer = 0;
   function report(text) {
+    copy.textContent = text;
     copied.textContent = text;
     window.clearTimeout(timer);
-    timer = window.setTimeout(function () { copied.textContent = ""; }, COPIED_MS);
+    timer = window.setTimeout(function () {
+      copy.textContent = label;
+      copied.textContent = "";
+    }, COPIED_MS);
   }
   copy.hidden = false;
   copy.addEventListener("click", function () {

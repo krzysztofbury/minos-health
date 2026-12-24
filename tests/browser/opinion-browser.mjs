@@ -59,10 +59,15 @@ try {
     await wait(`location.pathname === '${route}' && document.readyState === 'complete' && document.fonts.status === 'loaded' && ${stylesheetsApplied}`);
   };
   const size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
-  const click = async selector => {
-    const at = await call(function (wanted) { const node = document.querySelector(wanted); node.scrollIntoView({ block: "center" }); const box = node.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; }, selector);
+  const press = async (selector, down = 0.5) => {
+    const at = await call(function (wanted, share) { const box = document.querySelector(wanted).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height * share }; }, selector, down);
     for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
   };
+  const click = async selector => {
+    await call(function (wanted) { document.querySelector(wanted).scrollIntoView({ block: "center" }); }, selector);
+    await press(selector);
+  };
+  const settled = () => evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))).then(() => Promise.allSettled(document.getElementById('opinion').getAnimations({ subtree: true }).map(animation => animation.finished))).then(() => true)");
   const key = async (name, code, text) => {
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name === " " ? "Space" : name, windowsVirtualKeyCode: code, ...(text ? { text } : {}) });
     await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name === " " ? "Space" : name, windowsVirtualKeyCode: code });
@@ -86,11 +91,12 @@ try {
       await open(route);
       assert.equal(await isOpen(), false, route);
       assert.deepEqual(await events(), [], route);
-      assert.equal(await evaluate("getComputedStyle(document.querySelector('#opinion > summary')).display"), "list-item", `${route} shows the disclosure arrow`);
+      assert.ok(await visible("#opinion > summary > .chevron"), `${route} shows the disclosure arrow`);
       await click("#opinion > summary");
       await wait("document.getElementById('opinion').open");
       assert.ok(await visible("#opinion-roles button"), route);
       assert.equal(await evaluate("document.documentElement.scrollWidth > innerWidth"), false, `${route} at ${width}`);
+      await settled();
       const small = await evaluate("Array.from(document.querySelectorAll('#opinion summary, #opinion button, #opinion a')).filter(node => node.getBoundingClientRect().height < 44).map(node => node.textContent)");
       assert.deepEqual(small, [], `${route} at ${width}`);
     }
@@ -141,9 +147,75 @@ try {
     assert.ok(await visible("#results"));
     await wait("(window.plausible.q || []).length === 1");
     assert.deepEqual(await events(), ["Opinia: otwarcie /"]);
+    await click(".opinion-open");
+    await settled();
+    assert.ok(await evaluate("(() => { const box = document.getElementById('opinion').getBoundingClientRect(), header = document.querySelector('.site-header').getBoundingClientRect().bottom; return box.top >= header && (box.bottom <= innerHeight || box.top < header + 40); })()"), "the link shows a box that is already open");
+  }
+
+  for (const [width, height] of [[1280, 800], [390, 760], [360, 640], [320, 640]]) {
+    const where = `at ${width}x${height}`;
+    await size(width, height);
+    await open("/slowniki/icd-10");
+    await evaluate("scrollTo(0, document.documentElement.scrollHeight)");
+    await press("#opinion > summary");
+    await wait("document.getElementById('opinion').open");
+    await settled();
+    const shown = await evaluate("({ header: document.querySelector('.site-header').getBoundingClientRect().bottom, line: document.querySelector('#opinion > summary').getBoundingClientRect().top, email: document.querySelector('#opinion a').getBoundingClientRect().bottom, height: innerHeight })");
+    assert.ok(shown.line >= shown.header && shown.email <= shown.height, `opening from the footer shows the e-mail button ${where}: ${JSON.stringify(shown)}`);
+    if (width === 1280 || width === 390) await shot(`footer-open-${width}`);
+
+    const place = () => evaluate("({ nav: document.querySelector('.footer-nav').getBoundingClientRect().top + scrollY, page: document.documentElement.scrollHeight, copy: document.getElementById('opinion-copy').getBoundingClientRect().width })");
+    const button = "document.getElementById('opinion-copy').textContent";
+    const still = await place();
+    await evaluate("navigator.clipboard.writeText = () => { delete navigator.clipboard.writeText; return Promise.reject(new Error('denied')); }");
+    for (const text of ["Zaznacz adres", "Skopiowano"]) {
+      await click("#opinion-copy");
+      await wait(`document.getElementById('opinion-copied').textContent === '${text}'`);
+      await settled();
+      assert.equal(await evaluate(button), text, `the button itself says it ${where}`);
+      assert.deepEqual(await place(), still, `"${text}" moves nothing ${where}`);
+      if (width === 390) await shot(`copy-${text === "Skopiowano" ? "done" : "refused"}`);
+    }
+    await wait(`${button} === 'Kopiuj adres' && document.getElementById('opinion-copied').textContent === ''`);
+    await settled();
+    assert.deepEqual(await place(), still, where);
+  }
+
+  for (const width of [1280, 390]) {
+    await size(width, 640);
+    await open("/nie-ma-takiej-strony");
+    await evaluate("document.getElementById('opinion').open = true");
+    await settled();
+    await size(width, await evaluate("document.documentElement.scrollHeight") - 40);
+    await evaluate("document.getElementById('opinion').open = false");
+    await settled();
+    await evaluate("scrollTo(0, 0)");
+    await press("#opinion > summary");
+    await wait("document.getElementById('opinion').open");
+    await settled();
+    assert.ok(await evaluate("document.documentElement.scrollHeight > innerHeight && document.getElementById('opinion').getBoundingClientRect().bottom <= innerHeight"));
+    assert.equal(await evaluate("scrollY"), 0, `a box in full view stays where it is at ${width}`);
+
+    await size(width, 640);
+    await open("/slowniki/icd-10");
+    await evaluate("document.getElementById('opinion').open = true");
+    await settled();
+    await evaluate("scrollBy(0, document.querySelector('#opinion > summary').getBoundingClientRect().bottom - innerHeight - 10)");
+    const was = await evaluate("scrollY");
+    await press("#opinion > summary", 0.3);
+    await wait("!document.getElementById('opinion').open");
+    await settled();
+    assert.equal(await evaluate("scrollY"), was, `closing the box does not move the page at ${width}`);
   }
 
   await size(390, 844);
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+  await open("/slowniki/icd-10");
+  await click("#opinion > summary");
+  await click("#opinion-roles button");
+  await wait("document.querySelector('#opinion-roles button').getAttribute('aria-pressed') === 'true'");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#opinion-roles button')).map(node => getComputedStyle(node).outlineStyle)"), ["solid", "none", "none", "none", "none"], "forced colors mark the chosen role");
+  await shot("forced-colors");
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await open("/slowniki/icd-10");
   await click("#opinion > summary");
@@ -190,7 +262,7 @@ try {
   await shot("phone-no-js");
 
   assert.deepEqual(errors, []);
-  console.log("Opinion browser acceptance passed: every page family, three widths, keyboard, one non-interactive count per event, refused copy, search state kept, opt-out signals, blocked analytics and no JavaScript.");
+  console.log("Opinion browser acceptance passed: every page family, three widths, keyboard, box shown on opening, still footer while copying, forced colors, one non-interactive count per event, refused copy, search state kept, opt-out signals, blocked analytics and no JavaScript.");
 } finally {
   if (socket) socket.close();
   await chrome.close();

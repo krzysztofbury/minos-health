@@ -260,7 +260,10 @@ def test_each_opinion_control_counts_under_the_event_its_label_names() -> None:
     for name, page in _every_page().items():
         controls = cast(
             list[tuple[str, str]],
-            re.findall(r'data-event="([^"]+)">\s*(?:<summary>)?([^<]+)<', page),
+            re.findall(
+                r'data-event="([^"]+)">\s*(?:<summary><span[^>]*></span>)?([^<]+)<',
+                page,
+            ),
         )
         assert [(label, event) for event, label in controls] == [
             ("Czego brakuje w Minos Health?", "Opinia: otwarcie"),
