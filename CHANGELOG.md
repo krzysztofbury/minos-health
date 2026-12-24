@@ -23,7 +23,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   `failed: live_schema`. Answers, addresses and limits are the same on the live bundle,
   and a rebuild from the same inputs gives the same database. Rebuild a local bundle of
   an earlier schema with `minos data build`. The way back is the previous image with the
-  same bundle; the cleanup of this release removes the schema 13 bundle from the host.
+  same bundle. The schema 13 bundle and its images had already left the host, with the
+  cleanup of the release of `1a51aac` on 2026-12-24.
 - Pages say which data they show in plainer words (Refs #519). The dictionary
   list and a new footer line on every page name the versions of the live data
   instead of fixed text, a JGP answer says that orders newer than the shown date

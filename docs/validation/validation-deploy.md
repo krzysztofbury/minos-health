@@ -262,14 +262,16 @@ owner's word.
   with `bundle manifest is refused: reference bundle has schema 13, but this version
   reads only schema 14`, before it contacts the host.
 - **What the cleanup removes.** `deploy` ends with `prune --keep 1 --apply`, which keeps
-  one code release back. That is then the first schema 14 release, so the schema 13
-  bundle and the images released with it are deleted. `--no-prune` keeps them until the
-  next cleanup, but the processor runs the same one after each data update.
+  one code release back: the one live before this release, on 2026-12-24
+  `1a51aace18a680d817f86c0a78e7feee127b5118`. The API and edge images of the release
+  before it, `b0b0e369ef5a8bfb67da43d338c6cbeb7cf745ab`, go unless another record still
+  names them (see [Retention](#retention)). The schema 13 bundle and its images are not
+  part of this: the cleanup of the `1a51aace` release already removed them.
 - **Way back.** `rollback --revision <live_stage>` restores the previous image with the
   same bundle, from what is on the host. After a data update `<live_stage>` is
   `data-<database SHA-256>` and one rollback goes back one step: repeat `inspect` and
   `rollback` until `live_revision` is the previous revision. Nothing on the host leads
-  back to schema 13 once the cleanup has run.
+  back to schema 13.
 - **An older live bundle** makes the processor stop with `failed: live_schema` on the
   `data-update` monitor. It changes nothing: release a schema 14 bundle, or roll back the
   image.

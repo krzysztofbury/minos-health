@@ -25,6 +25,7 @@ from minos.domain.reference import (
 )
 from minos.domain.search import SearchHit, SearchRequest, prepare_query
 from minos.http.app import create_app
+from minos.ingest import reference_artifact
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest, SourceManifest
 from minos.store import search, shared_records
@@ -656,6 +657,26 @@ def test_the_build_refuses_a_condition_code_linked_to_a_missing_line(
         assert moved.rowcount > 0
         with pytest.raises(ArtifactError, match="inconsistent: characteristics_code"):
             validate_shared_records(connection, manifest)
+
+
+def test_the_build_checks_its_shared_records_before_it_publishes(
+    bundles: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def overlapping(connection: sqlite3.Connection) -> dict[str, int]:
+        counts = finalize_reference(connection)
+        reopened = connection.execute(
+            "UPDATE node_record SET to_version = 1000000 WHERE to_version = 2"
+        )
+        assert reopened.rowcount > 0
+        return counts
+
+    manifest = read_artifact_manifest(bundles["full"]).dataset
+    monkeypatch.setattr(reference_artifact, "finalize_reference", overlapping)
+    with pytest.raises(ArtifactError, match="inconsistent: node_record"):
+        _ = build_reference_artifact(
+            manifest, bundles["full"].parent, tmp_path / "bundle"
+        )
+    assert list(tmp_path.iterdir()) == []
 
 
 type Request = tuple[str, dict[str, object] | None]

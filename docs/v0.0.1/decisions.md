@@ -2116,9 +2116,11 @@ read and compared it is gone. Reference schema 14 is the only format.
 - **The cleanup does not read the format.** `prune` follows the deployment records, so
   an old bundle neither stops it nor stays because of its schema.
 - **The way back.** One rollback restores the image before this change with the same
-  bundle, since both read schema 14. The bundle with full copies and its images leave the
-  host with the first cleanup after the release of this change. After that a return to
-  that format needs its old revision, a rebuild from the archive and a release of both.
+  bundle, since both read schema 14. At the time of this change that image is
+  `1a51aace18a680d817f86c0a78e7feee127b5118`. The bundle with full copies and its images
+  are no longer on the host: the cleanup of that revision's release removed them on
+  2026-12-24. A return to that format needs its old revision, a rebuild from the archive
+  and a release of both.
 - **Rejected:** removing the fields and rebuilding the bundle (a release of data that
   changes no answer), and keeping a reader for old bundles only to report on them.
 
