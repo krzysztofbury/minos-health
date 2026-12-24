@@ -2,9 +2,26 @@
 
 Status: accepted planning record, 2026-08-06; amended 2026-08-21, 2026-09-17,
 2026-09-23, 2026-10-01, 2026-10-02, 2026-10-03, 2026-10-05, 2026-10-16 and
-2026-10-22
+2026-10-22 and 2026-12-24
 
 ## Product
+
+### Native Android Client (2026-12-24)
+
+The owner chose to continue with a native Android app instead of returning to
+the installable PWA as the offline client. This replaces the PWA and
+browser-storage direction in
+[Phased Offline And Commercial Model](#phased-offline-and-commercial-model).
+
+- The app lives in `apps/mobile` and runs the canonical Python engine on the
+  phone, so no grouping rule is written twice.
+- Data sync is one way: the phone pulls complete releases from the site and
+  sends nothing back.
+- An iOS app is intended to follow. The website stays the online client.
+
+This does not decide whether offline Gruper is free or licensed, clear any
+source for downloadable distribution, or approve a public release. Those rules
+below still apply.
 
 ### API Activation Without Downtime (2026-10-16)
 
@@ -170,6 +187,10 @@ homepage copy covers reference ICD and JGP search, conditions and base points,
 not an implemented encounter grouper or final settlement calculation.
 
 ### Phased Offline And Commercial Model
+
+Amended 2026-12-24: the offline client is a
+[native Android app](#native-android-client-2026-12-24), not a PWA. The snapshot,
+entitlement and licensing rules here apply to it unchanged.
 
 The first web release remains anonymous and online; the CLI remains the initial
 offline interface. The accepted client direction after that foundation is one

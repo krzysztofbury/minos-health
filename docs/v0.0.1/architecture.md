@@ -443,6 +443,10 @@ are promoted as one compatible digest set.
 
 ## Future PWA And Commercial Boundary
 
+The owner replaced the PWA with a
+[native Android app](decisions.md#native-android-client-2026-12-24) as the offline
+client on 2026-12-24. The data and commercial boundaries below still hold.
+
 The web client can evolve in phases without a desktop application:
 
 1. `v0.0.1` serves an anonymous responsive web interface from the edge container

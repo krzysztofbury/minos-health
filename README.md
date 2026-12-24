@@ -128,15 +128,15 @@ outage. This limitation is accepted for now.
 `uv run python -m scripts.check_monitoring` reads the same monitors and public
 `/readyz` without credentials, and also reports a Kuma that stopped checking.
 
-The initial service remains anonymous. The accepted later client direction is
-one installable responsive PWA that can synchronize a verified immutable
-SQLite reference snapshot for offline use. Future individual calculations are
+The initial service remains anonymous. The accepted later offline client is
+a native Android app that pulls a verified immutable SQLite reference snapshot
+from the site. Future individual calculations are
 authorized and metered online; premium offline calculation is licensed
 separately to an organization or hospital. Accounts, payments, usage storage,
 and exact commercial terms are not part of `v0.0.1`.
 
-A [spike of an offline Android app](apps/mobile/README.md) explores a native
-client. It does not change this direction or the `v0.0.1` scope.
+A [spike of an offline Android app](apps/mobile/README.md) is the first
+step. It is not released and does not change the `v0.0.1` scope.
 
 See [the v0.0.1 documentation](docs/v0.0.1/README.md) for accepted decisions
 and the implementation plan.

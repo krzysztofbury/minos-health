@@ -1,6 +1,7 @@
 package pl.minoshealth.app.engine
 
 import android.content.Context
+import android.os.SystemClock
 import com.chaquo.python.PyException
 import com.chaquo.python.PyObject
 import com.chaquo.python.Python
@@ -38,6 +39,7 @@ class EngineHost(
 
     private val mutable = MutableStateFlow<State>(State.Starting)
     val state: StateFlow<State> = mutable.asStateFlow()
+    val timings = Timings()
     private val switching = Mutex()
     // Why: Python runs one lookup at a time anyway, and a queued one whose query changed is dropped unstarted.
     private val lane = Dispatchers.IO.limitedParallelism(1)
@@ -74,8 +76,10 @@ class EngineHost(
     }
 
     private fun open(installed: DatasetStore.Installed): PyObject? = try {
+        val begun = SystemClock.elapsedRealtime()
         if (!Python.isStarted()) Python.start(AndroidPlatform(context))
         Python.getInstance().getModule("minos_mobile.host").callAttr("open_engine", installed.directory.path)
+            .also { timings.add("Start silnika", SystemClock.elapsedRealtime() - begun) }
     } catch (error: PyException) {
         // Why: the message may carry paths; its class is enough to tell an altered bundle from a bug.
         android.util.Log.e("minos", "engine refused a bundle: " + error.message?.substringBefore('\n')?.take(160))
@@ -85,7 +89,9 @@ class EngineHost(
     fun request(method: String, path: String, body: ByteArray = ByteArray(0)): Answer {
         val running = engine ?: throw IOException("engine is not running")
         try {
+            val begun = SystemClock.elapsedRealtime()
             val answer = running.callAttr("request", method, path, body).asList()
+            timings.add(Timings.kind(path), SystemClock.elapsedRealtime() - begun)
             return Answer(
                 answer[0].toInt(),
                 answer[1].toString(),

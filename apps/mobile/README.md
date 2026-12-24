@@ -106,21 +106,24 @@ named with a non-ASCII letter that Gradle cannot read under the C locale.
   unknown and may be offered a spelling correction the site would not offer.
   The site and phone agree on all results for words the bundle knows.
 - **Real data is unmeasured.** Start time, memory and search latency were
-  observed only with a small synthetic bundle.
+  observed only with a small synthetic bundle. The debug build lists its own
+  timings at the bottom of the Dane tab; it keeps durations, never queries.
 - **Only the debug build exists.** No release signing, store listing, CI job or
   accessibility audit with TalkBack.
 
 ## Open Decisions
 
-1. The accepted client direction is an installable PWA
-   ([decisions](../../docs/v0.0.1/decisions.md#phased-offline-and-commercial-model)).
-   A native app replaces or joins it only by a new owner decision.
-2. The same record reserves offline calculation for licensed organizations. This
-   app includes the full Gruper offline without an entitlement.
-3. The RSK ICD-10 translation's `CC BY-NC-SA 3.0 IGO` scope must be cleared
+The owner chose this native app over the installable PWA on 2026-12-24
+([decision](../../docs/v0.0.1/decisions.md#native-android-client-2026-12-24)).
+Still open before a public release:
+
+1. The [commercial model](../../docs/v0.0.1/decisions.md#phased-offline-and-commercial-model)
+   reserves offline calculation for licensed organizations. This app includes the
+   full Gruper offline without an entitlement.
+2. The RSK ICD-10 translation's `CC BY-NC-SA 3.0 IGO` scope must be cleared
    before any downloadable data is published
    ([licensing](../../docs/v0.0.1/data-and-licensing.md)). ICD-11 has its own terms.
-4. Publishing the package needs an edge route, storage and a signing procedure.
+3. Publishing the package needs an edge route, storage and a signing procedure.
 
 ## iOS Later
 

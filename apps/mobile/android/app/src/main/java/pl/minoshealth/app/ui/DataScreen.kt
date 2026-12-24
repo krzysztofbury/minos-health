@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.ZoneId
 import kotlinx.coroutines.launch
+import pl.minoshealth.app.BuildConfig
 import pl.minoshealth.app.MinosApp
 import pl.minoshealth.app.data.Release
 import pl.minoshealth.app.engine.EngineHost
@@ -96,5 +97,9 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (String) -> Unit
                 app.updates.say("Napisz na adres kontakt@minoshealth.pl.")
             }
         }) { Text("Napisz, czego brakuje") }
+        if (BuildConfig.DEBUG) {
+            Text("Czasy na tym telefonie", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            for (line in app.engine.timings.lines()) Text(line, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
