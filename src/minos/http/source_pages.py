@@ -9,6 +9,7 @@ from typing import cast
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 
+from minos.http.data_versions import with_data_versions
 from minos.http.pages import (
     _e,  # pyright: ignore[reportPrivateUsage]
     _json_ld,  # pyright: ignore[reportPrivateUsage]
@@ -18,7 +19,7 @@ from minos.http.pages import (
     error_path,
 )
 from minos.http.reference import ReferencePool
-from minos.http.source_flow_view import render_source_flow
+from minos.http.source_flow_view import render_source_flow, render_source_state
 from minos.http.source_reader import (
     IDENTITY,
     PublicSnapshot,
@@ -101,8 +102,8 @@ def _title(source: Source, row: dict[str, object]) -> str:
     return f"Zarządzenie {row['act_number']} - {role}"
 
 
-def _facts(row: dict[str, object], *, detailed: bool) -> str:
-    summary = {
+SUMMARY_FIELDS = frozenset(
+    {
         "publisher_name",
         "resource_version",
         "last_observed_at",
@@ -111,10 +112,14 @@ def _facts(row: dict[str, object], *, detailed: bool) -> str:
         "legal_status",
         "version",
     }
+)
+
+
+def _facts(row: dict[str, object], *, detailed: bool) -> str:
     fields = (
         FIELDS
         if detailed
-        else {key: label for key, label in FIELDS.items() if key in summary}
+        else {key: label for key, label in FIELDS.items() if key in SUMMARY_FIELDS}
     )
     return (
         '<dl class="card-facts">'
@@ -128,13 +133,27 @@ def _facts(row: dict[str, object], *, detailed: bool) -> str:
 
 
 def _record(
-    snapshot: PublicSnapshot, row: dict[str, object], *, detailed: bool, base: str
+    snapshot: PublicSnapshot,
+    row: dict[str, object],
+    *,
+    detailed: bool,
+    base: str,
+    preview: bool = False,
 ) -> str:
     source = snapshot.source
     parts = [
         f'<article class="source-card"><span class="source-tag">{_e(NAMES[source])}</span><h3>{_e(_title(source, row))}</h3>'
     ]
     parts.append(_facts(row, detailed=detailed))
+    if preview and source == "nfz":
+        parts.append(
+            "<details><summary>Szczegóły</summary>"
+            + _facts(
+                {key: row[key] for key in row if key not in SUMMARY_FIELDS},
+                detailed=True,
+            )
+            + "</details>"
+        )
     if source != "nfz":
         parts.append(_link(base + "/" + _key(source, row), "Zestaw i obserwacje"))
     if source == "rsk":
@@ -249,8 +268,9 @@ def _listing(
         _record(
             snapshot,
             row,
-            detailed=dataset is not None or snapshot.source == "nfz",
+            detailed=dataset is not None or (snapshot.source == "nfz" and not preview),
             base=base,
+            preview=preview,
         )
         for row in rows[(page - 1) * size : page * size]
     )
@@ -337,11 +357,12 @@ def source_page(
                 )
             parts.append("</section>")
             sections.append("".join(parts))
-        flow = render_source_flow(
-            load_status_projection(root), live=True, now=now, release=release
-        )
+        projection = load_status_projection(root)
+        state = render_source_state(projection, live=True, now=now)
+        flow = render_source_flow(projection, live=True, now=now, release=release)
         content = (
             _shell("source_catalog.html")
+            .replace("{{source_state}}", state)
             .replace("{{source_flow}}", flow)
             .replace("{{initial_catalog}}", "".join(sections))
         )
@@ -475,7 +496,7 @@ def register_source_pages(app: FastAPI, public_directory: Path) -> None:
             except SourceUnavailable:
                 return error(503, "Dane tego źródła są chwilowo niedostępne")
             return HTMLResponse(
-                html,
+                with_data_versions(app, html),
                 status_code=status,
                 headers={"Cache-Control": "no-cache" if status == 200 else "no-store"},
             )

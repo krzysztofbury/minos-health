@@ -25,6 +25,7 @@ from minos.domain.jgp_ruleset import (
 )
 from minos.domain.reference import ArtifactError, QueryLimitError, QueryTimeoutError
 from minos.domain.search import SearchInputError
+from minos.http.data_versions import with_data_versions
 from minos.http.jgp_comparison_pages import comparison_link
 from minos.http.jgp_pages import error_page, group_page, index_page
 from minos.http.pages import display_date, until_polish_midnight, url_sitemap
@@ -266,7 +267,11 @@ def register_jgp_pages(app: FastAPI, *, cache_control: str) -> None:
     """Server-rendered /jgp pages: one resolved release per page, no queries."""
 
     def html(status: int, body: str, cache: str) -> HTMLResponse:
-        return HTMLResponse(body, status_code=status, headers={"Cache-Control": cache})
+        return HTMLResponse(
+            with_data_versions(app, body),
+            status_code=status,
+            headers={"Cache-Control": cache},
+        )
 
     def error(
         status: int,

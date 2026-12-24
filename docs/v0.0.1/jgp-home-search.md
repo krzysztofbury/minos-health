@@ -18,7 +18,7 @@ the dated group-page URL. Since #403 the API also returns each group's catalog
 base points and the procedures a name reaches, and the home page shows both
 ([name search](name-search.md#on-the-home-page)): each group row carries its
 base points, and the procedures follow with their groups and points. Group
-pages retain the base-points-without-modifiers label. **Więcej opcji** opens the dated catalog;
+pages retain the base-points-without-modifiers label. **Otwórz katalog JGP** opens the dated catalog;
 the home page has no date or catalog controls. Its "Mój oddział" picker narrows
 the groups in the browser by the catalog's scope columns
 ([name search](name-search.md#my-ward)).

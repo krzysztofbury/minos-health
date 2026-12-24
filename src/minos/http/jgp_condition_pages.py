@@ -422,10 +422,24 @@ MEASURES: Final = {
     "extra_stay_day_excluding_day_stay": "osobodzień ponad ryczałt poza pobytem dziennym",
 }
 NBSP: Final = "\u00a0"
+NO_GROUPS: Final = frozenset[str]()
+# Why: the search results show this badge in the same words (underAge in search.js).
+UNDER_18_BADGE: Final = (
+    ' <span class="badge badge-muted"'
+    + ' title="Grupa z warunkiem wieku pacjenta poniżej 18 lat">poniżej 18 r.ż.</span>'
+)
 
 
-def points_short(hundredths: int) -> str:
-    """Polish points without an empty fraction: 317700 -> "3 177"."""
+def horizon_text(knowledge_as_of: object) -> str:
+    """What a date before the chosen day means: later acts may not be in yet."""
+    return (
+        "Zarządzenia NFZ sprawdzone do"
+        + f" {_e(display_date(knowledge_as_of))}. Nowsze mogą to zmienić."
+    )
+
+
+def points_pl(hundredths: int) -> str:
+    """Exact Polish points without an empty fraction: 1287172 -> "12 871,72"."""
     whole, fraction = divmod(hundredths, 100)
     grouped = f"{whole:,}".replace(",", NBSP)
     return grouped if fraction == 0 else f"{grouped},{fraction:02d}"
@@ -463,14 +477,19 @@ def _days(days: object) -> str:
 
 
 def _group_card(
-    group: Json, catalog: str, day: str, opened: bool, current: bool
+    group: Json,
+    catalog: str,
+    day: str,
+    opened: bool,
+    current: bool,
+    under_18: frozenset[str],
 ) -> str:
     code = cast(str, group["code"])
     priced = group["name"] is not None
     name = cast(str | None, group["name"]) or cast(str, group["source_title"])
     headline = _headline(group)
     points = (
-        f'<span class="pts"><b>{points_short(headline)}</b> pkt</span>'
+        f'<span class="pts"><b>{points_pl(headline)}</b> pkt</span>'
         if headline is not None
         else f'<span class="jgp-absent">{"brak wartości" if priced else "brak wiersza katalogu"}</span>'
     )
@@ -479,6 +498,7 @@ def _group_card(
         if catalog != "1a"
         else ""
     )
+    age = UNDER_18_BADGE if code in under_18 else ""
     pending = (
         ""
         if group["fully_interpreted"]
@@ -486,7 +506,7 @@ def _group_card(
     )
     values = _values(group)
     tiles = "".join(
-        f"<div><dt>{_e(label)}</dt><dd>{points_short(cast(int, values[measure]['amount']))}</dd></div>"
+        f"<div><dt>{_e(label)}</dt><dd>{points_pl(cast(int, values[measure]['amount']))}</dd></div>"
         for measure, label in MEASURES.items()
         if measure in values
     )
@@ -508,7 +528,7 @@ def _group_card(
     return (
         f'<li class="answer-card"><details class="answer-group"{" open" if opened else ""}>'
         + f'<summary class="answer-row"><span class="code-chip">{_e(code)}</span>'
-        + f'<span class="answer-name">{_e(name.removeprefix(code + " ").rstrip(" *"))}{badge}{pending}</span>'
+        + f'<span class="answer-name">{_e(name.removeprefix(code + " ").rstrip(" *"))}{age}{badge}{pending}</span>'
         + f"{points}{CHEVRON_MARK}</summary>"
         + '<div class="answer-body">'
         + (f'<dl class="answer-tiles">{tiles}</dl>' if tiles else "")
@@ -524,21 +544,33 @@ class _Listed(NamedTuple):
     catalog: str
 
 
-def _flow(items: list[_Listed], day: str, opened: bool, current: bool) -> str:
+def _flow(
+    items: list[_Listed],
+    day: str,
+    opened: bool,
+    current: bool,
+    under_18: frozenset[str],
+) -> str:
     return (
         '<ul class="answer-flow">'
         + "".join(
-            _group_card(item.group, item.catalog, day, opened, current)
+            _group_card(item.group, item.catalog, day, opened, current, under_18)
             for item in items
         )
         + "</ul>"
     )
 
 
-def _groups(items: list[_Listed], day: str, total: int, current: bool) -> str:
+def _groups(
+    items: list[_Listed],
+    day: str,
+    total: int,
+    current: bool,
+    under_18: frozenset[str],
+) -> str:
     opened = total <= OPEN_LIMIT
     if opened:
-        return _flow(items, day, True, current)
+        return _flow(items, day, True, current, under_18)
     parts = [
         '<p class="jgp-note">Warunek NFZ i pozostałe wartości po rozwinięciu grupy.</p>',
     ]
@@ -554,7 +586,7 @@ def _groups(items: list[_Listed], day: str, total: int, current: bool) -> str:
             parts.append(
                 f'<details class="answer-section" open><summary><h3 class="answer-section-title">{title}'
                 + f" <span>{count}</span></h3>{CHEVRON_MARK}</summary>"
-                + _flow(chosen, day, False, current)
+                + _flow(chosen, day, False, current, under_18)
                 + "</details>"
             )
     return "".join(parts)
@@ -570,8 +602,8 @@ def _points_span(items: list[_Listed], total: int) -> str:
         return ""
     low, high = min(points), max(points)
     if low == high:
-        return points_short(low)
-    return f"od {points_short(low)} do {points_short(high)}"
+        return points_pl(low)
+    return f"od {points_pl(low)} do {points_pl(high)}"
 
 
 def _tariff(items: list[_Listed], total: int) -> tuple[str, str]:
@@ -605,7 +637,7 @@ def _sources(answers: list[Json]) -> str:
     if not covered:
         return ""
     horizon = (
-        f"<p>Według źródeł sprawdzonych do {_e(display_date(covered[0]['knowledge_as_of']))}.</p>"
+        f"<p>{horizon_text(covered[0]['knowledge_as_of'])}</p>"
         if any(source["service_date_after_knowledge"] for source in covered)
         else ""
     )
@@ -643,11 +675,13 @@ def membership_panel(
     date_bar: str,
     shared: str,
     current: bool = False,
+    under_18: frozenset[str] = NO_GROUPS,
 ) -> JgpPanel:
     """The page's answer: which groups list this code, and what each is worth.
 
     `current` marks the undated page, whose day is today: its group links go to
-    the undated group pages.
+    the undated group pages. `under_18` names the groups with an age condition
+    below 18, so a closed row says it before it is opened.
     """
     items = [
         _Listed(group, cast(str, cast(Json, answer["source"])["catalog"]))
@@ -705,7 +739,7 @@ def membership_panel(
             + (
                 '<h2 class="visually-hidden">Grupy JGP</h2>'
                 + f'<div class="answer-roothead"><span class="code-chip answer-root">{_e(code)}</span>{toggle}</div>'
-                + _groups(items, day, total, current)
+                + _groups(items, day, total, current, under_18)
                 if items
                 else ""
             )

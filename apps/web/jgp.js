@@ -1,8 +1,18 @@
 /* JGP catalog pages (#26) are complete without this script. It adds date
    navigation (forms are off, so no query strings) and a local filter whose
-   text never leaves the browser: no requests, no URL, no storage. */
+   text never leaves the browser: no requests, no URL, no storage. It reads the
+   ward remembered by the home search and writes nothing. */
 (function () {
   "use strict";
+
+  function fold(text) {
+    // Case and Polish diacritics are ignored: "zlamanie" finds "złamanie".
+    return text
+      .toLocaleLowerCase("pl")
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/ł/g, "l");
+  }
 
   var DATE = /^20\d{2}-\d{2}-\d{2}$/;
   // Dates are typed and picked as DD.MM.RRRR whatever the browser language
@@ -10,6 +20,57 @@
   var DATES = window.MinosDates;
   if (DATES) DATES.attach({ mask: true });
   function isoOf(input) { return DATES ? DATES.iso(input.value) : input.dataset.iso || ""; }
+
+  function bindScopes(picker) {
+    var filter = document.getElementById("jgp-scope-filter");
+    var found = document.getElementById("jgp-scope-status");
+    var list = picker.querySelector("ul");
+    var items = Array.prototype.slice.call(list.querySelectorAll("li[data-wards]"));
+    var names = items.map(function (item) { return fold(item.textContent); });
+    function narrow() {
+      var query = fold(filter.value.trim());
+      var shown = items.filter(function (item, index) {
+        item.hidden = names[index].indexOf(query) < 0;
+        return !item.hidden;
+      });
+      found.textContent = !query ? "" : shown.length ? shown.length + " z " + items.length + " zakresów" : "Brak takiego zakresu.";
+      return shown;
+    }
+    // Why: site.js, which reads the remembered ward, may run after this script.
+    document.addEventListener("DOMContentLoaded", function () {
+      var ward = window.MinosRememberedWard && window.MinosRememberedWard();
+      var own = ward ? items.filter(function (item) { return item.dataset.wards.split(" ").indexOf(ward) >= 0; }) : [];
+      own.forEach(function (item) {
+        var badge = document.createElement("span");
+        badge.className = "badge badge-muted";
+        badge.textContent = "Twój oddział";
+        item.querySelector("a").append(" ", badge);
+      });
+      list.prepend.apply(list, own);
+    });
+    filter.parentElement.hidden = false;
+    filter.addEventListener("input", narrow);
+    filter.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      var shown = filter.value.trim() ? narrow() : [];
+      if (shown.length === 1) shown[0].querySelector("a").click();
+    });
+    picker.addEventListener("toggle", function () {
+      if (!picker.open) filter.value = "";
+      narrow();
+      var button = picker.querySelector("summary");
+      if (picker.open) list.parentElement.classList.toggle("is-end", button.offsetLeft + button.offsetWidth > list.parentElement.offsetWidth);
+      // Why: on a touch screen the keyboard would cover the list just opened.
+      if (picker.open && window.matchMedia("(hover: hover) and (pointer: fine)").matches) filter.focus();
+    });
+    // Why: the open picker covers the tree.
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape" || !picker.open) return;
+      picker.open = false;
+      picker.querySelector("summary").focus();
+    });
+  }
 
   var comparison = document.querySelector(".compare-controls");
   if (comparison) {
@@ -75,31 +136,14 @@
   var box = document.querySelector(".jgp-filter");
   var input = document.getElementById("jgp-filter");
   var status = document.querySelector(".jgp-filter-status");
-  // Escape closes the zakres picker, which covers the tree while open.
   var scopes = document.querySelector(".jgp-scopes");
-  if (scopes instanceof HTMLDetailsElement) {
-    document.addEventListener("keydown", function (event) {
-      if (event.key !== "Escape" || !scopes.open) return;
-      scopes.open = false;
-      var summary = scopes.querySelector("summary");
-      if (summary) summary.focus();
-    });
-  }
+  if (scopes instanceof HTMLDetailsElement) bindScopes(scopes);
 
   if (!(box instanceof HTMLElement) || !(input instanceof HTMLInputElement)) return;
   var rows = Array.prototype.slice.call(document.querySelectorAll(".jgp-list li[data-search]"));
   var chapters = Array.prototype.slice.call(document.querySelectorAll(".jgp-chapter"));
   var parts = Array.prototype.slice.call(document.querySelectorAll(".jgp-catalog-part"));
   var branches = parts.map(function (part) { return part.querySelector("details"); });
-
-  function fold(text) {
-    // Case and Polish diacritics are ignored: "zlamanie" finds "złamanie".
-    return text
-      .toLocaleLowerCase("pl")
-      .normalize("NFD")
-      .replace(/[̀-ͯ]/g, "")
-      .replace(/ł/g, "l");
-  }
 
   var hint = status ? status.textContent : "";
   var keys = rows.map(function (row) { return fold(row.getAttribute("data-search") || ""); });

@@ -67,6 +67,8 @@ DICTIONARIES: Final = {
 }
 
 
+# Why: before anyone fills in the versions the footer link names none, so none is stale.
+DATA_VERSIONS: Final = '<a id="data-versions" href="/zrodla">Wersje danych</a>'
 CHEVRON_MARK: Final = '<span class="chevron" aria-hidden="true"></span>'
 
 
@@ -174,7 +176,7 @@ def _page(
     description: str,
     path: str,
     content: str,
-    head: str,
+    head: str = "",
     robots: str,
     template: str = "page_shell.html",
 ) -> str:
@@ -675,7 +677,6 @@ def code_page(
     )
 
 
-NOT_FOUND_HEAD: Final = '    <script src="/not-found.js" defer></script>\n'
 NOT_FOUND_LEAD: Final = (
     "Adres mógł się zmienić albo zawierać literówkę. Wyszukaj kod lub opis tutaj:"
 )
@@ -706,7 +707,7 @@ def not_found_content(
     """The one not-found page (#411): the search box first, then the sections.
 
     The static edge 404 and every API page route share it. The box stays
-    disabled until not-found.js runs, so no browser sends a query in a URL.
+    disabled until site.js runs, so no browser sends a query in a URL.
     """
     sections = "".join(
         f'<li><a class="start-link" href="{href}"><strong>{name}</strong>'
@@ -718,12 +719,12 @@ def not_found_content(
         + '        <p class="not-found-label">Błąd 404</p>\n'
         + f'        <h1 id="not-found-title">{_e(heading)}</h1>\n'
         + f'        <p class="page-lead">{_e(lead)}</p>\n'
-        + '        <form class="not-found-search" id="not-found-search" role="search" autocomplete="off" novalidate>\n'
+        + '        <form class="not-found-search" id="not-found-search" role="search" autocomplete="off" novalidate data-home-search>\n'
         + '          <div class="search-box">\n'
         + '            <label class="visually-hidden" for="not-found-query">Kod lub opis</label>\n'
         + '            <input class="search-input" id="not-found-query" name="q" type="search"'
         + ' maxlength="120" spellcheck="false" enterkeyhint="search" autocapitalize="none"'
-        + ' autocorrect="off" placeholder="np. J18 lub cukrzyca" disabled>\n'
+        + ' autocorrect="off" placeholder="np. J18 lub cukrzyca" aria-keyshortcuts="/" disabled>\n'
         + '            <button class="search-submit" type="submit" aria-label="Szukaj" disabled>'
         + f"{SEARCH_ICON}</button>\n"
         + "          </div>\n"
@@ -751,7 +752,6 @@ def not_found_page(
         description=description,
         path=path,
         content=not_found_content(heading, lead),
-        head=NOT_FOUND_HEAD,
         robots=robots,
         template=template,
     )

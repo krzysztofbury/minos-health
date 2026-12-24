@@ -1,0 +1,645 @@
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { waitForDevToolsPort } from "./devtools-port.mjs";
+import { jsLiteral } from "./js-literal.mjs";
+import { launchChrome } from "./launch-chrome.mjs";
+import { stylesheetsApplied } from "./stylesheets-applied.mjs";
+
+const [, , executable, url, output, only = ""] = process.argv;
+assert.ok(executable && url && output);
+const origin = new URL(url).origin;
+// Why: a headless Chrome on Linux reports no mouse, so the pointer is named and touch emulation turns it off.
+const POINTER = "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
+const args = ["--headless=new", POINTER, "--no-sandbox", "--disable-gpu", "--disable-background-networking", "--disable-extensions", "--no-first-run", "--remote-debugging-port=0", "about:blank"];
+if (new URL(url).protocol === "http:") args.unshift("--host-resolver-rules=MAP minoshealth.pl 127.0.0.1", `--unsafely-treat-insecure-origin-as-secure=${origin}`);
+const chrome = launchChrome(executable, "fs-", args);
+const { browser, profile } = chrome;
+browser.stdout.resume(); browser.stderr.resume();
+const WIDTHS = [["desktop", 1280, 800], ["phone", 390, 844], ["narrow", 320, 640]];
+const KEYS = { Tab: 9, Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, Backspace: 8, "/": 191 };
+
+let socket;
+try {
+  const port = await waitForDevToolsPort(browser, profile);
+  let target;
+  for (let i = 0; i < 100 && !target; i++) {
+    target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(item => item.type === "page");
+    if (!target) await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(target);
+  socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
+  let id = 0;
+  const pending = new Map(), errors = [];
+  socket.addEventListener("message", ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id) {
+      const callback = pending.get(message.id); pending.delete(message.id);
+      if (message.error) callback.reject(new Error(message.error.message)); else callback.resolve(message.result);
+    } else if (message.method === "Runtime.exceptionThrown") errors.push(message.params.exceptionDetails.exception?.description);
+  });
+  const send = (method, params = {}) => new Promise((resolve, reject) => { const value = ++id; pending.set(value, { resolve, reject }); socket.send(JSON.stringify({ id: value, method, params })); });
+  const evaluate = async expression => {
+    const result = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+    assert.ok(!result.exceptionDetails, `${expression}: ${result.exceptionDetails?.exception?.description}`);
+    return result.result.value;
+  };
+  const wait = async expression => {
+    for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await new Promise(resolve => setTimeout(resolve, 50)); }
+    throw new Error("fewer steps condition timed out: " + expression);
+  };
+  const open = async route => {
+    await send("Page.navigate", { url: "about:blank" });
+    await wait("location.href === 'about:blank'");
+    await send("Page.navigate", { url: origin + route });
+    await wait(`location.pathname === ${jsLiteral(route.split("#")[0])} && document.readyState === 'complete' && document.fonts.status === 'loaded' && ${stylesheetsApplied}`);
+  };
+  const size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
+  const key = async (name, options = {}) => {
+    const code = KEYS[name] ?? name.toUpperCase().charCodeAt(0);
+    const text = name === "Enter" ? "\r" : name.length === 1 ? name : undefined;
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name === "/" ? "Slash" : name, windowsVirtualKeyCode: code, ...(text ? { text } : {}), ...options });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name === "/" ? "Slash" : name, windowsVirtualKeyCode: code, ...options });
+  };
+  const shot = async name => {
+    const image = await send("Page.captureScreenshot", { format: "png" });
+    await writeFile(path.join(output, `fewer-steps-${name}.png`), Buffer.from(image.data, "base64"));
+  };
+  const fits = async where => assert.equal(await evaluate("document.documentElement.scrollWidth > innerWidth"), false, `no sideways scroll ${where}`);
+  const answered = "[...document.querySelectorAll('.result-group')].length > 0 && [...document.querySelectorAll('.result-group')].every(node => node.dataset.searchState !== 'pending')";
+
+  await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
+  await send("Network.setBlockedURLs", { urls: ["*plausible.io*"] });
+  await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+
+  const checks = {
+    async "empty results"() {
+      const asked = "bbbqqq " + "pseudohipoparatyreoidyzm".repeat(4);
+      for (const [name, width, height] of WIDTHS) {
+        await size(width, height);
+        await open("/");
+        await wait("!document.getElementById('query').disabled");
+        await evaluate("window.realFetch = window.fetch; window.answer = {}; window.fetch = (address, options) => address === '/api/v1/search' ? Promise.resolve(new Response(JSON.stringify({ results: [], truncated: false, ...window.answer[JSON.parse(options.body).system] }))) : window.realFetch(address, options); true");
+        const search = async text => {
+          await evaluate(`(() => { document.getElementById('query').value = ${jsLiteral(text)}; document.getElementById('search-form').requestSubmit(); })()`);
+          await wait(answered);
+        };
+        await search(asked);
+        const status = "document.getElementById('results-status')";
+        assert.equal(await evaluate(`${status}.textContent`), `Brak wyników dla „${asked}”. Sprawdź pisownię albo zajrzyj do: JGP, ICD-10, ICD-9.`);
+        assert.deepEqual(await evaluate(`[...${status}.querySelectorAll('a')].map(link => link.getAttribute('href'))`), ["/jgp", "/slowniki/icd-10", "/slowniki/icd-9"]);
+        assert.deepEqual(await evaluate("[...document.querySelectorAll('.result-group')].map(card => card.checkVisibility())"), [false, false, false], "no empty card stays");
+        await fits(`with a long empty query at ${width}`);
+        await shot(`empty-${name}`);
+        for (let length = 1; length <= 24; length += 1) {
+          await search("b".repeat(length));
+          assert.deepEqual(await evaluate(`[...${status}.querySelectorAll('a')].map(link => link.getClientRects().length)`), [1, 1, 1], `each link stays whole after ${length} letters at ${width}`);
+        }
+        await evaluate("window.answer = { 'icd9-pl': { suggestions: ['kolonoskopia'] } }; true");
+        await search("kolonskopia");
+        assert.deepEqual(await evaluate("[...document.querySelectorAll('.result-group')].filter(card => card.checkVisibility()).map(card => card.dataset.system)"), ["icd9-pl"], "a suggestion stays in sight");
+        await evaluate("window.answer = { 'icd10-pl': { results: [{ code: 'J18', label: 'Zapalenie płuc', match_type: 'exact_code' }] } }; true");
+        await search("j18");
+        assert.deepEqual(await evaluate("[...document.querySelectorAll('.result-group')].map(card => card.checkVisibility())"), [true, true, true], "one answer keeps every searched source in sight");
+        assert.ok(!(await evaluate(`${status}.textContent`)).includes("Brak wyników dla"));
+        await search("<b>x</b>");
+        assert.equal(await evaluate(`${status}.querySelector('b')`), null, "the query is text, never markup");
+        await evaluate("window.fetch = window.realFetch; true");
+      }
+    },
+    async "grouper fields"() {
+      const ward = (code, name, derived = false) => ({ code, name, derived, section: "Oddziały szpitalne" });
+      const dictionaries = {
+        specialties: { entries: [ward("4100", "Oddział kardiologiczny"), ward("4421", "Oddział neonatologiczny"), ward("4500", "Oddział chirurgiczny ogólny"), ward("4501", "Oddział chirurgiczny ogólny", true), ward("4530", "Oddział chirurgii naczyniowej"), ward("4540", "Oddział chirurgii onkologicznej"), ward("4541", "Oddział chirurgii onkologicznej", true)] },
+        discharge_modes: { entries: [{ code: 9, name: "zgon pacjenta" }] },
+        wards: [["chirurgia dziecięca", "4501"], ["chirurgia naczyniowa", "4530"], ["chirurgia ogólna", "4500"], ["chirurgia onkologiczna", "4540"], ["chirurgia onkologiczna dla dzieci", "4541"], ["neonatologia", "4421"]].map(([name, specialty]) => ({ name, specialty, slug: name.normalize("NFD").replace(/[^a-z ]/g, "").replaceAll(" ", "-") })),
+      };
+      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+        const real = window.fetch, json = value => new Response(JSON.stringify(value));
+        window.fetch = async (address, options) => {
+          if (address === "/api/v1/grouping/dictionaries") return json(${JSON.stringify(dictionaries)});
+          if (address === "/api/v1/search") return json({ results: [{ code: "K40.9", label: "Jednostronna przepuklina pachwinowa" }, { code: "K41.9", label: "Jednostronna przepuklina udowa" }], truncated: false });
+          if (address !== "/api/v1/releases") return real(address, options);
+          return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
+        };
+      })()` });
+      const field = "document.querySelector('#wards input[role=combobox]')";
+      const offered = "[...document.querySelectorAll('#wards [role=option] .code-chip')].map(node => node.textContent)";
+      const marked = "[...document.querySelectorAll('#wards [aria-selected=true] .code-chip')].map(node => node.textContent)";
+      const type = async (target, text) => {
+        await evaluate(`(() => { const input = ${target}; input.focus(); input.select(); })()`);
+        await key("Backspace");
+        await send("Input.insertText", { text });
+      };
+      const wards = async (text, age) => {
+        await type("document.getElementById('age')", age);
+        await type(field, text);
+        await wait(`${offered}.length > 0`);
+        return evaluate(offered);
+      };
+      const active = () => evaluate("document.activeElement.id || document.activeElement.dataset.input || document.activeElement.getAttribute('aria-label') || document.activeElement.textContent");
+      const remember = slug => evaluate(`localStorage.setItem("minos.search.ward.v1", JSON.stringify({ version: 1, ward: ${jsLiteral(slug)}, expires_at_ms: Date.now() + 60000 }))`);
+      const load = async () => { await open("/gruper"); await wait("!document.getElementById('group-fields').disabled && document.querySelector('#discharge-select option[value=\"9\"]')"); };
+
+      for (const [name, width, height] of WIDTHS) {
+        await size(width, height);
+        await load();
+        assert.deepEqual(await wards("chir", "54"), ["4500", "4530", "4540", "4501", "4541"], `an adult's wards lead at ${width}`);
+        assert.deepEqual(await wards("chir", "18"), ["4500", "4530", "4540", "4501", "4541"], "18 is an adult");
+        assert.deepEqual(await wards("chir", "17"), ["4501", "4530", "4541", "4500", "4540"], "a child's wards lead");
+        assert.deepEqual(await wards("chir", ""), ["4500", "4501", "4530", "4540", "4541"], "no age, no preference");
+        await fits(`with the ward list at ${width}`);
+
+        await wards("chir", "54");
+        assert.equal(await evaluate("document.querySelector('#wards .field-hint').textContent"), "Enter zaznacza, drugi Enter wybiera.");
+        assert.deepEqual(await evaluate(marked), [], "nothing is highlighted on its own");
+        await key("Enter");
+        assert.deepEqual([await evaluate(marked), await evaluate(`${field}.value`)], [["4500"], "chir"], "the first Enter highlights and picks nothing");
+        assert.deepEqual(await evaluate("[...document.querySelectorAll('#wards [role=option]')].map(node => getComputedStyle(node).outlineStyle)"), ["solid", "none", "none", "none", "none"], "the highlight is more than the tint of a hovered row");
+        await key("Enter", { autoRepeat: true });
+        assert.equal(await evaluate(`${field}.value`), "chir", "a held Enter picks nothing");
+        await key("ArrowDown");
+        assert.deepEqual(await evaluate(marked), ["4530"]);
+        await key("ArrowUp"); await key("ArrowUp");
+        assert.deepEqual(await evaluate(marked), ["4541"], "arrows wrap from the first to the last");
+        await key("ArrowDown"); await key("Enter");
+        assert.equal(await evaluate(`${field}.value`), "4500");
+        await wards("chir", "54"); await key("ArrowUp");
+        assert.deepEqual(await evaluate(marked), ["4541"], "Up from the field goes to the last");
+        await type("document.querySelector('#principal input')", "przepuklina");
+        await wait("document.querySelector('#principal [role=option]')");
+        await key("Enter");
+        assert.equal(await evaluate("document.querySelector('#principal input').value"), "przepuklina");
+        await key("Enter");
+        assert.equal(await evaluate("document.querySelector('#principal input').value"), "K40.9", "a code follows the same rule");
+
+        const swap = "document.querySelector('#wards .ward-swap')";
+        await type("document.getElementById('age')", "54"); await type(field, "4501");
+        await wait(`${swap}.checkVisibility()`);
+        assert.equal(await evaluate(`${swap}.textContent`), "Zmień na 4500");
+        assert.ok(await evaluate("document.querySelector('.ward-age-note').textContent.includes('Dla dorosłych: 4500')"));
+        await fits(`with the ward change at ${width}`);
+        await evaluate(`${swap}.scrollIntoView({ block: "center" })`);
+        await shot(`ward-swap-${name}`);
+        await evaluate(`${swap}.click()`);
+        assert.deepEqual(await evaluate(`[${field}.value, ${swap}.checkVisibility(), document.querySelector('.ward-age-note').textContent, document.querySelector('#wards .field-hint').textContent]`), ["4500", false, "", "chirurgia ogólna: Oddział chirurgiczny ogólny"]);
+        await type("document.getElementById('age')", "5");
+        await wait(`${swap}.textContent === "Zmień na 4501"`);
+        await evaluate(`${field}.focus()`); await key("Escape"); await key("Tab");
+        assert.equal(await active(), "Zmień na 4501", "the change is the next Tab stop");
+        await key("Enter");
+        assert.deepEqual([await evaluate(`${field}.value`), await evaluate(`document.activeElement === ${field}`)], ["4501", true], "the keyboard keeps its place");
+        await type("document.getElementById('age')", "54"); await type(field, "4421");
+        await wait("document.querySelector('.ward-age-note').textContent.includes('Sprawdź oddział')");
+        assert.equal(await evaluate(`${swap}.checkVisibility()`), false, "no counterpart, no change offered");
+
+        await evaluate("document.getElementById('admitted').focus()");
+        const walk = [];
+        for (let i = 0; i < 5; i++) { await key("Tab"); walk.push(await active()); }
+        assert.deepEqual(walk, ["discharged", "age", "admitted", "discharged", "Wyjaśnienie: wiek"], "two presses reach the age, then both calendars and the help");
+        for (const input of ["admitted", "discharged"]) {
+          const lines = await evaluate(`(() => { const box = document.getElementById("${input}").getBoundingClientRect(), button = document.querySelector("[data-input=${input}]").getBoundingClientRect(); return { inside: button.left >= box.left && button.right <= box.right && button.top >= box.top && button.bottom <= box.bottom }; })()`);
+          assert.ok(lines.inside, `the ${input} calendar button sits in its field at ${width}`);
+          assert.equal(await evaluate(`document.querySelector("[data-input=${input}]").title`), "Kalendarz (klawisz ↓)");
+          const room = await evaluate(`(() => { const input = document.getElementById("${input}"), style = getComputedStyle(input), pen = document.createElement("canvas").getContext("2d"); pen.font = style.font; return input.offsetWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2 - pen.measureText(input.placeholder).width; })()`);
+          assert.ok(room >= 0, `the ${input} placeholder is not cut off at ${width}: ${room}`);
+        }
+        await evaluate("document.getElementById('discharged').focus()");
+        await key("ArrowDown");
+        assert.equal(await evaluate("!document.getElementById('picker').hidden && document.activeElement.classList.contains('picker-cell')"), true, "Down opens the calendar from the field");
+        await key("Enter");
+        assert.ok(await evaluate("document.activeElement.id === 'discharged' && /^[0-9.]{10}$/.test(document.activeElement.value) && document.getElementById('admitted').value === ''"));
+        await evaluate("document.querySelector('[data-input=admitted]').click()");
+        await key("Escape");
+        assert.equal(await active(), "admitted", "the button serves its own field");
+
+        await remember("chirurgia-onkologiczna");
+        await load();
+        assert.equal(await evaluate(`${field}.value`), "4540");
+        assert.ok(await evaluate("document.querySelector('#wards .field-hint').textContent.endsWith('(Twój oddział)')"));
+        assert.deepEqual(await wards("chir", "54"), ["4540", "4500", "4530", "4501", "4541"], "the remembered ward leads");
+        assert.equal(await evaluate("document.querySelector('#wards [role=option] .suggestion-meta:last-child').textContent"), "Twój oddział");
+        assert.deepEqual(await wards("chir", "5"), ["4501", "4530", "4541", "4540", "4500"], "but not when it contradicts the age");
+        await evaluate("localStorage.clear()");
+      }
+      for (const width of [961, 1000, 1100, 577, 768]) {
+        await size(width, 800); await load();
+        assert.ok(await evaluate(`["admitted", "discharged"].every(id => { const input = document.getElementById(id), style = getComputedStyle(input), pen = document.createElement("canvas").getContext("2d"); pen.font = style.font; return input.offsetWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2 >= pen.measureText(input.placeholder).width; })`), `no date is cut off at ${width}`);
+        await fits(`at ${width}`);
+      }
+      await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    },
+    async "search anywhere"() {
+      const pages = ["/slowniki", "/slowniki/icd-10", "/jgp", "/gruper", "/zrodla", "/dla-agentow", "/regulamin"];
+      const media = async fine => { await send("Emulation.setTouchEmulationEnabled", { enabled: !fine, maxTouchPoints: 1 }); };
+      const focus = () => evaluate("document.activeElement.id");
+      const field = "document.getElementById('header-query')", toggle = "document.getElementById('find-toggle')";
+      const long = "zapalenie płuc & <b> # ? " + "ż".repeat(95);
+      for (const [name, width, height] of [...WIDTHS, ["tablet", 768, 1024], ["menu edge", 1025, 800]]) {
+        await size(width, height); await media(width > 700);
+        for (const page of pages) {
+          await open(page);
+          assert.equal(await evaluate(`${field}.disabled`), false, page);
+          assert.equal(await evaluate(`${field}.checkVisibility()`), width > 640, `${page} at ${width}`);
+          assert.equal(await evaluate(`${toggle}.checkVisibility()`), width <= 640, `${page} at ${width}`);
+          assert.equal(await evaluate("document.querySelector('.site-header-inner').scrollWidth <= document.querySelector('.site-header-inner').clientWidth"), true, `the header fits on ${page} at ${width}`);
+          await fits(`on ${page} at ${width}`);
+          await evaluate("document.activeElement.blur()");
+          const hinted = await evaluate("document.querySelector('.header-find .search-key').checkVisibility()");
+          assert.equal(hinted, width > 700, `the / hint shows where there is a keyboard, at ${width}`);
+          await key("/");
+          assert.deepEqual([await focus(), await evaluate(`${field}.value`)], ["header-query", ""], `/ on ${page} at ${width}`);
+          assert.ok(await evaluate(`${field}.checkVisibility()`), page);
+          if (page === "/jgp") await shot(`header-${name.replace(" ", "-")}`);
+          await fits(`with the header search open on ${page} at ${width}`);
+        }
+        await key("/");
+        assert.equal(await evaluate(`${field}.value`), "/", "a / typed in a field is a /");
+        await evaluate(`${field}.value = ${jsLiteral(long)}`);
+        await key("Enter");
+        await wait("location.pathname === '/' && document.getElementById('query')?.disabled === false");
+        const asked = long.slice(0, 120).replace(/\s+/g, " ").trim();
+        assert.equal(await evaluate("document.getElementById('query').value"), long.replace(/\s+/g, " ").trim(), "the whole query arrives");
+        assert.equal(await evaluate("new URLSearchParams(location.hash.slice(1)).get('q')"), asked);
+        assert.equal(await evaluate("location.search"), "");
+      }
+
+      await size(390, 844); await media(false);
+      await open("/slowniki");
+      const before = await evaluate("document.querySelector('main').getBoundingClientRect().top");
+      await evaluate(`${toggle}.click()`);
+      assert.deepEqual([await focus(), await evaluate(`${toggle}.getAttribute('aria-expanded')`), await evaluate("document.querySelector('main').getBoundingClientRect().top")], ["header-query", "true", before], "one tap opens the field and moves nothing");
+      await key("Escape");
+      assert.deepEqual([await focus(), await evaluate(`${field}.checkVisibility()`)], ["find-toggle", false]);
+      await evaluate(`${toggle}.click(); document.querySelector('.menu').open = true`);
+      await wait(`!${field}.checkVisibility()`);
+      await evaluate(`${toggle}.click()`);
+      assert.equal(await evaluate("document.querySelector('.menu').open"), false, "the menu and the field never cover each other");
+      await evaluate(`${toggle}.click()`);
+      assert.equal(await evaluate(`${field}.checkVisibility()`), false);
+
+      const shown = () => evaluate(`[${field}.checkVisibility(), ${toggle}.getAttribute("aria-expanded")]`);
+      const middle = node => evaluate(`(() => { const box = ${node}.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]; })()`);
+      const mouse = (type, [x, y]) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+      const press = async place => { await mouse("mousePressed", place); await mouse("mouseReleased", place); };
+      const look = () => evaluate(`(() => { const style = getComputedStyle(${toggle}); return [style.color, style.backgroundColor, style.borderTopColor].join(); })()`);
+      const settled = () => evaluate("Promise.all(document.getAnimations().map(animation => animation.finished)).then(() => true)");
+      await settled();
+      const closed = await look();
+      await evaluate(`${toggle}.click()`);
+      await settled();
+      assert.notEqual(await look(), closed, "the button shows that its field is open");
+      await shot("header-open-phone");
+      await key("Tab", { modifiers: 8 });
+      assert.deepEqual([await focus(), await shown()], ["find-toggle", [true, "true"]], "the button belongs to the open field");
+      await key("Escape");
+      assert.deepEqual([await focus(), await shown()], ["find-toggle", [false, "false"]], "Escape on the button closes the field too");
+      await evaluate(`${toggle}.click()`);
+      await key("Tab");
+      assert.deepEqual(await shown(), [true, "true"], "the field's own button keeps it open");
+      await key("Tab");
+      assert.deepEqual([await evaluate("document.activeElement.className"), await shown()], ["menu-toggle", [false, "false"]], "Tab out of the field closes it");
+      await evaluate(`${toggle}.click()`);
+      await press(await middle(field));
+      assert.deepEqual([await focus(), await shown()], ["header-query", [true, "true"]], "a press in the field keeps it");
+      await evaluate(`${field}.blur()`);
+      assert.deepEqual(await shown(), [true, "true"], "leaving the window keeps the field for the return");
+      assert.equal(await evaluate("document.elementFromPoint(200, 32).closest('a, button, input, summary, [tabindex]')"), null);
+      await press([200, 32]);
+      assert.deepEqual(await shown(), [false, "false"], "a press on a bare spot closes the field");
+      await press(await middle(toggle));
+      assert.deepEqual([await focus(), await shown()], ["header-query", [true, "true"]], "a press on the button opens it");
+      for (const button of [toggle, "document.querySelector('.header-find button')"]) {
+        const place = await middle(button);
+        await mouse("mousePressed", place);
+        await wait(`getComputedStyle(${button}).transform === "matrix(0.97, 0, 0, 0.97, 0, 0)"`);
+        await mouse("mouseReleased", [195, 700]);
+        await wait(`getComputedStyle(${button}).transform === "none"`);
+      }
+
+      await size(1280, 800); await media(true);
+      await open("/gruper");
+      await wait("document.querySelector('.grouper').hidden === false");
+      await evaluate("document.querySelector('.tip').focus()");
+      await key("/", { modifiers: 2 });
+      assert.notEqual(await focus(), "header-query", "Ctrl+/ is not ours");
+      await evaluate("document.getElementById('group-fields').disabled = false; document.querySelector('[data-input=admitted]').click()");
+      await key("/");
+      assert.notEqual(await focus(), "header-query", "an open calendar keeps the keyboard");
+      await open("/slowniki/icd-12/A01");
+      await key("/");
+      assert.equal(await focus(), "not-found-query", "the page's own search comes first");
+
+      for (const [width, height, fine] of [[1280, 800, true], [390, 844, false]]) {
+        await size(width, height); await media(fine);
+        await open("/");
+        await wait("!document.getElementById('query').disabled");
+        assert.equal(await focus(), fine ? "query" : "", "only a keyboard and mouse start in the field");
+        assert.equal(await evaluate("document.querySelector('.search-hero').classList.contains('is-compact')"), false);
+        const tops = await evaluate("[...document.querySelectorAll('.filter')].map(node => Math.round(node.getBoundingClientRect().top))");
+        if (fine) assert.equal(new Set(tops).size, 1, "all four source chips share a row at 1280");
+        await evaluate("window.realFetch = window.fetch; window.fetch = (address, options) => address === '/api/v1/search' ? Promise.resolve(new Response(JSON.stringify({ results: [{ code: 'J18', label: 'Zapalenie płuc', match_type: 'exact_code' }], truncated: false }))) : window.realFetch(address, options); document.getElementById('query').value = 'j18'; document.getElementById('search-form').requestSubmit(); true");
+        await wait(answered);
+        const first = await evaluate("Math.round(document.querySelector('.result-group').getBoundingClientRect().top + scrollY)");
+        assert.ok(first <= 420, `the first card starts at ${first} px at ${width}`);
+        assert.equal(await evaluate("document.querySelector('h1').getBoundingClientRect().height"), 1, "the heading stays for assistive technology");
+        assert.ok(await evaluate("[...document.querySelectorAll('.search-help')].some(note => note.checkVisibility() && note.textContent.includes('Nie wpisuj danych pacjentów'))"));
+        await shot(`compact-${width}`);
+      }
+      await size(1280, 800); await media(true);
+      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: "(() => { const real = window.fetch; window.fetch = async (address, options) => { if (address === '/api/v1/releases') await new Promise(resolve => { window.release = resolve; }); return real(address, options); }; })()" });
+      await open("/");
+      await wait("Boolean(window.release)");
+      await evaluate("document.querySelector('.brand').focus(); window.release()");
+      await wait("!document.getElementById('query').disabled");
+      assert.equal(await evaluate("document.activeElement.className"), "brand", "focus the visitor placed stays there");
+      await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+      await send("Emulation.setEmulatedMedia", { features: [] });
+    },
+    async filters() {
+      const shown = "[...document.querySelectorAll('.jgp-scopes li[data-wards]')].filter(item => item.checkVisibility()).map(item => item.querySelector('a').firstChild.textContent)";
+      const box = "document.getElementById('jgp-scope-filter')", panel = "document.querySelector('.jgp-scopes')";
+      for (const [name, width, height] of WIDTHS) {
+        const fine = width > 700;
+        await size(width, height); await send("Emulation.setTouchEmulationEnabled", { enabled: !fine, maxTouchPoints: 1 });
+        await open("/jgp");
+        await evaluate("localStorage.clear()");
+        await open("/jgp");
+        await evaluate(`${panel}.querySelector("summary").click()`);
+        await wait(`${box}.checkVisibility()`);
+        const names = await evaluate(shown);
+        assert.ok(names.length > 1);
+        assert.equal(await evaluate("document.querySelector('.jgp-scopes .badge')"), null, "no ward remembered, none marked");
+        assert.equal(await evaluate(`document.activeElement === ${box}`), fine, "only a keyboard and mouse start in the filter");
+        await evaluate(`${box}.focus()`);
+        const wanted = names.at(-1), typed = wanted.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replaceAll("ł", "l").toUpperCase();
+        await send("Input.insertText", { text: `  ${typed} ` });
+        const left = await evaluate(shown);
+        assert.ok(left.includes(wanted) && left.length < names.length, `"${typed}" narrows the scopes at ${width}`);
+        assert.equal(await evaluate("document.getElementById('jgp-scope-status').textContent"), `${left.length} z ${names.length} zakresów`);
+        await fits(`with the scopes open at ${width}`);
+        assert.ok(await evaluate("(() => { const button = document.querySelector('.jgp-scopes summary').getBoundingClientRect(), list = document.querySelector('.jgp-scopes-panel').getBoundingClientRect(); return list.left <= button.left + 1 && list.right >= button.right - 1; })()"), `the list opens under its button at ${width}`);
+        await shot(`scopes-${name}`);
+        await evaluate(`${box}.select()`);
+        await send("Input.insertText", { text: "nie ma takiego zakresu" });
+        assert.deepEqual([await evaluate(shown), await evaluate("document.getElementById('jgp-scope-status').textContent")], [[], "Brak takiego zakresu."]);
+        await key("Enter");
+        await key("Escape");
+        assert.deepEqual(await evaluate(`[${panel}.open, document.activeElement === ${panel}.querySelector("summary")]`), [false, true]);
+        await evaluate(`${panel}.querySelector("summary").click()`);
+        await wait(`${box}.checkVisibility()`);
+        await evaluate(`${box}.focus()`);
+        await send("Input.insertText", { text: "nie ma takiego zakresu" });
+        await wait(`${shown}.length === 0`);
+        await evaluate(`${panel}.querySelector("summary").click()`);
+        await wait(`${box}.value === ""`);
+        await evaluate(`${panel}.querySelector("summary").click()`);
+        await wait(`${box}.checkVisibility()`);
+        await wait(`${shown}.length === ${names.length}`);
+        await evaluate(`${box}.focus()`); await key("Enter");
+        await send("Input.insertText", { text: "i" });
+        assert.ok((await evaluate(shown)).length > 1);
+        await key("Enter");
+        assert.equal(await evaluate("location.pathname"), "/jgp", "Enter with no text or several matches opens nothing");
+
+        const [ward, own] = await evaluate(`(() => { const items = [...document.querySelectorAll(".jgp-scopes li[data-wards]")], ward = items.at(-1).dataset.wards.split(" ")[0]; return [ward, items.filter(item => item.dataset.wards.split(" ").includes(ward)).map(item => item.querySelector("a").firstChild.textContent)]; })()`);
+        assert.ok(ward);
+        for (const [stored, expected] of [[{ expires_at_ms: "Date.now() + 60000" }, own], [{ expires_at_ms: "Date.now() - 1" }, []]]) {
+          await evaluate(`localStorage.setItem("minos.search.ward.v1", JSON.stringify({ version: 1, ward: ${jsLiteral(ward)}, expires_at_ms: ${stored.expires_at_ms} }))`);
+          const record = await evaluate("localStorage.getItem('minos.search.ward.v1')");
+          await open("/jgp");
+          await evaluate(`${panel}.querySelector("summary").click()`);
+          await wait(`${box}.checkVisibility()`);
+          assert.deepEqual(await evaluate("[...document.querySelectorAll('.jgp-scopes li:has(.badge) a')].map(link => link.firstChild.textContent)"), expected, "the remembered ward is marked");
+          assert.deepEqual((await evaluate(shown)).slice(0, expected.length), expected, "and leads the list");
+          assert.equal(await evaluate("localStorage.getItem('minos.search.ward.v1')"), record, "the page only reads the record");
+        }
+        await evaluate("localStorage.clear()");
+      }
+      await size(1280, 800); await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await open("/jgp");
+      await evaluate(`${panel}.querySelector("summary").click()`);
+      await wait(`document.activeElement === ${box}`);
+      const all = await evaluate(shown), folded = all.map(text => text.toLowerCase());
+      const only = all.find(text => folded.filter(other => other.includes(text.toLowerCase())).length === 1);
+      await send("Input.insertText", { text: only });
+      await key("Enter");
+      await wait("location.pathname.includes('/zakres/')");
+      assert.equal(await evaluate("document.getElementById('jgp-scope-value').textContent"), only, "Enter opens the only match");
+      await open("/");
+      assert.equal(await evaluate("document.querySelector('label[for=ward-select]').innerText"), "Mój oddział (tylko JGP)");
+    },
+    async "dictionary menu"() {
+      const hub = path => `.site-nav a[href='${path}']`, item = path => `document.querySelector(${jsLiteral(hub(path))})`;
+      const ICD = ["/slowniki/icd-10", "/slowniki/icd-9", "/slowniki/icd-11"];
+      const seen = `${jsLiteral(ICD)}.map(path => document.querySelector(".site-nav a[href='" + path + "']").checkVisibility({ visibilityProperty: true }))`;
+      const all = value => `${seen}.every(shown => shown === ${value})`;
+      const at = expression => evaluate(`(() => { const box = ${expression}.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]; })()`);
+      const mouse = async (type, [x, y], more = {}) => send("Input.dispatchMouseEvent", { type, x, y, ...more });
+      const click = async spot => { for (const type of ["mousePressed", "mouseReleased"]) await mouse(type, spot, { button: "left", clickCount: 1 }); };
+      for (const width of [1280, 1025]) {
+        await size(width, 800);
+        await mouse("mouseMoved", [5, 700]);
+        await open("/regulamin");
+        assert.deepEqual(await evaluate(seen), [false, false, false], "the list waits for the pointer or the keyboard");
+        await key("Escape");
+        await fits(`in the header at ${width}`);
+        assert.ok(await evaluate("[...document.querySelectorAll('.site-nav > a, .site-nav > div > a')].every(link => link.getClientRects().length === 1 && link.getBoundingClientRect().height <= 48)"), `no header link wraps at ${width}`);
+        const top = await at(item("/slowniki")), target = async path => at(item(path));
+        await mouse("mouseMoved", top);
+        await wait(all(true));
+        await shot(`dictionaries-${width}`);
+        const goal = await target("/slowniki/icd-9");
+        for (let step = 1; step <= 8; step++) await mouse("mouseMoved", [top[0] + (goal[0] - top[0]) * step / 8, top[1] + (goal[1] - top[1]) * step / 8]);
+        assert.deepEqual(await evaluate(seen), [true, true, true], "the way to the list does not close it");
+        await key("Escape");
+        await wait(all(false));
+        await mouse("mouseMoved", [5, 700]); await mouse("mouseMoved", top);
+        await wait(all(true));
+        await mouse("mouseMoved", goal);
+        await click(goal);
+        await wait("location.pathname === '/slowniki/icd-9'");
+      }
+      await mouse("mouseMoved", [5, 700]);
+      await open("/regulamin");
+      await evaluate("document.documentElement.style.fontSize = '200%'");
+      await fits("in the header with text at 200%");
+      await evaluate("document.documentElement.style.fontSize = ''");
+      await evaluate(`${item("/slowniki")}.focus()`);
+      await wait(all(true));
+      await key("Tab");
+      assert.equal(await evaluate("document.activeElement.getAttribute('href')"), ICD[0], "Tab enters the list");
+      await key("Escape");
+      assert.equal(await evaluate("document.activeElement.getAttribute('href')"), "/slowniki", "Escape returns to the link");
+      await wait(all(false));
+      await key("Tab");
+      assert.equal(await evaluate("document.activeElement.getAttribute('href')"), "/jgp", "a closed list is not in the way");
+      await evaluate(`${item("/slowniki")}.focus()`);
+      await wait(all(true));
+      for (const path of [...ICD, "/jgp"]) { await key("Tab"); assert.equal(await evaluate("document.activeElement.getAttribute('href')"), path); }
+      await wait(all(false));
+      await evaluate(`${item("/slowniki")}.focus()`);
+      await key("Enter");
+      await wait("location.pathname === '/slowniki'");
+
+      for (const [width, height] of [[390, 844], [320, 640], [844, 390]]) {
+        await size(width, height); await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+        await open("/regulamin");
+        await evaluate("document.querySelector('.menu summary').click()");
+        const menu = "[...document.querySelectorAll('.menu-nav a')]";
+        assert.deepEqual(await evaluate(`${menu}.map(link => link.getAttribute('href'))`), ["/", "/slowniki", ...ICD, "/jgp", "/gruper", "/zrodla"]);
+        assert.ok(await evaluate(`${menu}.every(link => link.checkVisibility() && link.getBoundingClientRect().height >= 44)`), "every link is a full touch target");
+        assert.ok(await evaluate("document.querySelector('.menu-nav').getBoundingClientRect().bottom <= innerHeight"), `the menu fits ${width}x${height}`);
+        await fits(`with the menu open at ${width}`);
+        await shot(`menu-${width}`);
+        await evaluate(`${menu}.find(link => link.getAttribute('href') === '/slowniki/icd-11').click()`);
+        await wait("location.pathname === '/slowniki/icd-11'");
+      }
+      await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    },
+    async "copy result"() {
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      const base = (total, more = {}) => ({ total_hundredths: total, base_hundredths: total, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa.", ...more });
+      const rule = (node, kind, verdict, more = {}) => ({ node, kind, verdict, parameters: {}, observed: {}, matched_codes: [], selector: null, explanation: "", ...more });
+      const title = "Operacje przepuklin jamy brzusznej z wszczepem, w tym wewnątrzbrzuszne i rewizyjne, z długą nazwą źródłową *";
+      const modifiers = [{ symbol: "17.18", outcome: "possible", source_citation: "", would_add_hundredths: 69139 }, { symbol: "manual-17-6a", outcome: "possible", source_citation: "46/2026/DSOZ, section 17(6a)", would_add_hundredths: 162680 }];
+      const group = (code, name, points, more = {}) => ({ catalog: "1a", group: code, title: name, status: "valid", conditions: "met", catalog_row: 208, product_code: "5.51.01.0006072", base_points: base(points), final_points: { total_hundredths: points, notes: [], modifiers: [] }, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [], ...more });
+      const first = group("F72", title, 412350, {
+        base_points: base(406700), final_points: { total_hundredths: 412350, notes: ["Uwaga do punktów."], modifiers }, roots: [1],
+        trace: [
+          rule(1, "all", "met", { parameters: { children: [2, 3] } }),
+          rule(2, "procedure_presence", "met", { selector: { list_labels: ["F72"] }, matched_codes: ["53.04"] }),
+          rule(3, "any", "met", { parameters: { children: [4, 5] } }),
+          rule(4, "patient_age", "met", { parameters: { unit: "completed_years", comparison: "ge", threshold: 18 }, observed: { completed_years: 54 } }),
+          rule(5, "discharge_mode", "not_met", { parameters: { allowed_reported_codes: [9] }, observed: { discharge_mode: null } }),
+        ],
+      });
+      const answer = groups => ({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: groups.map(({ catalog, group }) => ({ catalog, group })), near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-10-13" }, dataset_id: "x", database_sha256: "x" });
+      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+        const real = window.fetch, json = value => new Response(JSON.stringify(value));
+        window.asked = []; window.reply = ${JSON.stringify(answer([first, group("F73", "Inne operacje przepuklin", 300000)]))};
+        window.fetch = async (address, options) => {
+          window.asked.push(address);
+          if (address === "/api/v1/grouping/dictionaries") return json({ specialties: { entries: [{ code: "4500", name: "Oddział chirurgiczny ogólny", derived: false, section: "Oddziały szpitalne" }] }, discharge_modes: { entries: [] }, wards: [] });
+          if (address === "/api/v1/group") {
+            const confirmed = JSON.parse(options.body).declared_modifiers;
+            window.reply.groups.forEach(group => group.final_points && group.final_points.modifiers.forEach(item => { item.outcome = confirmed.includes(item.symbol) ? "applied" : "possible"; }));
+            return json(window.reply);
+          }
+          if (address !== "/api/v1/releases") return real(address, options);
+          return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
+        };
+      })()` });
+      const current = "document.querySelector('.result-lead') && !document.querySelector('.grouper-result.is-stale')", box = "document.querySelector('input[data-symbol=\"17.18\"]')";
+      const copy = "document.querySelector('#result-head .result-copy button')", said = "document.querySelector('#result-head .result-copy [role=status]').textContent";
+      const message = "document.querySelector('#result-head .result-copy [role=status]')";
+      const readable = async where => assert.deepEqual(await evaluate(`(() => {
+        const text = ${message}.firstChild, broken = [];
+        for (const word of text.data.matchAll(/\\S+/g)) {
+          const range = document.createRange(); range.setStart(text, word.index); range.setEnd(text, word.index + word[0].length);
+          if (range.getClientRects().length !== 1) broken.push(word[0]);
+        }
+        let opacity = 1;
+        for (let node = ${message}; node; node = node.parentElement) opacity *= getComputedStyle(node).opacity;
+        return [broken, opacity];
+      })()`), [[], 1], `whole words at full strength ${where}`);
+      const set = (selector, text) => evaluate(`(() => { const input = document.querySelector(${jsLiteral(selector)}); input.value = ${jsLiteral(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+      const fill = async () => {
+        await open("/gruper");
+        await wait("!document.getElementById('group-fields').disabled");
+        assert.equal(await evaluate(copy), null, "nothing to copy before a result");
+        for (const [selector, text] of [["#admitted", "01.12.2026"], ["#discharged", "05.12.2026"], ["#age", "54"], ["#wards input[role=combobox]", "4500"], ["#principal input", "K40.9"]]) await set(selector, text);
+        await wait(current);
+        await evaluate(`${box}.click()`);
+        await wait(`${current} && ${box}.checked && document.querySelector('.lead-basis').textContent === "z potwierdzonymi modyfikatorami"`);
+      };
+      const wanted = [
+        `Grupa JGP: F72 ${title}`,
+        "Punkty: 4 123,50 pkt, z potwierdzonymi modyfikatorami; bazowe 4 067 pkt",
+        "Zastosowano: modyfikator 17.18",
+        "Uwaga do punktów.",
+        "Katalog 1a, produkt 5.51.01.0006072",
+        "Najwyższa wartość z 2 spełniających grup; wybór należy do świadczeniodawcy.",
+        "Inne możliwe grupy: F73 Inne operacje przepuklin (3 000 pkt)",
+        "",
+        "Dlaczego ta grupa:",
+        "- spełniony: Wszystkie poniższe warunki",
+        "  - spełniony: Procedura z listy F72 (w przypadku: 53.04)",
+        "  - spełniony: Co najmniej jeden z poniższych warunków",
+        "    - spełniony: Wiek ≥ 18 r.ż. (w przypadku: 54 lata)",
+        "    - niespełniony: Tryb wypisu 9 (w przypadku: brak danych)",
+        "",
+        "Dzień świadczenia: 05.12.2026",
+        "Zarządzenia NFZ sprawdzone do 13.10.2026",
+        "Wynik referencyjny, nie decyzja NFZ.",
+        "minoshealth.pl/gruper",
+      ].join("\n");
+      for (const [name, width, height] of WIDTHS) {
+        await size(width, height);
+        await fill();
+        assert.equal(await evaluate(`${copy}.textContent`), "Kopiuj wynik");
+        assert.ok(await evaluate(`${copy}.getBoundingClientRect().height >= 44`));
+        await fits(`with a result at ${width}`);
+        const before = await evaluate("[window.asked.length, document.querySelector('#group-answer').getBoundingClientRect().top - document.querySelector('#result-head').getBoundingClientRect().top]");
+        await evaluate(`navigator.clipboard.writeText("before").then(() => { ${copy}.focus(); ${copy}.scrollIntoView({ block: "center" }); })`);
+        await key("Enter");
+        await wait(`${said} === "Skopiowano"`);
+        assert.equal(await evaluate("navigator.clipboard.readText()"), wanted, `copied at ${width}`);
+        assert.deepEqual(await evaluate("[window.asked.length, document.querySelector('#group-answer').getBoundingClientRect().top - document.querySelector('#result-head').getBoundingClientRect().top]"), before, "nothing is sent and nothing moves");
+        assert.equal(await evaluate(`document.activeElement === ${copy}`), true, "focus stays");
+        await readable(`after a copy at ${width}`);
+        await shot(`copy-${name}`);
+        await wait(`${said} === ""`);
+        await evaluate(`navigator.clipboard.writeText = () => { delete navigator.clipboard.writeText; return Promise.reject(new Error("denied")); }; ${copy}.click()`);
+        await wait(`${said} === "Nie udało się skopiować."`);
+        await fits(`with a refused copy at ${width}`);
+        await readable(`after a failed copy at ${width}`);
+        await key("Enter");
+        await wait(`${said} === "Skopiowano"`);
+        await set("#age", "");
+        await wait("document.querySelector('.grouper-result.is-stale')");
+        await evaluate(`navigator.clipboard.writeText("before").then(() => ${copy}.click())`);
+        await wait(`${said} === "Nie skopiowano, wynik nieaktualny."`);
+        assert.equal(await evaluate("navigator.clipboard.readText()"), "before", "an outdated result is never copied");
+        await wait("getComputedStyle(document.querySelector('.result-lead .lead-points')).opacity === '0.5'");
+        await new Promise(resolve => setTimeout(resolve, 3200));
+        assert.equal(await evaluate(said), "Nie skopiowano, wynik nieaktualny.", "an earlier copy does not clear the refusal");
+        await readable(`after an outdated copy at ${width}`);
+        await shot(`copy-outdated-${name}`);
+        await set("#age", "54");
+        await wait("!document.querySelector('.grouper-result.is-stale')");
+        assert.equal(await evaluate(said), "", "the refusal goes when the result is current again");
+      }
+      await evaluate(`window.reply = ${JSON.stringify(answer([group("F73", "Inne operacje przepuklin", 300000, { roots: [1, 2], routing_trace: { reason: "routing_allowed" }, explanations: ["Ścieżka zabiegowa."], final_points: null, trace: [rule(1, "procedure_presence", "met", { selector: { list_labels: ["F73"] } }), rule(2, "diagnosis_presence", "undetermined", { selector: { list_labels: ["F73a"] }, explanation: "Brak daty." })] })]))}; true`);
+      await set("#age", "55");
+      await wait("document.querySelector('.result-lead .group-code').textContent === 'F73' && !document.querySelector('.grouper-result.is-stale')");
+      await evaluate(`${copy}.click()`);
+      await wait(`${said} === "Skopiowano"`);
+      const sole = await evaluate("navigator.clipboard.readText()");
+      assert.match(sole, /^Grupa JGP: F73 Inne operacje przepuklin\nPunkty: 3 000 pkt, punkty bazowe\nKatalog 1a, produkt 5\.51\.01\.0006072\nJedyna grupa, której obsługiwane warunki są spełnione\.\n\nDlaczego ta grupa:\n- spełniony: Jedna z alternatyw w źródle\n  - spełniony: Procedura z listy F73\n  - nierozstrzygnięty: Rozpoznanie z listy F73a \(Brak daty\.\)\nŚcieżka grupowania: Ścieżka zabiegowa\.\n\nDzień/);
+      await evaluate(`window.reply = ${JSON.stringify(answer([group("F74", "Bez warunków w źródle", 100000)]))}; true`);
+      await set("#age", "57");
+      await wait("document.querySelector('.result-lead .group-code').textContent === 'F74' && !document.querySelector('.grouper-result.is-stale')");
+      await evaluate(`${copy}.click()`);
+      await wait(`${said} === "Skopiowano"`);
+      assert.match(await evaluate("navigator.clipboard.readText()"), /Dlaczego ta grupa:\nBrak warunków do oceny w źródle\.\n\nDzień/);
+      await evaluate(`window.reply = ${JSON.stringify(answer([]))}; true`);
+      await set("#age", "56");
+      await wait("document.querySelector('.result-lead.is-empty')");
+      assert.equal(await evaluate(copy), null, "no group, nothing to copy");
+      await send("Emulation.setFocusEmulationEnabled", { enabled: false });
+      await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    },
+  };
+
+  for (const [name, check] of Object.entries(checks)) {
+    if (only && !name.includes(only)) continue;
+    await check();
+    assert.deepEqual(errors, [], name);
+    console.log(`Fewer steps: ${name} passed.`);
+  }
+} finally {
+  if (socket) socket.close();
+  await chrome.close();
+}

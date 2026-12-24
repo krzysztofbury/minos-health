@@ -55,10 +55,11 @@
               <input class="search-input" id="query" name="query" type="search" maxlength="120" spellcheck="false" enterkeyhint="search" autocapitalize="none" autocorrect="off"
                 placeholder="np. J18 lub cukrzyca"
                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggestions"
-                aria-describedby="search-help" disabled>
+                aria-describedby="search-help" aria-keyshortcuts="/" disabled>
               <button class="search-submit" id="search-submit" type="submit" aria-label="Szukaj" disabled>
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
               </button>
+              <kbd class="search-key" aria-hidden="true">/</kbd>
               <ul class="suggestions" id="suggestions" role="listbox" aria-label="Podpowiedzi" hidden></ul>
             </div>
             <button class="filters-toggle" id="filters-toggle" type="button" aria-expanded="false" aria-controls="filters"><span>Źródła (<span id="filters-count">3</span>)</span><span class="chevron" aria-hidden="true"></span></button>

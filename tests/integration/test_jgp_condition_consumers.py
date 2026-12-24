@@ -468,7 +468,7 @@ def test_reverse_pages_keep_one_group_each_and_dated_catalog_links(
 
 
 def test_all_condition_consumers_switch_to_the_governing_release_at_date_boundary(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from minos.ingest.jgp_conditions_manifest import ConditionsExpectation
     from minos.store.reference import read_artifact_manifest
@@ -521,6 +521,13 @@ def test_all_condition_consumers_switch_to_the_governing_release_at_date_boundar
     ]
     selected = DatasetManifest.model_validate_json(json.dumps(data))
     _ = build_reference_artifact(selected, tmp_path, tmp_path / "two-releases")
+    asked: list[str] = []
+
+    def under_18(_connection: object, release: str) -> frozenset[str]:
+        asked.append(release)
+        return frozenset()
+
+    monkeypatch.setattr("minos.http.app.groups_under_18", under_18)
     with TestClient(create_app(tmp_path / "two-releases")) as client:
         for date_text, release_id, has_e11 in (
             ("2026-06-30", previous.release_id, False),
@@ -552,10 +559,34 @@ def test_all_condition_consumers_switch_to_the_governing_release_at_date_boundar
             reverse = client.get(f"/slowniki/icd-10/E11.0/jgp/{date_text}")
             assert reverse.status_code == 200 and release_id in reverse.text
             assert (f'href="/jgp/{date_text}/A01"' in reverse.text) is has_e11
+            assert asked[-1] == release_id
             page = client.get(f"/jgp/{date_text}/listy/1a/2/1")
             assert (
                 f'href="/slowniki/icd-10/E11.0/jgp/{date_text}"' in page.text
             ) is has_e11
+
+
+def test_a_code_page_marks_the_children_groups_of_the_release_it_shows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from minos.store.reference import read_artifact_manifest
+
+    bundle = consumer_bundle(tmp_path)
+    shown = read_artifact_manifest(bundle).dataset.characteristics[0].release_id
+    asked: list[str] = []
+
+    def under_18(_connection: object, release: str) -> frozenset[str]:
+        asked.append(release)
+        return frozenset({"A01"} if release == shown else ())
+
+    monkeypatch.setattr("minos.http.app.groups_under_18", under_18)
+    with TestClient(create_app(bundle)) as client:
+        path = "/slowniki/icd-10/E11.0"
+        source = client.get(f"{path}/jgp/2026-07-01").text
+
+        assert "poniżej 18 r.ż.</span>" in client.get(path).text
+        assert "poniżej 18 r.ż.</span>" in source
+        assert asked == [shown]
 
 
 def test_dated_concept_routes_keep_dates_errors_cache_and_query_privacy(

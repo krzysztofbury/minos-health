@@ -15,6 +15,7 @@ from minos.domain.jgp_ruleset import (
 )
 from minos.domain.reference import ArtifactError, QueryLimitError, QueryTimeoutError
 from minos.domain.release_diff import DiffInputError
+from minos.http.data_versions import with_data_versions
 from minos.http.jgp_comparison_pages import ALL, comparison_page
 from minos.http.jgp_pages import (
     SHELL,
@@ -129,7 +130,10 @@ def register_comparison_pages(app: FastAPI, *, cache_control: str) -> None:
                 )
                 if len(body.encode()) > 2 * 1024 * 1024:
                     raise QueryLimitError("comparison page exceeds output bound")
-            return HTMLResponse(body, headers={"Cache-Control": cache_control})
+            return HTMLResponse(
+                with_data_versions(app, body),
+                headers={"Cache-Control": cache_control},
+            )
         except NoRulesetForDate:
             return error(
                 404, "Brak zweryfikowanego katalogu dla jednej z wybranych dat."

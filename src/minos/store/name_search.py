@@ -27,6 +27,7 @@ from minos.domain.search import (
 from minos.domain.wards import WARDS, wards_of
 from minos.ingest.jgp_conditions_manifest import ConditionsManifest
 from minos.store.bundle_cache import BundleCache
+from minos.store.jgp_age import groups_under_18
 from minos.store.jgp_ruleset import POINTS_KIND, POINTS_LABEL, points_display
 from minos.store.jgp_search import GroupIndex, search_groups
 from minos.store.name_dictionary import (
@@ -315,28 +316,13 @@ def _lists(connection: sqlite3.Connection, release: str) -> GroupLists:
     for catalog in sorted(catalogs):
         for code, groups in _defining(connection, release, catalog).items():
             defining.setdefault(code, set()).update(groups)
-    under_18: set[str] = set()
-    for group, comparison, threshold in cast(
-        list[tuple[str, str, int]],
-        connection.execute(
-            """SELECT group_code, json_extract(payload_json,'$.payload.comparison'),
-                json_extract(payload_json,'$.payload.threshold')
-            FROM group_condition
-            WHERE release_id=? AND kind='patient_age' LIMIT ?""",
-            (release, MAX_CONDITIONS + 1),
-        ).fetchall(),
-    ):
-        if (comparison == "lt" and threshold <= 18) or (
-            comparison == "le" and threshold <= 17
-        ):
-            under_18.add(group)
     return GroupLists(
         _shared(procedures),
         _shared(diagnoses),
         _shared(defining),
         tuple(sorted(procedures)),
         tuple(sorted(defining)),
-        frozenset(under_18),
+        groups_under_18(connection, release),
     )
 
 

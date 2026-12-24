@@ -36,7 +36,8 @@ def assert_designed_not_found(response: Response) -> None:
     page = response.text
     assert '<p class="not-found-label">Błąd 404</p>' in page
     assert '<form class="not-found-search" id="not-found-search" role="search"' in page
-    assert '<script src="/not-found.js" defer></script>' in page
+    assert page.count(" data-home-search>") == 2
+    assert '<script defer src="/site.js"></script>' in page
     shortcuts = re.findall(r'<a class="start-link" href="([^"]+)"', page)
     assert shortcuts == ["/slowniki/icd-10", "/slowniki/icd-9", "/jgp", "/gruper"]
     assert "noindex" in page
@@ -87,6 +88,32 @@ def test_code_page_is_crawlable_html_with_hierarchy_and_structured_data(
     assert breadcrumb["@type"] == "BreadcrumbList"
     parent = client.get("/slowniki/icd-10/E11").text
     assert 'href="/slowniki/icd-10/E11.0"' in parent
+
+
+@pytest.mark.parametrize("path", ["/slowniki/icd-10/E11.0", "/slowniki/icd-9"])
+def test_an_answered_page_names_the_versions_it_was_answered_from(
+    client: TestClient, path: str
+) -> None:
+    lines = re.findall(
+        r'<a id="data-versions" href="/zrodla">([^<]*)</a>', client.get(path).text
+    )
+    listed = cast(
+        dict[str, list[dict[str, str]]], client.get("/api/v1/releases").json()
+    )["releases"]
+    versions = {item["system"]: item["source_version"] for item in reversed(listed)}
+
+    assert lines == [
+        "Dane: "
+        + f"ICD-10\u00a0{versions['icd10-pl']}, ICD-9\u00a0{versions['icd9-pl']}"
+    ]
+
+
+def test_an_error_page_links_the_versions_without_naming_one(
+    client: TestClient,
+) -> None:
+    page = client.get(f"/slowniki/icd-10/{'A' * 20}").text
+
+    assert ">Wersje danych</a>" in page
 
 
 def test_unplaced_icd9_code_has_a_canonical_page(client: TestClient) -> None:
