@@ -289,6 +289,20 @@ def _dane_gov_transport(state: dict[str, bool]) -> httpx.MockTransport:
             raise httpx.ConnectTimeout("timed out", request=request)
         if state.get("dane_busy"):
             return httpx.Response(503)
+        if state.get("dane_search_failed") or state.get("dane_rejected"):
+            failed = (
+                Path(__file__).parents[1] / "fixtures/dane_gov/search-failed-400.json"
+            ).read_bytes()
+            if state.get("dane_rejected"):
+                failed = failed.replace(b"all shards failed", b"bad page")
+            return httpx.Response(
+                400,
+                content=failed,
+                headers={
+                    "content-type": "application/vnd.api+json",
+                    "x-minos-colo": "WAW",
+                },
+            )
         if state.get("dane_html"):
             return httpx.Response(
                 200, content=b"<html>", headers={"content-type": "text/html"}
@@ -296,6 +310,8 @@ def _dane_gov_transport(state: dict[str, bool]) -> httpx.MockTransport:
         body = captured
         if state.get("new_month") and request.url.params.get("page") == "2":
             body = body.replace(newest, b"raport_SZP_i_kardiologia_2026_9.xml")
+        if state.get("missed_month") and request.url.params.get("page") == "2":
+            body = body.replace(newest, b"raport_SZP_i_kardiologia_2026_10.xml")
         headers = {"content-type": "application/vnd.api+json"}
         if proxied:
             headers["x-minos-colo"] = "WAW"
@@ -1375,6 +1391,69 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
             "placements": ["remote-WAW"],
         }
         assert "worker.test" not in cast(str, metadata_json)
+        # Why: a broken search at the publisher is an outage, a rejected request is not (#520).
+        eli_state["dane_proxied"] = True
+        eli_state["dane_rejected"] = True
+        refused = store.claim_manual("nfz")
+        with pytest.raises(SourceDriftWatcherError):
+            _ = orchestrator.run_claim(refused, refused.retry_policy)
+        eli_state["dane_rejected"] = False
+        assert store.load_source_state("nfz").cursor == steady
+        eli_state["dane_search_failed"] = True
+        for shift_days, green in ((-8, True), (-1.5, True), (0, False)):
+            nfz_clock_shift_ms[0] = int(shift_days * day_ms)
+            broken = store.claim_manual("nfz")
+            ahead = store.load_source_state("nfz").cursor
+            if green:
+                _ = orchestrator.run_claim(broken, broken.retry_policy)
+                outage = dict(store.load_source_state("nfz").cursor)
+                held = dict(cast(dict[str, str], outage.pop("statistics")))
+                assert held.pop("unreachable_since").isdecimal()
+                assert {**outage, "statistics": held} == steady
+                assert {
+                    "nfz_order_detail",
+                    "nfz_signal_detail",
+                    "czs_dictionary",
+                    "rsk_icd9_crosscheck",
+                } <= {
+                    kind
+                    for (kind,) in _query(
+                        database,
+                        "SELECT observation_kind FROM observations WHERE run_id = "
+                        + f"'{broken.identity.run_id}'",
+                    )
+                }
+            else:
+                with pytest.raises(RetryableWatcherError):
+                    _ = orchestrator.run_claim(broken, broken.retry_policy)
+                assert store.load_source_state("nfz").cursor == ahead
+        eli_state["dane_search_failed"] = False
+        nfz_clock_shift_ms[0] = 0
+        assert _query(
+            database,
+            "SELECT details_json FROM incidents WHERE incident_category = 'jgp_statistics_unreachable' ORDER BY rowid",
+        )[2:] == [
+            (
+                '{"error_class":"http_status","grace_days":7,"host":"api.dane.gov.pl",'
+                + '"http_status":400}',
+            )
+        ]
+        assert cast(dict[str, str], steady["statistics"])["month"] == "2026-09"
+        eli_state["missed_month"] = True
+        listed = store.claim_manual("nfz")
+        _ = orchestrator.run_claim(listed, listed.retry_policy)
+        recovered = cast(
+            dict[str, str], store.load_source_state("nfz").cursor["statistics"]
+        )
+        assert recovered["month"] == "2026-10"
+        assert "unreachable_since" not in recovered
+        assert _query(
+            database,
+            "SELECT summary_json FROM source_changes WHERE change_category = 'jgp_statistics_report' ORDER BY rowid",
+        ) == [
+            ('{"month":"2026-09","resource_id":2834329}',),
+            ('{"month":"2026-10","resource_id":2834329}',),
+        ]
         amended_cursor = store.load_source_state("nfz").cursor
         eli_state["html"] = True
         blocked = store.claim_manual("nfz")
