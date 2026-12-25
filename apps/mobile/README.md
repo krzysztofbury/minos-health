@@ -4,6 +4,9 @@ An app that answers dictionary search and the JGP Gruper with no network, from
 the same SQLite bundle the website serves. It is a spike: nothing is published,
 and the open decisions below come first.
 
+[RELEASE.md](RELEASE.md) lists what is done, what waits for the owner, the Google
+Play steps, and what hospital users still miss.
+
 ## How It Works
 
 ```text
