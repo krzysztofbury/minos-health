@@ -293,7 +293,8 @@
     var counts = {}, ids = new Set(), codes = new Set();
     value.entries.forEach(function (entry) {
       if (!Object.hasOwn(fields, entry.channel)) fail("kanał NFZ");
-      expectKeys(entry, ["channel", "title", "source_url", "sha256", "observed_at", "service_applicability"].concat(fields[entry.channel]), "publikacja NFZ");
+      var captured = entry.channel === "statistics" && Object.hasOwn(entry, "capture");
+      expectKeys(entry, ["channel", "title", "source_url", "sha256", "observed_at", "service_applicability"].concat(fields[entry.channel], captured ? ["capture"] : []), "publikacja NFZ");
       expectNfzEvidence(entry, entry.channel, value.observed_at);
       expectString(entry.title, "tytuł NFZ", MAX_TEXT_LENGTH);
       if (entry.service_applicability !== "not_reviewed") fail("stosowanie NFZ");
@@ -360,9 +361,16 @@
         expectInteger(entry.size_bytes, "rozmiar raportu", 1, 1073741824);
         var named = REPORT_URL_PATTERN.exec(entry.source_url);
         if (named[1] + "-" + named[2].padStart(2, "0") !== entry.month) fail("miesiąc raportu");
+        if (captured) {
+          expectKeys(entry.capture, ["sha256", "captured_at"], "kopia raportu");
+          expectPattern(entry.capture.sha256, DIGEST_PATTERN, "SHA-256 kopii raportu", 64);
+          expectPattern(entry.capture.captured_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, "czas kopii raportu", 24);
+          expectTimestamp(entry.capture.captured_at, "czas kopii raportu");
+          if (Date.parse(entry.capture.captured_at) > Date.parse(value.observed_at)) fail("ogrodzenie kopii raportu");
+        }
       } else if (entry.meaning !== "leading_indicator") fail("znaczenie AOTMiT");
     });
-    Object.entries({ order: 32, news: 64, project: 64, jgp: 4, czs: 2, icd9_companion: 1, aotmit: 12, eli: 2, statistics: 1 }).forEach(function (pair) { if ((counts[pair[0]] || 0) > pair[1]) fail("liczba publikacji NFZ"); });
+    Object.entries({ order: 32, news: 64, project: 64, jgp: 4, czs: 2, icd9_companion: 1, aotmit: 12, eli: 2, statistics: 2 }).forEach(function (pair) { if ((counts[pair[0]] || 0) > pair[1]) fail("liczba publikacji NFZ"); });
     value.entries.filter(function (entry) { return entry.channel === "icd9_companion"; }).forEach(function (entry) {
       var dictionary = value.entries.find(function (item) { return item.channel === "czs" && item.code === "ICD9"; });
       if (!dictionary || dictionary.sha256 !== entry.czs_xml_sha256 || dictionary.version !== entry.version) fail("powiązanie ICD9");
@@ -633,6 +641,7 @@
     details.append(element("span", "technical", "Odczyt (UTC): " + entry.observed_at + " · SHA-256 odpowiedzi źródła: " + entry.sha256));
     if (entry.display_evidence) details.append(element("span", "technical", "SHA-256 informacji o wersji CZS: " + entry.display_evidence.sha256));
     if (entry.base_evidence) details.append(element("span", "technical", "Akt bazowy " + entry.base_eli + ", odczyt (UTC): " + entry.base_evidence.observed_at + " · SHA-256: " + entry.base_evidence.sha256));
+    if (entry.capture) details.append(element("span", "technical", "Kopia pliku raportu (UTC): " + entry.capture.captured_at + " · SHA-256: " + entry.capture.sha256));
     if (entry.czs_xml_sha256) details.append(element("span", "technical", "SHA-256 powiązanego XML CZS: " + entry.czs_xml_sha256));
     card.files.forEach(function (file) {
       var name = decodeURIComponent(file.source_url.split("/").pop());

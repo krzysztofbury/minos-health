@@ -483,7 +483,8 @@ One run:
    newest month with another resource ID or size. Later runs stay up with
    `pending statistics <month>` until a reviewed release pins the report. The
    alerted report sits in `statistics-alert.json` beside the verdicts, and is
-   written only after the push succeeds. The watcher reads only the listing. It is
+   written only after the push succeeds. Of two such reports the newest is named. The
+   processor does not read the archived copy (`capture`) yet (#365 C4). It is
    silent while the live bundle has no statistics.
 9. Reports ICD-9 releases that wait for a rank review (#410). A canonical CZS
    release of the live bundle in force today or starting later that no

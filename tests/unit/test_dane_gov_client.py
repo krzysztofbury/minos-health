@@ -1,19 +1,25 @@
 import gzip
 import json
 import time
+from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
 import httpx
 import pytest
 
+from minos.ingest.jgp_statistics_manifest import MAX_REPORT_BYTES
 from minos.ingest.watchers.dane_gov.client import (
     LISTING_URL,
     DaneGovRetryableError,
     DaneGovSourceError,
+    NewestReport,
+    ReportFile,
     ReportsResponse,
     create_dane_gov_client,
     fetch_newest_report,
+    fetch_report,
 )
 from minos.ingest.watchers.worker_proxy import WorkerProxy
 
@@ -66,6 +72,28 @@ def test_the_newest_report_comes_from_the_listing(
     assert answer.report.source_url.endswith("raport_SZP_i_kardiologia_2026_8.xml")
     assert answer.unrecognized == ()
     assert answer.body == CAPTURED
+    assert answer.earlier is not None
+    assert (answer.earlier.report.month, answer.earlier.report.resource_id) == (
+        "2026-07",
+        2724418,
+    )
+
+
+def test_a_listing_with_one_report_has_no_earlier_one() -> None:
+    listing = _listing(count=1)
+    listing["data"] = _data(listing)[:1]
+    assert _answer(json.dumps(listing).encode()).earlier is None
+
+
+def test_the_first_resource_of_a_month_listed_twice_is_used() -> None:
+    listing = _listing()
+    data = _data(listing)
+    again = cast(dict[str, dict[str, object]], {**data[0], "id": "99"})
+    listing["data"] = [data[0], again, *data[1:-1]]
+    answer = _answer(json.dumps(listing).encode())
+    assert (answer.report.month, answer.report.resource_id) == ("2026-08", 2834329)
+    assert answer.earlier is not None
+    assert answer.earlier.report.month == "2026-07"
 
 
 def test_republished_old_reports_do_not_hide_the_newest_month() -> None:
@@ -725,3 +753,197 @@ def test_a_worker_answer_maps_to_the_existing_failure_classes(
     monkeypatch.setattr(time, "sleep", _no_sleep)
     with pytest.raises(error):
         _ = _proxied(response)
+
+
+REPORT_URL = (
+    "https://api.dane.gov.pl/media/resources/20261020/"
+    "raport_SZP_i_kardiologia_2026_8.xml"
+)
+CONTENT = b"<report>" + bytes(200_000) + b"</report>"
+REPORT = NewestReport(
+    "2026-08", 2834329, REPORT_URL, "2026-10-20", "Raport", len(CONTENT), "modified"
+)
+XML = {"content-type": "text/xml; charset=utf-8", "x-minos-colo": "WAW"}
+
+
+def _download(
+    response: httpx.Response | Exception,
+    *,
+    report: NewestReport = REPORT,
+    proxied: bool = True,
+    max_seconds: float = 60,
+) -> tuple[ReportFile, bytes, list[httpx.Request]]:
+    seen: list[httpx.Request] = []
+    received = bytearray()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    with create_dane_gov_client(
+        transport=httpx.MockTransport(handler),
+        proxy=WorkerProxy(WORKER, KEY) if proxied else None,
+    ) as client:
+        try:
+            file = fetch_report(
+                client, report, received.extend, max_seconds=max_seconds
+            )
+        finally:
+            assert len(seen) <= 1
+            assert len(received) <= report.size_bytes
+    return file, bytes(received), seen
+
+
+def test_a_report_arrives_through_the_worker_or_directly() -> None:
+    file, received, seen = _download(httpx.Response(200, content=CONTENT, headers=XML))
+    assert received == CONTENT
+    assert file.proxy_colo == "WAW"
+    assert "x-minos-colo" not in file.headers
+    assert str(seen[0].url) == WORKER + REPORT_URL.removeprefix(
+        "https://api.dane.gov.pl"
+    )
+    assert seen[0].headers["x-minos-proxy-key"] == KEY
+
+    file, received, seen = _download(
+        httpx.Response(200, content=CONTENT, headers=XML), proxied=False
+    )
+    assert (received, file.proxy_colo) == (CONTENT, None)
+    assert str(seen[0].url) == REPORT_URL
+    assert "x-minos-proxy-key" not in seen[0].headers
+
+
+def _endless() -> Iterator[bytes]:
+    yield CONTENT + b"x"
+    raise AssertionError("read past the listed size")
+
+
+def _cut_off() -> Iterator[bytes]:
+    yield CONTENT[:1000]
+    raise httpx.RemoteProtocolError("peer closed connection")
+
+
+@pytest.mark.parametrize(
+    ("response", "error"),
+    [
+        (httpx.Response(200, content=CONTENT[:-1], headers=XML), DaneGovSourceError),
+        (httpx.Response(200, content=_endless(), headers=XML), DaneGovSourceError),
+        (httpx.Response(200, content=_cut_off(), headers=XML), httpx.TransportError),
+        (httpx.ReadTimeout("timed out"), httpx.TransportError),
+        (httpx.Response(503, headers=XML), DaneGovRetryableError),
+        (httpx.Response(504, headers=XML), DaneGovRetryableError),
+        (httpx.Response(302, headers=XML), DaneGovSourceError),
+        (httpx.Response(206, content=CONTENT, headers=XML), DaneGovSourceError),
+        (httpx.Response(404, headers=XML), DaneGovSourceError),
+        (
+            httpx.Response(
+                200, content=CONTENT, headers={**XML, "content-type": "text/html"}
+            ),
+            DaneGovSourceError,
+        ),
+        (
+            httpx.Response(
+                200,
+                stream=httpx.ByteStream(CONTENT),
+                headers={**XML, "content-encoding": "gzip"},
+            ),
+            DaneGovSourceError,
+        ),
+        (
+            httpx.Response(200, content=CONTENT, headers={"content-type": "text/xml"}),
+            DaneGovSourceError,
+        ),
+    ],
+    ids=[
+        "too short",
+        "too long",
+        "cut off",
+        "timeout",
+        "outside poland",
+        "upstream timeout",
+        "redirect",
+        "partial",
+        "missing",
+        "html",
+        "gzip",
+        "no colo",
+    ],
+)
+def test_a_report_that_is_not_the_listed_file_is_refused_after_one_attempt(
+    response: httpx.Response | Exception, error: type[Exception]
+) -> None:
+    with pytest.raises(error):
+        _ = _download(response)
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        replace(REPORT, source_url=REPORT_URL + "?x=1"),
+        replace(REPORT, source_url="https://example.org/a.xml"),
+        replace(REPORT, source_url=RENAMED),
+        replace(REPORT, month="2026-07"),
+        replace(REPORT, size_bytes=128 * 1024 * 1024 + 1),
+    ],
+    ids=["query", "other host", "other name", "other month", "too large"],
+)
+def test_a_report_outside_the_contract_is_never_requested(report: NewestReport) -> None:
+    def refuse(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("a request left")
+
+    with (
+        create_dane_gov_client(transport=httpx.MockTransport(refuse)) as client,
+        pytest.raises(DaneGovSourceError),
+    ):
+        _ = fetch_report(client, report, len, max_seconds=60)
+
+
+def test_a_report_of_exactly_the_largest_size_is_requested() -> None:
+    with pytest.raises(DaneGovSourceError, match="differs from its listed size"):
+        _ = _download(
+            httpx.Response(200, content=CONTENT, headers=XML),
+            report=replace(REPORT, size_bytes=MAX_REPORT_BYTES),
+        )
+
+
+def test_a_slow_report_stops_at_its_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [100.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+
+    def dribble() -> Iterator[bytes]:
+        for part in range(100):
+            assert part <= 10, "read past the deadline"
+            now[0] += 1
+            yield b"x"
+
+    with pytest.raises(DaneGovRetryableError, match="deadline"):
+        _ = _download(
+            httpx.Response(200, content=dribble(), headers=XML),
+            report=replace(REPORT, size_bytes=100),
+            max_seconds=10,
+        )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        REPORT_URL + "?x=1",
+        REPORT_URL.replace("_8.xml", "_13.xml"),
+        REPORT_URL.replace("20261020/", "20261020/../"),
+        REPORT_URL.replace("https://", "http://"),
+        RENAMED,
+    ],
+    ids=["query", "month 13", "traversal", "plain http", "other name"],
+)
+def test_the_proxied_client_sends_only_exact_report_addresses(url: str) -> None:
+    def refuse(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("a request left")
+
+    with (
+        create_dane_gov_client(
+            transport=httpx.MockTransport(refuse), proxy=WorkerProxy(WORKER, KEY)
+        ) as client,
+        pytest.raises(DaneGovSourceError),
+    ):
+        _ = client.get(url)

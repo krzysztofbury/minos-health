@@ -13,8 +13,23 @@ These entries include public validation deployments, not a versioned product
 release. No version tags or GitHub Releases have been published; the complete
 signed-release and deployment-acceptance gates remain #41/#27.
 
+### Added
+
+- The NFZ watcher archives the raw files of the two newest monthly JGP reports
+  (Refs #365, C3). It fetches at most one per run through the `minos-dane-gov` Worker,
+  which now also streams the exact address of a report file, checks the size against
+  the `dane.gov.pl` listing and archives create-once under the SHA-256 of the received
+  bytes. The public NFZ projection lists both reports and names each archived copy with
+  its SHA-256 and first capture time, which `/zrodla` shows under "Szczegóły". A report
+  that cannot be fetched or archived never fails the run: it records a
+  `jgp_statistics_file_unavailable` incident, repeated every 7 days. Nothing reads the
+  copies yet. Deploy order: API and edge, Worker, watcher; an older watcher refuses the
+  new state, so there is no way back from the first capture but forward.
+
 ### Changed
 
+- `scripts.copy_live_statistics` keeps a waiting replacement that was published on the
+  same day as the live file but captured later (Refs #365).
 - Search no longer corrects an unfinished or valid word into another one (Refs #525).
   A word that is, or begins, a word of any dictionary or JGP catalog in the bundle is
   never corrected: "kolono" no longer becomes "kolano" in ICD-10. The website, API,

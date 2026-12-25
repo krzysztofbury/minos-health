@@ -26,6 +26,7 @@ _IGNORED = frozenset(
         "nfz_jgp_listing",
         "nfz_icd9_companion_page",
         "aotmit_listing",
+        "jgp_statistics_file",
     }
 )
 _KINDS = frozenset(
@@ -250,6 +251,14 @@ def _build(snapshot: CommittedObservationRevision) -> bytes:
                     published_date=metadata["published_date"],
                     size_bytes=metadata["size_bytes"],
                 )
+                capture = metadata.get("capture")
+                if capture is not None:
+                    _require(isinstance(capture, dict))
+                    copy = cast(dict[str, object], capture)
+                    entry["capture"] = {
+                        "sha256": copy["sha256"],
+                        "captured_at": _timestamp(cast(int, copy["captured_at_ms"])),
+                    }
             else:
                 entry.update(
                     channel="aotmit",

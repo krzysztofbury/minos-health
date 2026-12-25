@@ -425,13 +425,18 @@ try {
 
   bawUnavailable = false;
   const nfz = JSON.parse(await readFile(new URL("../fixtures/nfz_projection.json", import.meta.url), "utf8"));
+  const listed = nfz.entries.find((entry) => entry.channel === "statistics");
+  nfz.entries.push({
+    ...listed, month: "2026-07", source_url: listed.source_url.replace("2026_8", "2026_7"),
+    capture: { sha256: "c".repeat(64), captured_at: nfz.observed_at },
+  });
   await writeFile(nfzFixture, JSON.stringify(nfz));
   for (const [width, height, name] of [[1440, 900, "desktop"], [390, 844, "mobile"], [320, 568, "mobile-320"]]) {
     await navigate(client, width, height, "is-ready");
     await evaluate(client, `document.getElementById('tab-baw').focus()`);
     await client.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
     assert.equal(await evaluate(client, `document.getElementById('tab-nfz').getAttribute('aria-selected')`), "true");
-    assert.equal(await evaluate(client, `document.querySelectorAll('.source-card').length`), 10);
+    assert.equal(await evaluate(client, `document.querySelectorAll('.source-card').length`), 11);
     assert.equal(await evaluate(client, `document.querySelectorAll('main img').length`), 0);
     assert.match(await evaluate(client, `document.getElementById('catalog-results').textContent`), /nowa zmiana aktu: Dz\.U\. 2026 poz\. 1500/);
     assert.equal(await evaluate(client, `document.querySelector('a[href="https://isap.sejm.gov.pl/isap.nsf/DocDetails.xsp?id=WDU20250001588"]') !== null`), true);
@@ -444,6 +449,9 @@ try {
     await screenshot(client, `sources-nfz-${name}.png`);
     await evaluate(client, `document.querySelectorAll('.technical-details').forEach(node => node.open = true)`);
     assert.equal(await evaluate(client, `document.documentElement.scrollWidth > innerWidth`), false);
+    assert.equal(await evaluate(client, `[...document.querySelectorAll('.source-card')].filter(card => card.textContent.includes("Kopia pliku raportu (UTC): ${nfz.observed_at} · SHA-256: ${"c".repeat(64)}")).length`), 1);
+    await evaluate(client, `[...document.querySelectorAll('.source-card')].find(card => card.textContent.includes("Kopia pliku raportu")).scrollIntoView({ block: "center" })`);
+    await screenshot(client, `sources-nfz-capture-${name}.png`);
   }
   await evaluate(client, `(() => { const input = document.getElementById('source-search'); input.value = 'MODTAR 202664'; input.dispatchEvent(new Event('input', {bubbles:true})); })()`);
   assert.equal(await evaluate(client, `document.querySelectorAll('.source-card').length`), 1);

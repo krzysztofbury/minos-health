@@ -34,8 +34,11 @@ Allowed channels and fields:
 - Sejm ELI (#282): per legal grouping dictionary, the pinned act and its
   base act (both Sejm ELI URLs with evidence), the in-force status and the
   findings that differ from the reviewed pin; at most two entries.
-- `dane.gov.pl` dataset `2581` (#283): the newest monthly JGP report's month,
-  resource ID, publication date, size and URL, from the listing only; one entry.
+- `dane.gov.pl` dataset `2581` (#283): the two newest monthly JGP reports' month,
+  resource ID, publication date, size and URL from the listing, and, once the file is
+  archived, `capture` with its SHA-256 and capture time (#365). The field is left out
+  until then. An API, processor or `sources.js` from before #365 refuses the field and
+  a second report, so `deploy_validation` goes before `deploy_watcher` again.
   The stored response is the listing, whose counters change daily, so its
   SHA-256 changes with them. Release `deploy_validation` before `deploy_watcher`:
   an older processor and `sources.js` refuse the new channel, and once the new
@@ -62,7 +65,7 @@ allowed. Nginx rejects query/encoded/normalized alternatives to the exact route.
   decoding metadata inside one SQLite read transaction. Blob receipts must exist.
 - Public output: at most 256 entries/1 MiB. Per-channel caps are 32 orders,
   64 news, 64 projects, four JGP notices with eight files each, two CZS dictionaries,
-  one companion, 12 AOTMiT notices, two ELI dictionaries and one monthly report.
+  one companion, 12 AOTMiT notices, two ELI dictionaries and two monthly reports.
   Excess is refused, never silently truncated.
 - Current live-evidence preview (read-only): 10 entries, 6,296 bytes; the observed
   ICD9 version is 5.90 and MODTAR is generation 103/display 202665. These are

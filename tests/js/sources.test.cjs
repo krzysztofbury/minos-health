@@ -56,6 +56,24 @@ test("NFZ channels retain source meaning and support bounded local search", () =
   assert.equal(sources.searchCatalog(catalog, "MODTAR", "baw").hits.length, 0);
 });
 
+test("NFZ accepts two monthly reports, with and without an archived copy", () => {
+  const listed = nfzFixture.entries.find(entry => entry.channel === "statistics");
+  const observed = nfzFixture.observed_at;
+  const next = { ...listed, month: "2026-09", source_url: listed.source_url.replace("2026_8", "2026_9") };
+  const older = { ...listed, month: "2026-07", source_url: listed.source_url.replace("2026_8", "2026_7") };
+  const copy = { sha256: DIGEST, captured_at: observed };
+  const withReports = (...reports) => ({ ...cloned(nfzFixture), entries: [...nfzFixture.entries.filter(entry => entry.channel !== "statistics"), ...reports] });
+  assert.equal(sources.validateNfzProjection(withReports(listed, { ...next, capture: copy })).entries.length, 11);
+  const later = new Date(Date.parse(observed) + 1).toISOString();
+  for (const capture of [null, {}, { sha256: DIGEST }, { ...copy, sha256: "A".repeat(64) }, { ...copy, captured_at: "2026-10-01" },
+    { ...copy, captured_at: later }, { ...copy, archive_key: "blobs/" }]) {
+    assert.throws(() => sources.validateNfzProjection(withReports({ ...listed, capture })));
+  }
+  assert.throws(() => sources.validateNfzProjection(withReports(listed, next, older)));
+  const order = { ...nfzFixture.entries.find(entry => entry.channel === "order"), capture: copy };
+  assert.throws(() => sources.validateNfzProjection({ ...cloned(nfzFixture), entries: [order] }));
+});
+
 test("NFZ rejects private fields, unsafe links, mismatched versions and malformed dates", () => {
   const mutations = [
     v => { v.entries[0].archive_key = "private"; },
@@ -78,7 +96,6 @@ test("NFZ rejects private fields, unsafe links, mismatched versions and malforme
     v => { v.entries[9].month = "2026-07"; },
     v => { v.entries[9].size_bytes = 0; },
     v => { v.entries[9].source_url = "https://example.org/raport_SZP_i_kardiologia_2026_8.xml"; },
-    v => { v.entries.push({ ...v.entries[9], month: "2026-07", source_url: "https://api.dane.gov.pl/media/resources/20261001/raport_SZP_i_kardiologia_2026_7.xml" }); },
     v => { v.entries.push({ ...v.entries[8], dictionary: "specialties", eli: "DU/2019/173", source_url: "https://api.sejm.gov.pl/eli/acts/DU/2019/173" }, { ...v.entries[8], eli: "DU/2019/174", source_url: "https://api.sejm.gov.pl/eli/acts/DU/2019/174" }); },
   ];
   for (const mutate of mutations) {
