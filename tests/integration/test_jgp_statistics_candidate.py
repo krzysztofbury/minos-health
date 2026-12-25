@@ -1144,6 +1144,8 @@ def test_acceptance_bounds_lost_names_and_lets_no_grouping_answer_move(
     with pytest.raises(NameSearchesLost, match="name_search_groups_lost") as refused:
         _ = _judge_answers(monkeypatch, tmp_path, lost=3)
     assert refused.value.lost_searches == _reviewed_names(tmp_path, 3)
+    with pytest.raises(CandidateRejected, match="name_search_failed"):
+        _ = _judge_answers(monkeypatch, tmp_path, moved={"name-0": "http 422"})
     with pytest.raises(CandidateRejected, match="name_searches_find_nothing"):
         _ = _judge_answers(monkeypatch, tmp_path, found=0)
     with pytest.raises(CandidateRejected, match="grouping_golden_case_changed"):
