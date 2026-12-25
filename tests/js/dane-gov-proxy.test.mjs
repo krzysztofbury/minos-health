@@ -7,6 +7,7 @@ import { createHandler } from "../../infra/cloudflare/dane-gov-proxy/worker.mjs"
 const KEY = "k".repeat(43);
 const ORIGIN = "https://dane-gov.worker.test";
 const LISTING = "/1.4/datasets/2581/resources?per_page=20&sort=-data_date";
+const REPORT = "/media/resources/20261214/raport_SZP_i_kardiologia_2026_10.xml";
 const ENV = { PROXY_KEY: KEY, ALLOWED_COLOS: "WAW" };
 const BODY = JSON.stringify({ data: [] });
 
@@ -99,6 +100,18 @@ for (const [name, path, method] of [
   ["page with extra query", LISTING + "&page=2&x=1", "GET"],
   ["no query", "/1.4/datasets/2581/resources", "GET"],
   ["other method", LISTING, "POST"],
+  ["report with a query", REPORT + "?x=1", "GET"],
+  ["report by POST", REPORT, "POST"],
+  ["report by HEAD", REPORT, "HEAD"],
+  ["report of month 13", REPORT.replace("_10.xml", "_13.xml"), "GET"],
+  ["report of month zero", REPORT.replace("_10.xml", "_0.xml"), "GET"],
+  ["report with a longer name", REPORT + ".bak", "GET"],
+  ["report under a prefix", "/x" + REPORT, "GET"],
+  ["report in another folder", REPORT.replace("20261214", "2026121"), "GET"],
+  ["other file", REPORT.replace("raport_SZP_i_kardiologia", "inny"), "GET"],
+  ["encoded slash", REPORT.replace("/raport", "%2Fraport"), "GET"],
+  ["report traversal", REPORT.replace("/raport", "/../raport"), "GET"],
+  ["report path with a listing query", REPORT + "?per_page=20&sort=-data_date", "GET"],
   ["traversal", "/1.4/datasets/2581/resources/../../../x" + LISTING.slice(LISTING.indexOf("?")), "GET"],
 ]) {
   test(`404 without an upstream call: ${name}`, async () => {
@@ -156,4 +169,91 @@ test("an oversized upstream body is not relayed", async () => {
   const { handle } = upstream(new Response("x".repeat(1024 * 1024 + 1)));
   const response = await handle(request(), ENV);
   assert.equal(response.status, 502);
+});
+
+test("a report is streamed from its exact address before it is complete", async () => {
+  let finish;
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("<first/>"));
+      finish = () => {
+        controller.enqueue(new TextEncoder().encode("<last/>"));
+        controller.close();
+      };
+    },
+  });
+  const { calls, handle } = upstream(
+    () =>
+      new Response(body, {
+        headers: { "content-type": "text/xml", etag: '"r"', "set-cookie": "a=1", "content-disposition": "attachment" },
+      }),
+  );
+  const response = await handle(request(REPORT), ENV);
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    [...response.headers.keys()].sort(),
+    ["cache-control", "content-type", "etag", "x-minos-colo"],
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://api.dane.gov.pl" + REPORT);
+  assert.equal(calls[0].init.redirect, "manual");
+  assert.equal(calls[0].init.headers.accept, "text/xml");
+  assert.equal(JSON.stringify(calls[0].init).includes(KEY), false);
+  finish();
+  assert.equal(await response.text(), "<first/><last/>");
+});
+
+test("a report that takes longer than the header timeout is not cut off", async () => {
+  const { handle } = upstream((init) => {
+    const body = new ReadableStream({
+      async start(controller) {
+        init.signal.addEventListener("abort", () => controller.error(new Error("aborted")));
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        controller.enqueue(new TextEncoder().encode("<late/>"));
+        controller.close();
+      },
+    });
+    return new Response(body);
+  });
+  const response = await handle(request(REPORT), ENV);
+  assert.equal(await response.text(), "<late/>");
+});
+
+test("a report needs the key and an allowed location", async () => {
+  for (const [options, status] of [[{ key: null }, 403], [{ colo: "FRA" }, 503]]) {
+    const { calls, handle } = upstream(OK);
+    const response = await handle(request(REPORT, options), ENV);
+    assert.equal(response.status, status);
+    assert.equal(calls.length, 0);
+  }
+});
+
+test("a refused or oversized report is dropped without reading it", async () => {
+  const limit = 128 * 1024 * 1024;
+  for (const [status, length, expected] of [
+    [302, "2", 302],
+    [404, "2", 404],
+    [503, "2", 503],
+    [200, String(limit + 1), 502],
+  ]) {
+    let cancelled = false;
+    const body = new ReadableStream({ cancel() { cancelled = true; } });
+    const { handle } = upstream(
+      () => new Response(body, { status, headers: { "content-length": length, location: "https://elsewhere.test/" } }),
+    );
+    const response = await handle(request(REPORT), ENV);
+    assert.equal(response.status, expected);
+    assert.equal(response.headers.get("location"), null);
+    assert.equal(await response.text(), "");
+    assert.equal(cancelled, true);
+  }
+  const { handle } = upstream(() => new Response("x", { headers: { "content-length": String(limit) } }));
+  assert.equal((await handle(request(REPORT), ENV)).status, 200);
+});
+
+test("a report upstream that never answers is 504", async () => {
+  const { handle } = upstream(
+    (init) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted")))),
+  );
+  assert.equal((await handle(request(REPORT), ENV)).status, 504);
 });

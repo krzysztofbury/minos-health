@@ -320,3 +320,62 @@ def test_a_report_entry_must_name_the_month_of_its_url() -> None:
         _ = Statistics.model_validate(_report(month="2026-07"))
     with pytest.raises(ValidationError):
         _ = Statistics.model_validate(_report(source_url="https://example.org/a.xml"))
+
+
+def test_a_projection_names_the_archived_copy_only_when_there_is_one() -> None:
+    capture = {"sha256": "9" * 64, "captured_at_ms": NOW}
+    url = str(_report()["source_url"])
+    source = replace(
+        snapshot(),
+        observations=(
+            *snapshot().observations,
+            observation("jgp_statistics_report", url, "1", _listed()),
+            observation(
+                "jgp_statistics_report",
+                url.replace("2026_8", "2026_9"),
+                "2",
+                {**_listed(), "month": "2026-09", "capture": capture},
+            ),
+            observation("jgp_statistics_file", url, "9", {"month": "2026-09"}),
+        ),
+    )
+    payload = build_nfz_projection(source)
+    entries = {
+        entry["month"]: entry
+        for entry in cast(
+            list[dict[str, object]],
+            cast(dict[str, object], json.loads(payload))["entries"],
+        )
+        if entry["channel"] == "statistics"
+    }
+    assert "capture" not in entries["2026-08"]
+    assert entries["2026-09"]["capture"] == {
+        "sha256": "9" * 64,
+        "captured_at": "2027-01-15T08:00:00.000Z",
+    }
+    assert b"PRIVATE_SENTINEL" not in payload
+
+    third = observation(
+        "jgp_statistics_report",
+        url.replace("2026_8", "2026_7"),
+        "3",
+        {**_listed(), "month": "2026-07"},
+    )
+    with pytest.raises(WatcherRuntimeError):
+        _ = build_nfz_projection(
+            replace(source, observations=(*source.observations, third))
+        )
+
+    late = replace(source, committed_at_ms=NOW)
+    _ = build_nfz_projection(late)
+    capture["captured_at_ms"] = NOW + 1
+    with pytest.raises(WatcherRuntimeError):
+        _ = build_nfz_projection(late)
+
+
+def _listed() -> dict[str, object]:
+    return {
+        key: value
+        for key, value in _report().items()
+        if key in ("title", "month", "resource_id", "published_date", "size_bytes")
+    }

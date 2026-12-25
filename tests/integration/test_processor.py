@@ -517,6 +517,32 @@ def test_a_report_past_the_pins_alerts(
     ]
 
 
+@pytest.mark.parametrize(
+    ("replaced", "newest"),
+    [
+        (("2026-08", "20261019", 2900001, 57567445), SEPTEMBER),
+        (("2026-08", "20261130", 2900001, 57567445), SEPTEMBER),
+    ],
+    ids=["replaced first", "newest first"],
+)
+def test_the_newest_of_two_uncovered_reports_is_named(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    replaced: tuple[str, str, int, int],
+    newest: tuple[str, str, int, int],
+) -> None:
+    run, czs = _pinned_run(tmp_path, monkeypatch)
+    listed = sorted(
+        (_report(*replaced), _report(*newest)), key=lambda entry: entry.source_url
+    )
+    _nfz(run.public, czs, *listed)
+
+    _ = run(capsys)
+
+    assert run.pushes == [("down", "manual statistics 2026-09")]
+
+
 def test_a_report_alerts_once_then_stays_listed_without_holding_the_monitor(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

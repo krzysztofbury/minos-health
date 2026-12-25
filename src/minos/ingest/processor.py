@@ -295,18 +295,21 @@ def manual_statistics(paths: ProcessorPaths) -> PendingReport | None:
         return None
     pins = {(pin.month, pin.resource_id, pin.size_bytes) for pin in statistics.reports}
     newest = max(pin.month for pin in statistics.reports)
-    for entry in projection.entries:
-        if (
-            isinstance(entry, Statistics)
-            and entry.month >= newest
-            and (entry.month, entry.resource_id, entry.size_bytes) not in pins
-        ):
-            return PendingReport(
-                month=entry.month,
-                resource_id=entry.resource_id,
-                size_bytes=entry.size_bytes,
-            )
-    return None
+    pending = [
+        entry
+        for entry in projection.entries
+        if isinstance(entry, Statistics)
+        and entry.month >= newest
+        and (entry.month, entry.resource_id, entry.size_bytes) not in pins
+    ]
+    if not pending:
+        return None
+    latest = max(pending, key=lambda entry: entry.month)
+    return PendingReport(
+        month=latest.month,
+        resource_id=latest.resource_id,
+        size_bytes=latest.size_bytes,
+    )
 
 
 def statistics_alerted(paths: ProcessorPaths) -> PendingReport | None:

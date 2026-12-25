@@ -4,6 +4,7 @@ import json
 import shutil
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from typing import cast
 
@@ -318,11 +319,27 @@ def test_the_month_that_left_a_full_live_set_leaves_the_manifest(
     assert script.merged_statistics(pinned, live).reports == live.reports
 
 
+@pytest.mark.parametrize(
+    ("waiting", "captured_later"),
+    [
+        (_REPLACED, timedelta()),
+        (replace(_REPLACED, published_day=10), timedelta(seconds=1)),
+    ],
+    ids=["published later", "captured later on the same day"],
+)
 def test_a_later_reviewed_file_for_a_live_month_is_not_overwritten(
-    base: tuple[Path, Path], repository: Path, tmp_path: Path
+    base: tuple[Path, Path],
+    repository: Path,
+    tmp_path: Path,
+    waiting: Report,
+    captured_later: timedelta,
 ) -> None:
     live = _statistics(tmp_path / "host", _PAST)
-    _pin(base, repository, (*_PAST[:-1], _REPLACED))
+    served = live.reports[-1].model_copy(
+        update={"fetched_at": live.reports[-1].fetched_at - captured_later}
+    )
+    live = live.model_copy(update={"reports": (*live.reports[:-1], served)})
+    _pin(base, repository, (*_PAST[:-1], waiting))
     before = _files(repository)
     client, asked = _publisher()
 

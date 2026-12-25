@@ -1,17 +1,18 @@
-"""Read-only bounded dane.gov.pl metadata of NFZ's monthly JGP reports (#283).
+"""Read-only bounded dane.gov.pl reads of NFZ's monthly JGP reports (#283, #365).
 
-Only the listing is read, never a report: a new month is a review item, and a
-reviewed release pins it. Every page of the listing is read, because NFZ
-republication rewrites `data_date` on old reports and sorts them first, which
-can push a new month off page 1 (#369).
+Every page of the listing is read, because NFZ republication rewrites
+`data_date` on old reports and sorts them first, which can push a new month off
+page 1 (#369). A report is only copied, never parsed: its bytes go to the
+caller as they arrive and must have exactly the listed size.
 
 Since 2026-11-10 dane.gov.pl answers only Polish source addresses (#344). In
-production the listing is read through the `minos-dane-gov` Cloudflare Worker
-(#349), which answers only these listing pages from a Polish location.
+production it is read through the `minos-dane-gov` Cloudflare Worker (#349),
+which answers only these listing pages and report files from a Polish location.
 """
 
 import re
 import time
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from typing import ClassVar, Literal, cast, final, override
@@ -19,7 +20,7 @@ from typing import ClassVar, Literal, cast, final, override
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from minos.ingest.jgp_statistics_manifest import report_month
+from minos.ingest.jgp_statistics_manifest import MAX_REPORT_BYTES, report_month
 from minos.ingest.watchers.failure import note_rejected_response
 from minos.ingest.watchers.nfz.public_models import Day, Text
 from minos.ingest.watchers.worker_proxy import PROXY_KEY_HEADER, WorkerProxy
@@ -40,6 +41,8 @@ _READ_TIMEOUT_S = 30.0
 _RETRYABLE_STATUSES = frozenset((408, 429, 500, 502, 503, 504, 522, 524))
 _RETRY_DELAYS_SECONDS: tuple[float, ...] = (0.5, 1.5)
 _PAGE_DELAY_SECONDS = 0.5
+_JSON_MEDIA_TYPES = frozenset(("application/json", "application/vnd.api+json"))
+_REPORT_MEDIA_TYPES = frozenset(("text/xml", "application/xml"))
 _COLO = re.compile(r"[A-Z]{3}")
 _COLO_EXTENSION = "minos_dane_gov_colo"
 
@@ -114,15 +117,28 @@ class NewestReport:
 
 
 @dataclass(frozen=True, slots=True)
-class ReportsResponse:
+class ListedReport:
+    """One report and the listing page that names it."""
+
     body: bytes
     headers: dict[str, str]
     report: NewestReport
+    # The Cloudflare location that ran the Worker, or None for a direct read.
+    proxy_colo: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReportsResponse(ListedReport):
     # Resources at least as new as the report that are not named like one: a
     # rename that would otherwise look like a quiet listing.
     unrecognized: tuple[int, ...]
-    # The Cloudflare location that ran the Worker, or None for a direct read.
-    proxy_colo: str | None = None
+    earlier: ListedReport | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReportFile:
+    headers: dict[str, str]
+    proxy_colo: str | None
 
 
 @final
@@ -148,7 +164,7 @@ class _AnonymousTransport(httpx.BaseTransport):
 
 @final
 class _ProxiedTransport(httpx.BaseTransport):
-    """Send the canonical listing page requests to the Worker, never elsewhere.
+    """Send the canonical listing and report requests to the Worker, never elsewhere.
 
     The caller still names the canonical dane.gov.pl URL; only this transport
     knows the Worker origin and key, so neither can reach another host, a
@@ -161,7 +177,10 @@ class _ProxiedTransport(httpx.BaseTransport):
 
     @override
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        if request.method != "GET" or str(request.url) not in _LISTING_URLS:
+        url = str(request.url)
+        if request.method != "GET" or (
+            url not in _LISTING_URLS and report_month(url) is None
+        ):
             raise DaneGovSourceError("dane.gov.pl request is not allowlisted")
         if any(
             name in request.headers
@@ -224,7 +243,8 @@ def create_dane_gov_client(
 def _newest(
     pages: list[tuple[bytes, dict[str, str], str | None, _Listing]],
 ) -> ReportsResponse:
-    reports: list[tuple[NewestReport, bytes, dict[str, str], str | None]] = []
+    months: dict[str, ListedReport] = {}
+    known: set[int] = set()
     resources: list[_Resource] = []
     for body, headers, colo, listing in pages:
         for resource in listing.data:
@@ -232,35 +252,36 @@ def _newest(
             attributes = resource.attributes
             month = report_month(attributes.link)
             if month is not None and attributes.file_size is not None:
-                reports.append(
-                    (
-                        NewestReport(
-                            month,
-                            int(resource.id),
-                            attributes.link,
-                            attributes.data_date,
-                            attributes.title,
-                            attributes.file_size,
-                            attributes.modified,
-                        ),
-                        body,
-                        headers,
-                        colo,
-                    )
+                known.add(int(resource.id))
+                report = NewestReport(
+                    month,
+                    int(resource.id),
+                    attributes.link,
+                    attributes.data_date,
+                    attributes.title,
+                    attributes.file_size,
+                    attributes.modified,
                 )
-    if not reports:
+                _ = months.setdefault(month, ListedReport(body, headers, report, colo))
+    if not months:
         raise DaneGovSourceError("dane.gov.pl listing has no monthly report")
-    newest, body, headers, colo = max(reports, key=lambda item: item[0].month)
-    known = {item[0].resource_id for item in reports}
+    newest, *older = (months[month] for month in sorted(months, reverse=True))
     unrecognized = tuple(
         dict.fromkeys(
             int(resource.id)
             for resource in resources
             if int(resource.id) not in known
-            and resource.attributes.data_date >= newest.published_date
+            and resource.attributes.data_date >= newest.report.published_date
         )
     )
-    return ReportsResponse(body, headers, newest, unrecognized, colo)
+    return ReportsResponse(
+        newest.body,
+        newest.headers,
+        newest.report,
+        newest.proxy_colo,
+        unrecognized,
+        older[0] if older else None,
+    )
 
 
 def _remaining(deadline: float | None) -> float | None:
@@ -278,18 +299,34 @@ def _sleep_within(seconds: float, deadline: float | None) -> None:
     time.sleep(seconds)
 
 
-def _read_json(response: httpx.Response, limit: int) -> bytes:
+def _require_media(
+    response: httpx.Response, allowed: frozenset[str], error: str
+) -> None:
     media = cast(str, response.headers.get("content-type", ""))
-    if media.split(";", 1)[0].strip().lower() not in (
-        "application/json",
-        "application/vnd.api+json",
-    ):
-        raise DaneGovSourceError("dane.gov.pl answer is not JSON")
+    if media.split(";", 1)[0].strip().lower() not in allowed:
+        raise DaneGovSourceError(error)
     if (
         cast(str, response.headers.get("content-encoding", "identity")).lower()
         != "identity"
     ):
         raise DaneGovSourceError("dane.gov.pl response encoding is unsupported")
+
+
+def _selected_headers(response: httpx.Response) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    for key in ("content-type", "content-length", "last-modified", "etag"):
+        value = cast(str | None, response.headers.get(key))
+        if value is not None:
+            if len(value) > 256 or any(
+                ord(char) < 32 or ord(char) == 127 for char in value
+            ):
+                raise DaneGovSourceError("dane.gov.pl selected header is invalid")
+            headers[key] = value
+    return headers
+
+
+def _read_json(response: httpx.Response, limit: int) -> bytes:
+    _require_media(response, _JSON_MEDIA_TYPES, "dane.gov.pl answer is not JSON")
     parts: list[bytes] = []
     size = 0
     for part in response.iter_bytes(65_536):
@@ -332,15 +369,7 @@ def _fetch_page_once(
         if response.status_code != 200:
             raise DaneGovSourceError("dane.gov.pl request was rejected")
         body = _read_json(response, _MAX_BYTES)
-        headers: dict[str, str] = {}
-        for key in ("content-type", "content-length", "last-modified", "etag"):
-            value = cast(str | None, response.headers.get(key))
-            if value is not None:
-                if len(value) > 256 or any(
-                    ord(char) < 32 or ord(char) == 127 for char in value
-                ):
-                    raise DaneGovSourceError("dane.gov.pl selected header is invalid")
-                headers[key] = value
+        headers = _selected_headers(response)
         colo = cast(str | None, response.extensions.get(_COLO_EXTENSION))
     try:
         listing = _Listing.model_validate_json(body)
@@ -382,3 +411,51 @@ def fetch_newest_report(
             break
         pages.append((body, headers, colo, listing))
     return _newest(pages)
+
+
+def fetch_report(
+    client: httpx.Client,
+    report: NewestReport,
+    write: Callable[[bytes], object],
+    *,
+    max_seconds: float,
+) -> ReportFile:
+    """Pass one listed report to ``write`` as it arrives, in a single attempt.
+
+    Only a return means that the whole file arrived; after any error the caller
+    drops what it wrote.
+    """
+    if report_month(report.source_url) != report.month:
+        raise DaneGovSourceError("dane.gov.pl report address is not allowlisted")
+    if report.size_bytes > MAX_REPORT_BYTES:
+        raise DaneGovSourceError("dane.gov.pl report exceeds its byte limit")
+    deadline = time.monotonic() + max_seconds
+    timeout = min(_READ_TIMEOUT_S, max_seconds)
+    request = client.build_request(
+        "GET",
+        report.source_url,
+        headers={"Accept": "text/xml"},
+        timeout=httpx.Timeout(timeout, connect=min(5.0, timeout)),
+    )
+    with closing(client.send(request, stream=True)) as response:
+        note_rejected_response(response)
+        if response.status_code in _RETRYABLE_STATUSES:
+            raise DaneGovRetryableError("dane.gov.pl request temporarily failed")
+        if response.status_code != 200:
+            raise DaneGovSourceError("dane.gov.pl request was rejected")
+        _require_media(
+            response, _REPORT_MEDIA_TYPES, "dane.gov.pl report is not an XML file"
+        )
+        headers = _selected_headers(response)
+        received = 0
+        # Why: a fixed chunk size would wait for a full chunk, past the deadline.
+        for part in response.iter_bytes():
+            _ = _remaining(deadline)
+            received += len(part)
+            if received > report.size_bytes:
+                break
+            _ = write(part)
+        if received != report.size_bytes:
+            raise DaneGovSourceError("dane.gov.pl report differs from its listed size")
+        colo = cast(str | None, response.extensions.get(_COLO_EXTENSION))
+    return ReportFile(headers, colo)

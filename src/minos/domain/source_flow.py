@@ -189,6 +189,7 @@ STEP_PUBLISHERS: dict[str, str] = {
     "nfz:aotmit_pdf": "aotmit",
     "nfz:eli_act": "sejm_eli",
     "nfz:dane_gov_listing": "dane_gov",
+    "nfz:dane_gov_report": "dane_gov",
 }
 
 PUBLISHER_INCIDENT_RULES: tuple[PublisherIncidentRule, ...] = (

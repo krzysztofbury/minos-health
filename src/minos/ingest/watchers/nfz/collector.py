@@ -26,7 +26,12 @@ from minos.ingest.watchers.aotmit.client import (
 from minos.ingest.watchers.aotmit.client import (
     fetch_pdf as fetch_aotmit_pdf,
 )
-from minos.ingest.watchers.archive import BlobStagingArea
+from minos.ingest.watchers.archive import (
+    BlobArchiveError,
+    BlobStagingArea,
+    BlobStagingError,
+    StagedBlobWriter,
+)
 from minos.ingest.watchers.baw.client import (
     BawRetryableError,
     create_baw_client,
@@ -53,8 +58,13 @@ from minos.ingest.watchers.czs.display import fetch_display_version
 from minos.ingest.watchers.dane_gov.client import (
     DaneGovRetryableError,
     DaneGovSourceError,
+    ListedReport,
+    NewestReport,
+    ReportFile,
+    ReportsResponse,
     create_dane_gov_client,
     fetch_newest_report,
+    fetch_report,
 )
 from minos.ingest.watchers.eli.client import (
     WATCHED,
@@ -112,6 +122,10 @@ _MAX_SIGNALS = 256
 # Why: dane.gov.pl and RSK block foreign addresses; past this long the owner must hear of it.
 _OUTAGE_GRACE_MS = 7 * 86_400_000
 _STATISTICS_BUDGET_S = 180.0
+_REPORT_BUDGET_S = 240.0
+_REPORT_MINIMUM_S = 30.0
+# Why: archiving the report and committing the run must still fit the claim deadline.
+_REPORT_RESERVE_S = 180.0
 _RSK_BUDGET_S = 60.0
 _RSK_MINIMUM_S = 5.0
 _DEADLINE_HEADROOM_S = 15.0
@@ -126,6 +140,9 @@ _BASELINE_NOTICE = NfzSignal(
 )
 
 
+_MONTH = r"20[0-9]{2}-(?:0[1-9]|1[0-2])"
+
+
 class _Cursor(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", strict=True)
 
@@ -138,6 +155,7 @@ class _Cursor(BaseModel):
     aotmit: dict[str, str] = Field(default_factory=dict, max_length=32)
     eli: dict[str, str] = Field(default_factory=dict, max_length=len(WATCHED))
     statistics: dict[str, str] = Field(default_factory=dict, max_length=4)
+    statistics_files: dict[str, str] = Field(default_factory=dict, max_length=4)
     icd9_xlsx: dict[str, str] = Field(default_factory=dict, max_length=1)
     reported_disagreements: list[str] = Field(default_factory=list, max_length=64)
     rsk: dict[str, str] = Field(default_factory=dict, max_length=1)
@@ -239,6 +257,21 @@ class _Cursor(BaseModel):
                 or re.fullmatch(shape, value) is None
             ):
                 raise ValueError("statistics cursor entry is invalid")
+        return states
+
+    @field_validator("statistics_files")
+    @classmethod
+    def validate_statistics_files(cls, states: dict[str, str]) -> dict[str, str]:
+        for name, value in states.items():
+            shape = {
+                "failed": _MONTH,
+                "unreachable_since": r"[1-9][0-9]{12}",
+            }.get(name, r"[0-9a-f]{64}:[0-9a-f]{64}:[1-9][0-9]{12}")
+            if (
+                name not in ("failed", "unreachable_since")
+                and re.fullmatch(_MONTH, name) is None
+            ) or re.fullmatch(shape, value) is None:
+                raise ValueError("statistics file cursor entry is invalid")
         return states
 
     @field_validator("icd9_xlsx")
@@ -386,6 +419,7 @@ class NfzSourceCollector:
         aotmit = dict(prior.aotmit)
         eli = dict(prior.eli)
         statistics = dict(prior.statistics)
+        statistics_files = dict(prior.statistics_files)
         icd9_xlsx = dict(prior.icd9_xlsx)
         rsk = dict(prior.rsk)
         reported_disagreements = set(prior.reported_disagreements)
@@ -665,16 +699,6 @@ class NfzSourceCollector:
             )
         with self._eli_client_factory() as eli_client:
             self._collect_eli(context, eli_client, observations, changes, eli, archived)
-        with self._dane_gov_client_factory() as dane_gov_client:
-            self._collect_statistics(
-                context,
-                dane_gov_client,
-                observations,
-                changes,
-                incidents,
-                statistics,
-                archived,
-            )
         self._crosscheck_rsk_icd9(
             context,
             icd9_symbol,
@@ -685,6 +709,19 @@ class NfzSourceCollector:
             archived,
             reported_disagreements,
         )
+        # Why: last, so a report is downloaded only when nothing else can fail the run.
+        with self._dane_gov_client_factory() as dane_gov_client:
+            self._collect_statistics(
+                context,
+                dane_gov_client,
+                observations,
+                changes,
+                incidents,
+                statistics,
+                statistics_files,
+                archived,
+            )
+        optional = {"rsk": rsk, "statistics_files": statistics_files}
         return CollectedRun(
             tuple(observations),
             cast(
@@ -701,9 +738,11 @@ class NfzSourceCollector:
                     statistics=statistics,
                     icd9_xlsx=icd9_xlsx,
                     reported_disagreements=sorted(reported_disagreements),
-                    rsk=rsk,
-                    # Why: an older watcher refuses the key, so only an open outage has it.
-                ).model_dump(mode="json", exclude=None if rsk else {"rsk"}),
+                    **optional,
+                    # Why: an older watcher refuses these keys, so an empty one is left out.
+                ).model_dump(
+                    mode="json", exclude={key for key in optional if not optional[key]}
+                ),
             ),
             tuple(changes),
             tuple(incidents),
@@ -1077,6 +1116,7 @@ class NfzSourceCollector:
         changes: list[ChangeDraft],
         incidents: list[IncidentDraft],
         known: dict[str, str],
+        files: dict[str, str],
         archived: set[str],
     ) -> None:
         self._require_deadline(context)
@@ -1092,31 +1132,19 @@ class NfzSourceCollector:
             raise
         _ = known.pop("unreachable_since", None)
         report = answer.report
-        metadata: dict[str, JsonValue] = {
-            "title": report.title,
-            "month": report.month,
-            "resource_id": report.resource_id,
-            "published_date": report.published_date,
-            "size_bytes": report.size_bytes,
-            "response_headers": cast(dict[str, JsonValue], answer.headers),
-        }
-        if answer.proxy_colo is not None:
-            # The source stays the canonical dane.gov.pl URL; this records how
-            # the bytes arrived and where the Worker ran (#349), never its host.
-            metadata["fetched_via"] = {
-                "proxy": "cloudflare_worker",
-                "colo": answer.proxy_colo,
-            }
-        observation = self._observation(
-            context,
-            "jgp_statistics_report",
-            report.source_url,
-            self._archive(context, answer.body, "application/json", archived),
-            metadata,
-        )
-        observations.append(observation)
         latest = known.get("month")
         regressed = latest is not None and report.month < latest
+        if not regressed:
+            self._capture_report(
+                context, client, answer, observations, incidents, files, archived
+            )
+        if answer.earlier is not None:
+            _ = self._listed_report(
+                context, answer.earlier, files, observations, archived
+            )
+        observation = self._listed_report(
+            context, answer, files, observations, archived
+        )
         # One incident per distinct set of findings. The owner reads this listing
         # by hand, so neither stops the NFZ orders and notices of the same run.
         problems: list[JsonValue] = [
@@ -1166,6 +1194,174 @@ class NfzSourceCollector:
             )
         known["month"] = report.month
         known["report"] = identity
+
+    def _listed_report(
+        self,
+        context: CollectionContext,
+        listed: ListedReport,
+        files: Mapping[str, str],
+        observations: list[ObservationDraft],
+        archived: set[str],
+    ) -> ObservationDraft:
+        report = listed.report
+        metadata: dict[str, JsonValue] = {
+            "title": report.title,
+            "month": report.month,
+            "resource_id": report.resource_id,
+            "published_date": report.published_date,
+            "size_bytes": report.size_bytes,
+            "response_headers": cast(dict[str, JsonValue], listed.headers),
+            **_fetched_via(listed.proxy_colo),
+        }
+        identity, digest, captured_at_ms = _captured(files, report.month)
+        if identity == _file_identity(report):
+            metadata["capture"] = {
+                "sha256": digest,
+                "captured_at_ms": int(captured_at_ms),
+            }
+        observation = self._observation(
+            context,
+            "jgp_statistics_report",
+            report.source_url,
+            self._archive(context, listed.body, "application/json", archived),
+            metadata,
+        )
+        observations.append(observation)
+        return observation
+
+    def _capture_report(
+        self,
+        context: CollectionContext,
+        client: httpx.Client,
+        answer: ReportsResponse,
+        observations: list[ObservationDraft],
+        incidents: list[IncidentDraft],
+        files: dict[str, str],
+        archived: set[str],
+    ) -> None:
+        """Archive at most one listed report whose file is not archived yet (#365).
+
+        The run goes on without a report that cannot be fetched or archived: the
+        orders and notices it already read must not wait for one. The failed
+        month steps back, so that it cannot keep the other from its turn.
+        """
+        reports = [answer.report]
+        if answer.earlier is not None:
+            reports.append(answer.earlier.report)
+        months = {report.month for report in reports}
+        for name in tuple(files):
+            if name not in months | {"failed", "unreachable_since"}:
+                del files[name]
+        missing = [
+            report
+            for report in reports
+            if _captured(files, report.month)[0] != _file_identity(report)
+        ]
+        if not missing:
+            _ = files.pop("failed", None)
+            _ = files.pop("unreachable_since", None)
+            return
+        remaining = (context.run.identity.deadline_at_ms - self._now_ms()) / 1000
+        budget_s = min(_REPORT_BUDGET_S, remaining - _REPORT_RESERVE_S)
+        log = logger.bind(
+            source_id=context.source_id, run_id=context.run.identity.run_id
+        )
+        if budget_s < _REPORT_MINIMUM_S:
+            log.bind(event="jgp_statistics_file_skipped").warning(
+                "No time left to fetch the monthly JGP report"
+            )
+            return
+        report = min(
+            missing, key=lambda item: (item.month == files.get("failed"), item.month)
+        )
+        mark_step("nfz:dane_gov_report")
+        try:
+            file, digest = self._archive_report(
+                context, client, report, archived, max_seconds=budget_s
+            )
+        except (
+            httpx.HTTPError,
+            DaneGovRetryableError,
+            DaneGovSourceError,
+            BlobArchiveError,
+            OSError,
+        ) as error:
+            reason = transport_failure_details(error)
+            log.bind(event="jgp_statistics_file_failed", **reason).warning(
+                "The monthly JGP report could not be archived"
+            )
+            self._report_not_captured(context, report, reason, files, incidents)
+            return
+        now_ms = self._now_ms()
+        _, known_digest, known_at_ms = _captured(files, report.month)
+        captured_at_ms = known_at_ms if known_digest == digest else str(now_ms)
+        files[report.month] = f"{_file_identity(report)}:{digest}:{captured_at_ms}"
+        _ = files.pop("failed", None)
+        _ = files.pop("unreachable_since", None)
+        observations.append(
+            self._observation(
+                context,
+                "jgp_statistics_file",
+                report.source_url,
+                digest,
+                {
+                    "month": report.month,
+                    "resource_id": report.resource_id,
+                    "size_bytes": report.size_bytes,
+                    "response_headers": cast(dict[str, JsonValue], file.headers),
+                    **_fetched_via(file.proxy_colo),
+                },
+            )
+        )
+
+    def _archive_report(
+        self,
+        context: CollectionContext,
+        client: httpx.Client,
+        report: NewestReport,
+        archived: set[str],
+        *,
+        max_seconds: float,
+    ) -> tuple[ReportFile, str]:
+        with self._staging.stage() as writer:
+            file = fetch_report(
+                client,
+                report,
+                lambda part: _write_all(writer, part),
+                max_seconds=max_seconds,
+            )
+            blob = writer.seal(media_type="text/xml")
+            if blob.sha256 not in archived:
+                _ = context.archive.put(blob)
+                archived.add(blob.sha256)
+        return file, blob.sha256
+
+    def _report_not_captured(
+        self,
+        context: CollectionContext,
+        report: NewestReport,
+        reason: dict[str, JsonValue],
+        files: dict[str, str],
+        incidents: list[IncidentDraft],
+    ) -> None:
+        now_ms = self._now_ms()
+        files["failed"] = report.month
+        since = files.get("unreachable_since")
+        if since is not None and now_ms - int(since) < _OUTAGE_GRACE_MS:
+            return
+        files["unreachable_since"] = str(now_ms)
+        category = "jgp_statistics_file_unavailable"
+        incidents.append(
+            IncidentDraft(
+                _digest([category, now_ms, context.run.identity.run_id]),
+                category,
+                {
+                    "month": report.month,
+                    "repeat_days": _OUTAGE_GRACE_MS // 86_400_000,
+                    **reason,
+                },
+            )
+        )
 
     def _collect_jgp(
         self,
@@ -1496,12 +1692,7 @@ class NfzSourceCollector:
     ) -> str:
         digest = hashlib.sha256(body).hexdigest()
         with self._staging.stage() as writer:
-            offset = 0
-            while offset < len(body):
-                written = writer.write(body[offset:])
-                if written < 1:
-                    raise WatcherRuntimeError("NFZ metadata could not be staged")
-                offset += written
+            _write_all(writer, body)
             blob = writer.seal(
                 media_type=media_type,
                 expected_sha256=digest,
@@ -1606,3 +1797,39 @@ def _digest(value: list[JsonValue]) -> str:
             value, sort_keys=True, ensure_ascii=True, separators=(",", ":")
         ).encode()
     ).hexdigest()
+
+
+def _write_all(writer: StagedBlobWriter, body: bytes) -> None:
+    offset = 0
+    while offset < len(body):
+        written = writer.write(body[offset:])
+        if written < 1:
+            raise BlobStagingError("NFZ evidence could not be staged")
+        offset += written
+
+
+def _file_identity(report: NewestReport) -> str:
+    """Changes whenever the listing may point at another file for the month."""
+    return _digest(
+        [
+            "jgp_statistics_file",
+            report.month,
+            report.resource_id,
+            report.source_url,
+            report.size_bytes,
+            report.modified,
+        ]
+    )
+
+
+def _captured(files: Mapping[str, str], month: str) -> tuple[str, str, str]:
+    """The listing identity, SHA-256 and time of a month's archived file."""
+    identity, digest, captured_at_ms = files.get(month, "::").split(":")
+    return identity, digest, captured_at_ms
+
+
+def _fetched_via(colo: str | None) -> dict[str, JsonValue]:
+    """Where the Worker ran (#349), never its host; the source stays dane.gov.pl."""
+    if colo is None:
+        return {}
+    return {"fetched_via": {"proxy": "cloudflare_worker", "colo": colo}}

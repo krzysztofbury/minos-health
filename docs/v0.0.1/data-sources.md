@@ -642,8 +642,28 @@ complete than the month alone suggests, which is why each pin keeps its
 publication date. That date cannot lie after the Polish calendar date of the
 capture.
 
-The NFZ watcher reads the dataset's listing on each run, never a report, and
-publishes the newest month. A month past the live pins alerts the owner and
+The NFZ watcher reads the dataset's listing on each run and publishes the two
+newest months. It also archives the report file of each (#365), at most one
+download per run, as the last step of the run and without parsing it. The bytes go
+to disk as they arrive, must have exactly the size the listing gives (`dane.gov.pl`
+publishes no checksum), and enter the archive create-once under the SHA-256 of what
+was received. The public projection then names that SHA-256 and the capture time as
+`capture`. Later runs download nothing and keep the time; a changed listing
+entry (address, resource, size or modification time) leads to a new download, and
+the same bytes keep their first capture time.
+
+A report that cannot be fetched or archived never fails the run, so the orders and
+notices of the same run are kept. The month stays without `capture`, the next run
+tries again (the other missing month first), and a
+`jgp_statistics_file_unavailable` incident is recorded at the start and again every 7
+days while it lasts. A report over 128 MiB is not requested.
+
+The watcher release with this step is forward only. From its first completed NFZ run
+that reads the listing, with or without a capture, an older watcher image does not start
+at all, so RSK and BAW stop with NFZ: at startup it restores the NFZ public projection
+from that run and refuses the second report, and its cursor refuses `statistics_files`.
+
+A month past the live pins alerts the owner and
 waits for a reviewed release; nothing is pinned automatically yet. Refreshing the
 figures is therefore one monthly `deploy_validation`. `minos data
 candidate-jgp-statistics` already judges an archived report against the live
@@ -667,13 +687,14 @@ reported until the listing answers again. A watcher image older than this rule
 refuses a cursor that records an outage: roll forward, or clear that entry,
 rather than roll back.
 
-The production watcher therefore reads the listing through `minos-dane-gov`, a
+The production watcher therefore reads `dane.gov.pl` through `minos-dane-gov`, a
 Cloudflare Worker (#349). A Worker runs in the Cloudflare location the
 caller's traffic lands on, and its request to `dane.gov.pl` leaves from that
 location. On 2026-11-10 the host's traffic landed in Warsaw (`WAW`), and a
 throwaway Worker read the listing with 200 from there, while the same request
 straight from the host timed out. The Worker answers only the dataset 2581
-listing pages (`page=1..20`, #369), with a shared key, and reports its location
+listing pages (`page=1..20`, #369) and the exact address pattern of the monthly
+report files (#365), with a shared key, and reports its location
 in `x-minos-colo`; the
 watcher records that location with the evidence, and the source URL stays the
 canonical `dane.gov.pl` one. Cloudflare does not guarantee the location: a

@@ -252,14 +252,27 @@ class Eli(Entry):
         return self
 
 
+class Capture(PublicModel):
+    """The archived copy of a report: what was received, and when it first was."""
+
+    sha256: Digest
+    captured_at: Timestamp
+
+
+def _absent(value: object) -> bool:
+    return value is None
+
+
 class Statistics(Entry):
-    """The newest NFZ monthly JGP report on dane.gov.pl (#283)."""
+    """One of the two newest NFZ monthly JGP reports on dane.gov.pl (#283, #365)."""
 
     channel: Literal["statistics"]
     month: Annotated[str, Field(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")]
     resource_id: Annotated[int, Field(ge=1, le=999_999_999)]
     published_date: Day
     size_bytes: Annotated[int, Field(ge=1, le=1_073_741_824)]
+    # Why: left out until a copy exists, so such an entry reads as it did before #365.
+    capture: Capture | None = Field(default=None, exclude_if=_absent)
 
     @model_validator(mode="after")
     def links(self) -> Self:
@@ -301,6 +314,12 @@ class NfzProjection(PublicModel):
         if len({entry.code for entry in dictionaries}) != len(dictionaries):
             raise ValueError("duplicate dictionary code")
         for entry in self.entries:
+            if (
+                isinstance(entry, Statistics)
+                and entry.capture is not None
+                and entry.capture.captured_at > self.observed_at
+            ):
+                raise ValueError("report capture exceeds commit fence")
             evidence = (
                 entry.files
                 if isinstance(entry, Notice)
@@ -329,7 +348,7 @@ class NfzProjection(PublicModel):
             ("icd9_companion", 1),
             ("aotmit", 12),
             ("eli", 2),
-            ("statistics", 1),
+            ("statistics", 2),
         ):
             if sum(entry.channel == channel for entry in self.entries) > maximum:
                 raise ValueError("channel population exceeds bound")

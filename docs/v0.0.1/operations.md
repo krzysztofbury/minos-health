@@ -705,7 +705,7 @@ places carry these fields of a failed run:
 | Field | Meaning |
 | --- | --- |
 | `phase` | Where the run stopped: `collect`, `archive`, `commit`, `load_state`, `retry_deadline`, `retry_wait` or `collector_dispatch` |
-| `step` | The endpoint group the collector was calling, `<collector>:<group>`, for example `nfz:listing`, `nfz:baw_order_detail`, `nfz:dane_gov_listing`, `baw:file_download` or `rsk:product_download`; `<source>:<phase>` when no group was marked yet |
+| `step` | The endpoint group the collector was calling, `<collector>:<group>`, for example `nfz:listing`, `nfz:baw_order_detail`, `nfz:dane_gov_listing`, `nfz:dane_gov_report`, `baw:file_download` or `rsk:product_download`; `<source>:<phase>` when no group was marked yet |
 | `error_class` | `timeout`, `connection_refused`, `connection_failed`, `tls`, `http_status`, `source_refused` (an HTML page where RSK serves only data: a block or load balancer page, not a changed format), `parse_error` (the answer broke the source contract), `archive`, `state` (control database), `deadline` (claim retry budget) or `runtime` |
 | `http_status` | The rejected HTTP status code when `error_class` is `http_status`, else null; only the step's latest response counts, so a 503 followed by a successful retry never names a later parse, archive or state failure |
 | `host` | The host name of the failing request, never a path, query or Worker host; null when unknown |
@@ -724,7 +724,8 @@ null after a successful run, otherwise `began_at`, when the first failed run
 since the last success started, and `failed_runs`, how many runs have failed
 since. A `jgp_statistics_unreachable` incident also records the
 `error_class`, `http_status` and `host` of the dane.gov.pl read it tolerated,
-and a `rsk_icd9_crosscheck_unreachable` incident those of the RSK read.
+a `jgp_statistics_file_unavailable` incident those of a monthly report file with its
+month, and a `rsk_icd9_crosscheck_unreachable` incident those of the RSK read.
 
 Read a bounded recent log window from the host-local Docker log store:
 
@@ -790,17 +791,29 @@ work uses the separate `minos-r2-operator` key.
 ### Polish Egress For dane.gov.pl (#349)
 
 `dane.gov.pl` answers only Polish addresses, so the watcher reads the NFZ
-dataset 2581 listing through the `minos-dane-gov` Cloudflare Worker
+dataset 2581 listing and its monthly report files (#365) through the `minos-dane-gov` Cloudflare Worker
 (`infra/cloudflare/dane-gov-proxy/`). Without proxy configuration the watcher
 calls `dane.gov.pl` directly, as local runs and tests do.
 
 - The Worker answers only
-  `GET /1.4/datasets/2581/resources?per_page=20&sort=-data_date` and its
-  numbered pages `&page=1` through `&page=20` (#369), carrying
+  `GET /1.4/datasets/2581/resources?per_page=20&sort=-data_date`, its
+  numbered pages `&page=1` through `&page=20` (#369) and
+  `GET /media/resources/<YYYYMMDD>/raport_SZP_i_kardiologia_<year>_<month>.xml`
+  without a query (#365), carrying
   `x-minos-proxy-key`. A missing or wrong key gets 403, checked first, and any
   other method, path or query 404; neither makes an upstream call. The watcher
-  treats 403 and 404 as source drift: the NFZ run fails at once, without the
-  7-day grace, because only the owner can fix a key or a route.
+  treats 403 and 404 for the listing as source drift: the NFZ run fails at once,
+  without the 7-day grace, because only the owner can fix a key or a route.
+- A report (about 57 MB) is streamed, never held in the Worker. The 20-second limit
+  covers only the start of the answer; the watcher ends a slow download after 240
+  seconds, earlier when the run's claim is short, and starts none that would leave
+  the run under 180 seconds to archive and commit. A stated length over 128 MiB gets
+  502. When the publisher compresses the answer it states no length, so the watcher
+  counts the bytes and stops past the listed size.
+- No answer for a report fails the run. The run records a
+  `jgp_statistics_file_unavailable` incident with the month and the reason, repeated
+  every 7 days while it lasts, and logs `jgp_statistics_file_failed` on each attempt.
+  A Worker without this rule answers 404 for a report: deploy it before the watcher.
 - The key is 32 to 256 characters from `A-Z`, `a-z`, `0-9`, `-` and `_`, for
   example `openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n'`. It lives in
   exactly three places: the 1Password document
@@ -821,8 +834,8 @@ calls `dane.gov.pl` directly, as local runs and tests do.
   records `fetched_via: {"proxy": "cloudflare_worker", "colo": "WAW"}`.
 - The Worker calls `dane.gov.pl` only from the locations in its
   `ALLOWED_COLOS` variable (`WAW,HEL`). Elsewhere it answers 503 at once. An
-  upstream timeout (20 seconds) or network error answers 504. The watcher
-  treats both as the `jgp_statistics_unreachable` outage with its 7-day grace.
+  upstream timeout (20 seconds) or network error answers 504. For the listing the
+  watcher treats both as the `jgp_statistics_unreachable` outage with its 7-day grace.
 - The Worker passes on a 400 from `dane.gov.pl`. When its body is the publisher's
   `all shards failed` error document, the search behind the listing is broken and
   the watcher treats it as the same outage; the incident then shows
@@ -876,6 +889,11 @@ key_header | ssh_host "curl -sS -K - -D /dev/stderr -o /dev/null \
   | grep -iE '^(HTTP|x-minos-colo|content-encoding)'"
 ```
 
+For the report files (#365), run the last command again with a report's address as
+`url`, `https://<worker-host>/media/resources/20261214/raport_SZP_i_kardiologia_2026_10.xml`,
+and `-w '%{size_download} %{time_total}\n'` added to curl; `grep` must let that
+line through (`|^[0-9]+ `). It must download 57,365,255 bytes.
+
 Expect 200, an allowlisted `x-minos-colo` (`WAW` or `HEL`) and no
 `content-encoding`. The watcher validates the body on its next NFZ run. The
 watcher release that installs the key and origin is in the
@@ -883,6 +901,15 @@ watcher release that installs the key and origin is in the
 After it, check that the next NFZ run is green with
 `minos watcher status nfz --json`; a read through the Worker also clears the
 statistics cursor's `unreachable_since`.
+
+Release the watcher that captures reports (#365) only after the Worker has answered the
+October 2026 report from the host correctly: 200, an allowlisted `x-minos-colo`, no
+`content-encoding` and 57,365,255 bytes. The release is forward only. From its first
+completed NFZ run that reads the listing, with or without a capture, an older watcher
+image does not start at all, so RSK and BAW stop with NFZ. `deploy_watcher rollback`,
+and the automatic rollback of a failed activation, restore Compose and keys, not the
+control database. When a download fails after the release, fix forward (the Worker, or
+a new watcher release); never roll the watcher back.
 
 First rollout (2026-11-13 and 14): the Worker runs on the route
 `dane-gov.minoshealth.pl/*`, which the zone's existing proxied wildcard record

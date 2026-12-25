@@ -1646,8 +1646,10 @@ and a fixed upstream URL was chosen over a Polish VPS (a host to run for one
 monthly listing), a WARP SOCKS container (it exits near the Finnish client)
 and dropping the listing (no automatic detection of a new month).
 
-- The Worker answers only the dataset 2581 listing and its bounded pages
-  (`page=1..20`, #369); every upstream URL comes from a fixed allowlist.
+- The Worker answers only the dataset 2581 listing, its bounded pages
+  (`page=1..20`, #369) and the exact address pattern of its monthly report files
+  (#365); every upstream URL is on `api.dane.gov.pl` and none carries caller input
+  beyond that pattern.
 - Cloudflare does not guarantee where it runs. Outside its `ALLOWED_COLOS`
   allowlist (`WAW,HEL`, expanded from `WAW` on 2026-12-08 after Cloudflare
   routed the host to `HEL` and `dane.gov.pl` answered from Finland) it answers
@@ -2222,6 +2224,14 @@ C1 only judges such a report; collecting and activating it follow separately.
   reviewed replacement stays possible, but only when the release names the month, so
   it cannot happen by a stale manifest. The raw report comes from `dane.gov.pl`, not
   R2, so the workstation needs no archive key.
+- **The watcher captures the report file, the processor will parse it.** The Worker
+  streams the file and gets no archive access. The watcher checks the size against
+  the listing, hashes what it received and archives create-once.
+- **A report never costs the run its orders and notices.** The capture is the last
+  step and its failure is an incident, repeated every 7 days, not a failed run. The
+  owner still hears of the month through `manual statistics <month>`.
+- **The capture time is that of the first copy of those bytes**, so a relisted report
+  does not look new.
 
 ## Open Gates
 

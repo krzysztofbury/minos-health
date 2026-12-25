@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import re
 import sqlite3
 import time
 import zipfile
@@ -270,10 +271,18 @@ def _eli_transport(state: dict[str, bool]) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
+def _report_file(path: str) -> bytes:
+    return f"<!-- {path} -->".encode().ljust(128)
+
+
 def _dane_gov_transport(state: dict[str, bool]) -> httpx.MockTransport:
-    captured = (
-        Path(__file__).parents[1] / "fixtures/dane_gov/resources-2581.json"
-    ).read_bytes()
+    captured = re.sub(
+        rb'"file_size": ?[0-9]+',
+        b'"file_size": 128',
+        (
+            Path(__file__).parents[1] / "fixtures/dane_gov/resources-2581.json"
+        ).read_bytes(),
+    )
     newest = b"raport_SZP_i_kardiologia_2026_8.xml"
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -307,14 +316,19 @@ def _dane_gov_transport(state: dict[str, bool]) -> httpx.MockTransport:
             return httpx.Response(
                 200, content=b"<html>", headers={"content-type": "text/html"}
             )
+        colo = {"x-minos-colo": "WAW"} if proxied else {}
+        if request.url.path.startswith("/media/"):
+            return httpx.Response(
+                200,
+                content=_report_file(request.url.path),
+                headers={"content-type": "text/xml; charset=utf-8", **colo},
+            )
         body = captured
         if state.get("new_month") and request.url.params.get("page") == "2":
             body = body.replace(newest, b"raport_SZP_i_kardiologia_2026_9.xml")
         if state.get("missed_month") and request.url.params.get("page") == "2":
             body = body.replace(newest, b"raport_SZP_i_kardiologia_2026_10.xml")
-        headers = {"content-type": "application/vnd.api+json"}
-        if proxied:
-            headers["x-minos-colo"] = "WAW"
+        headers = {"content-type": "application/vnd.api+json", **colo}
         return httpx.Response(200, content=body, headers=headers)
 
     return httpx.MockTransport(handler)
@@ -469,6 +483,7 @@ def _setup(
     rotate_relations: bool = False,
     missing_comparison_root: bool = False,
     nfz_now_ms: Callable[[], int] | None = None,
+    dane_gov_transport: httpx.BaseTransport | None = None,
 ) -> tuple[ControlStore, WatcherOrchestrator, list[str], Path]:
     database = tmp_path / "control.sqlite3"
     calls: list[str] = []
@@ -622,9 +637,8 @@ def _setup(
                     transport=_eli_transport(eli_state if eli_state is not None else {})
                 ),
                 dane_gov_client_factory=lambda: create_dane_gov_client(
-                    transport=_dane_gov_transport(
-                        eli_state if eli_state is not None else {}
-                    ),
+                    transport=dane_gov_transport
+                    or _dane_gov_transport(eli_state if eli_state is not None else {}),
                     proxy=WorkerProxy("https://dane-gov.worker.test", "k" * 43)
                     if eli_state is not None and eli_state.get("dane_proxied")
                     else None,
@@ -892,7 +906,10 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
             (entry["month"], entry["resource_id"], entry["published_date"])
             for entry in entries
             if entry["channel"] == "statistics"
-        ] == [("2026-08", 2834329, "2026-10-20")]
+        ] == [
+            ("2026-07", 2724418, "2026-10-01"),
+            ("2026-08", 2834329, "2026-10-20"),
+        ]
         dictionaries = {
             entry["code"]: entry for entry in entries if entry["channel"] == "czs"
         }
@@ -1027,7 +1044,7 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
         assert _query(
             database,
             "SELECT count(*) FROM observations WHERE source_id = 'nfz'",
-        ) == [(48,)]
+        ) == [(52,)]
 
         revised_jgp_file = True
         changed_file = store.claim_manual("nfz")
@@ -1918,6 +1935,7 @@ def test_nfz_pages_recorded_before_content_was_kept_open_one_incident_at_most(
         _ = orchestrator.run_claim(claim, claim.retry_policy)
 
     with store:
+        run()
         run()
         _ = store.resolve_incidents("nfz", "czs_rsk_icd9_disagreement")
         _ = _query(
