@@ -280,8 +280,9 @@ Before charging for the product, confirm through counsel:
   notice, share-alike, noncommercial boundary);
 - non-endorsement and warranty statements for all publishers.
 
-The same clearance applies before publishing a downloadable offline PWA
-artifact. A paid hospital licence must not unlock or redistribute RSK-derived
+The same clearance applies before publishing a downloadable offline artifact,
+such as the Android data package; `scripts/publish_mobile_package.py` sends nothing
+without `--redistribution-cleared`. A paid hospital licence must not unlock or redistribute RSK-derived
 content whose noncommercial or share-alike boundary has not been resolved.
 Minos publishes one canonical SQLite artifact per dataset release rather than
 silently diverging free and commercial copies. Any future reduced dataset must

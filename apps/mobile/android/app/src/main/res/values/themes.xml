@@ -1,0 +1,8 @@
+<resources>
+    <color name="canvas">#F3F5F7</color>
+    <color name="accent">#0A5C6E</color>
+    <style name="Theme.Minos" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:colorAccent">@color/accent</item>
+    </style>
+</resources>

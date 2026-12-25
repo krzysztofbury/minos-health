@@ -168,7 +168,8 @@ accepted for now.
 ```text
 minos-health/
 |-- apps/
-|   `-- web/                       # responsive web client; later installable PWA
+|   |-- web/                       # responsive web client; later installable PWA
+|   `-- mobile/                    # Android app spike; see its README
 |-- src/minos/
 |   |-- domain/
 |   |-- store/
@@ -444,6 +445,10 @@ observation and source cursor are committed. The edge, API, and watcher images
 are promoted as one compatible digest set.
 
 ## Future PWA And Commercial Boundary
+
+The owner replaced the PWA with a
+[native Android app](decisions.md#native-android-client-2026-12-24) as the offline
+client on 2026-12-24. The data and commercial boundaries below still hold.
 
 The web client can evolve in phases without a desktop application:
 

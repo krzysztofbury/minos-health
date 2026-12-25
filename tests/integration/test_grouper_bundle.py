@@ -305,6 +305,7 @@ def test_reviewed_binding_applies_only_declared_modifiers(
             (evaluation,),
             (BasePoints(True, "standard_value", "hospitalization", 100000),),
             (("1a", "A01"),),
+            ward_listings=("unknown",),
         )
         if service_date.year == 2027:
             # The reviewed binding covers 2026 only; later dates stay unbound.

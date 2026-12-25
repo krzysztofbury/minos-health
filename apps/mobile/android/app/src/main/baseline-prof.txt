@@ -1,0 +1,4 @@
+HSPLpl/minoshealth/reference/**->**(**)**
+HSPLpl/minoshealth/app/**->**(**)**
+Lpl/minoshealth/reference/**;
+Lpl/minoshealth/app/**;

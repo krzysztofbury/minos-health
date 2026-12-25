@@ -17,8 +17,11 @@ takes the odd code one above its adult ward (paragraph 9 section 4).
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Literal
 
 from minos.domain.reference import ArtifactError
+
+type WardListing = Literal["listed", "not_listed", "unknown"]
 
 _ALL = frozenset((1, 2, 3))
 _FIRST = frozenset((1, 3))
@@ -382,3 +385,28 @@ def wards_of(marks: Iterable[tuple[str, int]]) -> tuple[str, ...]:
         if not found:
             raise ArtifactError("catalog scope label has no ward")
     return tuple(ward.slug for ward in WARDS if ward.slug in placed)
+
+
+def ward_listing(
+    departments: Iterable[str], marks: Iterable[tuple[str, int]]
+) -> WardListing:
+    """Whether a catalog row marks a scope of one of the reported wards.
+
+    One such ward is enough, because the provider settles the whole stay in one
+    scope. `not_listed` needs every reported ward and every mark to be in this
+    table, so a gap in it never reads as a statement of the catalog.
+    """
+    reported = set(departments)
+    known = [ward for ward in WARDS if ward.specialty in reported]
+    marked = tuple(marks)
+    for label, marker in marked:
+        for ward in known:
+            if any(label == scope and marker in own for scope, own in ward.scopes):
+                return "listed"
+    if (
+        not marked
+        or {ward.specialty for ward in known} != reported
+        or not all(wards_of_scope(label) for label, _ in marked)
+    ):
+        return "unknown"
+    return "not_listed"

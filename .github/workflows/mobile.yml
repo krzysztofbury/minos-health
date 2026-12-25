@@ -1,0 +1,64 @@
+name: Mobile
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/mobile.yml
+      - apps/mobile/**
+      - database/reference/**
+      - scripts/*mobile*
+      - src/minos/**
+      - uv.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    name: Android answers match the site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.12"
+          checksum: 0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Check the model of data updates
+        working-directory: apps/mobile/model
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/tla2tools.jar" \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla2tools.jar" | sha256sum --check
+          "$JAVA_HOME_17_X64/bin/java" -XX:+UseParallelGC -cp "$RUNNER_TEMP/tla2tools.jar" tlc2.TLC \
+            -workers auto -metadir "$RUNNER_TEMP/tlc" DataUpdate.tla
+
+      - name: Record the site's answers over synthetic data
+        run: |
+          set -euo pipefail
+          uv sync --locked --all-groups --python 3.14.9
+          uv run python -m scripts.build_mobile_parity --output "$RUNNER_TEMP/parity"
+
+      - name: Ask the Android app the same questions
+        working-directory: apps/mobile/android
+        env:
+          LC_ALL: C.UTF-8
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          ./gradlew --no-daemon --continue :reference:test :app:testDebugUnitTest \
+            "-Pminos.parity=$RUNNER_TEMP/parity" "-Pminos.package=$RUNNER_TEMP/parity/data.zip"

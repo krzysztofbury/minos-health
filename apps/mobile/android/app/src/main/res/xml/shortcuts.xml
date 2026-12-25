@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="search"
+        android:icon="@drawable/ic_search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="pl.minoshealth.app.SEARCH"
+            android:targetClass="pl.minoshealth.app.MainActivity"
+            android:targetPackage="pl.minoshealth.app" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="grouper"
+        android:icon="@drawable/ic_grouper"
+        android:shortcutShortLabel="@string/shortcut_grouper">
+        <intent
+            android:action="pl.minoshealth.app.GROUPER"
+            android:targetClass="pl.minoshealth.app.MainActivity"
+            android:targetPackage="pl.minoshealth.app" />
+    </shortcut>
+</shortcuts>

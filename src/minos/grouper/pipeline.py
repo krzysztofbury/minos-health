@@ -42,6 +42,7 @@ from minos.domain.grouping_request import (
     UnsupportedProductReport,
 )
 from minos.domain.reference import QueryTimeoutError, SourceError
+from minos.domain.wards import ward_listing
 from minos.grouper.budget import checkpoint, evaluation_budget, seconds_left
 from minos.grouper.candidates import derive
 from minos.grouper.conditions import evaluate_group, facts_from
@@ -273,6 +274,7 @@ def evaluate_candidates(
         encounter.admitted_on == encounter.discharged_on,
         facts.days,
     )
+    departments = [reported.department for reported in encounter.stays]
     chosen = [rules[(c.catalog, c.group)] for c in candidates.candidates]
     evaluations = tuple(evaluate_group(item, facts) for item in chosen)
     points = tuple(base_points(item, stay) for item in chosen)
@@ -300,6 +302,7 @@ def evaluate_candidates(
             for item, evaluation in zip(chosen, evaluations, strict=True)
             for miss in near_misses(item, facts, evaluation)
         ),
+        ward_listings=tuple(ward_listing(departments, item.scopes) for item in chosen),
     )
 
 

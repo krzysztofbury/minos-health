@@ -15,6 +15,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Gruper says when it has no tariff modifiers for the service date, and warns when the
+  catalog does not list the reported ward's scope for a group (Refs #527). Both matter
+  for discharges from 2027-01-01: NFZ has not published the 2027 modifiers, and 102/2026
+  section 4(5) removes "chirurgia ogólna" from 25 catalog rows. The group stays in the
+  ranking. The page, a copied result, the CLI, the API (`tariff_notice`, `ward_listing`,
+  `ward_notice`), MCP and the Android app carry the same words.
 - Search no longer corrects an unfinished or valid word into another one (Refs #525).
   A word that is, or begins, a word of any dictionary or JGP catalog in the bundle is
   never corrected: "kolono" no longer becomes "kolano" in ICD-10. The website, API,
@@ -206,6 +212,20 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- A spike of an Android app lives in `apps/mobile`: native Kotlin search,
+  Gruper, dictionaries and JGP catalogue, fully offline, with signed one-way
+  data updates that arrive and take over without the user doing anything. Test
+  data with invented names is marked as such above every screen. A new `Mobile` workflow compares its answers with the Python
+  engine's. Search shows the JGP points on every result and completes an
+  unfinished word. The start screen has shortcuts, recently opened codes and the
+  groups hospitals settled most often in the NFZ reports. The app can count
+  opened screens and crashes anonymously in Plausible, with a switch to turn it
+  off; nothing typed and no code is sent. The site gains three addresses under `/mobile/v1/` for the
+  app's data, and `scripts/publish_mobile_package.py` publishes or withdraws a
+  signed package there. The app's search reads packed arrays from the package (format 2)
+  and the data updates follow a TLA+ model checked in the workflow.
+  The addresses answer 404 until an operator publishes: nothing is published, and
+  the open decisions are in [apps/mobile/README.md](apps/mobile/README.md).
 - Every page asks "Czego brakuje w Minos Health?" in a closed box above the
   footer links, and a link under search and grouper results opens it
   (Refs #462). A visitor can tap a role and write an e-mail with two prefilled

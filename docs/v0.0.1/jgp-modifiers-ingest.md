@@ -19,7 +19,13 @@ A catalog release has at most one binding, and the binding's MODTAR year must
 equal the catalog's first service year. A catalog still in force in the next
 calendar year therefore stays unbound for that year. This fails safe; binding a
 second MODTAR year needs a key of catalog and MODTAR release before any such
-catalog is reviewed.
+catalog is reviewed. Until then an answer for such a date says that it holds
+base points only (`tariff_notice`).
+
+NFZ had not published a 2027 dictionary on 2026-12-25: the CZS list ended at
+version 202666 (generation 104, published 2026-11-02), whose file states
+`rok="2026"` and names no 2027 period. Values for 2027 are never carried over
+from 2026 (Refs #527).
 
 The bundle stores the complete overlay and its independently reconstructed date
 windows. Build-time and open-time checks reconcile every dictionary mapping,

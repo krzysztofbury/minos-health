@@ -72,6 +72,21 @@ def group_rules(
                 if len(rows) == 1
                 else []
             )
+            scopes = (
+                cast(
+                    list[tuple[str, int]],
+                    connection.execute(
+                        """SELECT scope.label, mark.marker FROM group_scope AS mark
+                        JOIN catalog_scope AS scope ON scope.release_id=mark.release_id
+                          AND scope.catalog=mark.catalog AND scope.position=mark.position
+                        WHERE mark.release_id=? AND mark.catalog=? AND mark.source_row=?
+                        ORDER BY mark.position LIMIT 69""",
+                        (catalog_release_id, graph.catalog, rows[0][0]),
+                    ).fetchall(),
+                )
+                if len(rows) == 1
+                else []
+            )
         referenced = sorted(
             {identity for node in nodes for identity in selector_ids(node.payload)}
         )
@@ -99,6 +114,7 @@ def group_rules(
                 tuple(selectors),
                 rows[0][0] if len(rows) == 1 else None,
                 tuple(values),
+                tuple(scopes),
             )
         )
     return tuple(result)

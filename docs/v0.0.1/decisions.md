@@ -2,9 +2,43 @@
 
 Status: accepted planning record, 2026-08-06; amended 2026-08-21, 2026-09-17,
 2026-09-23, 2026-10-01, 2026-10-02, 2026-10-03, 2026-10-05, 2026-10-16,
-2026-10-22 and 2026-12-25
+2026-10-22, 2026-12-24 and 2026-12-25
 
 ## Product
+
+### Native Android Client (2026-12-24)
+
+The owner chose to continue with a native Android app instead of returning to
+the installable PWA as the offline client. This replaces the PWA and
+browser-storage direction in
+[Phased Offline And Commercial Model](#phased-offline-and-commercial-model).
+
+- The app lives in `apps/mobile`. The owner chose each platform's own
+  technology over Python on the phone: Kotlin on Android, Swift on iOS.
+- Search, grouping and page rules are therefore written a second time, in
+  `apps/mobile/android/reference`. The Python engine stays canonical. The
+  Kotlin code reads the site's own SQL and vocabulary files, and the `Mobile`
+  workflow compares its answers with the engine's over synthetic data. A rule
+  change in `src/minos/grouper` or `src/minos/domain` needs the same change in
+  Kotlin, or that workflow fails.
+- Data sync is one way: the phone pulls complete releases from the site and
+  sends nothing back.
+- An iOS app is intended to follow. The website stays the online client.
+
+- Offline Gruper is free for now, like the site. This suspends, and does not
+  remove, the plan below to license offline calculation to organizations.
+
+- The site publishes updates as three static files under `/mobile/v1/`, served by
+  the edge from the public directory. `scripts/publish_mobile_package.py` puts them
+  there; the signing key never reaches the host. The API and the watcher take no
+  part, and the addresses answer 404 until the first release.
+
+- The app reports crashes and anonymous screen counts, and the user can switch
+  this off (owner decision of 2026-12-24). See
+  [Privacy And Observability](#privacy-and-observability).
+
+This does not clear any source for downloadable distribution or approve a public
+release. Those rules below still apply.
 
 ### API Activation Without Downtime (2026-10-16)
 
@@ -170,6 +204,10 @@ homepage copy covers reference ICD and JGP search, conditions and base points,
 not an implemented encounter grouper or final settlement calculation.
 
 ### Phased Offline And Commercial Model
+
+Amended 2026-12-24: the offline client is a
+[native Android app](#native-android-client-2026-12-24), not a PWA. The snapshot,
+entitlement and licensing rules here apply to it unchanged.
 
 The first web release remains anonymous and online; the CLI remains the initial
 offline interface. The accepted client direction after that foundation is one
@@ -1796,6 +1834,31 @@ Privacy review of these events:
   the address, the same as any page without JavaScript, and sends no events.
 - A new event needs an entry here, in the allowlist and in the privacy policy.
 
+The Android app counts in its own Plausible site, `app.minoshealth.pl`, never in
+the website's (owner decision of 2026-12-24). It sends exactly two things:
+
+- A pageview with one of eleven fixed screen names, listed in `Reports.kt`. A
+  code page is `/slowniki/kod` whatever the code, so unlike on the website no
+  code or group is named.
+- `Awaria`, after a crash, with four properties: `blad` (the error's class),
+  `miejsce` (up to four file names and line numbers), `ekran` (a screen name)
+  and `wersja` (the app's version). The error's message is never read, because
+  it may quote what was typed.
+
+Privacy review of these reports:
+
+- Counts wait on the phone until it is online, because most use is offline: at
+  most 200 openings and one crash, without times. They are sent at once, so
+  Plausible's visit lengths and times of day mean nothing for the app.
+- There is no identifier. The user agent names the Android and app versions and
+  not the phone's model; Plausible uses it with the IP address as it does on
+  the website.
+- The switch is on the Dane tab. Off, nothing is counted and what waits is
+  deleted.
+- The policy linked from the app describes the website only. It must describe
+  these reports, and the counting before consent needs a legal check, before a
+  public release.
+
 Loguru emits allowlisted structured events to stdout for collection by the
 active platform. It is not the incident model or an external error tracker.
 Watcher and recovery-image failures surface through SQLite incidents inspected
@@ -2193,6 +2256,20 @@ better defaults, order and wording before hiding anything.
   dates, every other qualifying group and the reference-result sentence with the code,
   so a group code pasted elsewhere cannot look like a decision. An outdated result is
   refused in words rather than through a disabled button, which would not say why.
+
+## Discharges From 1 January 2027 (2026-12-25)
+
+The owner approved the January fix on the site and in the app (Refs #527).
+
+- **No carried-over modifiers.** NFZ had not published the 2027 modifier dictionary, so
+  a 2027 date keeps base points, and the answer now says so beside the points and in a
+  copied result. Before, only a line under the result hinted at it.
+- **A ward the catalog does not list is a warning, not an exclusion.** The catalog marks
+  the scopes that may settle a group; the grouper algorithm does not read them, and one
+  hospital ward may work under a contract for another scope. The group therefore stays
+  valid and ranked, with a warning that leads to its card.
+- **No warning on a gap in our table.** The ward names of #519 cover every scope column
+  but not every ward code, so a stay with an uncovered ward gets no warning.
 
 ## Open Gates
 

@@ -5,7 +5,13 @@ from typing import cast
 import pytest
 
 from minos.domain.reference import ArtifactError
-from minos.domain.wards import WARDS, wards_of, wards_of_scope
+from minos.domain.wards import (
+    WARDS,
+    WardListing,
+    ward_listing,
+    wards_of,
+    wards_of_scope,
+)
 from minos.ingest.jgp_catalog_layout import SCOPE_LABELS
 
 GASTRO = "gastroenterologia / gastroenterologia dla dzieci"
@@ -56,6 +62,27 @@ def test_specialist_and_referral_level_columns_join_the_everyday_ward() -> None:
 def test_a_scope_label_no_ward_names_fails_instead_of_dropping_the_group() -> None:
     with pytest.raises(ArtifactError):
         _ = wards_of([("gastroenterologia ", 1)])
+
+
+@pytest.mark.parametrize(
+    ("departments", "marks", "expected"),
+    [
+        (["4500"], [("chirurgia ogólna", 1), ("urologia / urologia dla dzieci", 1)], "listed"),
+        (["4500"], [("urologia / urologia dla dzieci", 1)], "not_listed"),
+        (["4051"], [(GASTRO, 1)], "not_listed"),
+        (["4051"], [(GASTRO, 3)], "listed"),
+        (["4260", "4500"], [("chirurgia ogólna", 1)], "listed"),
+        (["4260", "4500"], [("pediatria", 1)], "not_listed"),
+        (["4500", "4300"], [("pediatria", 1)], "unknown"),
+        (["4500", "4300"], [("chirurgia ogólna", 1)], "listed"),
+        (["4500"], [("pediatria", 1), ("nowy zakres", 1)], "unknown"),
+        (["4500"], [], "unknown"),
+    ],
+)  # fmt: skip
+def test_a_ward_is_called_unlisted_only_when_the_table_covers_the_whole_row(
+    departments: list[str], marks: list[tuple[str, int]], expected: WardListing
+) -> None:
+    assert ward_listing(departments, marks) == expected
 
 
 def test_ward_slugs_are_unique_fragment_safe_words() -> None:

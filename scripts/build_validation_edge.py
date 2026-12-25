@@ -94,6 +94,24 @@ def _routes() -> str:
             try_files /fonts/OFL.txt =404;
         }"""
     )
+    # Why: these stay 404 until an operator publishes a package for the app (#522).
+    for name, media in (
+        ("release.json", "application/json"),
+        ("release.sig", "application/octet-stream"),
+        ("data.zip", "application/zip"),
+    ):
+        # Why: slow phones may hold a large download; pages keep their share.
+        bound = "            limit_conn mobile 32;\n" if name == "data.zip" else ""
+        blocks.append(
+            f"""        location = /mobile/v1/{name} {{
+            if ($request_uri != "/mobile/v1/{name}") {{ return 404; }}
+            if ($request_method !~ ^(GET|HEAD)$) {{ return 405; }}
+{bound}            root /var/lib/minos/public/mobile;
+            types {{ }}
+            default_type {media};
+            try_files /current/{name} =404;
+        }}"""
+        )
     blocks.append(
         """        location = /api/v1/releases {
             if ($request_uri != "/api/v1/releases") { return 404; }
@@ -296,7 +314,8 @@ def build(output: Path) -> None:
         + '        "" $binary_remote_addr;\n'
         + "        default $http_cf_connecting_ip;\n"
         + "    }\n"
-        + "    limit_req_zone $mcp_client zone=mcp:1m rate=60r/m;\n",
+        + "    limit_req_zone $mcp_client zone=mcp:1m rate=60r/m;\n"
+        + "    limit_conn_zone $server_name zone=mobile:1m;\n",
     )
     # Nginx warning/error messages can include untrusted URLs and headers.
     config = config.replace("error_log /dev/stderr warn;", "error_log /dev/null;")
