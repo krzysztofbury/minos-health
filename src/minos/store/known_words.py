@@ -29,13 +29,11 @@ class KnownWords:
     def begins(self, token: str) -> bool:
         """The token is a known word or the beginning of one.
 
-        A typed Polish letter is deliberate, so only a token without one is
-        also compared with words stripped of theirs.
+        A typed Polish letter is deliberate: words stripped of theirs hold none,
+        so only a token without one can match them.
         """
         start = f"\n{token}"
-        return start in self.spelled or (
-            fold_polish(token) == token and start in self.bare
-        )
+        return start in self.spelled or start in self.bare
 
 
 def known_words(connection: sqlite3.Connection, cache: BundleCache) -> KnownWords:
