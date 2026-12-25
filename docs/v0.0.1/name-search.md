@@ -253,8 +253,8 @@ minutes with five processes):
 
 The cost is a finished misspelling that happens to begin a known word. Of 10,000
 random one-letter typos in those words, 7,735 were corrected before and 7,689
-after; 5 of the 46 lost ones had been corrected to exactly the word meant, for
-example "hodkina" (hodgkina) and "bruga" (brugia).
+after; 19 of the 46 lost ones had been corrected to the word meant, for example
+"hodkina" (hodgkina) and "bruga" (brugia), the rest to another form or word.
 
 `tests/evaluation/unfinished-words-v1.json` records synthetic names and the
 correction each typed word gets, for any engine that shares the rule.
