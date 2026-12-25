@@ -506,8 +506,16 @@ for `validation-stage/`, `validation-rollback/`, `activate`, `receipt` and
 `rollback --revision`. `inspect` keeps reporting the code revision as
 `live_revision`, adds the stage as `live_stage` and lists the live bundle's
 release identities as `live_sources`; `plan` refuses a bundle without all of
-them. The processor runner calls these functions in-process under the
-deployment lock it already holds.
+them. It also lists the live monthly JGP reports as `live_statistics` (#365), the
+month and SHA-256 of each. `plan` refuses, naming the month, a bundle that lacks one
+or holds another file for it. Two cases pass: the oldest month leaves a full set of
+36 when a newer month joins, and a reviewed replacement is named with
+`--replace-month <YYYY-MM>`, which `plan` refuses for a month the bundle does not
+replace. `scripts.copy_live_statistics` copies the live pins into the repository
+([operations](../v0.0.1/operations.md)).
+
+The processor runner calls these functions in-process under the deployment lock it
+already holds.
 
 ### Tunnel Updates (#270)
 

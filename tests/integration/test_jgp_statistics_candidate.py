@@ -425,6 +425,10 @@ _ABSENT = PublishedReport("0" * 64, 1001, NEXT.source_url, date(2026, 10, 10), _
             replace(_ABSENT, sha256="", resource_id=0),
             "parse: candidate_manifest_invalid",
         ),
+        (
+            replace(_ABSENT, sha256="", published_on=date(2026, 12, 21)),
+            "parse: candidate_manifest_invalid",
+        ),
     ],
 )
 def test_a_report_the_listing_describes_wrongly_is_refused(

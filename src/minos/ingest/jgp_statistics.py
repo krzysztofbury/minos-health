@@ -241,7 +241,7 @@ def measure_report(source: BinaryIO, pin: ReportPin) -> MeasuredReport:
                 element.clear()
     except SourceError:
         raise
-    except ValueError, KeyError, IndexError, SyntaxError:
+    except ValueError, LookupError, SyntaxError:
         raise SourceError("monthly report is not readable SpreadsheetML") from None
     group_header = {(3, 2): "Sekcja", (3, 3): "Kod produktu"}
     group_header |= {(3, 4): "Poziom szpitala w ramach ryczałtu PSZ"}

@@ -20,6 +20,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Sequence
 from datetime import date
 from http.client import HTTPResponse
 from pathlib import Path
@@ -30,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from minos.domain.jgp_ruleset import today_in_poland
 from minos.domain.reference import ArtifactError
+from minos.ingest.jgp_statistics_manifest import MAX_REPORTS, JgpStatistics
 from minos.store.artifact import dataset_identity
 from minos.store.komunikat import page_rank_sample
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
@@ -372,12 +374,81 @@ def require_live_sources(bundle: Path, live: list[str] | None) -> None:
         )
 
 
+def live_statistics(state: dict[str, object]) -> JgpStatistics | None:
+    """The monthly JGP reports of the live bundle, or None when it has none."""
+    value = state["live_statistics"]
+    if value is None:
+        return None
+    try:
+        return JgpStatistics.model_validate_json(json.dumps(value))
+    except ValidationError:
+        raise DeployError("live monthly JGP reports are invalid") from None
+
+
+def require_live_reports(
+    bundle: Path, live: JgpStatistics | None, replaced: Sequence[str] = ()
+) -> None:
+    """Keep every live monthly report: the processor may have activated a month
+    or a replaced file the repository manifest does not pin yet (#365).
+
+    Only the oldest of a full set may leave, and only for a newer month.
+    ``replaced`` names the months a reviewed release replaces on purpose."""
+    planned = read_artifact_manifest(bundle).dataset.jgp_statistics
+    held = {pin.month: pin.sha256 for pin in planned.reports} if planned else {}
+    current = {pin.month: pin.sha256 for pin in live.reports} if live else {}
+    missing = sorted(current.keys() - held.keys())
+    if (
+        len(current) == MAX_REPORTS
+        and missing == [min(current)]
+        and max(held, default="") > max(current)
+    ):
+        missing = []
+    if missing:
+        raise DeployError(
+            "bundle drops live monthly JGP reports; "
+            + "run scripts.copy_live_statistics and rebuild: "
+            + ", ".join(missing)
+        )
+    changed = {
+        month for month in current.keys() & held.keys() if held[month] != current[month]
+    }
+    if unchanged := sorted(set(replaced) - changed):
+        raise DeployError(
+            "--replace-month names a month the bundle does not replace: "
+            + ", ".join(unchanged)
+        )
+    if refused := sorted(changed - set(replaced)):
+        raise DeployError(
+            "bundle holds another monthly JGP report than the live one; "
+            + "run scripts.copy_live_statistics and rebuild, or name a reviewed "
+            + "replacement with --replace-month: "
+            + ", ".join(refused)
+        )
+
+
 def free_after_release(free: int, bundle: Path, *, new_bundle: bool) -> int:
     """Free disk once the release is staged and before `prune` runs."""
     added = RELEASE_IMAGE_BYTES
     if new_bundle:
         added += sum((bundle / name).stat().st_size for name in BUNDLE_FILES)
     return free - added
+
+
+def inspected(state: dict[str, object]) -> dict[str, object]:
+    """The state to print, with each monthly report as its month and digest.
+
+    Pins that ``plan`` would refuse print as they are: this is the diagnosis."""
+    try:
+        statistics = live_statistics(state)
+    except DeployError:
+        return state
+    if statistics is None:
+        return state
+    months = {pin.month: pin.sha256 for pin in statistics.reports}
+    return {
+        **state,
+        "live_statistics": {"release_id": statistics.release_id, "reports": months},
+    }
 
 
 def plan_path(revision: str) -> Path:
@@ -393,6 +464,7 @@ def plan(arguments: Arguments) -> Plan:
     if live["api_image"] == release.api_image and live["database_sha256"] == database:
         raise DeployError("this release and bundle are already live")
     require_live_sources(bundle, cast(list[str] | None, state.get("live_sources")))
+    require_live_reports(bundle, live_statistics(state), arguments.replace_month)
     group_sample = jgp_sample(bundle)
     modifier_state: Literal["unbound", "reviewed"] = "unbound"
     if group_sample is not None:
@@ -790,6 +862,7 @@ class Arguments(argparse.Namespace):
     keep: int = 1
     apply: bool = False
     no_prune: bool = False
+    replace_month: Sequence[str] = ()
 
 
 def parser() -> argparse.ArgumentParser:
@@ -800,6 +873,13 @@ def parser() -> argparse.ArgumentParser:
         _ = command.add_argument("--revision", required=True)
         _ = command.add_argument("--run-id", type=int, required=True)
         _ = command.add_argument("--bundle", type=Path, required=True)
+        _ = command.add_argument(
+            "--replace-month",
+            action="append",
+            default=[],
+            metavar="YYYY-MM",
+            help="a live monthly JGP report this reviewed release replaces",
+        )
         if name == "deploy":
             _ = command.add_argument("--chromium", type=Path)
             _ = command.add_argument("--base", default=PUBLIC_BASE)
@@ -822,7 +902,7 @@ def main(arguments: Arguments) -> None:
     host = Host()
     match arguments.command:
         case "inspect":
-            report("inspected", host.call("inspect", {}))
+            report("inspected", inspected(host.call("inspect", {})))
         case "plan":
             _ = plan(arguments)
         case "stage":

@@ -639,7 +639,8 @@ report (`jgp_group_statistic`, `jgp_section_statistic`) with its report month,
 so revisions stay visible; a reader takes the newest report for a month. The
 reports from 2025 were published in March 2026, so their figures are more
 complete than the month alone suggests, which is why each pin keeps its
-publication date.
+publication date. That date cannot lie after the Polish calendar date of the
+capture.
 
 The NFZ watcher reads the dataset's listing on each run, never a report, and
 publishes the newest month. A month past the live pins alerts the owner and

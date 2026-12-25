@@ -40,6 +40,7 @@ from minos.ingest.jgp_statistics_manifest import (
     ReportExtract,
     ReportPin,
     report_month,
+    reports_release_id,
 )
 from minos.ingest.manifest_types import SourceText
 from minos.ingest.reference_manifest import DatasetManifest
@@ -350,11 +351,9 @@ def _with_reports(
     live: JgpStatistics,
     reports: tuple[MonthlyReport, ...],
 ) -> DatasetManifest:
-    first, newest = reports[0], reports[-1]
     statistics = {
         **live.model_dump(mode="json"),
-        "release_id": f"jgp-statistics-2581-{first.month}-{newest.month}"
-        + f"-{newest.sha256[:12]}",
+        "release_id": reports_release_id(reports),
         "reports": [report.model_dump(mode="json") for report in reports],
     }
     value = {**base.model_dump(mode="json"), "jgp_statistics": statistics}

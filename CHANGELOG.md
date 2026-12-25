@@ -206,6 +206,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- A reviewed release cannot drop or change a monthly JGP report that is live
+  (Refs #365, C2). `deploy_validation plan` names the month and refuses the bundle;
+  only the oldest of 36 may leave for a newer month, and a reviewed replacement needs
+  `--replace-month`. `inspect` lists the live reports, and
+  `scripts.copy_live_statistics` copies their pins into the repository manifests,
+  downloading and verifying a raw report the local archive lacks.
 - `minos data candidate-jgp-statistics` (operational CLI) judges one archived NFZ
   monthly JGP report against the live bundle without activating it (Refs #365, C1).
   It writes the pin and the extract itself, keeps 36 reports, holds the report to the
@@ -464,6 +470,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- A monthly JGP report that declares an unknown encoding is refused as
+  `report_rejected_by_parser` instead of ending in a traceback, and a report whose
+  publication date lies after its capture is refused (Refs #365).
 - The browser checks escape every value they join into page code (Refs #436).
   CodeQL reported nine `js/bad-code-sanitization` alerts in the grouping, search
   and search state checks. None was exploitable: the values go to the headless

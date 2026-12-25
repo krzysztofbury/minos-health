@@ -1234,15 +1234,20 @@ the files, add them to the manifest and the archive, upload them to R2
 create-once with the operator key and release a reviewed bundle.
 A new NFZ monthly JGP report (#283) ships as reference data: pin the raw
 report in `manifests/sources/jgp-statistics.json` from the `dane.gov.pl` API
-(resource ID, publication date, SHA-256, size, reviewed row counts), put it in
-`data/archive`, run `uv run python -m scripts.extract_jgp_statistics`, copy
+(resource ID, publication date, SHA-256, size, reviewed row counts; the publication
+date cannot lie after the capture), put it in `data/archive`, run
+`uv run python -m scripts.extract_jgp_statistics`, copy
 the raw report and its extract to R2 create-once with the operator key, and
 release a reviewed bundle; without the extract in R2 the processor reports
 `failed: fetch`. `minos data candidate-jgp-statistics` checks the archived raw
 report against a copy of the live bundle first (#365;
 [the two case files it needs](archive-processing.md#shadow-monthly-jgp-report-365-c1)):
 exit 0 prints the finished pin, row counts and extract included, and leaves the
-extract in the archive, so only the two uploads and the release remain;
+extract in the archive. Add the printed `pin` to `reports` in
+`manifests/sources/jgp-statistics.json` (without the report that
+`removed_month` names, if any) and set `release_id` to the printed one; `scripts.extract_jgp_statistics`
+then repeats the extract and copies the pins into the validation dataset, and the
+two uploads and the release remain;
 `lost_searches` lists up to two reviewed names the new figures would push out of
 the top five. Exit 9 names the
 limit it broke; read the report before pinning it by hand.
@@ -1260,6 +1265,33 @@ activated release is rolled back like any other, with its stage key:
 `uv run python -m scripts.deploy_validation rollback --revision data-<database SHA-256>`.
 After an activation, add the release to the repository manifest before the
 next reviewed release: `plan` refuses a bundle that drops a live release.
+
+For a monthly JGP report (#365) a script does that:
+
+```sh
+uv run python -m scripts.copy_live_statistics --archive-root data/archive
+```
+
+Run it in the main checkout, which holds the host variables and the archive. It
+reads the live pins through the read-only `inspect`, downloads a raw report the
+archive lacks from its pinned `dane.gov.pl` address, checks its SHA-256, repeats the
+extract and requires it to equal the live one. It writes local archive files and
+the two manifests that hold the pins, nothing else, and needs no R2 key: an
+activated report has both files there already. A pinned month newer than the live
+ones stays. On any difference it stops with the month and changes no manifest:
+
+- `dane.gov.pl now serves another file for <month>`, or an answer other than 200:
+  NFZ has replaced or removed that file. Copy the raw report from R2 into the
+  archive's `blobs/sha256/` under its SHA-256 and run the script again.
+- `the extract for <month> differs from the live one`: this checkout's parser is not
+  the one that made the live extract. Find out why before a release.
+- `the repository pins a later file than the live one for <month>`: a reviewed
+  replacement is waiting. Release it with `--replace-month`, or remove that pin.
+  If the live bundle also holds a month the repository lacks, `--replace-month`
+  alone cannot work, because `plan` refuses the missing month: remove that pin, run
+  the script, pin the replacement again, then release with `--replace-month`.
+
+Then review the diff, build the bundle and run `plan`.
 
 `manual ranks <release>` means a live CZS ICD-9 release, in force today or
 starting later, has no reviewed rank list (#410): an activated generation
@@ -1283,7 +1315,9 @@ message. `check_monitoring` does not report it, because the public status page
 omits push messages (#457); on the host, the processor's summary line carries it
 as `pending_statistics` (`journalctl -u minos-processor.service`). Re-pin it in
 `manifests/sources/jgp-statistics.json` with `scripts/extract_jgp_statistics.py`
-and release; the message clears on the next run.
+and release; the message clears on the next run. When the report replaces a month
+that is already live, `plan` refuses it as other bytes until the release names it:
+add `--replace-month <month>` to `plan` or `deploy`.
 
 `manual size <used> of 1024 MiB`, `manual sources <used> of 16` and
 `manual catalogs <used> of 8` mean the live bundle is close to a limit (#497):

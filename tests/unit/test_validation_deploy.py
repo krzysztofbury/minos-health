@@ -20,6 +20,7 @@ from typing import cast
 import pytest
 from pydantic import ValidationError
 
+from minos.ingest.jgp_statistics_manifest import JgpStatistics
 from scripts import deploy_validation, validation_host
 from scripts.deploy_validation import (
     DeployError,
@@ -753,6 +754,7 @@ def test_plan_warns_when_the_release_would_stop_the_processor(
         run_attempt=1,
     )
     state: dict[str, object] = {"live": live, "live_revision": OLD_REVISION, "live_sources": [],
+             "live_statistics": None,
              "compose_sha256": "0" * 64, "available_mib": 900,
              "free_bytes": free}  # fmt: skip
 
@@ -765,6 +767,7 @@ def test_plan_warns_when_the_release_would_stop_the_processor(
         deploy_validation, "verify_bundle", answer((OLD_DB, "0" * 64, None))
     )
     monkeypatch.setattr(deploy_validation, "require_live_sources", answer(None))
+    monkeypatch.setattr(deploy_validation, "require_live_reports", answer(None))
     monkeypatch.setattr(deploy_validation, "jgp_sample", answer(None))
     monkeypatch.setattr(deploy_validation, "conditions_sample", answer(None))
     monkeypatch.setattr(deploy_validation.Host, "__init__", answer(None))
@@ -1555,6 +1558,105 @@ def test_plan_refuses_a_bundle_that_drops_a_live_release(tmp_path: Path) -> None
         )
     with pytest.raises(DeployError, match="unreadable"):
         deploy_validation.require_live_sources(bundle, None)
+
+
+def _full_statistics() -> dict[str, object]:
+    """The committed pins, repeated up to the 36 reports a bundle may hold."""
+    path = ROOT / "manifests/sources/jgp-statistics.json"
+    pinned = cast(dict[str, object], json.loads(path.read_text()))
+    reports = cast(list[dict[str, object]], pinned["reports"])
+    return {**pinned, "reports": (reports * 3)[:36]}
+
+
+@pytest.mark.parametrize(
+    ("manifest", "sources", "statistics"),
+    [
+        (None, None, None),
+        (b"not json", None, None),
+        (b"[]", None, None),
+        (b'{"dataset": []}', None, None),
+        ({"sources": [{"release_id": "b"}, {"release_id": "a"}]}, ["a", "b"], None),
+        ({"jgp_statistics": {"reports": []}}, None, {"reports": []}),
+        (
+            {"sources": [], "jgp_statistics": _full_statistics()},
+            [],
+            _full_statistics(),
+        ),
+    ],
+)
+def test_inspect_reports_the_live_reports_within_the_answer_bound(
+    site: tuple[Path, Path, Path],
+    manifest: bytes | dict[str, object] | None,
+    sources: list[str] | None,
+    statistics: dict[str, object] | None,
+) -> None:
+    root, _, _ = site
+    if manifest is not None:
+        content = (
+            json.dumps({"dataset": manifest}).encode()
+            if isinstance(manifest, dict)
+            else manifest
+        )
+        _ = (root / "reference" / OLD_DB / "manifest.json").write_bytes(content)
+
+    state = host_for(site)("inspect", {})
+
+    assert state["live_sources"] == sources
+    assert state["live_statistics"] == statistics
+
+
+def test_plan_stops_before_it_writes_when_a_live_report_would_be_lost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = Release(
+        api_image=NEW_API,
+        edge_image=NEW_EDGE,
+        source_revision=NEW_REVISION,
+        run_id=1,
+        run_attempt=1,
+    )
+    pinned = cast(
+        dict[str, object],
+        json.loads((ROOT / "manifests/sources/jgp-statistics.json").read_text()),
+    )
+    state: dict[str, object] = {
+        "live": PREVIOUS,
+        "live_sources": [],
+        "live_statistics": pinned,
+    }
+
+    def answer(result: object) -> Callable[..., object]:
+        return lambda *_arguments: result
+
+    asked: list[object] = []
+
+    def refuse(_bundle: Path, live: object, replaced: object) -> None:
+        asked.extend((live, replaced))
+        raise DeployError("lost report")
+
+    monkeypatch.setattr(deploy_validation, "WORK_ROOT", tmp_path / "work")
+    monkeypatch.setattr(deploy_validation, "resolve_release", answer(release))
+    monkeypatch.setattr(
+        deploy_validation, "verify_bundle", answer((OLDER_DB, "0" * 64, None))
+    )
+    monkeypatch.setattr(deploy_validation, "require_live_sources", answer(None))
+    monkeypatch.setattr(deploy_validation, "require_live_reports", refuse)
+    monkeypatch.setattr(deploy_validation.Host, "__init__", answer(None))
+    monkeypatch.setattr(deploy_validation.Host, "call", answer(state))
+    arguments = deploy_validation.parser().parse_args(
+        ["plan", "--revision", NEW_REVISION, "--run-id", "1", "--bundle", str(tmp_path),
+         "--replace-month", "2026-09", "--replace-month", "2026-10"],
+        namespace=deploy_validation.Arguments(),
+    )  # fmt: skip
+
+    with pytest.raises(DeployError, match="lost report"):
+        _ = deploy_validation.plan(arguments)
+
+    assert asked == [
+        JgpStatistics.model_validate_json(json.dumps(pinned)),
+        ["2026-09", "2026-10"],
+    ]
+    assert not (tmp_path / "work").exists()
 
 
 def test_processor_activator_drives_the_host_transition_in_process(
