@@ -11,7 +11,9 @@ import pytest
 from minos.domain.reference import ArtifactError, QueryLimitError
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.store import name_index
-from minos.store.known_words import KnownWords
+from minos.store.bundle_cache import BundleCache
+from minos.store.known_words import KnownWords, known_words
+from minos.store.name_dictionary import dictionary_for, searchable_releases
 from minos.store.name_index import NAME_INDEX_VERSION, load_words
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from scripts import check_word_beginnings
@@ -60,6 +62,24 @@ def test_no_search_corrects_the_beginning_of_a_word_another_dictionary_holds(
     ] + [["icd10-pl", "kategorja", "kategoria"]]
     assert without["wrongly_corrected"] == 5
     assert without["wrongly_corrected_whole_words"] == 1
+
+
+def test_a_word_only_a_jgp_catalog_holds_is_known_and_checked(
+    ranked_bundle: Path,
+) -> None:
+    cache = BundleCache()
+    with open_reference_bundle(ranked_bundle) as (connection, _):
+        in_dictionaries = {
+            word
+            for release in searchable_releases(connection)
+            for word in dictionary_for(
+                connection, cache, release, "pl"
+            ).words.columns.words
+        }
+        known = known_words(connection, cache)
+    assert "zachowawcze" not in in_dictionaries
+    assert known.begins("zachowawcz")
+    assert "zachowawcze" in check_word_beginnings.vocabulary(ranked_bundle)
 
 
 def test_the_check_searches_each_beginning_as_spelled_and_without_polish_letters() -> (
@@ -140,6 +160,6 @@ def test_words_of_an_unreadable_index_are_refused(
         source.backup(connection)
         assert "kategoria" in load_words(connection)
         _ = connection.execute("PRAGMA ignore_check_constraints = ON")
-        _ = connection.execute(change.replace("x'620a61'", "x'620a61'"))
+        _ = connection.execute(change)
         with pytest.raises(ArtifactError, match=message):
             _ = load_words(connection)
