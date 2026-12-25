@@ -7,8 +7,8 @@ bundle answers for earlier periods is unchanged in the candidate.
 
 import shutil
 import sqlite3
-from collections.abc import Callable
-from contextlib import AbstractContextManager, closing, nullcontext
+from collections.abc import Callable, Generator
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from pathlib import Path
 from typing import ClassVar, Literal, Protocol, cast
 
@@ -68,7 +68,7 @@ def rejected(error: CandidateRejected) -> CandidateReport:
 type Stage = Callable[[str], AbstractContextManager[None]]
 
 
-def _untimed(_name: str) -> AbstractContextManager[None]:
+def untimed(_name: str) -> AbstractContextManager[None]:
     return nullcontext()
 
 
@@ -80,7 +80,7 @@ def evaluate_candidate(
     archive_root: Path,
     work: Path,
     policy: RegressionBounds,
-    stage: Stage = _untimed,
+    stage: Stage = untimed,
 ) -> CandidateReport:
     """Build the candidate twice in ``work`` and judge it against the live bundle.
 
@@ -93,22 +93,8 @@ def evaluate_candidate(
     require_schema(live.schema_version)
     transition = _transition(live.dataset, candidate, terminology)
     previous_id, release_id = transition.closed, transition.successor
-    with stage("first_build"):
-        first = _build(candidate, archive_root, work / "first")
-    with stage("second_build"):
-        second = _build(candidate, archive_root, work / "second")
-    # Only the first bundle is kept; the second exists to prove determinism.
-    shutil.rmtree(work / "second")
-    if first.database_sha256 != second.database_sha256:
-        raise CandidateRejected("build", "build_is_not_deterministic")
-    with stage("full_check"):
-        _require_valid_file(work / "first")
-    database = work / "first" / DATABASE_NAME
-    with (
-        stage("compare"),
-        closing(_read_only(database)) as built,
-        closing(_read_only(live_bundle / DATABASE_NAME)) as served,
-    ):
+    first = build_twice(candidate, archive_root, work, stage)
+    with stage("compare"), compared(work / "first", live_bundle) as (built, served):
         require_unchanged_history(built, served, transition)
         previous_codes = _codes(built, previous_id)
         codes = _codes(built, release_id)
@@ -142,6 +128,34 @@ def evaluate_candidate(
         removed_codes=len(removed),
         changed_preferred_descriptions=changed,
     )
+
+
+def build_twice(
+    candidate: DatasetManifest, archive_root: Path, work: Path, stage: Stage
+) -> ArtifactManifest:
+    """Build the candidate as ``work``/first, prove it repeats and check the file."""
+    with stage("first_build"):
+        first = _build(candidate, archive_root, work / "first")
+    with stage("second_build"):
+        second = _build(candidate, archive_root, work / "second")
+    # Only the first bundle is kept; the second exists to prove determinism.
+    shutil.rmtree(work / "second")
+    if first.database_sha256 != second.database_sha256:
+        raise CandidateRejected("build", "build_is_not_deterministic")
+    with stage("full_check"):
+        _require_valid_file(work / "first")
+    return first
+
+
+@contextmanager
+def compared(
+    candidate: Path, live: Path
+) -> Generator[tuple[sqlite3.Connection, sqlite3.Connection]]:
+    with (
+        closing(_read_only(candidate / DATABASE_NAME)) as built,
+        closing(_read_only(live / DATABASE_NAME)) as served,
+    ):
+        yield built, served
 
 
 def _transition(

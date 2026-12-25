@@ -26,6 +26,12 @@ def report_month(url: str) -> str | None:
     return None if match is None else f"{match.group(1)}-{int(match.group(2)):02d}"
 
 
+MAX_REPORTS = 36
+MAX_REPORT_BYTES = 128 * 1024 * 1024
+MAX_GROUP_ROWS = 20_000
+MAX_SECTION_ROWS = 1_000
+
+
 class ReportExtract(BaseModel):
     """The canonical parsed figures of one report; what builds read."""
 
@@ -52,11 +58,11 @@ class ReportPin(BaseModel):
     # dane.gov.pl data date: a report published months later is more complete.
     published_on: date
     sha256: Digest
-    size_bytes: int = Field(ge=1, le=128 * 1024 * 1024)
+    size_bytes: int = Field(ge=1, le=MAX_REPORT_BYTES)
     fetched_at: AwareDatetime
     # Reviewed data-row counts; any drift fails the parse.
-    group_rows: int = Field(ge=1, le=20_000)
-    section_rows: int = Field(ge=1, le=1_000)
+    group_rows: int = Field(ge=1, le=MAX_GROUP_ROWS)
+    section_rows: int = Field(ge=1, le=MAX_SECTION_ROWS)
 
     @model_validator(mode="after")
     def validate_identity(self) -> Self:
@@ -85,7 +91,9 @@ class JgpStatistics(BaseModel):
     publisher: Literal["Narodowy Fundusz Zdrowia"]
     license: Literal["CC0 1.0"]
     notices: Annotated[tuple[SourceText, ...], Field(min_length=1, max_length=16)]
-    reports: Annotated[tuple[MonthlyReport, ...], Field(min_length=1, max_length=36)]
+    reports: Annotated[
+        tuple[MonthlyReport, ...], Field(min_length=1, max_length=MAX_REPORTS)
+    ]
 
     @model_validator(mode="after")
     def validate_reports(self) -> Self:

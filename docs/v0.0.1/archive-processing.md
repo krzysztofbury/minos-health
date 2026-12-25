@@ -303,6 +303,82 @@ answered from generation 93 with the old title, one dated 2026-10-01 from 94
 with the new one, and the tree, the added code's page and the ICD-9 sitemap
 came from generation 94 with the reused workbook hierarchy.
 
+## Shadow Monthly JGP Report (#365 C1)
+
+```sh
+minos data candidate-jgp-statistics --live-bundle <live bundle> \
+  --archive-root <archive> --report-sha256 <digest> --source-url <XML URL> \
+  --resource-id <dane.gov.pl resource> --published-on <date> \
+  --fetched-at <observation time> \
+  --policy manifests/policy/jgp-statistics-automatic.json \
+  --acceptance-directory <grouping and name search cases> --work <new directory>
+```
+
+The command judges one archived raw report (see
+[NFZ Monthly JGP Reports](data-sources.md#nfz-monthly-jgp-reports-283)) and
+activates nothing. The report and exit codes are those of B1, with the finished
+`pin` and every measured ratio (`measures`) added. The processor does not run it
+yet, so a report still needs a reviewed release (#365 C2 to C4).
+
+A candidate is the live dataset with one more pin. The command reads the report
+once with the build's parser, takes the pin's month from the file and its counts
+from the rows, and writes the extract to the archive create-once, only after
+every limit below has passed. A new month must follow the newest live one, and
+the 37th report drops the oldest from the bundle, never from the archive. A file
+for a live month replaces it only when it is the newest; `removed_month` names
+the live report that leaves.
+
+`manifests/policy/jgp-statistics-automatic.json` holds the owner's limits
+(2026-12-25). The ratios compare with the live bundle, and stays and points are
+checked separately:
+
+| Measured | Limit | 13 past updates |
+| --- | --- | --- |
+| Rows in the group table, against the month before | 0.90 to 1.25 | 0.99 to 1.20 |
+| Rows in the section table, against the month before | 0.90 to 1.10 | 1.00 |
+| Total of the new month, against the month before in its own report | 0.70 to 1.40 | 0.85 to 1.13 |
+| Total of the month before, against its own report | 0.95 to 1.25 | 1.00 to 1.15 |
+| Total of the same month a year earlier, against its own report | 0.97 to 1.03 | 1.00 (two updates) |
+| Every total of a replaced report, against the replaced file | 0.90 to 1.25 | none so far |
+| Group codes no live catalog knows | 5% | 1.4% to 1.9% |
+| Name searches that lose their expected groups | 0 | 0, twice 1 or 2 |
+
+Refusals before a build name the criterion and a code. `bytes`:
+`report_not_archived`, `report_exceeds_byte_bound` (128 MiB),
+`report_url_unsupported`. `history`: `live_bundle_has_no_statistics`,
+`report_content_unchanged`, `report_older_than_newest_month`,
+`report_skips_a_month`, `report_published_before_live_report`,
+`previous_month_not_live`. `parse`: `report_rejected_by_parser`,
+`candidate_manifest_invalid`. `regression`: one
+`..._outside_bound` code per ratio and `unknown_group_codes_exceed_bound`.
+
+The history check compares every table outside the statistics as a whole, and
+every figure of the kept reports through the views that name its month, section
+and level (`non_statistics_rows_changed`, `live_report_rows_changed`). A
+statistics column added later is refused until the check names it. The evaluation
+also refuses a candidate that differs from the live dataset by more than that one
+report (`candidate_is_not_one_new_report`).
+
+Settled stays order the groups in the name search, so a new report can move a
+group out of the top five although no name changed. Acceptance therefore asks
+every reviewed name with an expected group (`name-to-points-v1.json`) of both
+bundles: a case the live bundle answers in its top five and the candidate does
+not counts against the limit (`name_search_groups_lost`). The golden grouping
+cases must answer the same (`grouping_golden_case_changed`).
+
+Real-data evidence (2026-12-25, workstation): each of the 13 past updates,
+October 2025 to October 2026, was judged against a bundle holding only the
+earlier reports. All 13 pass every limit on the report itself, and each pin and
+extract equals the reviewed one byte for byte. Eleven end in `would_activate`.
+December 2025 and July 2026 are refused with `name_search_groups_lost`: they lose
+one and two of the 245 name searches that expect a group. A judgment took about
+5 minutes with five running at once.
+
+At the processor's 0.5 CPU and 512 MiB, with other work on the machine, the
+October 2026 report took 11.9 minutes. Sampled every 0.25 seconds, anonymous
+memory peaked at 471 MiB in the acceptance step and stayed below 250 MiB in both
+builds. No process was killed; the file cache filled the rest of the limit.
+
 ## Host Processor (#141 Phase B3)
 
 `minos-processor.timer` starts `/opt/minos/bin/processor_host.py` as root every

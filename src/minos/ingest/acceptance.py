@@ -21,6 +21,7 @@ from typing import ClassVar, Protocol, cast
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from minos.domain.jgp_ruleset import today_in_poland
 from minos.http.app import create_app
 from minos.ingest.icd10_candidate import CandidateRejected
 
@@ -32,6 +33,8 @@ _RETRY_DELAY_S = 0.5
 _CHILD_TIMEOUT_S = 900
 SEARCH_GOLD = "search-gold-v1.json"
 GROUPING_CASES = "grouping-cases.json"
+NAME_CASES = "name-to-points-v1.json"
+JGP_SYSTEM = "jgp"
 _MAX_CASE_FILE_BYTES = 1024 * 1024
 _TOP = 5
 
@@ -63,6 +66,60 @@ class _GroupingCase(_Loose):
 
 class _GroupingCases(_Loose):
     cases: tuple[_GroupingCase, ...] = Field(min_length=1, max_length=1000)
+
+
+class _NameCase(_Loose):
+    name: str
+    jgp: tuple[str, ...]
+    jgp_child: tuple[str, ...]
+
+
+class _NameCases(_Loose):
+    cases: tuple[_NameCase, ...] = Field(min_length=1, max_length=2000)
+
+
+def accept_statistics(
+    live: Path, candidate: Path, *, cases: Path, max_lost_names: int
+) -> None:
+    """Refuse new monthly figures when they cost a reviewed answer (#365).
+
+    Settled stays order the groups of a name search, so a new month may move a
+    group out of the top five; grouping never reads them and must not move.
+    """
+    try:
+        names = _name_searches(cases)
+        grouping = _GroupingCases.model_validate_json(_read(cases / GROUPING_CASES))
+    except ValidationError, OSError:
+        raise CandidateRejected("regression", "acceptance_cases_unreadable") from None
+    today = today_in_poland()
+    before = _answers_in_child(live, JGP_SYSTEM, today, cases)
+    after = _answers_in_child(candidate, JGP_SYSTEM, today, cases)
+    groups = {case.id for case in grouping.cases if case.bundle == "real"}
+    expected = {case.id for case in names} | groups
+    if set(before) != expected or set(after) != expected:
+        raise AcceptanceUnavailable("acceptance answers are incomplete")
+    found = [case.id for case in names if before[case.id]]
+    if not found:
+        raise CandidateRejected("regression", "name_searches_find_nothing")
+    if sum(not after[name] for name in found) > max_lost_names:
+        raise CandidateRejected("regression", "name_search_groups_lost")
+    if any(before[group] != after[group] for group in groups):
+        raise CandidateRejected("regression", "grouping_golden_case_changed")
+
+
+def _name_searches(cases: Path) -> tuple[_SearchCase, ...]:
+    """The price-list names that expect a group, as searches of the JGP catalog."""
+    names = _NameCases.model_validate_json(_read(cases / NAME_CASES)).cases
+    return tuple(
+        _SearchCase(
+            id=f"name-{position}",
+            system=JGP_SYSTEM,
+            query=case.name,
+            codes=(*case.jgp, *case.jgp_child),
+        )
+        for position, case in enumerate(names)
+        if case.jgp or case.jgp_child
+    )
 
 
 def accept_candidate(
@@ -136,8 +193,13 @@ def _answers(
                 {
                     "system": case.system,
                     "query": case.query,
-                    "service_date": effective.isoformat(),
                     "limit": _TOP,
+                    # Why: the catalog search picks today's act and takes no date.
+                    **(
+                        {}
+                        if case.system == JGP_SYSTEM
+                        else {"service_date": effective.isoformat()}
+                    ),
                 },
             )
             if response.status_code != 200:
@@ -212,11 +274,15 @@ def _read(path: Path) -> bytes:
 def _child(arguments: list[str]) -> int:
     """Print one bundle's answers as JSON; the parent compares two bundles."""
     bundle, system, day, cases = arguments
-    gold = _SearchGold.model_validate_json(_read(Path(cases) / SEARCH_GOLD))
     grouping = _GroupingCases.model_validate_json(_read(Path(cases) / GROUPING_CASES))
+    if system == JGP_SYSTEM:
+        searches = _name_searches(Path(cases))
+    else:
+        gold = _SearchGold.model_validate_json(_read(Path(cases) / SEARCH_GOLD))
+        searches = tuple(case for case in gold.cases if case.system == system)
     answers = _answers(
         Path(bundle),
-        tuple(case for case in gold.cases if case.system == system),
+        searches,
         tuple(case for case in grouping.cases if case.bundle == "real"),
         date.fromisoformat(day),
     )

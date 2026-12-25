@@ -9,7 +9,6 @@ are not built here: a BAW workbook the live bundle lacks is reported as a
 manual step until a reviewed release serves it.
 """
 
-import ctypes
 import hashlib
 import json
 import os
@@ -41,6 +40,7 @@ from minos.ingest.candidate_evaluation import (
     rejected,
 )
 from minos.ingest.capacity import CapacityWarning, Resource, capacity_warnings
+from minos.ingest.heap import return_freed_memory
 from minos.ingest.icd9_candidate import CzsIcd9Policy, NewWorkbook, propose_icd9_release
 from minos.ingest.icd10_candidate import (
     CandidateRejected,
@@ -505,7 +505,7 @@ def _accept(
     ]
     if release.valid_from is None or report.database_sha256 != built.database_sha256:
         raise CandidateRejected("build", "accepted_bundle_identity_differs")
-    _return_freed_memory()
+    return_freed_memory()
     with stage("accept"):
         accept_candidate(
             paths.live_bundle,
@@ -525,19 +525,6 @@ def _accept(
         "dataset_id": dataset_identity(built.dataset),
     }
     _write_private(paths.accepted / "request.json", json.dumps(request).encode())
-
-
-def _return_freed_memory() -> None:
-    """Hand heap freed by the two builds back before acceptance starts children.
-
-    glibc kept about 20 MiB, which left a child 11 MiB below the container's
-    memory limit (#477). Other C libraries lack the call and skip it.
-    """
-    try:
-        trim = ctypes.CDLL(None).malloc_trim
-    except AttributeError, OSError:
-        return
-    trim(0)
 
 
 def _propose(

@@ -48,6 +48,24 @@ class ArchivedBlob:
         return cls(sha256, details.st_size)
 
 
+def archive_blob(archive_root: Path, content: bytes) -> str:
+    """Store content create-once under its SHA-256 and return that digest."""
+    digest = hashlib.sha256(content).hexdigest()
+    directory = archive_root / "blobs" / "sha256"
+    target = directory / digest
+    with tempfile.NamedTemporaryFile(dir=directory, prefix=".partial-") as partial:
+        _ = partial.write(content)
+        partial.flush()
+        os.fsync(partial.fileno())
+        os.chmod(partial.name, 0o444)
+        try:
+            os.link(partial.name, target)
+        except FileExistsError:
+            if target.read_bytes() != content:
+                raise SourceError("archive object differs from its digest") from None
+    return digest
+
+
 @contextmanager
 def verified_source(
     archive_root: Path,
