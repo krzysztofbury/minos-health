@@ -108,8 +108,8 @@ class Lookup(private val engine: EngineHost) {
 
     /** Never throws for a query: a text nobody can search has no hits, a bundle that cannot be read says so. */
     private fun read(reference: Reference, source: Source, query: String, limit: Int, day: LocalDate): Hits = try {
-        val found = if (source == Source.JGP) reference.groups(query, limit, day, typing = true)
-        else reference.edition(source.system, day)?.let { reference.search(source.system, it.id, query, limit, day, typing = true) }
+        val found = if (source == Source.JGP) reference.groups(query, limit, day)
+        else reference.edition(source.system, day)?.let { reference.search(source.system, it.id, query, limit, day) }
         val items = found?.hits.orEmpty().mapNotNull { hit ->
             hit.code?.let { code ->
                 val worth = if (source == Source.ICD9 || source == Source.ICD10) reference.worth(source.system, code, day) else null

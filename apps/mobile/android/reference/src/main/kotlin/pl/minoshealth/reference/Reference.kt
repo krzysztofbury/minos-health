@@ -15,6 +15,7 @@ class Reference(private val directory: File) : AutoCloseable {
     private val synonyms = Synonyms(database)
     private val dictionaries = HashMap<String, Dictionary>()
     private val searches = HashMap<Triple<String, String, LocalDate>, DictionarySearch>()
+    private var known = lazy(LazyThreadSafetyMode.NONE) { KnownWords.load(database) }
     private var groups: Pair<LocalDate, GroupSearch>? = null
 
     init {
@@ -39,15 +40,15 @@ class Reference(private val directory: File) : AutoCloseable {
 
     /**
      * Codes and names of one dictionary; an unusable text throws [QueryRefused].
-     * While the user is [typing], the start of a known word is never taken for a misspelling of another.
+     * The start of a known word is never taken for a misspelling of another.
      */
-    fun search(system: String, release: String, text: String, limit: Int, day: LocalDate, typing: Boolean = false): Results {
+    fun search(system: String, release: String, text: String, limit: Int, day: LocalDate): Results {
         val query = Query.of(text)
         val search = searches.getOrPut(Triple(system, release, day)) {
             val dictionary = dictionary(release)
             DictionarySearch(database, analyzer, synonyms, system, release, dictionary, shelf(database, analyzer, knowledge, dictionary, system, release, day))
         }
-        return search.search(query, limit, unfinished(day, typing))
+        return search.search(query, limit, known.value)
     }
 
     private fun shelf(from: Database, words: Words, acts: Knowledge, dictionary: Dictionary, system: String, release: String, day: LocalDate): Shelf =
@@ -66,26 +67,30 @@ class Reference(private val directory: File) : AutoCloseable {
                 }
             })
         }
+        val words = CompletableFuture.supplyAsync { Database(File(directory, DATABASE)).use(KnownWords::load) }
         try {
             groupSearch(day)
         } finally {
             // Why: nothing may still read the files once this bundle is closed.
-            read.forEach { (_, _, future) -> runCatching { future.join() } }
+            (read.map { it.third } + words).forEach { future -> runCatching { future.join() } }
         }
+        known = lazyOf(joined(words))
         for ((system, release, future) in read) {
-            val (dictionary, shelf) = try {
-                future.join()
-            } catch (error: CompletionException) {
-                throw error.cause ?: error
-            }
+            val (dictionary, shelf) = joined(future)
             dictionaries[release] = dictionary
             searches[Triple(system, release, day)] = DictionarySearch(database, analyzer, synonyms, system, release, dictionary, shelf)
         }
     }
 
+    private fun <T> joined(future: CompletableFuture<T>): T = try {
+        future.join()
+    } catch (error: CompletionException) {
+        throw error.cause ?: error
+    }
+
     /** JGP groups for a code or a name, with base points; null on a day no catalog covers. */
-    fun groups(text: String, limit: Int, day: LocalDate, typing: Boolean = false): Results? =
-        groupSearch(day).search(Query.of(text), limit, unfinished(day, typing))
+    fun groups(text: String, limit: Int, day: LocalDate): Results? =
+        groupSearch(day).search(Query.of(text), limit, known.value)
 
     /** What the groups listing a code are worth; null when no list in force on the day names it. */
     fun worth(system: String, code: String, day: LocalDate): Worth? = groupSearch(day).worth(system, code)
@@ -111,9 +116,6 @@ class Reference(private val directory: File) : AutoCloseable {
 
     private fun vocabulary(day: LocalDate): List<WordIndex> =
         listOf("icd9-pl", "icd10-pl").mapNotNull { edition(it, day)?.let { edition -> dictionary(edition.id).words } } + listOfNotNull(groupSearch(day).names)
-
-    private fun unfinished(day: LocalDate, typing: Boolean): (String) -> Boolean =
-        if (typing) { token -> vocabulary(day).any { it.starting(token).any() } } else { _ -> false }
 
     /** JGP groups the case may be settled in, with their conditions and points. */
     fun group(case: Case): Grouping = grouper.group(case)

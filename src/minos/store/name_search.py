@@ -30,6 +30,7 @@ from minos.store.bundle_cache import BundleCache
 from minos.store.jgp_age import groups_under_18
 from minos.store.jgp_ruleset import POINTS_KIND, POINTS_LABEL, points_display
 from minos.store.jgp_search import GroupIndex, search_groups
+from minos.store.known_words import known_words
 from minos.store.name_dictionary import (
     Candidate,
     Dictionary,
@@ -644,7 +645,7 @@ def _evidence(
             )
         ]
         indexes.extend(dictionary.words for dictionary in dictionaries)
-    words = name_query(query.tokens, analyzer, indexes)
+    words = name_query(query.tokens, analyzer, indexes, known_words(connection, cache))
     reported: list[Correction] = list(words.expansions)
     if dictionaries:
         ranked = rank_query(dictionaries[0], words, budget, limit=CANDIDATES)

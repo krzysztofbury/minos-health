@@ -133,6 +133,32 @@ def load_index(
     return StoredIndex(columns, documents, owners)
 
 
+def load_words(connection: sqlite3.Connection) -> set[str]:
+    """The words of every stored index, without the rest of each index."""
+    found: set[str] = set()
+    for version, size, kind, release in cast(
+        list[tuple[int, int, IndexKind, str]],
+        connection.execute(
+            """SELECT version, length(words), kind, release_id
+            FROM name_index WHERE language='pl' ORDER BY kind, release_id"""
+        ).fetchall(),
+    ):
+        if version != NAME_INDEX_VERSION:
+            raise ArtifactError("stored name index has another version")
+        if size > _MAX_TEXT_BYTES:
+            raise ArtifactError("stored name index exceeds its bound")
+        (content,) = cast(
+            tuple[bytes],
+            connection.execute(
+                """SELECT words FROM name_index
+                WHERE kind=? AND release_id=? AND language='pl'""",
+                (kind, release),
+            ).fetchone(),
+        )
+        found.update(_words(content))
+    return found
+
+
 def ascending[T: (int, str)](values: Sequence[T]) -> bool:
     """Strictly, so sorted and without a repeat."""
     return all(map(lt, values, islice(values, 1, None), strict=False))

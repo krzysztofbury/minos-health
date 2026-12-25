@@ -1,8 +1,8 @@
 # Decisions
 
 Status: accepted planning record, 2026-08-06; amended 2026-08-21, 2026-09-17,
-2026-09-23, 2026-10-01, 2026-10-02, 2026-10-03, 2026-10-05, 2026-10-16 and
-2026-10-22 and 2026-12-24
+2026-09-23, 2026-10-01, 2026-10-02, 2026-10-03, 2026-10-05, 2026-10-16,
+2026-10-22, 2026-12-24 and 2026-12-25
 
 ## Product
 
@@ -802,7 +802,13 @@ them. See [name-search.md](name-search.md).
   by form, folding or a word beginning, and is one edit (two from eight letters)
   from one, is searched as that word; `spelling` names the corrected query and
   each typed/used pair, the "showing results for" notice. Suggestions remain for
-  queries nothing answers.
+  queries nothing answers. Amended 2026-12-25 (#525): a word that begins a word of
+  any dictionary or JGP catalog in the bundle is never corrected, in any of them.
+  "kolono" begins "kolonoskopia", so ICD-10, which has no such word, no longer
+  searches it as "kolano". The rule always applies, not only while typing, so the
+  website, API, CLI, MCP and the mobile apps can share it. The owner accepted the
+  cost: a finished misspelling that happens to begin a known word is not corrected
+  either ([counts](name-search.md#beginnings-of-known-words)).
 - **NFZ settlement statistics may order groups.** Groups reached through lists or
   names rank commonly settled groups first. Statistics never decide which
   groups a name reaches.
@@ -834,7 +840,8 @@ no per-procedure fixes, no embeddings or models. Within it:
   the whole name fixture visible, so its held-out half does not measure them
   independently.
 - **Corrections only for unknown words.** A word known to any index, Morfeusz
-  or the tables is never corrected; a tie between unrelated words and a change
+  or the tables is never corrected, nor is the beginning of a word any
+  dictionary or catalog of the bundle holds (#525); a tie between unrelated words and a change
   of final (`-ektomia` to `-stomia`) are not corrected either. This keeps a
   valid word from turning into the opposite procedure.
 - **Non-hospital names by operative chapter.** Groups are withheld

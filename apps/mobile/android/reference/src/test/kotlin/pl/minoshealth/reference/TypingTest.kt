@@ -16,13 +16,13 @@ class TypingTest {
         Reference(File(folder, "package")).use(check)
     }
 
-    private fun Reference.found(system: String, text: String) = search(system, checkNotNull(edition(system, day)).id, text, 20, day, typing = true)
+    private fun Reference.found(system: String, text: String) = search(system, checkNotNull(edition(system, day)).id, text, 20, day)
 
     @Test
     fun `the start of a known word is not a misspelling of another`() = reading {
         assertEquals(emptyList<Hit>(), found("icd10-pl", "kolono").hits)
         assertTrue(found("icd9-pl", "kolono").hits.all { "kolonoskopia" in it.label.lowercase() })
-        assertEquals(null, checkNotNull(groups("kolono", 20, day, typing = true)).searchedAs)
+        assertEquals(null, checkNotNull(groups("kolono", 20, day)).searchedAs)
     }
 
     @Test

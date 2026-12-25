@@ -31,8 +31,8 @@ and the open decisions below come first.
   in the text-selection menu of other apps.
 - **Points first.** Every search result shows what its JGP groups are worth.
   One list leads with the surest matches; corrected or partial ones wait behind
-  a tap. While a word is unfinished the app offers its completions and never
-  reads the start of a known word as a misspelling, which the site still does.
+  a tap. While a word is unfinished the app offers its completions. Like the
+  site, it never reads the start of a known word as a misspelling.
 - **Private by construction.** A query or a case stays in memory. Neither is
   stored, logged, backed up or sent. Only `data/Updater.kt` opens a connection.
 

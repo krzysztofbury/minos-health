@@ -26,14 +26,14 @@ internal class DictionarySearch(
     private val dictionary: Dictionary,
     private val shelf: Shelf,
 ) {
-    fun search(query: Query, limit: Int, unfinished: (String) -> Boolean): Results {
+    fun search(query: Query, limit: Int, known: KnownWords): Results {
         val literal = stages(query, limit)
         val rewrites = HashMap<Int, String>()
         var found = withSynonyms(query, limit, literal, rewrites)
         var corrections = emptyList<Correction>()
         if (!query.isCode && found.size <= limit) {
             val names = try {
-                val words = NameQuery.of(query.tokens, analyzer, listOf(dictionary.words), unfinished)
+                val words = NameQuery.of(query.tokens, analyzer, listOf(dictionary.words), known)
                 dictionary.rank(words, limit + 1 - found.size, found.mapTo(HashSet(), Found::ordinal))
             } catch (limited: LimitReached) {
                 Matches(emptyList(), emptyList())

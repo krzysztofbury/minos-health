@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "description": "Synthetic names per dictionary and what each dictionary corrects a typed word to (#525). Any engine that searches these names must give the same corrections: null means none. The names of all three are known words for each.",
+  "names": {
+    "icd9-pl": ["kolonoskopia", "prostatektomia radykalna", "nefrektomia prosta", "gastroskopia żołądkowa", "zabieg kardiolityczny"],
+    "icd10-pl": ["uraz kolano", "prosta torbiel", "zapalenie gardłowe", "choroba nerek", "zaburzenia żołądkowo-jelitowe", "zwężenie cewki"],
+    "jgp": ["wszczepienie kardiowertera", "leczenie zwężeń", "operacja kolanowa"]
+  },
+  "cases": [
+    {"system": "icd10-pl", "typed": "kolono", "used": null},
+    {"system": "icd9-pl", "typed": "kolono", "used": null},
+    {"system": "jgp", "typed": "kolono", "used": null},
+    {"system": "icd10-pl", "typed": "prostate", "used": null},
+    {"system": "icd10-pl", "typed": "nefrek", "used": null},
+    {"system": "icd10-pl", "typed": "kardiowe", "used": null},
+    {"system": "icd10-pl", "typed": "KOLONO", "used": null},
+    {"system": "icd10-pl", "typed": "kolanp", "used": "kolano"},
+    {"system": "icd10-pl", "typed": "kolonp", "used": null},
+    {"system": "icd9-pl", "typed": "kolanoskopia", "used": "kolonoskopia"},
+    {"system": "icd9-pl", "typed": "klonoskopia", "used": "kolonoskopia"}
+  ]
+}

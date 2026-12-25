@@ -171,12 +171,12 @@ internal class GroupSearch(
     }
 
     /** Null on a day no catalog covers. */
-    fun search(query: Query, limit: Int, unfinished: (String) -> Boolean): Results? {
+    fun search(query: Query, limit: Int, known: KnownWords): Results? {
         if (release == null || names == null) return null
         val strict = named(query)
         val none = Evidence(emptyList(), emptyList(), emptyMap(), emptyMap())
         val evidence = if (query.isCode) none else try {
-            evidence(query, names, unfinished)
+            evidence(query, names, known)
         } catch (limited: LimitReached) {
             none
         }
@@ -224,9 +224,9 @@ internal class GroupSearch(
         else -> null
     }
 
-    private fun evidence(query: Query, names: WordIndex, unfinished: (String) -> Boolean): Evidence {
+    private fun evidence(query: Query, names: WordIndex, known: KnownWords): Evidence {
         val dictionaries = conditions?.let { listOf(dictionary(it.icd9), dictionary(it.icd10)) }.orEmpty()
-        val words = NameQuery.of(query.tokens, analyzer, listOf(names) + dictionaries.map(Dictionary::words), unfinished)
+        val words = NameQuery.of(query.tokens, analyzer, listOf(names) + dictionaries.map(Dictionary::words), known)
         val ranked = dictionaries.map { it.rank(words, CANDIDATES) }
         val own = names.rank(words.slots, words.typed, 200)
         val corrections = (words.expansions + ranked.flatMap(Matches::corrections) + own.corrections).distinctBy { it.typed to it.used }
