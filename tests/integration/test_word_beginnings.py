@@ -20,6 +20,7 @@ from scripts import check_word_beginnings
 from scripts.check_word_beginnings import beginnings, check, starts
 from tests.fixtures.icd9_xml import XML
 from tests.fixtures.icd9_xml import source_manifest as icd9_manifest
+from tests.integration.test_icd11_reference import icd11_bundle
 from tests.integration.test_search_jgp import ranked_bundle
 
 __all__ = ["ranked_bundle"]
@@ -80,6 +81,15 @@ def test_a_word_only_a_jgp_catalog_holds_is_known_and_checked(
     assert "zachowawcze" not in in_dictionaries
     assert known.begins("zachowawcz")
     assert "zachowawcze" in check_word_beginnings.vocabulary(ranked_bundle)
+
+
+def test_a_word_only_icd11_holds_is_known(tmp_path: Path) -> None:
+    bundle = icd11_bundle(tmp_path)
+    with open_reference_bundle(bundle) as (connection, _):
+        known = known_words(connection, BundleCache())
+    elsewhere = check_word_beginnings.vocabulary(bundle)
+    assert not any(word.startswith("włączeni") for word in elsewhere)
+    assert known.begins("włączeni")
 
 
 def test_the_check_searches_each_beginning_as_spelled_and_without_polish_letters() -> (
