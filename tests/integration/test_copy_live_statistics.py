@@ -333,6 +333,26 @@ def test_a_later_reviewed_file_for_a_live_month_is_not_overwritten(
     assert not asked
 
 
+def test_a_waiting_replacement_yields_to_a_live_month_and_is_pinned_again(
+    base: tuple[Path, Path], repository: Path, tmp_path: Path
+) -> None:
+    live = _statistics(tmp_path / "host", (*_PAST, _NEXT))
+    _pin(base, repository, (*_PAST[:-1], _REPLACED))
+    client, _ = _publisher(_NEXT)
+    archive_root = repository / "data/archive"
+    advice = "remove that pin, run this script, then pin the replacement again"
+
+    with pytest.raises(CopyError, match=advice):
+        _ = script.copy_live_statistics(live, archive_root, client)
+
+    _pin(base, repository, _PAST[:-1])
+    _ = script.copy_live_statistics(live, archive_root, client)
+    _pin(base, repository, (*_PAST[:-1], _REPLACED, _NEXT))
+    bundle = tmp_path / "rebuilt"
+    _ = build_reference_artifact(_dataset(), archive_root, bundle)
+    require_live_reports(bundle, live, ["2026-08"])
+
+
 @pytest.mark.parametrize(
     "pinned",
     [

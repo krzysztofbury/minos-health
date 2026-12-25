@@ -1287,6 +1287,9 @@ ones stays. On any difference it stops with the month and changes no manifest:
   the one that made the live extract. Find out why before a release.
 - `the repository pins a later file than the live one for <month>`: a reviewed
   replacement is waiting. Release it with `--replace-month`, or remove that pin.
+  If the live bundle also holds a month the repository lacks, `--replace-month`
+  alone cannot work, because `plan` refuses the missing month: remove that pin, run
+  the script, pin the replacement again, then release with `--replace-month`.
 
 Then review the diff, build the bundle and run `plan`.
 

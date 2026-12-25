@@ -57,7 +57,9 @@ def merged_statistics(pinned: JgpStatistics, live: JgpStatistics) -> JgpStatisti
         raise CopyError(
             "the repository pins a later file than the live one for "
             + ", ".join(newer)
-            + "; release it with --replace-month, or remove that pin first"
+            + "; release it with --replace-month, or remove that pin. If the live "
+            + "bundle also holds a month the repository lacks, remove that pin, "
+            + "run this script, then pin the replacement again"
         )
     months = {pin.month: pin for pin in pinned.reports} | current
     reports = tuple(months[month] for month in sorted(months))[-MAX_REPORTS:]
