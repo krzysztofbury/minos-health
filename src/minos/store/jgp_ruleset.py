@@ -2,9 +2,9 @@
 
 Every answer carries the selected service and knowledge dates, the bundle's
 reviewed knowledge horizon, the governing release and its evidence, the row's
-own applicability evidence and its modifier state: unbound, or since schema 7
-the reviewed MODTAR binding that governs the date. Values are catalog base
-points without modifiers, never final settlement points.
+own applicability evidence and its modifier state: unbound, or the reviewed
+MODTAR binding that governs the date. Values are catalog base points without
+modifiers, never final settlement points.
 """
 
 import sqlite3
@@ -87,20 +87,18 @@ def resolve_ruleset(
         known_on,
     )
     modifiers: dict[str, object] = dict(unbound_modifiers())
-    if connection.execute("PRAGMA user_version").fetchone()[0] >= 6:
-        from minos.store.jgp_modifier_candidate import modifier_review_candidate
+    from minos.store.jgp_modifier_candidate import modifier_review_candidate
 
-        candidate = modifier_review_candidate(connection, governing.release_id, cache)
-        if candidate is not None:
-            modifiers["review_candidate"] = candidate
-    if connection.execute("PRAGMA user_version").fetchone()[0] >= 7:
-        from minos.store.jgp_modifier_binding_read import modifier_binding
+    candidate = modifier_review_candidate(connection, governing.release_id, cache)
+    if candidate is not None:
+        modifiers["review_candidate"] = candidate
+    from minos.store.jgp_modifier_binding_read import modifier_binding
 
-        binding = modifier_binding(
-            connection, governing.release_id, service_date, known_on, cache
-        )
-        if binding is not None:
-            modifiers = binding
+    binding = modifier_binding(
+        connection, governing.release_id, service_date, known_on, cache
+    )
+    if binding is not None:
+        modifiers = binding
     return {
         "service_date": service_date.isoformat(),
         "known_on": known_on.isoformat(),

@@ -182,7 +182,7 @@ def main() -> None:
         cache = BundleCache()
         start = time.perf_counter()
         index = build_group_index(connection, analyzer)
-        prepare(connection, cache, analyzer)
+        prepare(connection, cache)
         build_ms = (time.perf_counter() - start) * 1000
         for position, case in enumerate(fixture.cases):
             start = time.perf_counter()

@@ -89,23 +89,22 @@ def test_an_attachment_set_other_than_the_reviewed_one_fails(
         _ = ProductCatalogs.model_validate_json(json.dumps(act))
 
 
-def _database(version: int = 10) -> sqlite3.Connection:
+def _database() -> sqlite3.Connection:
     connection = sqlite3.connect(":memory:")
     _ = connection.executescript(
-        f"""
+        """
         CREATE TABLE product_catalog_release (
             id TEXT PRIMARY KEY, catalog_release_id TEXT UNIQUE, manifest_json TEXT);
         CREATE TABLE product_catalog_member (
             release_id TEXT, sheet TEXT, code TEXT, name TEXT, source_row INTEGER);
         CREATE TABLE group_definition (release_id TEXT, product_code TEXT);
-        INSERT INTO product_catalog_release VALUES ('products-a', 'catalog-a', '{{}}');
+        INSERT INTO product_catalog_release VALUES ('products-a', 'catalog-a', '{}');
         INSERT INTO product_catalog_member VALUES
             ('products-a', '1w', '5.52.01.0000001', 'W', 4),
             ('products-a', '1b', '5.52.01.0000001', 'both', 4),
             ('products-a', '1b', '5.53.01.0000002', 'separate', 5);
         INSERT INTO group_definition VALUES
             ('catalog-a', '5.51.01.0001001'), ('catalog-b', '5.51.01.0009999');
-        PRAGMA user_version = {version};
         """
     )
     return connection
@@ -126,8 +125,6 @@ def test_classification_reads_exactly_the_requested_act() -> None:
             )
         ] == ["W", "neutral", "neutral", "unknown"]
         assert read_product_classification(connection, "catalog-b") is None
-    with _database(version=9) as older:
-        assert read_product_classification(older, "catalog-a") is None
 
 
 def test_stored_releases_must_equal_the_manifest_pins() -> None:

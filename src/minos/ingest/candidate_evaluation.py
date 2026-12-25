@@ -26,6 +26,7 @@ from minos.store.artifact import (
     dataset_identity,
 )
 from minos.store.reference import open_reference_bundle
+from minos.store.reference_build import require_schema
 
 
 class RegressionBounds(Protocol):
@@ -89,6 +90,7 @@ def evaluate_candidate(
     live = ArtifactManifest.model_validate_json(
         (live_bundle / ARTIFACT_MANIFEST_NAME).read_bytes()
     )
+    require_schema(live.schema_version)
     transition = _transition(live.dataset, candidate, terminology)
     previous_id, release_id = transition.closed, transition.successor
     with stage("first_build"):

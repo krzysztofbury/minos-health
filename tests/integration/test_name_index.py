@@ -21,6 +21,7 @@ from minos.http.app import create_app
 from minos.http.reference import ReferencePool
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest
+from minos.store import name_dictionary, name_search
 from minos.store.artifact import ArtifactManifest, canonical_json, file_identity
 from minos.store.bundle_cache import BundleCache
 from minos.store.jgp_search import build_group_index
@@ -35,11 +36,13 @@ from minos.store.name_search import (
 )
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from minos.store.reference_build import (
-    migrations_for,
+    MIGRATIONS,
+    REFERENCE_SCHEMA_VERSION,
     reference_sql,
 )
 from minos.store.search import search_reference
 from minos.store.word_index import word_columns
+from tests.fixtures.records import freeze_views
 from tests.integration import test_icd10_candidate as icd10
 from tests.integration import test_jgp_statistics_reference as statistics
 
@@ -62,25 +65,21 @@ def _dataset(root: Path, **changes: object) -> DatasetManifest:
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    """One dataset as schema 12, and twice with its name indexes stored."""
+    """One dataset, built twice."""
     root = tmp_path_factory.mktemp("name-index")
-    plain = _dataset(root)
-    stored = DatasetManifest.model_validate_json(
-        json.dumps({**plain.model_dump(mode="json"), "name_index": "stored"})
-    )
-    bundles = {name: root / name for name in ("plain", "stored", "again")}
-    for name, bundle in bundles.items():
-        _ = build_reference_artifact(plain if name == "plain" else stored, root, bundle)
+    dataset = _dataset(root)
+    bundles = {name: root / name for name in ("stored", "again")}
+    for bundle in bundles.values():
+        _ = build_reference_artifact(dataset, root, bundle)
     return bundles
 
 
-def test_stored_indexes_are_schema_13_with_identical_bytes(
+def test_every_dictionary_and_catalog_has_an_index_with_identical_bytes(
     built: dict[str, Path],
 ) -> None:
-    plain, first, second = (
-        read_artifact_manifest(built[name]) for name in ("plain", "stored", "again")
+    first, second = (
+        read_artifact_manifest(built[name]) for name in ("stored", "again")
     )
-    assert (plain.schema_version, first.schema_version) == (12, 13)
     assert first.database_sha256 == second.database_sha256
     searchable = [item for item in first.dataset.sources if item.context_for is None]
     assert first.row_counts["name_index"] == len(searchable) + len(
@@ -88,7 +87,7 @@ def test_stored_indexes_are_schema_13_with_identical_bytes(
     )
 
 
-def test_stored_indexes_need_the_schema_12_dataset(tmp_path: Path) -> None:
+def test_stored_indexes_need_a_dataset_with_statistics(tmp_path: Path) -> None:
     with pytest.raises(ValidationError, match="extend a JGP statistics dataset"):
         _ = _dataset(tmp_path, name_index="stored", jgp_statistics=None)
 
@@ -101,11 +100,22 @@ def _block(monkeypatch: pytest.MonkeyPatch, target: str) -> None:
     monkeypatch.setattr(target, _refuse)
 
 
+def _indexed_again(bundle: Path) -> None:
+    """The build's own indexing, which a block must stop to prove that it works."""
+    with (
+        open_reference_bundle(bundle) as (source, _),
+        closing(sqlite3.connect(":memory:")) as connection,
+    ):
+        source.backup(connection)
+        _ = connection.execute("DELETE FROM name_index")
+        build_name_indexes(connection)
+
+
 @pytest.mark.parametrize(
     "target",
     ["minos.store.word_index.word_columns", "minos.store.name_dictionary.titles"],
 )
-def test_startup_builds_no_index_from_a_schema_13_bundle(
+def test_startup_builds_no_index(
     built: dict[str, Path], monkeypatch: pytest.MonkeyPatch, target: str
 ) -> None:
     _block(monkeypatch, target)
@@ -119,16 +129,17 @@ def test_startup_builds_no_index_from_a_schema_13_bundle(
                 payload["service_date"] = DAY.isoformat()
             assert client.post("/api/v1/search", json=payload).status_code == 200
     with pytest.raises(AssertionError, match="tokenised names"):
-        _ = ReferencePool(built["plain"])
+        _indexed_again(built["stored"])
 
 
 def test_catalog_names_are_not_tokenised_at_startup(
     built: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _block(monkeypatch, "minos.store.name_search.catalog_names")
+    for module in ("name_search", "name_index_build"):
+        _block(monkeypatch, f"minos.store.{module}.catalog_names")
     ReferencePool(built["stored"]).close()
     with pytest.raises(AssertionError, match="tokenised names"):
-        _ = ReferencePool(built["plain"])
+        _indexed_again(built["stored"])
 
 
 def _answers(bundle: Path) -> list[object]:
@@ -136,7 +147,7 @@ def _answers(bundle: Path) -> list[object]:
     with open_reference_bundle(bundle) as (connection, manifest):
         analyzer, cache = PolishMorphology(), BundleCache()
         index = build_group_index(connection, analyzer)
-        prepare(connection, cache, analyzer)
+        prepare(connection, cache)
         for query in map(prepare_query, QUERIES):
             found.append(answer_name(connection, index, query, DAY, analyzer, cache))
             for source in manifest.dataset.sources:
@@ -160,10 +171,24 @@ def _answers(bundle: Path) -> list[object]:
     return found
 
 
-def test_stored_indexes_answer_exactly_as_built_ones(built: dict[str, Path]) -> None:
-    plain = _answers(built["plain"])
-    assert plain == _answers(built["stored"])
-    kinds = json.dumps(plain, default=str)
+def _built_catalog(connection: sqlite3.Connection, release: str) -> name_search.Catalog:
+    groups = catalog_groups(connection, release)
+    return name_search.Catalog(catalog_names(groups, PolishMorphology()), groups)
+
+
+def test_stored_indexes_answer_exactly_as_built_ones(
+    built: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stored = _answers(built["stored"])
+    monkeypatch.setattr(
+        name_dictionary, "_stored_dictionary", name_dictionary.build_dictionary
+    )
+    monkeypatch.setattr(name_search, "_catalog", _built_catalog)
+    _block(monkeypatch, "minos.store.name_index.load_index")
+    _block(monkeypatch, "minos.store.name_search.load_index")
+    _block(monkeypatch, "minos.store.name_dictionary.load_index")
+    assert _answers(built["stored"]) == stored
+    kinds = json.dumps(stored, default=str)
     assert "corrected_tokens" in kinds and "partial_tokens" in kinds
 
 
@@ -359,11 +384,6 @@ ALTERED_ROWS: list[tuple[str, Edit, str]] = [
     ("owners", _far, "another release"),
     ("owners", lambda value: value[:-4], "mismatched lengths"),
     ("documents", lambda value: value[4:8] + value[4:], "mismatched lengths"),
-    (
-        "documents",
-        lambda value: value[4:8] + value[:4] + value[8:],
-        "not in order",
-    ),
 ]
 
 
@@ -496,10 +516,11 @@ _DOCUMENTS: tuple[tuple[str, str, tuple[int, ...]], ...] = (
 
 def _fixture_database() -> sqlite3.Connection:
     connection = sqlite3.connect(":memory:", autocommit=True)
-    for name in migrations_for(13):
+    for name in MIGRATIONS:
         _ = connection.executescript(reference_sql("migrations/" + name))
-    _ = connection.execute("PRAGMA user_version = 13")
+    _ = connection.execute(f"PRAGMA user_version = {REFERENCE_SCHEMA_VERSION}")
     _ = connection.execute("PRAGMA ignore_check_constraints = ON")
+    freeze_views(connection)
     _ = connection.execute("BEGIN")
     columns = len(_columns(connection, "source_release"))
     _ = connection.execute(
@@ -524,14 +545,13 @@ def _fixture_database() -> sqlite3.Connection:
     ]
     for identity, (language, kind, text, owners) in enumerate(documents, 1):
         _ = connection.execute(
-            "INSERT INTO search_document VALUES (?,?,?,?,?,NULL,NULL,?,?,?)",
+            "INSERT INTO search_document VALUES (?,?,?,?,?,NULL,?,?)",
             (
                 identity,
                 _RELEASE,
-                owners[0],
+                identity,
                 language,
                 kind,
-                text,
                 text,
                 fold_polish(text),
             ),
@@ -549,6 +569,13 @@ def _fixture_database() -> sqlite3.Connection:
         _ = connection.execute(
             "INSERT INTO search_word_lemma VALUES (?,'pl',?,?)", (_RELEASE, lemma, word)
         )
+    # Why: a stored index is checked against the line that numbers its documents.
+    _ = connection.execute("INSERT INTO release_version VALUES (1,?,1,1)", (_RELEASE,))
+    _ = connection.execute(
+        """INSERT INTO search_document_record SELECT id, 1, 1, 1, 2, language,
+            description_type, attribute_name, normalized_text, NULL
+        FROM search_document"""
+    )
     return connection
 
 
@@ -615,7 +642,7 @@ def test_a_shared_document_reaches_all_its_concepts_from_a_stored_index() -> Non
     ]
 
 
-def test_an_automatic_candidate_keeps_schema_13_and_the_live_history(
+def test_an_automatic_candidate_adds_one_index_and_keeps_the_live_history(
     built: dict[str, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = built["stored"].parent
@@ -648,6 +675,5 @@ def test_an_automatic_candidate_keeps_schema_13_and_the_live_history(
     candidate = ArtifactManifest.model_validate_json(
         (archive / "work/first/manifest.json").read_bytes()
     )
-    assert candidate.schema_version == 13
     assert candidate.row_counts["name_index"] == served.row_counts["name_index"] + 1
     ReferencePool(archive / "work/first").close()

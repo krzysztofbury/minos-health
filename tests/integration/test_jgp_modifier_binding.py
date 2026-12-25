@@ -95,7 +95,6 @@ def test_reviewed_binding_survives_offline_build_and_respects_knowledge_and_year
     manifest = binding_dataset(tmp_path)
     bundle = tmp_path / "bundle"
     built = build_reference_artifact(manifest, tmp_path, bundle)
-    assert built.schema_version == 7
     assert built.row_counts["modifier_binding"] == 1
     assert "explicit reviewed overlays" in (bundle / "review.txt").read_text()
     with open_reference_bundle(bundle) as (connection, _):

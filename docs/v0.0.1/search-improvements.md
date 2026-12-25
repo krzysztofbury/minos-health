@@ -1,12 +1,11 @@
 # Search Improvements And Review Gates
 
-## Opt-In Profile
+## Folded Search
 
-Schema 8's `polish-folded-1` profile adds separately indexed Polish folded
-tokens, explicit attachment 9 membership and a reviewed text-rewrite table.
-Schema 2-7 bundles remain readable with their `lexical-2` metadata. Existing
-migration checksums and morphology lemma keys are unchanged. New bundles report
-`lexical-3`; original source labels, preferred descriptions and evidence are
+Every bundle has separately indexed Polish folded tokens, explicit attachment 9
+membership and a reviewed text-rewrite table, and reports `lexical-3`. The
+manifest's `polish-folded-1` profile is a label that the production API requires; it does
+not change what is built. Original source labels, preferred descriptions and evidence are
 not replaced by folded words or colloquial labels.
 
 ```sh

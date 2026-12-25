@@ -60,7 +60,7 @@ def execute_archive_build(arguments: dict[str, object]) -> int:
             archive_selection_sha256=hashlib.sha256(canonical_json(pins)).hexdigest(),
         )
         return 0
-    except ReferenceError, ValidationError, OSError:
+    except (ReferenceError, ValidationError, OSError) as error:
         # Reuse the reference adapter's public error schema without passing
         # arbitrary network/SDK exception text through to stderr.
-        return reference_data_error(arguments.get("output_json") is True)
+        return reference_data_error(arguments.get("output_json") is True, error)

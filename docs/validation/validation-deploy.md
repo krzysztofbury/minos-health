@@ -251,174 +251,30 @@ first, or the automatic data updates stop until the disk is cleaned.
 `available_mib` in these events is the host's available memory
 (`MemAvailable`), not disk; free disk is `free_bytes` in `inspected`.
 
-### Release To Schema 14 (#497)
+### Release That Reads Only Schema 14 (#497)
 
-The production manifest builds schema 14 since #497's sixth step. The release
-moves the image and the bundle together: an image from before the change refuses a
-schema 14 bundle, the new image serves both formats. Merging changes nothing on the
-host. The processor copies the manifest of the bundle that is live, so it keeps
-judging and building schema 13 until this release, and the API image carries only
-`manifests/policy`.
+The image and the bundle no longer have to move together: the live bundle already is
+schema 14, a rebuild from the same manifest gives the same bytes, and both images read
+it. Use the procedure above with the live bundle. Every step on the host needs the
+owner's word.
 
-Every step on the host needs the owner's word. Values in `<...>` come from the
-command that prints them, never from memory. The rehearsal behind the figures is in
-[archive-processing.md](../v0.0.1/archive-processing.md#schema-14-release-rehearsal-497).
-
-1. **Images.** After the merge, with `main`'s CI green for `<main sha>`:
-
-   ```sh
-   git ls-remote origin refs/heads/main
-   gh workflow run reference-validation.yml --ref main
-   gh run list --workflow reference-validation.yml --branch main --limit 1
-   ```
-
-2. **Bundle.** Build it, compare it with the live one and check the search budget.
-   The comparison must end without a difference:
-
-   ```sh
-   uv run python -m minos data build \
-     --manifest manifests/sources/reference-conditions-public-validation.json \
-     --archive-root data/archive --output data/bundles/bundle-<main sha>
-   uv run python -m scripts.compare_reference_bundles \
-     data/bundles/<live bundle> data/bundles/bundle-<main sha>
-   uv run python -m scripts.check_search_budget data/bundles/bundle-<main sha>
-   ```
-
-3. **The host copy of the cleanup**, before the release. The processor runs the
-   installed `/opt/minos/bin/validation_host.py`, and the copy from before #497
-   deletes the schema 13 bundle and images after the first data update. Pass the
-   activation classes that are live, because each apply rewrites the list.
-
-   The playbook installs both scripts from the local checkout as programs that root
-   runs, so run it from a clean checkout of `<main sha>`. `git status` must print
-   nothing:
-
-   ```sh
-   git switch --detach <main sha>
-   git status --porcelain
-   ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
-     uvx --python 3.14 --from ansible-core==2.21.4 ansible-playbook \
-     infra/ansible/processor.yml \
-     -e '{"processor_activation_classes": ["icd10-pl", "icd9-pl"]}'
-   ```
-
-   Then compare what is installed with that commit. Both pairs must match:
-
-   ```sh
-   git show <main sha>:scripts/processor_host.py | sha256sum
-   git show <main sha>:scripts/validation_host.py | sha256sum
-   ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
-     uvx --python 3.14 --from ansible-core==2.21.4 ansible minos-production \
-     -m ansible.builtin.command \
-     -a "sha256sum /opt/minos/bin/processor_host.py /opt/minos/bin/validation_host.py"
-   ```
-
-   The dry runs of `prune` below cannot show this: they send the workstation's copy.
-
-4. **Before.** Note `live_revision` (`<old sha>`), `live_stage`, `available_mib` and
-   `free_bytes`. Start outside a processor run: both take the deployment lock. Runs
-   start at 01:30, 07:30, 13:30 and 19:30 host time and last up to 4 hours when there
-   is something to judge.
-
-   From the same checkout, `prune` without `--apply` tries the new cleanup on the
-   host's real records and deletes nothing. It now reads further back than before, and
-   stops with `live release matches several staged revisions` if two old stages name the
-   same images and bundle. If it fails, do not release: the same cleanup would fail after
-   the release and after every data update.
-
-   ```sh
-   uv run python -m scripts.deploy_validation inspect
-   uv run python -m scripts.deploy_validation prune
-   uv run python -m scripts.measure_api_load public --output test-output/before-schema-14.json
-   ```
-
-5. **Release.** `deploy` stops at the first failure; a failed activation restores the
-   old pair by itself.
-
-   ```sh
-   uv run python -m scripts.deploy_validation deploy \
-     --revision <main sha> --run-id <publish run id> \
-     --bundle data/bundles/bundle-<main sha> --chromium /usr/bin/chromium
-   ```
-
-   Take the transition time and `search_warm` from its output, and `api_startup` and
-   `search_warmup` from the API's log.
-6. **After.** Measure again, at once and, into a second file, after the next processor
-   run:
-
-   ```sh
-   uv run python -m scripts.deploy_validation inspect
-   uv run python -m scripts.measure_api_load public --output test-output/after-schema-14.json
-   uv run python -m scripts.deploy_validation prune
-   ```
-
-   The dry run must list neither the schema 13 bundle nor its images.
-   `journalctl -u minos-processor.service -n 5 --no-pager` shows the run. With
-   nothing new to judge it ends in under a minute, and the `data-update` monitor
-   drops the size warning. The first build on the host comes with the next publisher
-   release: `docker logs minos-processor` then has the seconds of each stage.
-7. **Until the release is accepted**, release nothing else:
-
-   - No watcher, tunnel or Kuma image. Each changes the live Compose, and the rollback
-     below then refuses.
-   - No second reference release, not even a small fix. `deploy` ends with
-     `prune --keep 1 --apply`, which keeps one code release back. That is then the first
-     schema 14 release, and the schema 13 bundle and images are deleted.
-
-   If a fix cannot wait, `--no-prune` alone is not enough: the processor runs the same
-   cleanup after each data update it activates. In this order, each with the owner's
-   word:
-
-   1. Turn activation off: step 3 with `"processor_activation_classes": []`. Updates are
-      still judged, none goes live.
-   2. Run step 5 for the fix with `--no-prune`. It needs about 690 MiB more disk.
-   3. Run `prune --keep 2`. The dry run must list neither the schema 13 bundle nor its
-      images. If disk is short, `prune --keep 2 --apply` frees the rest and keeps both
-      steps back.
-   4. Turn activation on again only after acceptance.
-
-**If the release waits after step 3**, data updates still go live on schema 13, and the
-new cleanup keeps each of their bundles. An ICD-10 update there takes 962 MiB, against
-170 on schema 14. Schema 13 has room under its 1 GiB bound for one ICD-10 release, or by
-the estimates in #497 for two or three ICD-9 releases, so the wait costs at most about
-3 GiB. The last recorded free disk is 11.0 GiB (2026-12-22, after the cleanup of #498).
-That leaves about 8 GiB, enough for the release (690 MiB) above the processor's 4 GiB
-floor. Read `free_bytes` again before the release: below 5 GiB, free disk first.
-
-| Measured | Expected | Roll back when |
-| --- | --- | --- |
-| Activation | under the 160 s of release `9d34f58`, the last recorded here | it fails and does not restore the old pair by itself |
-| `verify` and any answer | same answers as before | a grouping differs from the old release, or a page or search is wrong |
-| Correctness under `measure_api_load` | no 5xx except closed deadline answers | an edge 5xx, an API 500 or an `unavailable` 503 that a second run repeats |
-| p95, one user and four | at or below the run before | over the objectives in [api-load.md](api-load.md#objectives) while the run before met them, in two runs |
-| Gruper `busy` at four users | often over 5%, before and after: two cases a second are admitted | not a reason |
-| API memory | process memory below 400 MiB (at most 366 in the rehearsal), no OOM kill | an OOM kill or a restart |
-| Free disk | falls by about 690 MiB before the cleanup: 520 of images, 170 of bundle | not a reason: keep 4 GiB free |
-| First judged update | about 75 minutes, estimated from the November ratio; cap 4 hours | a live answer changed. A refused or failed run changes nothing live: turn activation off with `[]` and investigate |
-
-**Rollback.** It uses only what is on the host, no registry and no upload:
-
-```sh
-uv run python -m scripts.deploy_validation inspect
-uv run python -m scripts.deploy_validation rollback --revision <live_stage>
-```
-
-`<live_stage>` is `<main sha>` right after the release. After a data update it is
-`data-<database SHA-256>`, and one rollback goes back one step. Repeat both commands
-until `live_revision` is `<old sha>`. `rollback --revision <main sha>` is refused while a
-data update is live.
-
-After a rollback:
-
-- The old processor image reads the state file as it is. A verdict names the live
-  database, so it judges the same publisher files again on schema 13, and activates
-  them there if their class is on. That is a full judgment at the old cost, by
-  estimate 2 to 2.5 hours for one release. One run judges both dictionaries, so with
-  an ICD-10 and an ICD-9 release waiting it takes about 3.7 hours of the 4 allowed, and
-  a run past the cap ends without a verdict. A schema 13 bundle has room for one of the
-  two; the other is refused with `candidate_build_failed`. To keep an accepted one from going live, turn activation off first.
-- The schema 14 bundles and images stay until the next cleanup, which the next data
-  update runs.
+- **Before.** `inspect` must show a live bundle of schema 14. `plan` refuses any other
+  with `bundle manifest is refused: reference bundle has schema 13, but this version
+  reads only schema 14`, before it contacts the host.
+- **What the cleanup removes.** `deploy` ends with `prune --keep 1 --apply`, which keeps
+  one code release back: the one live before this release, on 2026-12-24
+  `1a51aace18a680d817f86c0a78e7feee127b5118`. The API and edge images of the release
+  before it, `b0b0e369ef5a8bfb67da43d338c6cbeb7cf745ab`, go unless another record still
+  names them (see [Retention](#retention)). The schema 13 bundle and its images are not
+  part of this: the cleanup of the `1a51aace` release already removed them.
+- **Way back.** `rollback --revision <live_stage>` restores the previous image with the
+  same bundle, from what is on the host. After a data update `<live_stage>` is
+  `data-<database SHA-256>` and one rollback goes back one step: repeat `inspect` and
+  `rollback` until `live_revision` is the previous revision. Nothing on the host leads
+  back to schema 13.
+- **An older live bundle** makes the processor stop with `failed: live_schema` on the
+  `data-update` monitor. It changes nothing: release a schema 14 bundle, or roll back the
+  image.
 - The same revision cannot be staged again on a host that has moved on, because its
   staged Compose is written once. A second attempt needs a new commit on `main`, whose
   manifest names every release activated meanwhile (`plan` refuses it otherwise).
@@ -529,7 +385,7 @@ Every validation still runs. Under the production limits locally, readiness fell
 from about 12 to about 8.5 seconds. The API now logs fixed-field `api_startup`
 timings (`pool_ms`, `trees_ms`). Since #477 it also logs `conditions_check`:
 `receipt` when the start trusted the build's check of the JGP conditions, `full`
-when it ran the check itself, `none` for a bundle without conditions tables.
+when it ran the check itself.
 
 On the host, release `f9a0a72` (2026-10-13) reached `api_startup` 87 seconds
 after container start (pool 59.4 s, trees 6.1 s) against about 203 before, and

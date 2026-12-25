@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import sqlite3
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import replace
 from io import BytesIO
@@ -32,9 +33,9 @@ from minos.store.reference import (
 )
 from minos.store.reference_build import (
     finalize_reference,
-    import_release,
     initialize_reference,
 )
+from tests.fixtures.records import import_lines
 
 ROOT = Path(__file__).parents[2]
 FIXTURES = ROOT / "tests" / "fixtures" / "icd10-pl"
@@ -135,10 +136,10 @@ def test_build_reopen_and_recursive_cte_preserve_the_agreed_model(
             "Apache-2.0 OR MIT (synthetic fixture only)",
         )
         assert connection.execute(
-            "SELECT node_ordinal FROM concept_description_fts JOIN concept_description ON concept_description.id=concept_description_fts.rowid WHERE concept_description_fts MATCH 'synthetic' ORDER BY node_ordinal"
+            "SELECT node_ordinal FROM search_document_fts JOIN search_document ON search_document.id=search_document_fts.rowid WHERE search_document_fts MATCH 'synthetic' ORDER BY node_ordinal"
         ).fetchall() == [(1,), (3,), (4,), (7,), (8,), (10,)]
         with pytest.raises(sqlite3.OperationalError, match="readonly"):
-            _ = connection.execute("DELETE FROM concept")
+            _ = connection.execute("DELETE FROM terminology_item")
 
 
 def test_same_inputs_produce_identical_database_bytes(tmp_path: Path) -> None:
@@ -154,7 +155,7 @@ def test_same_inputs_produce_identical_database_bytes(tmp_path: Path) -> None:
             list[tuple[str]],
             connection.execute("SELECT DISTINCT tbl FROM sqlite_stat1").fetchall(),
         )
-    assert ("concept",) in statistics
+    assert ("terminology_item",) in statistics
 
 
 @pytest.mark.parametrize("damage", ["checksum", "size", "symlink", "fifo", "missing"])
@@ -256,7 +257,7 @@ def test_store_integrity_failure_can_be_rolled_back(
         _ = connection.execute("BEGIN")
         initialize_reference(connection, manifest)
         with pytest.raises((ArtifactError, sqlite3.IntegrityError)):
-            import_release(connection, manifest.sources[0], events)
+            import_lines(connection, [(manifest.sources[0], events)])
         _ = connection.execute("ROLLBACK")
         assert (
             connection.execute(
@@ -284,7 +285,7 @@ def test_generic_graph_allows_multiple_parents_and_deduplicates_walk_results(
         _ = connection.execute("PRAGMA foreign_keys = ON")
         _ = connection.execute("BEGIN")
         initialize_reference(connection, manifest)
-        import_release(connection, source, events)
+        import_lines(connection, [(source, events)])
         _ = finalize_reference(connection)
         _ = connection.execute("COMMIT")
         reader = ReferenceReader(connection)
@@ -424,7 +425,7 @@ def test_generic_store_is_not_tied_to_icd_codes_or_polish_descriptions(
         _ = connection.execute("PRAGMA foreign_keys = ON")
         _ = connection.execute("BEGIN")
         initialize_reference(connection, manifest)
-        import_release(connection, source, events)
+        import_lines(connection, [(source, events)])
         _ = finalize_reference(connection)
         _ = connection.execute("COMMIT")
         concept = ReferenceReader(connection).concept(source.release_id, "source-42")
@@ -479,16 +480,18 @@ def test_recursive_cte_handles_representative_fanout_within_execution_budget(
                 ),
             ),
         )
+        # Why: the widest line of the real dictionaries has 484 lines right under it.
         for ordinal in range(2, 3002):
             yield ReferenceNode(ordinal, "", "Synthetic leaf", (), "text", None)
-            yield ReferenceRelation(1, ordinal, "contains")
+            parent = 1 if ordinal < 502 else (ordinal - 502) // 5 + 2
+            yield ReferenceRelation(parent, ordinal, "contains")
 
     connection = sqlite3.connect(":memory:", autocommit=True)
     try:
         _ = connection.execute("PRAGMA foreign_keys = ON")
         _ = connection.execute("BEGIN")
         initialize_reference(connection, manifest)
-        import_release(connection, source, events())
+        import_lines(connection, [(source, events())])
         _ = finalize_reference(connection)
         _ = connection.execute("COMMIT")
         rows = ReferenceReader(connection).hierarchy(
@@ -497,7 +500,7 @@ def test_recursive_cte_handles_representative_fanout_within_execution_budget(
         assert len(rows) == 3000
         assert rows[0].ordinal == 2
         assert rows[-1].ordinal == 3001
-        assert {row.depth for row in rows} == {1}
+        assert Counter(row.depth for row in rows) == {1: 500, 2: 2500}
     finally:
         connection.close()
 
@@ -521,7 +524,7 @@ def test_search_keys_cannot_silently_diverge_from_exact_source_text(
         _ = connection.execute("BEGIN")
         initialize_reference(connection, manifest)
         with pytest.raises(ArtifactError, match="search key"):
-            import_release(connection, manifest.sources[0], events)
+            import_lines(connection, [(manifest.sources[0], events)])
         _ = connection.execute("ROLLBACK")
     finally:
         connection.close()

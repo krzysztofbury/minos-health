@@ -272,7 +272,10 @@ def verify_bundle(
     bundle: Path, day: date | None = None
 ) -> tuple[str, str, tuple[str, int] | None]:
     """Check the whole bundle and pick the rank today's ICD-9 page must show."""
-    manifest = read_artifact_manifest(bundle)
+    try:
+        manifest = read_artifact_manifest(bundle)
+    except ArtifactError as error:
+        raise DeployError(f"bundle manifest is refused: {error}") from None
     if file_sha256(bundle / "minos.db") != manifest.database_sha256:
         raise DeployError("bundle database does not match its manifest")
     # Why: the API trusts the build's conditions receipt; nothing later repeats this.
@@ -298,7 +301,7 @@ def jgp_sample(bundle: Path) -> tuple[str, str, str] | None:
     from minos.store.jgp_ruleset import catalog_knowledge, resolve_ruleset
 
     manifest = read_artifact_manifest(bundle)
-    if manifest.schema_version < 4:
+    if not manifest.dataset.catalogs:
         return None
     with open_reference_bundle(bundle) as (connection, _):
         horizon = catalog_knowledge(connection)

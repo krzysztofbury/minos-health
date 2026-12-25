@@ -122,11 +122,7 @@ def contradicting_wordings(
     names the opposite wording; a source carrying the sibling's wording and
     not the kept one contradicts what was typed.
     """
-    if (
-        request.query.code_like
-        or request.language != "pl"
-        or connection.execute("PRAGMA user_version").fetchone()[0] < 8
-    ):
+    if request.query.code_like or request.language != "pl":
         return ()
     rows = cast(
         list[tuple[str, str]],
@@ -165,11 +161,7 @@ def contradicting_wordings(
 def synonym_requests(
     connection: sqlite3.Connection, request: SearchRequest
 ) -> list[tuple[SearchRequest, str]]:
-    if (
-        request.query.code_like
-        or request.language != "pl"
-        or connection.execute("PRAGMA user_version").fetchone()[0] < 8
-    ):
+    if request.query.code_like or request.language != "pl":
         return []
     rows = cast(
         list[tuple[str, str, int]],

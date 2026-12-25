@@ -24,7 +24,7 @@ from minos.store.jgp_condition_reference import group_conditions
 from minos.store.jgp_modifier_binding_read import modifier_binding
 from minos.store.jgp_ruleset import catalog_calendar, resolve_ruleset
 from minos.store.reference import open_reference_bundle
-from minos.store.reference_build import migrations_for, reference_sql
+from minos.store.reference_build import MIGRATIONS, reference_sql
 from tests.integration.test_jgp_condition_consumers import consumer_bundle
 from tests.integration.test_jgp_modifier_binding import binding_dataset
 
@@ -89,7 +89,7 @@ def write_two_bindings(
 ) -> None:
     """The fixture bundle binds one release only, so two are written by hand."""
     _ = connection.executescript(
-        "".join(reference_sql("migrations/" + name) for name in migrations_for(7))
+        "".join(reference_sql("migrations/" + name) for name in MIGRATIONS)
     )
     for catalog, release, generation in (
         ("catalog-a", "modtar-a", 1),

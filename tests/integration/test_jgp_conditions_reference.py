@@ -24,6 +24,7 @@ from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from minos.store.search import search_reference
 from tests.fixtures.jgp_catalog import catalog_workbook, default_sheets, stage_catalog
 from tests.fixtures.jgp_conditions import stage
+from tests.fixtures.records import freeze_views
 from tests.integration.test_canonical_reference import canonical_manifest
 
 
@@ -46,8 +47,6 @@ def test_reference_bundle_roundtrip_keeps_source_local_codes_out_of_canonical_se
     selected = conditions_manifest(tmp_path, original=original)
     bundle = tmp_path / "bundle"
     built = build_reference_artifact(selected, tmp_path, bundle)
-    # Conditions build as schema 6 so the dated consumers' indexes exist.
-    assert built.schema_version == 6
     assert built.row_counts["group_condition"] == (5 if original else 6)
     identity = selected.characteristics[0].release_id
     with open_reference_bundle(bundle) as (connection, _):
@@ -80,7 +79,7 @@ def test_reference_bundle_roundtrip_keeps_source_local_codes_out_of_canonical_se
             else ("2026-07-01", None, "2026-09-23", "2026-10-03T10:00:00+00:00")
         )
         with pytest.raises(sqlite3.OperationalError, match="readonly"):
-            _ = connection.execute("DELETE FROM group_condition")
+            _ = connection.execute("DELETE FROM group_condition_record")
     second = build_reference_artifact(selected, tmp_path, tmp_path / "second")
     assert second.database_sha256 == built.database_sha256
     assert "Not an executable ruleset" in (bundle / "review.txt").read_text()
@@ -169,6 +168,7 @@ def test_full_check_rechecks_payload_graph_after_valid_checksums_are_recomputed(
     bundle = tmp_path / "bundle"
     _ = build_reference_artifact(selected, tmp_path, bundle)
     with sqlite3.connect(bundle / "minos.db") as connection:
+        freeze_views(connection)
         _ = connection.execute(tamper)
     original = read_artifact_manifest(bundle)
     checksum, size = file_identity(bundle / "minos.db")
@@ -357,6 +357,7 @@ def test_conditions_are_reconstructed_once_per_verified_database(
             pass
     assert calls == ["validated"]
     with sqlite3.connect(bundle / "minos.db") as connection:
+        freeze_views(connection)
         _ = connection.execute(
             "UPDATE characteristics_evidence SET source_text='unreviewed magic'"
             + " WHERE category='label' AND context='A01'"
@@ -387,7 +388,7 @@ def test_schema_refuses_unknown_kinds_and_kindless_proposed_rows(
     with sqlite3.connect(bundle / "minos.db") as connection:
         with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
             _ = connection.execute(
-                f"UPDATE group_condition {update}"  # nosec B608 - fixed test SQL
-                + " WHERE rowid = (SELECT min(rowid) FROM group_condition"
-                + " WHERE kind IS NOT NULL)"
+                f"UPDATE group_condition_record {update}"  # nosec B608 - fixed test SQL
+                + " WHERE (sheet_id, id) = (SELECT sheet_id, id FROM group_condition_record"
+                + " WHERE kind IS NOT NULL LIMIT 1)"
             )

@@ -20,12 +20,41 @@ from minos.domain.reference import (
 from minos.ingest.reference_manifest import DatasetManifest, SourceManifest, utc_text
 from minos.store.search_build import build_search_index
 
-REFERENCE_SCHEMA_VERSION: Literal[2] = 2
-MIGRATIONS = ("001_reference.sql", "002_search.sql")
-KOMUNIKAT_MIGRATION = "003_komunikat.sql"
-KOMUNIKAT_TABLES = ("algorithm_release", "procedure_rank", "department_specialty")
-CATALOG_MIGRATION = "004_jgp_catalog.sql"
-CATALOG_TABLES = (
+REFERENCE_SCHEMA_VERSION: Literal[14] = 14
+# Why: a bundle records the digest of each file, so a released one never changes.
+MIGRATIONS = (
+    "001_reference.sql",
+    "002_search.sql",
+    "003_komunikat.sql",
+    "004_jgp_catalog.sql",
+    "005_jgp_conditions.sql",
+    "006_jgp_modifiers.sql",
+    "007_jgp_modifier_binding.sql",
+    "008_folded_search.sql",
+    "009_grouping_dictionaries.sql",
+    "010_product_catalogs.sql",
+    "011_icd11_maps.sql",
+    "012_jgp_statistics.sql",
+    "013_name_index.sql",
+    "014_shared_records.sql",
+)
+REFERENCE_APPLICATION_ID = 0x4D494E52
+# Every table and view whose rows a bundle's manifest counts.
+TABLES = (
+    "source_release",
+    "reference_node",
+    "reference_node_attribute",
+    "reference_relation",
+    "concept",
+    "concept_description",
+    "search_document",
+    "search_owner",
+    "search_word",
+    "search_token",
+    "search_word_lemma",
+    "algorithm_release",
+    "procedure_rank",
+    "department_specialty",
     "catalog_knowledge",
     "catalog_release",
     "catalog_sheet",
@@ -33,18 +62,42 @@ CATALOG_TABLES = (
     "group_definition",
     "group_base_value",
     "group_scope",
-)
-CONDITIONS_MIGRATION = "005_jgp_conditions.sql"
-MODIFIERS_MIGRATION = "006_jgp_modifiers.sql"
-BINDING_MIGRATION = "007_jgp_modifier_binding.sql"
-FOLDED_MIGRATION = "008_folded_search.sql"
-DICTIONARIES_MIGRATION = "009_grouping_dictionaries.sql"
-PRODUCTS_MIGRATION = "010_product_catalogs.sql"
-ICD11_MAPS_MIGRATION = "011_icd11_maps.sql"
-STATISTICS_MIGRATION = "012_jgp_statistics.sql"
-NAME_INDEX_MIGRATION = "013_name_index.sql"
-SHARED_MIGRATION = "014_shared_records.sql"
-SHARED_TABLES = (
+    "characteristics_release",
+    "characteristics_knowledge",
+    "characteristics_sheet",
+    "characteristics_evidence",
+    "characteristics_group",
+    "characteristics_group_catalog",
+    "characteristics_catalog_row",
+    "directional_list",
+    "characteristics_code",
+    "characteristics_code_evidence",
+    "directional_member",
+    "condition_selector",
+    "group_condition",
+    "modifier_release",
+    "tariff_modifier",
+    "modifier_period",
+    "modifier_group",
+    "modifier_candidate",
+    "modifier_binding",
+    "modifier_binding_window",
+    "search_word_folded",
+    "search_jgp_member",
+    "search_jgp_count",
+    "search_synonym",
+    "grouping_dictionary_release",
+    "specialty_code",
+    "discharge_mode",
+    "product_catalog_release",
+    "product_catalog_member",
+    "icd11_map_release",
+    "icd11_map_row",
+    "jgp_statistics_release",
+    "jgp_statistics_report",
+    "jgp_group_statistic",
+    "jgp_section_statistic",
+    "name_index",
     "release_version",
     "terminology_item",
     "node_position",
@@ -92,42 +145,6 @@ SHARED_TABLES = (
     "icd11_map_icd11",
     "icd11_map_record",
 )
-MODIFIERS_TABLES = (
-    "modifier_release",
-    "tariff_modifier",
-    "modifier_period",
-    "modifier_group",
-    "modifier_candidate",
-)
-CONDITIONS_TABLES = (
-    "characteristics_release",
-    "characteristics_knowledge",
-    "characteristics_sheet",
-    "characteristics_evidence",
-    "characteristics_group",
-    "characteristics_group_catalog",
-    "characteristics_catalog_row",
-    "directional_list",
-    "characteristics_code",
-    "characteristics_code_evidence",
-    "directional_member",
-    "condition_selector",
-    "group_condition",
-)
-REFERENCE_APPLICATION_ID = 0x4D494E52
-TABLES = (
-    "source_release",
-    "reference_node",
-    "reference_node_attribute",
-    "reference_relation",
-    "concept",
-    "concept_description",
-    "search_document",
-    "search_owner",
-    "search_word",
-    "search_token",
-    "search_word_lemma",
-)
 
 
 @cache
@@ -144,45 +161,10 @@ def reference_sql(relative_path: str) -> str:
     )
 
 
-SHARED_QUERIES = frozenset(
-    (
-        "concept_children.sql",
-        "concept_parents.sql",
-        "diff_nodes.sql",
-        "jgp_shared_procedures.sql",
-        "map_from_icd10.sql",
-        "map_from_icd11.sql",
-        "search_context_nodes.sql",
-        "search_documents.sql",
-        "search_exact_code.sql",
-        "search_exact_description.sql",
-        "search_folded.sql",
-        "search_folded_frequency.sql",
-        "search_fts.sql",
-        "search_morphology.sql",
-        "search_morphology_frequency.sql",
-        "search_owners.sql",
-        "search_portable.sql",
-        "search_sources.sql",
-        "search_spelling.sql",
-        "search_substring.sql",
-        "search_token_frequency.sql",
-        "tree_children.sql",
-        "tree_node.sql",
-        "tree_roots.sql",
-    )
-)
-
-
-def shares_records(connection: sqlite3.Connection) -> bool:
-    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())
-    return version[0] >= 14
-
-
 def release_numbers(
     connection: sqlite3.Connection, release_id: str
 ) -> dict[str, object]:
-    """A release as schema 14's records name it, for the parameters of a query."""
+    """A release as the shared records name it, for the parameters of a query."""
     row = cast(
         tuple[int, int, int] | None,
         connection.execute(
@@ -195,133 +177,31 @@ def release_numbers(
     return dict(zip(("version_id", "line", "version"), row, strict=True))
 
 
-def release_sql(connection: sqlite3.Connection, name: str) -> str:
-    """A packaged query over one release's terminology, for this bundle's schema.
-
-    Schema 14 shows the same rows through views (#497). A query that a view
-    answers too slowly has its own version under ``queries/shared``.
-    """
-    shared = name in SHARED_QUERIES and shares_records(connection)
-    folder = "shared/" if shared else ""
-    return reference_sql(f"queries/{folder}{name}")
+class UnsupportedSchemaError(ArtifactError):
+    """The bundle was built in a format that this version does not read."""
 
 
-def schema_version_for(
-    manifest: DatasetManifest,
-) -> Literal[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]:
-    # Each schema is a superset of the previous one, so older bundles stay valid.
-    # Conditions build as 6 even without MODTAR: the dated condition consumers
-    # rely on schema 6's lookup indexes. Schema 5 bundles stay readable.
-    if manifest.record_storage is not None:
-        return 14
-    if manifest.name_index is not None:
-        return 13
-    if manifest.jgp_statistics is not None:
-        return 12
-    if manifest.icd11_maps is not None:
-        return 11
-    if manifest.product_catalogs:
-        return 10
-    if manifest.grouping_dictionaries is not None:
-        return 9
-    if manifest.search_profile is not None:
-        return 8
-    if manifest.modifier_bindings:
-        return 7
-    if manifest.modifiers or manifest.characteristics:
-        return 6
-    if manifest.catalogs:
-        return 4
-    return 3 if manifest.komunikaty else 2
-
-
-def migrations_for(schema_version: int) -> tuple[str, ...]:
-    if schema_version not in range(2, 15):
-        raise ArtifactError("incompatible reference schema version")
-    return (
-        MIGRATIONS
-        + ((KOMUNIKAT_MIGRATION,) if schema_version >= 3 else ())
-        + ((CATALOG_MIGRATION,) if schema_version >= 4 else ())
-        + ((CONDITIONS_MIGRATION,) if schema_version >= 5 else ())
-        + ((MODIFIERS_MIGRATION,) if schema_version >= 6 else ())
-        + ((BINDING_MIGRATION,) if schema_version >= 7 else ())
-        + ((FOLDED_MIGRATION,) if schema_version >= 8 else ())
-        + ((DICTIONARIES_MIGRATION,) if schema_version >= 9 else ())
-        + ((PRODUCTS_MIGRATION,) if schema_version >= 10 else ())
-        + ((ICD11_MAPS_MIGRATION,) if schema_version >= 11 else ())
-        + ((STATISTICS_MIGRATION,) if schema_version >= 12 else ())
-        + ((NAME_INDEX_MIGRATION,) if schema_version >= 13 else ())
-        + ((SHARED_MIGRATION,) if schema_version >= 14 else ())
-    )
-
-
-def tables_for(schema_version: int) -> tuple[str, ...]:
-    _ = migrations_for(schema_version)
-    return (
-        TABLES
-        + (KOMUNIKAT_TABLES if schema_version >= 3 else ())
-        + (CATALOG_TABLES if schema_version >= 4 else ())
-        + (CONDITIONS_TABLES if schema_version >= 5 else ())
-        + (MODIFIERS_TABLES if schema_version >= 6 else ())
-        + (
-            ("modifier_binding", "modifier_binding_window")
-            if schema_version >= 7
-            else ()
+def require_schema(version: int) -> None:
+    if version != REFERENCE_SCHEMA_VERSION:
+        raise UnsupportedSchemaError(
+            f"reference bundle has schema {version}, "
+            + f"but this version reads only schema {REFERENCE_SCHEMA_VERSION}"
         )
-        + (
-            (
-                "search_word_folded",
-                "search_jgp_member",
-                "search_jgp_count",
-                "search_synonym",
-            )
-            if schema_version >= 8
-            else ()
-        )
-        + (
-            ("grouping_dictionary_release", "specialty_code", "discharge_mode")
-            if schema_version >= 9
-            else ()
-        )
-        + (
-            ("product_catalog_release", "product_catalog_member")
-            if schema_version >= 10
-            else ()
-        )
-        + (("icd11_map_release", "icd11_map_row") if schema_version >= 11 else ())
-        + (
-            (
-                "jgp_statistics_release",
-                "jgp_statistics_report",
-                "jgp_group_statistic",
-                "jgp_section_statistic",
-            )
-            if schema_version >= 12
-            else ()
-        )
-        + (("name_index",) if schema_version >= 13 else ())
-        + (SHARED_TABLES if schema_version >= 14 else ())
-    )
 
 
-def schema_checksum(schema_version: int = REFERENCE_SCHEMA_VERSION) -> str:
+def schema_checksum() -> str:
     return hashlib.sha256(
-        "".join(
-            reference_sql("migrations/" + name)
-            for name in migrations_for(schema_version)
-        ).encode()
+        "".join(reference_sql("migrations/" + name) for name in MIGRATIONS).encode()
     ).hexdigest()
 
 
-def migration_identities(
-    schema_version: int = REFERENCE_SCHEMA_VERSION,
-) -> list[tuple[int, str]]:
+def migration_identities() -> list[tuple[int, str]]:
     return [
         (
             index,
             hashlib.sha256(reference_sql("migrations/" + name).encode()).hexdigest(),
         )
-        for index, name in enumerate(migrations_for(schema_version), 1)
+        for index, name in enumerate(MIGRATIONS, 1)
     ]
 
 
@@ -331,16 +211,13 @@ def initialize_reference(
     """Apply reviewed migrations only inside a fresh-build transaction."""
     if not connection.in_transaction:
         raise ArtifactError("reference schema requires a build transaction")
-    version = schema_version_for(manifest)
-    for name, identity in zip(
-        migrations_for(version), migration_identities(version), strict=True
-    ):
+    for name, identity in zip(MIGRATIONS, migration_identities(), strict=True):
         for statement in reference_sql("migrations/" + name).split(";"):
             if statement.strip():
                 _ = connection.execute(statement)
         _ = connection.execute("INSERT INTO schema_migration VALUES (?, ?)", identity)
     metadata = {
-        "schema_version": str(version),
+        "schema_version": str(REFERENCE_SCHEMA_VERSION),
         "normalization_version": NORMALIZATION_VERSION,
         "code_conversion_version": "rsk-icd10-1",
         "transform_version": manifest.transform_version,
@@ -372,7 +249,7 @@ def initialize_reference(
         "INSERT INTO build_metadata VALUES (?, ?)", sorted(metadata.items())
     )
     _ = connection.execute(f"PRAGMA application_id = {REFERENCE_APPLICATION_ID}")
-    _ = connection.execute(f"PRAGMA user_version = {version}")
+    _ = connection.execute(f"PRAGMA user_version = {REFERENCE_SCHEMA_VERSION}")
 
 
 def import_release(
@@ -563,27 +440,15 @@ def _validate_release(connection: sqlite3.Connection, source: SourceManifest) ->
 def finalize_reference(connection: sqlite3.Connection) -> dict[str, int]:
     if not connection.in_transaction:
         raise ArtifactError("reference finalization requires a build transaction")
-    shared = shares_records(connection)
     build_search_index(
         connection,
-        release_sql(connection, "search_sources.sql"),
-        release_sql(connection, "search_owners.sql"),
-        reference_sql(
-            f"queries/{'act_memberships' if shared else 'search_jgp_build'}.sql"
-        ),
+        reference_sql("queries/search_sources.sql"),
+        reference_sql("queries/search_owners.sql"),
+        reference_sql("queries/act_memberships.sql"),
     )
-    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())[0]
-    if version >= 13:
-        from minos.store.name_index_build import build_name_indexes
+    from minos.store.name_index_build import build_name_indexes
 
-        build_name_indexes(connection)
-    if version < 14:
-        _ = connection.execute(
-            "INSERT INTO concept_description_fts(concept_description_fts) VALUES ('rebuild')"
-        )
-        _ = connection.execute(
-            "INSERT INTO concept_description_fts(concept_description_fts, rank) VALUES ('integrity-check', 1)"
-        )
+    build_name_indexes(connection)
     # Planner statistics travel with the immutable bundle. Without them SQLite
     # guessed index selectivity and scanned half a table per lookup (#228).
     # ANALYZE reads the final rows only, so the bytes stay deterministic.
@@ -592,141 +457,11 @@ def finalize_reference(connection: sqlite3.Connection) -> dict[str, int]:
         raise ArtifactError("reference database integrity check failed")
     if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
         raise ArtifactError("reference foreign key check failed")
-    counts = cast(
-        list[tuple[str, int]],
-        connection.execute("""
-        SELECT 'source_release', count(*) FROM source_release
-        UNION ALL SELECT 'reference_node', count(*) FROM reference_node
-        UNION ALL SELECT 'reference_node_attribute', count(*) FROM reference_node_attribute
-        UNION ALL SELECT 'reference_relation', count(*) FROM reference_relation
-        UNION ALL SELECT 'concept', count(*) FROM concept
-        UNION ALL SELECT 'concept_description', count(*) FROM concept_description
-        UNION ALL SELECT 'search_document', count(*) FROM search_document
-        UNION ALL SELECT 'search_owner', count(*) FROM search_owner
-        UNION ALL SELECT 'search_word', count(*) FROM search_word
-        UNION ALL SELECT 'search_token', count(*) FROM search_token
-        UNION ALL SELECT 'search_word_lemma', count(*) FROM search_word_lemma
-    """).fetchall(),
-    )
-    result = dict(counts)
-    if version >= 13:
-        result["name_index"] = cast(
+    # Identifiers come only from the fixed schema tuple, never input.
+    return {
+        table: cast(
             tuple[int],
-            connection.execute("SELECT count(*) FROM name_index").fetchone(),
+            connection.execute(f"SELECT count(*) FROM {table}").fetchone(),  # nosec B608
         )[0]
-    if version >= 14:
-        for table in SHARED_TABLES:
-            result[table] = cast(
-                tuple[int],
-                connection.execute(f"SELECT count(*) FROM {table}").fetchone(),  # nosec B608
-            )[0]
-    if version >= 10:
-        result.update(
-            cast(
-                list[tuple[str, int]],
-                connection.execute(
-                    """SELECT 'product_catalog_release', count(*) FROM product_catalog_release
-                    UNION ALL SELECT 'product_catalog_member', count(*) FROM product_catalog_member"""
-                ).fetchall(),
-            )
-        )
-    if version >= 11:
-        result.update(
-            cast(
-                list[tuple[str, int]],
-                connection.execute(
-                    """SELECT 'icd11_map_release', count(*) FROM icd11_map_release
-                    UNION ALL SELECT 'icd11_map_row', count(*) FROM icd11_map_row"""
-                ).fetchall(),
-            )
-        )
-    if version >= 12:
-        result.update(
-            cast(
-                list[tuple[str, int]],
-                connection.execute(
-                    """SELECT 'jgp_statistics_release', count(*) FROM jgp_statistics_release
-                    UNION ALL SELECT 'jgp_statistics_report', count(*) FROM jgp_statistics_report
-                    UNION ALL SELECT 'jgp_group_statistic', count(*) FROM jgp_group_statistic
-                    UNION ALL SELECT 'jgp_section_statistic', count(*) FROM jgp_section_statistic"""
-                ).fetchall(),
-            )
-        )
-    if version >= 9:
-        result.update(
-            cast(
-                list[tuple[str, int]],
-                connection.execute(
-                    """SELECT 'grouping_dictionary_release', count(*) FROM grouping_dictionary_release
-                    UNION ALL SELECT 'specialty_code', count(*) FROM specialty_code
-                    UNION ALL SELECT 'discharge_mode', count(*) FROM discharge_mode"""
-                ).fetchall(),
-            )
-        )
-    if version >= 8:
-        result["search_synonym"] = cast(
-            tuple[int],
-            connection.execute("SELECT count(*) FROM search_synonym").fetchone(),
-        )[0]
-        result.update(
-            cast(
-                list[tuple[str, int]],
-                connection.execute(
-                    "SELECT 'search_jgp_member',count(*) FROM search_jgp_member UNION ALL SELECT 'search_jgp_count',count(*) FROM search_jgp_count"
-                ).fetchall(),
-            )
-        )
-        result["search_word_folded"] = cast(
-            tuple[int],
-            connection.execute("SELECT count(*) FROM search_word_folded").fetchone(),
-        )[0]
-    if version >= 7:
-        result.update(
-            cast(
-                list[tuple[str, int]],
-                connection.execute(
-                    """SELECT 'modifier_binding', count(*) FROM modifier_binding
-            UNION ALL SELECT 'modifier_binding_window', count(*) FROM modifier_binding_window"""
-                ).fetchall(),
-            )
-        )
-    if version >= 6:
-        for table in MODIFIERS_TABLES:
-            result[table] = cast(
-                tuple[int],
-                connection.execute(f"SELECT count(*) FROM {table}").fetchone(),  # nosec B608
-            )[0]
-    if version >= 5:
-        for table in CONDITIONS_TABLES:
-            # Identifiers come only from the fixed schema tuple, never input.
-            result[table] = cast(
-                tuple[int],
-                connection.execute(f"SELECT count(*) FROM {table}").fetchone(),  # nosec B608
-            )[0]
-    if version >= 4:
-        result.update(
-            cast(
-                list[tuple[str, int]],
-                connection.execute(
-                    """SELECT 'catalog_knowledge', count(*) FROM catalog_knowledge
-            UNION ALL SELECT 'catalog_release', count(*) FROM catalog_release
-            UNION ALL SELECT 'catalog_sheet', count(*) FROM catalog_sheet
-            UNION ALL SELECT 'catalog_scope', count(*) FROM catalog_scope
-            UNION ALL SELECT 'group_definition', count(*) FROM group_definition
-            UNION ALL SELECT 'group_base_value', count(*) FROM group_base_value
-            UNION ALL SELECT 'group_scope', count(*) FROM group_scope"""
-                ).fetchall(),
-            )
-        )
-    if version >= 3:
-        result.update(
-            cast(
-                list[tuple[str, int]],
-                connection.execute(
-                    """SELECT 'algorithm_release', count(*) FROM algorithm_release
-            UNION ALL SELECT 'procedure_rank', count(*) FROM procedure_rank
-            UNION ALL SELECT 'department_specialty', count(*) FROM department_specialty"""
-                ).fetchall(),
-            )
-        )
-    return result
+        for table in TABLES
+    }

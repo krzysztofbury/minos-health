@@ -39,7 +39,7 @@ def answer(bundle: Path, query: str) -> dict[str, object]:
         analyzer = PolishMorphology()
         cache = BundleCache()
         index = build_group_index(connection, analyzer)
-        prepare(connection, cache, analyzer)
+        prepare(connection, cache)
         return answer_name(
             connection, index, prepare_query(query), DAY, analyzer, cache
         )
@@ -136,7 +136,7 @@ def test_procedure_labels_after_an_expired_lease_raise_its_timeout(
         analyzer = PolishMorphology()
         cache = BundleCache()
         index = build_group_index(connection, analyzer)
-        prepare(connection, cache, analyzer)
+        prepare(connection, cache)
         with query_budget(connection):
             with pytest.raises(QueryTimeoutError):
                 _ = answer_name(
@@ -299,9 +299,9 @@ def test_a_catalog_with_more_scope_marks_than_the_bound_is_refused(
     with open_reference_bundle(ranked_bundle) as (connection, _manifest):
         if fails:
             with pytest.raises(ArtifactError, match="scope bound"):
-                prepare(connection, BundleCache(), PolishMorphology())
+                prepare(connection, BundleCache())
         else:
-            prepare(connection, BundleCache(), PolishMorphology())
+            prepare(connection, BundleCache())
 
 
 @pytest.fixture

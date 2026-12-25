@@ -21,9 +21,8 @@ calendar year therefore stays unbound for that year. This fails safe; binding a
 second MODTAR year needs a key of catalog and MODTAR release before any such
 catalog is reviewed.
 
-Schema 7 stores the complete overlay and its independently reconstructed date
-windows. Previous migration checksums and unbound schema 2-6 bundles are
-unchanged. Build-time and open-time checks reconcile every dictionary mapping,
+The bundle stores the complete overlay and its independently reconstructed date
+windows. Build-time and open-time checks reconcile every dictionary mapping,
 year, generation, grouper type, source bytes, group references, governing catalog
 windows and review identity. Missing, extra or conflicting rows refuse the
 artifact. Before dictionary publication and outside reviewed service windows,
@@ -235,7 +234,7 @@ never trimming, aliasing or family expansion of stored source text.
 
 ## Persistence And Reconciliation
 
-Schema 6 adds `modifier_release`, `tariff_modifier`, `modifier_period`,
+The tables are `modifier_release`, `tariff_modifier`, `modifier_period`,
 `modifier_group` and `modifier_candidate`. A preserved canonical source envelope
 allows symmetric validation of every normalized row at build and bundle-open.
 Validation is cached only for the exact verified database/dataset identity;
@@ -306,10 +305,8 @@ uv run python scripts/compose_conditions_manifest.py \
   --modifiers manifests/sources/jgp-modtar-reference.json
 ```
 
-Composition without `--modifiers` is a conditions-only build. Since the owner
-review it is also schema 6 (with empty modifier tables), because the dated
-condition consumers rely on schema 6's lookup indexes; schema 5 bundles remain
-readable.
+Composition without `--modifiers` is a conditions-only build with empty modifier
+tables.
 Neither form changes the production selector. Full-source schema-6 builds on
 this branch were byte-identical across two runs: 253018112 database bytes.
 Dated APIs, structured and unsupported group pages, conditions-only N09,

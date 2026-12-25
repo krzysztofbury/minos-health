@@ -286,17 +286,18 @@ def execute_reference(arguments: dict[str, object]) -> int:
             "Lookup exceeded a resource limit; narrow the request.",
             output_json,
         )
-    except ReferenceError, OSError:
-        return reference_data_error(output_json)
+    except (ReferenceError, OSError) as error:
+        return reference_data_error(output_json, error)
 
 
-def reference_data_error(output_json: bool) -> int:
-    return _error(
-        3,
-        "data_error",
-        "Reference data could not be verified, built or read.",
-        output_json,
-    )
+def reference_data_error(output_json: bool, error: Exception | None = None) -> int:
+    from minos.store.reference_build import UnsupportedSchemaError
+
+    message = "Reference data could not be verified, built or read."
+    if isinstance(error, UnsupportedSchemaError):
+        # Why: only this text is safe to print; it names two schema numbers and no path.
+        message = f"Reference data could not be read: {error}."
+    return _error(3, "data_error", message, output_json)
 
 
 def _build(arguments: _BuildArguments) -> int:
@@ -373,7 +374,7 @@ def _group(arguments: _GroupArguments, *, modifiers: bool = False) -> int:
         "known_on": "explicit" if known_on else "default_today_europe_warsaw",
     }
     with open_reference_bundle(arguments.data) as (connection, manifest):
-        if manifest.schema_version < 4:
+        if not manifest.dataset.catalogs:
             raise _NoCatalogInBundle
         horizon = catalog_knowledge(connection)
         if known_on is None:
