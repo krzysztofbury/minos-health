@@ -234,37 +234,72 @@ def test_a_suppressed_count_adds_its_minimum(
     assert admitted.measures["month_total_stays"] == 0.01
 
 
+def _replace_newest(
+    dataset: tuple[Path, Json], root: Path, live: Report, report: Report
+) -> StatisticsProposal:
+    """Propose ``report`` for July 2026, whose live file is ``live``."""
+    (root / "blobs/sha256").mkdir(parents=True, exist_ok=True)
+    reports = (*past_reports(2, "2026-06"), live)
+    return propose_jgp_statistics(
+        DatasetManifest.model_validate_json(
+            json.dumps(with_reports(root, dataset[1], reports))
+        ),
+        root,
+        report=_published(root, report),
+        known_codes=frozenset(CODES),
+        policy=JgpStatisticsPolicy.load(_POLICY),
+    )
+
+
+# Why: the live year-earlier column differs, so a check of the wrong month shows.
+_UNEQUAL = replace(AGAIN, stays=("100", "100", "120"), points=("1000", "1000", "1200"))
+
+
 @pytest.mark.parametrize(
-    ("last", "beyond"),
+    ("last", "beyond", "refusal"),
     [
         (
-            replace(AGAIN, stays=("90", "100", "100")),
-            replace(AGAIN, stays=("89", "100", "100")),
+            replace(_UNEQUAL, stays=("90", "100", "120")),
+            replace(_UNEQUAL, stays=("89", "100", "120")),
+            "replaced_report_total_outside_bound",
         ),
         (
-            replace(AGAIN, points=("1250", "1000", "1000")),
-            replace(AGAIN, points=("1250.0001", "1000", "1000")),
+            replace(_UNEQUAL, points=("1250", "1000", "1200")),
+            replace(_UNEQUAL, points=("1250.0001", "1000", "1200")),
+            "replaced_report_total_outside_bound",
         ),
         (
-            replace(AGAIN, stays=("100", "100", "90")),
-            replace(AGAIN, stays=("100", "100", "89")),
+            replace(_UNEQUAL, stays=("100", "100", "108")),
+            replace(_UNEQUAL, stays=("100", "100", "107")),
+            "replaced_year_earlier_total_outside_bound",
         ),
         (
-            replace(AGAIN, points=("1000", "1000", "1250")),
-            replace(AGAIN, points=("1000", "1000", "1250.0001")),
+            replace(_UNEQUAL, points=("1000", "1000", "1080")),
+            replace(_UNEQUAL, points=("1000", "1000", "1079.9999")),
+            "replaced_year_earlier_total_outside_bound",
+        ),
+        (
+            replace(_UNEQUAL, points=("1000", "1000", "1500")),
+            replace(_UNEQUAL, points=("1000", "1000", "1500.0001")),
+            "replaced_year_earlier_total_outside_bound",
         ),
     ],
 )
 def test_a_replaced_newest_month_stays_near_the_report_it_replaces(
-    dataset: tuple[Path, Json], tmp_path: Path, last: Report, beyond: Report
+    dataset: tuple[Path, Json],
+    tmp_path: Path,
+    last: Report,
+    beyond: Report,
+    refusal: str,
 ) -> None:
-    replaced = _propose(dataset, tmp_path, last, live=3)
+    live = replace(_UNEQUAL, resource_id=1000)
+    replaced = _replace_newest(dataset, tmp_path, live, last)
     assert _months(replaced) == ["2026-05", "2026-06", "2026-07"]
     statistics = replaced.dataset.jgp_statistics
     assert statistics is not None
     assert statistics.reports[-1].resource_id == AGAIN.resource_id
-    with pytest.raises(CandidateRejected, match="replaced_.*total_outside_bound"):
-        _ = _propose(dataset, tmp_path, beyond, live=3)
+    with pytest.raises(CandidateRejected, match=f"^regression: {refusal}$"):
+        _ = _replace_newest(dataset, tmp_path, live, beyond)
 
 
 @pytest.mark.parametrize(
@@ -280,28 +315,22 @@ def test_the_month_before_stays_near_what_the_replaced_file_said(
     dataset: tuple[Path, Json], tmp_path: Path, beyond: Report
 ) -> None:
     # Why: the live file raised June to 1.2 of June's own report, whose limit admits both.
-    (tmp_path / "blobs/sha256").mkdir(parents=True)
-    may, june, july = past_reports(3, "2026-07")
-    raised = replace(july, stays=("100", "120", "100"), points=("1000", "1200", "1000"))
-    base = DatasetManifest.model_validate_json(
-        json.dumps(with_reports(tmp_path, dataset[1], (may, june, raised)))
+    live = replace(
+        AGAIN,
+        stays=("100", "120", "100"),
+        points=("1000", "1200", "1000"),
+        resource_id=1000,
     )
-
-    def propose(report: Report) -> StatisticsProposal:
-        return propose_jgp_statistics(
-            base,
-            tmp_path,
-            report=_published(tmp_path, report),
-            known_codes=frozenset(CODES),
-            policy=JgpStatisticsPolicy.load(_POLICY),
-        )
-
     last = replace(AGAIN, stays=("100", "108", "100"), points=("1000", "1080", "1000"))
-    assert _months(propose(last)) == ["2026-05", "2026-06", "2026-07"]
+    assert _months(_replace_newest(dataset, tmp_path, live, last)) == [
+        "2026-05",
+        "2026-06",
+        "2026-07",
+    ]
     with pytest.raises(
         CandidateRejected, match="replaced_restated_month_total_outside_bound"
     ):
-        _ = propose(beyond)
+        _ = _replace_newest(dataset, tmp_path, live, beyond)
 
 
 def test_a_replaced_month_keeps_the_limits_of_a_new_one(
