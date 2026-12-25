@@ -876,6 +876,7 @@ def parser() -> argparse.ArgumentParser:
         _ = command.add_argument(
             "--replace-month",
             action="append",
+            default=[],
             metavar="YYYY-MM",
             help="a live monthly JGP report this reviewed release replaces",
         )

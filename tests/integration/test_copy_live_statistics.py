@@ -129,6 +129,68 @@ def test_no_other_month_may_leave_a_full_set(
         require_live_reports(bundle, _statistics(tmp_path, months[:36]))
 
 
+@pytest.mark.parametrize("command", ["plan", "deploy"])
+@pytest.mark.parametrize("lost", [None, "2026-09"])
+def test_a_release_without_replace_month_is_judged_by_the_live_reports(
+    base: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    lost: str | None,
+) -> None:
+    bundle, planned = _bundle(base, tmp_path, _PAST)
+    live = planned if lost is None else _statistics(tmp_path, (*_PAST, _NEXT))
+    revision, database = "2" * 40, "3" * 64
+    images = "ghcr.io/krzysztofbury/minos-health-"
+    release = deploy_validation.Release(
+        api_image=f"{images}reference-api@sha256:{'c' * 64}",
+        edge_image=f"{images}validation-edge@sha256:{'d' * 64}",
+        source_revision=revision,
+        run_id=1,
+        run_attempt=1,
+    )
+    state: Json = {
+        "live": {
+            "api_image": f"{images}reference-api@sha256:{'a' * 64}",
+            "edge_image": f"{images}validation-edge@sha256:{'b' * 64}",
+            "database_sha256": database,
+        },
+        "live_revision": "1" * 40,
+        "live_sources": [],
+        "live_statistics": live.model_dump(mode="json"),
+        "compose_sha256": "0" * 64,
+        "available_mib": 900,
+        "free_bytes": 10 * 1024**3,
+    }
+
+    def answer(result: object) -> Callable[..., object]:
+        return lambda *_arguments: result
+
+    monkeypatch.setattr(deploy_validation, "WORK_ROOT", tmp_path / "work")
+    monkeypatch.setattr(deploy_validation, "resolve_release", answer(release))
+    monkeypatch.setattr(
+        deploy_validation, "verify_bundle", answer((database, "0" * 64, None))
+    )
+    monkeypatch.setattr(deploy_validation.Host, "__init__", answer(None))
+    monkeypatch.setattr(deploy_validation.Host, "call", answer(state))
+    steps = ("jgp_sample", "conditions_sample", "stage", "activate", "verify")
+    for step in (*steps, "write_receipt"):
+        monkeypatch.setattr(deploy_validation, step, answer(None))
+    arguments = deploy_validation.parser().parse_args(
+        [command, "--revision", revision, "--run-id", "1", "--bundle", str(bundle)],
+        namespace=deploy_validation.Arguments(),
+    )
+    planned_file = tmp_path / "work" / revision / "plan.json"
+
+    if lost is None:
+        deploy_validation.main(arguments)
+        assert planned_file.is_file()
+    else:
+        with pytest.raises(DeployError, match=f"drops live .*: {lost}$"):
+            deploy_validation.main(arguments)
+        assert not planned_file.exists()
+
+
 @pytest.fixture
 def repository(
     base: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
