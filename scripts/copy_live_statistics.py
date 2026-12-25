@@ -51,7 +51,8 @@ def merged_statistics(pinned: JgpStatistics, live: JgpStatistics) -> JgpStatisti
         for pin in pinned.reports
         if pin.month in current
         and pin.sha256 != current[pin.month].sha256
-        and pin.published_on > current[pin.month].published_on
+        and (pin.published_on, pin.fetched_at)
+        > (current[pin.month].published_on, current[pin.month].fetched_at)
     ]
     if newer:
         raise CopyError(
