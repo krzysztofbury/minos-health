@@ -34,6 +34,7 @@ class Report:
     points: tuple[str, str, str] = ("1000", "1000", "1000")
     empty_rows: int = 20
     section_rows: int = 10
+    section_cells: tuple[str, str, str] = ("3.5", "50", "61.2")
     codes: tuple[str, ...] = CODES
     # Why: published in the second month after its own, as the 2026 reports were.
     published_day: int = 10
@@ -74,7 +75,7 @@ class Report:
             | {
                 column + 3 * at: value
                 for at in range(len(AGES))
-                for column, value in ((5, "3.5"), (6, "50"), (7, "61.2"))
+                for column, value in enumerate(self.section_cells, 5)
             }
             for number in range(self.section_rows)
         ]

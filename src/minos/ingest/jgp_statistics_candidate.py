@@ -7,6 +7,8 @@ Every ratio compares published totals: stays and points of Table 2, where a
 suppressed count adds its minimum of one. Nothing here builds or activates.
 """
 
+import hashlib
+import io
 import json
 import tempfile
 from collections.abc import Set as AbstractSet
@@ -43,6 +45,11 @@ from minos.ingest.manifest_types import SourceText
 from minos.ingest.reference_manifest import DatasetManifest
 
 _MAX_POLICY_BYTES = 64 * 1024
+_REPLACED_TOTALS = {
+    0: "replaced_report_total",
+    1: "replaced_restated_month_total",
+    12: "replaced_year_earlier_total",
+}
 
 
 class RatioRange(BaseModel):
@@ -74,7 +81,7 @@ class JgpStatisticsPolicy(BaseModel):
     publisher: Literal["Narodowy Fundusz Zdrowia"]
     license: Literal["CC0 1.0"]
     max_report_bytes: int = Field(ge=1, le=MAX_REPORT_BYTES)
-    max_reports: int = Field(ge=2, le=MAX_REPORTS)
+    max_reports: int = Field(ge=MAX_REPORTS, le=MAX_REPORTS)
     group_rows: RatioRange
     section_rows: RatioRange
     month_total: RatioRange
@@ -149,21 +156,8 @@ def propose_jgp_statistics(
     _check_rows(checks, measured, kept[-1], policy)
     _check_totals(checks, archive_root, measured.figures, month, kept, replaced, policy)
     _check_codes(checks, measured.figures, known_codes, policy)
-    extract = write_extract(measured.figures, pin)
-    stored = ReportExtract(
-        sha256=archive_blob(archive_root, extract),
-        size_bytes=len(extract),
-        group_figures=len(measured.figures.groups),
-        section_figures=len(measured.figures.sections),
-    )
-    added = MonthlyReport.model_validate(
-        {
-            **dict(pin),
-            "group_rows": measured.group_rows,
-            "section_rows": measured.section_rows,
-            "extract": stored,
-        }
-    )
+    added, extract = _finished_pin(measured, pin)
+    _ = archive_blob(archive_root, extract)
     reports = (*kept, added)[-policy.max_reports :]
     return StatisticsProposal(_with_reports(base, live, reports), checks.measures)
 
@@ -212,6 +206,31 @@ def _measure(
                 return measure_report(snapshot, provisional), provisional
     except SourceError:
         raise CandidateRejected("parse", "report_rejected_by_parser") from None
+
+
+def _finished_pin(
+    measured: MeasuredReport, pin: ReportPin
+) -> tuple[MonthlyReport, bytes]:
+    """The pin and its extract, read back the way every later build reads it."""
+    content = write_extract(measured.figures, pin)
+    try:
+        finished = MonthlyReport.model_validate(
+            {
+                **dict(pin),
+                "group_rows": measured.group_rows,
+                "section_rows": measured.section_rows,
+                "extract": ReportExtract(
+                    sha256=hashlib.sha256(content).hexdigest(),
+                    size_bytes=len(content),
+                    group_figures=len(measured.figures.groups),
+                    section_figures=len(measured.figures.sections),
+                ),
+            }
+        )
+        _ = read_extract(io.BytesIO(content), finished)
+    except ValidationError, SourceError:
+        raise CandidateRejected("parse", "report_extract_invalid") from None
+    return finished, content
 
 
 @dataclass(frozen=True, slots=True)
@@ -284,12 +303,14 @@ def _check_totals(
             policy.year_earlier_total,
         )
     if replaced is not None:
-        checks.totals(
-            "replaced_report_total",
-            current,
-            _totals(_read(archive_root, replaced), 0),
-            policy.replaced_report_total,
-        )
+        replaced_figures = _read(archive_root, replaced)
+        for age, name in _REPLACED_TOTALS.items():
+            checks.totals(
+                name,
+                _totals(figures, age),
+                _totals(replaced_figures, age),
+                policy.replaced_report_total,
+            )
 
 
 def _check_codes(

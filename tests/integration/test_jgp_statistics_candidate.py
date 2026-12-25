@@ -245,6 +245,14 @@ def test_a_suppressed_count_adds_its_minimum(
             replace(AGAIN, points=("1250", "1000", "1000")),
             replace(AGAIN, points=("1250.0001", "1000", "1000")),
         ),
+        (
+            replace(AGAIN, stays=("100", "100", "90")),
+            replace(AGAIN, stays=("100", "100", "89")),
+        ),
+        (
+            replace(AGAIN, points=("1000", "1000", "1250")),
+            replace(AGAIN, points=("1000", "1000", "1250.0001")),
+        ),
     ],
 )
 def test_a_replaced_newest_month_stays_near_the_report_it_replaces(
@@ -255,8 +263,45 @@ def test_a_replaced_newest_month_stays_near_the_report_it_replaces(
     statistics = replaced.dataset.jgp_statistics
     assert statistics is not None
     assert statistics.reports[-1].resource_id == AGAIN.resource_id
-    with pytest.raises(CandidateRejected, match="replaced_report_total_outside_bound"):
+    with pytest.raises(CandidateRejected, match="replaced_.*total_outside_bound"):
         _ = _propose(dataset, tmp_path, beyond, live=3)
+
+
+@pytest.mark.parametrize(
+    "beyond",
+    [
+        replace(AGAIN, stays=("100", "107", "100"), points=("1000", "1080", "1000")),
+        replace(
+            AGAIN, stays=("100", "108", "100"), points=("1000", "1079.9999", "1000")
+        ),
+    ],
+)
+def test_the_month_before_stays_near_what_the_replaced_file_said(
+    dataset: tuple[Path, Json], tmp_path: Path, beyond: Report
+) -> None:
+    # Why: the live file raised June to 1.2 of June's own report, whose limit admits both.
+    (tmp_path / "blobs/sha256").mkdir(parents=True)
+    may, june, july = past_reports(3, "2026-07")
+    raised = replace(july, stays=("100", "120", "100"), points=("1000", "1200", "1000"))
+    base = DatasetManifest.model_validate_json(
+        json.dumps(with_reports(tmp_path, dataset[1], (may, june, raised)))
+    )
+
+    def propose(report: Report) -> StatisticsProposal:
+        return propose_jgp_statistics(
+            base,
+            tmp_path,
+            report=_published(tmp_path, report),
+            known_codes=frozenset(CODES),
+            policy=JgpStatisticsPolicy.load(_POLICY),
+        )
+
+    last = replace(AGAIN, stays=("100", "108", "100"), points=("1000", "1080", "1000"))
+    assert _months(propose(last)) == ["2026-05", "2026-06", "2026-07"]
+    with pytest.raises(
+        CandidateRejected, match="replaced_restated_month_total_outside_bound"
+    ):
+        _ = propose(beyond)
 
 
 def test_a_replaced_month_keeps_the_limits_of_a_new_one(
@@ -432,6 +477,26 @@ def test_a_refused_report_leaves_no_extract(
     assert not (tmp_path / "blobs/sha256" / extract).exists()
 
 
+@pytest.mark.parametrize(
+    "unreadable",
+    [
+        replace(NEXT, section_cells=("", "", "")),
+        replace(NEXT, codes=("x00", *CODES[1:])),
+    ],
+    ids=["table_4_without_a_figure", "lowercase_code"],
+)
+def test_figures_no_build_could_read_back_are_refused_and_not_archived(
+    dataset: tuple[Path, Json], tmp_path: Path, unreadable: Report
+) -> None:
+    raw = archive(dataset[0], unreadable.content)
+    _ = _propose(dataset, tmp_path, NEXT)
+    before = {path.name for path in (tmp_path / "blobs/sha256").iterdir()}
+    with pytest.raises(CandidateRejected, match="^parse: report_extract_invalid$"):
+        _ = _propose(dataset, tmp_path, unreadable)
+    after = {path.name for path in (tmp_path / "blobs/sha256").iterdir()}
+    assert after - before == {raw}
+
+
 def test_a_stored_extract_is_never_overwritten(tmp_path: Path) -> None:
     (tmp_path / "blobs/sha256").mkdir(parents=True)
     digest = archive_blob(tmp_path, b"extract")
@@ -449,6 +514,7 @@ def test_a_stored_extract_is_never_overwritten(tmp_path: Path) -> None:
     "change",
     [
         {"max_report_bytes": 128 * 1024 * 1024 + 1},
+        {"max_reports": 35},
         {"max_reports": 37},
         {"group_rows": {"min": 1.01, "max": 1.25}},
         {"month_total": {"min": 0.7, "max": 0.99}},
