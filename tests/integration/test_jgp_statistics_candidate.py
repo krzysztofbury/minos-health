@@ -14,7 +14,12 @@ from pydantic import ValidationError
 
 from minos.cli.main import main
 from minos.domain.reference import SourceError
-from minos.ingest import acceptance, candidate_history, jgp_statistics_evaluation
+from minos.ingest import (
+    acceptance,
+    candidate_evaluation,
+    candidate_history,
+    jgp_statistics_evaluation,
+)
 from minos.ingest.archive_source import archive_blob
 from minos.ingest.candidate_history import (
     ReportChange,
@@ -30,7 +35,7 @@ from minos.ingest.jgp_statistics_candidate import (
 from minos.ingest.jgp_statistics_evaluation import evaluate_statistics_candidate
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import DatasetManifest
-from minos.store.artifact import DATABASE_NAME
+from minos.store.artifact import DATABASE_NAME, ArtifactManifest
 from minos.store.reference import read_artifact_manifest
 from tests.fixtures.monthly_report import (
     CODES,
@@ -49,7 +54,6 @@ _ROOT = Path(__file__).parents[2]
 _POLICY = _ROOT / "manifests/policy/jgp-statistics-automatic.json"
 _FETCHED = datetime(2026, 12, 20, 12, tzinfo=UTC)
 NEXT = Report("2026-08", resource_id=1001)
-# A second file for the newest live month, July 2026.
 AGAIN = Report("2026-07", stays=("101", "100", "100"), resource_id=1001)
 
 
@@ -115,12 +119,10 @@ def test_a_new_month_joins_with_the_pin_and_extract_a_review_would_write(
     )
     extract = cast(dict[str, str], expected["extract"])["sha256"]
     assert (tmp_path / "blobs/sha256" / extract).stat().st_mode & 0o777 == 0o444
-    # Nothing but the statistics moves.
     without = proposal.dataset.model_dump(mode="json", exclude={"jgp_statistics"})
     assert without == {k: v for k, v in dataset[1].items() if k != "jgp_statistics"}
 
 
-# Each limit twice: the last value it admits and the first one it refuses.
 _LIMITS: list[tuple[str, Report, Report]] = [
     (
         "group_rows_outside_bound",
@@ -200,7 +202,7 @@ def test_each_limit_admits_its_edge_and_refuses_the_next_value(
 def test_the_same_month_a_year_earlier_is_checked_once_its_report_is_held(
     dataset: tuple[Path, Json], tmp_path: Path, last: Report, beyond: Report
 ) -> None:
-    # Twelve live reports reach back to August 2025, the month a year before.
+    # Why: twelve live reports reach back to August 2025, the month a year before.
     admitted = _propose(dataset, tmp_path, last, live=12)
     assert "year_earlier_total_stays" in admitted.measures
     with pytest.raises(CandidateRejected, match="year_earlier_total_outside_bound"):
@@ -277,7 +279,6 @@ _LIVE_NEWEST = past_reports(1, "2026-07")[0]
             None,
             "history: report_older_than_newest_month",
         ),
-        # The same bytes under a new date and resource change nothing.
         (
             replace(_LIVE_NEWEST, resource_id=1001),
             2,
@@ -354,7 +355,6 @@ def test_a_report_the_listing_describes_wrongly_is_refused(
     described: PublishedReport,
     refusal: str,
 ) -> None:
-    # An empty digest here stands for the report that is in the archive.
     (tmp_path / "blobs/sha256").mkdir(parents=True)
     base = with_reports(tmp_path, dataset[1], past_reports(2, "2026-07"))
     published = _published(tmp_path, NEXT)
@@ -372,7 +372,7 @@ def test_a_report_the_listing_describes_wrongly_is_refused(
 def test_a_file_the_parser_refuses_or_past_the_byte_bound_is_refused(
     dataset: tuple[Path, Json], tmp_path: Path
 ) -> None:
-    # July's content under August's address: every month label is wrong.
+    # Why: July's content under August's address makes every month label wrong.
     (tmp_path / "blobs/sha256").mkdir(parents=True)
     base = DatasetManifest.model_validate_json(
         json.dumps(with_reports(tmp_path, dataset[1], past_reports(2, "2026-07")))
@@ -675,7 +675,27 @@ def test_a_candidate_that_changes_more_than_one_report_is_never_built(
         )
 
 
-# The synthetic catalogs name exactly these groups.
+def test_two_builds_that_differ_are_refused(
+    pair: Pair, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built = read_artifact_manifest(pair.candidate)
+
+    def build(_dataset: object, _archive: Path, output: Path) -> ArtifactManifest:
+        output.mkdir()
+        digest = {"first": "0" * 64, "second": "1" * 64}[output.name]
+        return built.model_copy(update={"database_sha256": digest})
+
+    monkeypatch.setattr(candidate_evaluation, "build_reference_artifact", build)
+    with pytest.raises(CandidateRejected, match="build_is_not_deterministic"):
+        _ = evaluate_statistics_candidate(
+            built.dataset,
+            live=read_artifact_manifest(pair.live).dataset,
+            live_bundle=pair.live,
+            archive_root=pair.root,
+            work=tmp_path,
+        )
+
+
 _CATALOG_CODES = ("A01", "AU35C", "H21", "J01AJ", "PZD02", "SU52")
 _NAMES: list[Json] = [
     {"name": "synthetic numeric procedure", "jgp": ["A01"], "jgp_child": []},

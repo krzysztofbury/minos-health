@@ -35,7 +35,7 @@ class Report:
     empty_rows: int = 20
     section_rows: int = 10
     codes: tuple[str, ...] = CODES
-    # Published in the second month after its own, as the 2026 reports were.
+    # Why: published in the second month after its own, as the 2026 reports were.
     published_day: int = 10
     resource_id: int = 1000
 
