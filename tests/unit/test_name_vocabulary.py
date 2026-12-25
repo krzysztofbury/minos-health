@@ -4,6 +4,7 @@ from minos.domain.morphology import PolishMorphology
 from minos.domain.reference import ArtifactError
 from minos.domain.search import Correction, prepare_query
 from minos.store import name_vocabulary
+from minos.store.known_words import KnownWords
 from minos.store.name_dictionary import name_query, spelling_answer
 from minos.store.name_vocabulary import vocabulary
 from minos.store.word_index import WordIndex
@@ -55,7 +56,9 @@ def test_a_table_that_differs_from_its_pinned_digest_is_refused(
 
 def test_an_unknown_compound_is_searched_by_its_pieces_and_reported() -> None:
     index = WordIndex.build([("wycięcie migdałków podniebiennych", 1.0)], {})
-    query = name_query(("tonsilektomia",), PolishMorphology(), (index,))
+    query = name_query(
+        ("tonsilektomia",), PolishMorphology(), (index,), KnownWords.of(())
+    )
     assert [slot.token for slot in query.slots] == ["tonsilektomia"] * 2
     assert query.expansions == (
         Correction(
@@ -69,7 +72,9 @@ def test_an_unknown_compound_is_searched_by_its_pieces_and_reported() -> None:
 
 def test_a_term_an_index_spells_is_widened_in_place_and_kept() -> None:
     index = WordIndex.build([("usunięcie torbieli", 1.0)], {})
-    query = name_query(("usunięcie", "torbieli"), PolishMorphology(), (index,))
+    query = name_query(
+        ("usunięcie", "torbieli"), PolishMorphology(), (index,), KnownWords.of(())
+    )
     assert len(query.slots) == 2
     first = query.expansions[0]
     assert (first.typed, first.source, first.kept) == ("usunięcie", "glossary", True)

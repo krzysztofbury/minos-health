@@ -15,6 +15,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Search no longer corrects an unfinished or valid word into another one (Refs #525).
+  A word that is, or begins, a word of any dictionary or JGP catalog in the bundle is
+  never corrected: "kolono" no longer becomes "kolano" in ICD-10. The website, API,
+  CLI and MCP share the rule. On the live bundle 4,450 of 77,177 word beginnings were
+  wrongly corrected before, 753 of them complete words, and none now. A finished
+  misspelling that begins a known word is no longer corrected either: 46 of 7,735
+  corrected one-letter typos in a sample. `scripts/check_word_beginnings.py` repeats
+  the count.
 - Reference schema 14 is the only bundle format (Refs #497). The build writes it for
   every dataset, and the code, queries and tests for bundles with a full copy of each
   release are gone, `scripts.compare_reference_bundles` included. A bundle of schema 2

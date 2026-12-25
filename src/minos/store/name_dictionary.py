@@ -25,6 +25,7 @@ from minos.domain.search import (
     text_tokens,
 )
 from minos.store.bundle_cache import BundleCache
+from minos.store.known_words import KnownWords, known_words
 from minos.store.name_index import (
     MAX_DICTIONARY_ROWS,
     load_index,
@@ -301,6 +302,7 @@ def name_query(
     tokens: Sequence[str],
     analyzer: PolishMorphology,
     indexes: Sequence[WordIndex],
+    known: KnownWords,
 ) -> NameQuery:
     """Slots for a name: typed words, glossary terms and segmented compounds.
 
@@ -308,7 +310,8 @@ def name_query(
     word-formation pieces, becomes one slot per piece. Its first slot keeps
     the typed words too, so a source that spells the term the same way is
     still reached. A word is read as a misspelling only when the Polish
-    dictionary, every index and the pinned vocabulary all fail to read it.
+    dictionary, every index and the pinned vocabulary all fail to read it and
+    no word in `known` starts with it.
     """
     words = vocabulary()
     typed = tuple(tokens)
@@ -346,6 +349,7 @@ def name_query(
                 correctable = not (
                     analyzer.known(token)
                     or any(index.knows(token, variants[token]) for index in indexes)
+                    or known.begins(token)
                 )
                 slots.append(Slot(token, ((token, variants[token], 1.0),), correctable))
             position += 1
@@ -444,7 +448,12 @@ def rank_dictionary(
     if request.release_id is None:
         raise ValueError("name ranking needs a resolved release")
     dictionary = dictionary_for(connection, cache, request.release_id, request.language)
-    query = name_query(request.query.tokens, analyzer, (dictionary.words,))
+    query = name_query(
+        request.query.tokens,
+        analyzer,
+        (dictionary.words,),
+        known_words(connection, cache),
+    )
     return rank_query(dictionary, query, budget, limit=limit, exclude=exclude)
 
 
@@ -468,11 +477,13 @@ def searchable_releases(
 def prepare_dictionaries(
     connection: sqlite3.Connection, cache: BundleCache, *, system: str | None = None
 ) -> None:
-    """Ready the word index of each searchable release (of one system, if given).
+    """Ready the word index of each searchable release (of one system, if given)
+    and the words of all of them.
 
     Dictionary search ranks partial and misspelt names only from these, and
     loading one costs more than a request may spend.
     """
+    _ = known_words(connection, cache)
     for release in searchable_releases(connection, system):
         _ = dictionary_for(connection, cache, release, "pl")
 

@@ -7,7 +7,8 @@ ICD-10, ICD-9 and ICD-11 dictionary search and the JGP search:
 `src/minos/store/word_index.py` ranks names by words,
 `src/minos/store/name_vocabulary.py` reads the pinned word tables,
 `src/minos/store/name_dictionary.py` readies the per-release dictionaries,
-`src/minos/store/name_index.py` stores their word indexes in the bundle and
+`src/minos/store/name_index.py` stores their word indexes in the bundle,
+`src/minos/store/known_words.py` holds the words of all of them and
 `src/minos/store/name_search.py` turns ranked names into groups. All of it is
 deterministic. There is no model, embedding, network call or per-procedure
 rule; a local language model tried offline for vocabulary was not kept
@@ -210,7 +211,9 @@ JGP gold set and budget check were unchanged.
 ### Spelling Correction
 
 A word is corrected only when nothing else reaches it: no index, dictionary,
-Morfeusz analysis, word-formation split or glossary term knows it. It is then
+Morfeusz analysis, word-formation split or glossary term knows it, and no word of
+any dictionary or JGP catalog begins with it
+([below](#beginnings-of-known-words)). It is then
 searched as the nearest source word, one edit away below eight letters and two
 from eight, and only when:
 
@@ -218,6 +221,45 @@ from eight, and only when:
   beginning to within two letters);
 - the correction keeps the word's final class (`-ektomia` is never corrected
   to `-stomia` or `-tomia`).
+
+#### Beginnings Of Known Words
+
+Suggestions run while a word is still being typed, and a search looks only at its
+own vocabulary, so ICD-10 used to read "kolono" (the start of the ICD-9
+"kolonoskopia") as "kolano" and list knee codes. A typed word that is, or begins,
+a word of any dictionary or JGP catalog in the bundle is therefore never corrected,
+in any of them (#525). A typed Polish letter must match; a word typed without any is
+compared with the words stripped of theirs. The words come from the stored indexes,
+older releases and ICD-11 included, and are read once per bundle. The rule only
+stops corrections: approximate matches of word forms stay, so ICD-10 still lists
+"prosta" names for "prostate", labelled as partial or prefix matches.
+
+`scripts/check_word_beginnings.py` searches every beginning, from four letters up
+to the whole word, of every ICD-9, ICD-10 and JGP name word in all three, and
+exits 1 on a correction to a word that does not start that way:
+
+```sh
+uv run python -m scripts.check_word_beginnings BUNDLE --date DAY --workers 5
+```
+
+On the live bundle of 2026-12-24 (18,051 words, 77,177 typed forms, about six
+minutes with five processes):
+
+| Wrongly corrected | Before | After |
+| --- | --- | --- |
+| Typed forms, any dictionary | 4,450 (5.8%) | 0 |
+| of them complete words | 753 | 0 |
+| in ICD-10 / ICD-9 / JGP | 2,131 / 2,173 / 3,951 | 0 / 0 / 0 |
+
+The cost is a finished misspelling that happens to begin a known word. Of 10,000
+random one-letter typos in those words, 7,735 were corrected before and 7,689
+after; 19 of the 46 lost ones had been corrected to the word meant, for example
+"hodkina" (hodgkina) and "bruga" (brugia), the rest to another form or word.
+
+`tests/evaluation/unfinished-words-v1.json` records synthetic names and the
+correction each typed word gets, for any engine that shares the rule.
+
+#### Reporting
 
 Every correction and expansion is reported. `spelling` holds `query` (the
 query as searched, a kept typed word shown as "typed (used)") and

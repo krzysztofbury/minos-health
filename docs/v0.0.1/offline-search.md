@@ -139,7 +139,8 @@ Since #403 (owner decision 2026-12-11) name ranking searches a misspelt word
 as its nearest source word when nothing else reaches it, labels those results
 `corrected_tokens` and always reports the correction in `spelling`. A word any
 index, Morfeusz, the word-formation table or the glossary knows is never
-corrected, nor is a word with two unrelated nearest words, nor one whose
+corrected, nor is the beginning of a word any dictionary or JGP catalog of the
+bundle holds (#525), nor a word with two unrelated nearest words, nor one whose
 correction changes its final (`-ektomia` to `-stomia`).
 
 ## Bounds And Exit Codes
