@@ -138,6 +138,17 @@ def test_drifted_or_unpinned_reports_fail_closed(
         _ = _parse(source, **changes)
 
 
+@pytest.mark.parametrize(
+    "encoding", ["minos-unknown", "hex", "utf-7", "utf-16", "undefined", ""]
+)
+def test_a_report_in_an_unreadable_encoding_fails_closed(encoding: str) -> None:
+    content = EXCERPT.read_bytes()
+    body = content[content.index(b"?>") + 2 :]
+    declared = f'<?xml version="1.0" encoding="{encoding}"?>'.encode() + body
+    with pytest.raises(SourceError, match="not readable SpreadsheetML"):
+        _ = _parse(declared)
+
+
 def _row(content: bytes, within: bytes) -> bytes:
     at = content.index(within)
     start = content.rindex(b"<ss:Row>", 0, at)
@@ -186,6 +197,7 @@ def test_a_january_report_spans_the_year_boundary() -> None:
         month="2027-01",
         source_url=URL.replace("2026_8.xml", "2027_1.xml"),
         published_on=date(2027, 3, 1),
+        fetched_at=datetime(2027, 3, 2, tzinfo=UTC),
     )
     assert sorted({(item.month, item.age_months) for item in figures.groups}) == [
         ("2026-01", 12),
@@ -200,6 +212,10 @@ def test_manifest_binds_url_month_and_order() -> None:
         _ = _pin(content, month="2026-07")
     with pytest.raises(ValidationError, match="must be published after its month"):
         _ = _pin(content, published_on=date(2026, 8, 31))
+    # Why: 22:00 UTC on 19 October is already 20 October in Poland, 21:59 is not.
+    assert _pin(content, fetched_at=datetime(2026, 10, 19, 22, 0, tzinfo=UTC))
+    with pytest.raises(ValidationError, match="must be published before its capture"):
+        _ = _pin(content, fetched_at=datetime(2026, 10, 19, 21, 59, tzinfo=UTC))
     extract = {
         "sha256": "e" * 64,
         "size_bytes": 1,
@@ -234,6 +250,6 @@ def test_manifest_binds_url_month_and_order() -> None:
     assert JgpStatistics.model_validate_json(manifest([july, report]))
     with pytest.raises(ValidationError, match="unique and in month order"):
         _ = JgpStatistics.model_validate_json(manifest([report, july]))
-    late_july = july.model_copy(update={"published_on": date(2026, 11, 1)})
+    late_july = july.model_copy(update={"published_on": date(2026, 10, 25)})
     with pytest.raises(ValidationError, match="published in month order"):
         _ = JgpStatistics.model_validate_json(manifest([late_july, report]))

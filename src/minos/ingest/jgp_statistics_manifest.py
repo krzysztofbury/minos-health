@@ -6,11 +6,13 @@ late settlements arrive, so a figure is only as final as its age at the report.
 """
 
 import re
+from collections.abc import Sequence
 from datetime import date
 from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from minos.domain.jgp_ruleset import polish_date
 from minos.ingest.manifest_types import Digest, Identifier, SourceText
 
 type Month = Annotated[str, Field(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")]
@@ -73,12 +75,20 @@ class ReportPin(BaseModel):
             raise ValueError("monthly report URL names another month")
         if self.published_on.isoformat()[:7] <= self.month:
             raise ValueError("monthly report must be published after its month")
+        if self.published_on > polish_date(self.fetched_at):
+            raise ValueError("monthly report must be published before its capture")
         return self
 
 
 class MonthlyReport(ReportPin):
     # The raw report is provenance; builds read this extract (#283).
     extract: ReportExtract
+
+
+def reports_release_id(reports: Sequence[MonthlyReport]) -> str:
+    """The release name of a set of reports; a replaced newest file changes it."""
+    first, newest = reports[0], reports[-1]
+    return f"jgp-statistics-2581-{first.month}-{newest.month}-{newest.sha256[:12]}"
 
 
 class JgpStatistics(BaseModel):
