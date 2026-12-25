@@ -1,9 +1,10 @@
 """One NFZ monthly report may reach the site on its own only within the limits (#365)."""
 
+import io
 import json
 import sqlite3
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -13,7 +14,9 @@ import pytest
 from pydantic import ValidationError
 
 from minos.cli.main import main
-from minos.domain.reference import SourceError
+from minos.domain.reference import QueryLimitError, SourceError
+from minos.http import app
+from minos.http.reference import CapacityError, ReferencePool
 from minos.ingest import (
     acceptance,
     candidate_evaluation,
@@ -942,6 +945,108 @@ def test_a_refusal_exits_9_with_its_criterion_and_builds_nothing(
         "code": "unknown_group_codes_exceed_bound",
     }
     assert list(work.iterdir()) == []
+
+
+def _failing_searches(
+    monkeypatch: pytest.MonkeyPatch,
+    query: str,
+    error: Exception,
+    *,
+    failing: tuple[str, ...],
+    times: int | None = None,
+) -> None:
+    """Answer in this process; ``query`` raises ``error`` on the ``failing`` bundles."""
+    search = app.lookup
+
+    def child(bundle: Path, system: str, day: date, cases: Path) -> Json:
+        left = [bundle.name in failing and (times or -1)]
+
+        def lookup(pool: ReferencePool, payload: app.Lookup) -> Json:
+            if payload.query == query and left[0]:
+                left[0] -= 1
+                raise error
+            return search(pool, payload)
+
+        monkeypatch.setattr(app, "lookup", lookup)
+        printed = io.StringIO()
+        with redirect_stdout(printed):
+            arguments = [str(bundle), system, day.isoformat(), str(cases)]
+            assert acceptance._child(arguments) == 0  # pyright: ignore[reportPrivateUsage]
+        return cast(Json, json.loads(printed.getvalue()))
+
+    monkeypatch.setattr(acceptance, "_answers_in_child", child)
+    monkeypatch.setattr(acceptance, "_RETRY_DELAY_S", 0)
+
+
+@pytest.mark.parametrize(
+    ("failing", "refusal"),
+    [
+        (("history-live",), "name_search_failed"),
+        (("live", "history-live"), "name_search_failed"),
+        (("live",), "name_searches_find_nothing"),
+    ],
+)
+def test_a_name_search_that_errors_is_refused_not_counted_as_lost(
+    command: Command,
+    monkeypatch: pytest.MonkeyPatch,
+    failing: tuple[str, ...],
+    refusal: str,
+) -> None:
+    query = "synthetic numeric procedure"
+    _failing_searches(monkeypatch, query, QueryLimitError("bound"), failing=failing)
+    with pytest.raises(CandidateRejected, match=f"^regression: {refusal}$"):
+        _ = acceptance.accept_statistics(
+            command.root / "live",
+            command.root / "history-live",
+            cases=command.root / "acceptance",
+            max_lost_names=2,
+        )
+
+
+def test_a_name_search_that_is_only_busy_is_asked_again(
+    command: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    query = "synthetic numeric procedure"
+    live, candidate = command.root / "live", command.root / "history-live"
+    cases = command.root / "acceptance"
+    busy = CapacityError("busy")
+    with monkeypatch.context() as once:
+        _failing_searches(once, query, busy, failing=(candidate.name,), times=2)
+        lost = acceptance.accept_statistics(
+            live, candidate, cases=cases, max_lost_names=0
+        )
+    assert lost == ()
+    _failing_searches(monkeypatch, query, busy, failing=(candidate.name,))
+    with pytest.raises(acceptance.AcceptanceUnavailable):
+        _ = acceptance.accept_statistics(live, candidate, cases=cases, max_lost_names=2)
+
+
+def test_a_gold_search_that_errors_on_an_icd_candidate_is_still_lost(
+    command: Command, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    query = "badanie moczu"
+    gold = {"id": "moczu", "system": "icd9-pl", "query": query, "codes": ["A01"]}
+    _ = (tmp_path / "search-gold-v1.json").write_text(json.dumps({"cases": [gold]}))
+    grouping = (command.root / "acceptance/grouping-cases.json").read_bytes()
+    _ = (tmp_path / "grouping-cases.json").write_bytes(grouping)
+
+    def accept(*failing: str) -> None:
+        with monkeypatch.context() as patched:
+            error = QueryLimitError("bound")
+            _failing_searches(patched, query, error, failing=failing)
+            acceptance.accept_candidate(
+                command.root / "live",
+                command.root / "history-live",
+                system="icd9-pl",
+                effective=date(2026, 10, 1),
+                cases=tmp_path,
+            )
+
+    accept()
+    with pytest.raises(CandidateRejected, match="search_gold_case_lost"):
+        accept("history-live")
+    # Why: as before, a search the live bundle cannot answer proves no loss.
+    accept("live", "history-live")
 
 
 def test_unusable_input_or_answers_are_an_error_not_a_verdict(

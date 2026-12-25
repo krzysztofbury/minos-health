@@ -2208,7 +2208,8 @@ C1 only judges such a report; collecting and activating it follow separately.
   reorder the groups of a search, and at most two of the reviewed searches that
   expect a group may drop it from the top five in one update. The activation
   message names them. This replaces the plan's limit of none, which would have
-  refused two of the 13 past updates.
+  refused two of the 13 past updates. A search that the new bundle answers with an
+  error does not count towards the two: it refuses the report.
 - **A replaced report is held to the replaced file in every month it reports**: the
   newest, the one before and the same month a year earlier.
 - **Only the newest month is replaced automatically.** An older month that NFZ

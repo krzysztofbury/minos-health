@@ -212,7 +212,7 @@ signed-release and deployment-acceptance gates remain #41/#27.
   owner's limits in `manifests/policy/jgp-statistics-automatic.json`, builds twice,
   and proves that nothing but that report changed. Up to two reviewed name searches
   may lose their expected group from the first five results, and the report names
-  them. All 13 past updates pass, with pins and extracts equal to the reviewed
+  them; a search that answers with an error refuses it. All 13 past updates pass, with pins and extracts equal to the reviewed
   ones. The processor does not run it yet.
 - Every page asks "Czego brakuje w Minos Health?" in a closed box above the
   footer links, and a link under search and grouper results opens it

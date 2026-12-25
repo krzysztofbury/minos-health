@@ -369,11 +369,14 @@ group out of the top five although no name changed. Acceptance therefore asks
 every reviewed name with an expected group (`name-to-points-v1.json`) of both
 bundles: a case the live bundle answers in its top five and the candidate does
 not is lost. Up to two may be lost in one update (owner, 2026-12-25); three are
-refused (`name_search_groups_lost`). The report lists them in `lost_searches`,
-each with the name and the groups that search expects, both on `would_activate`
-(an empty list when none) and on that refusal. Each update is compared with the
-live bundle only, so losses can add up over the months. The golden grouping
-cases must answer the same (`grouping_golden_case_changed`).
+refused (`name_search_groups_lost`). A search that the candidate answers with an
+error is not a lost one: a single error refuses the report (`name_search_failed`),
+after a busy or timed-out answer was asked again. The report lists the lost
+searches in `lost_searches`, each with the name and the groups that search
+expects, both on `would_activate` (an empty list when none) and on
+`name_search_groups_lost`. Each update is compared with the live bundle only, so
+losses can add up over the months. The golden grouping cases must answer the
+same (`grouping_golden_case_changed`).
 
 Real-data evidence (2026-12-25, workstation): each of the 13 past updates,
 October 2025 to October 2026, was judged against a bundle holding only the

@@ -86,7 +86,8 @@ def accept_statistics(
 
     Settled stays order the groups of a name search, so a new month may move a
     group out of the top five: up to ``max_lost_names`` searches may lose theirs,
-    and they are returned. Grouping never reads the figures and must not move.
+    and they are returned. A search the candidate answers with an error is not a
+    lost one and refuses it. Grouping never reads the figures and must not move.
     """
     try:
         names = _name_searches(cases)
@@ -100,7 +101,9 @@ def accept_statistics(
     expected = {case.id for case in names} | groups
     if set(before) != expected or set(after) != expected:
         raise AcceptanceUnavailable("acceptance answers are incomplete")
-    found = [case for case in names if before[case.id]]
+    if any(isinstance(after[case.id], str) for case in names):
+        raise CandidateRejected("regression", "name_search_failed")
+    found = [case for case in names if _is_found(before[case.id])]
     if not found:
         raise CandidateRejected("regression", "name_searches_find_nothing")
     lost = tuple(
@@ -148,11 +151,16 @@ def accept_candidate(
     if set(before) != expected or set(after) != expected:
         raise AcceptanceUnavailable("acceptance answers are incomplete")
     for case in searches:
-        if before[case.id] and not after[case.id]:
+        if _is_found(before[case.id]) and not _is_found(after[case.id]):
             raise CandidateRejected("regression", "search_gold_case_lost")
     for group in groups:
         if before[group.id] != after[group.id]:
             raise CandidateRejected("regression", "grouping_golden_case_changed")
+
+
+def _is_found(answer: object) -> bool:
+    """Whether a search found its codes; an error (``http <status>``) did not."""
+    return answer is True
 
 
 def _answers_in_child(
@@ -211,7 +219,7 @@ def _answers(
                 },
             )
             if response.status_code != 200:
-                answers[case.id] = False
+                answers[case.id] = f"http {response.status_code}"
                 continue
             body = cast(dict[str, object], response.json())
             results = cast(list[dict[str, object]], body["results"])
