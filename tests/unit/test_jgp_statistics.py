@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import tracemalloc
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -109,6 +110,7 @@ _EMPTY = b"<ss:Cell />"
         (None, {"group_rows": 35}, "exceeds its reviewed group rows"),
         (None, {"group_rows": 37}, "reviewed row counts"),
         (None, {"sha256": "0" * 64}, "differ from the pin"),
+        (None, {"size_bytes": len(EXCERPT.read_bytes()) + 1}, "differ from the pin"),
         (_edited(b">8241.9<", b">-8241.9<"), {}, "not a plain number"),
         (_edited(b">8241.9<", b">8.2419e3<"), {}, "not a plain number"),
         (_edited(b">8241.9<", b">8_241.9<"), {}, "not a plain number"),
@@ -122,6 +124,8 @@ _EMPTY = b"<ss:Cell />"
                  b"<ss:Cell ss:Index=\"5\"><ss:Data ss:Type=\"String\">27<", within=_A22),
          {}, "cell index is invalid"),
         (_edited(b">A14<", b"><ss:B>A14</ss:B><"), {}, "formatted or repeated"),
+        (_edited(b">A14</ss:Data>", b">A14</ss:Data><ss:Data>x</ss:Data>"), {},
+         "formatted or repeated"),
         (_edited(b">Sekcja JGP<", b">Sekcja<"), {}, "header differs"),
         (_edited(b">Kod produktu<", b">Kod grupy<"), {}, "header differs"),
         (_edited(b"liczba punkt", b"liczba z\xc5\x82ot"), {}, "no longer reports points"),
@@ -253,3 +257,79 @@ def test_manifest_binds_url_month_and_order() -> None:
     late_july = july.model_copy(update={"published_on": date(2026, 10, 25)})
     with pytest.raises(ValidationError, match="published in month order"):
         _ = JgpStatistics.model_validate_json(manifest([late_july, report]))
+
+
+_ROOT_TAG = b'<ss:Workbook xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'
+_IN_ROW = b'<ss:Worksheet ss:Name="Tabela 2"><ss:Table><ss:Row>'
+
+
+def _hostile(body: bytes) -> bytes:
+    return _ROOT_TAG + body
+
+
+def _numbered(pattern: bytes, count: int) -> bytes:
+    return b"".join(pattern % number for number in range(count))
+
+
+# Why: a refused file ends as a header error only when no bound stopped it first.
+@pytest.mark.parametrize(
+    ("within", "beyond", "message"),
+    [
+        # Why: the workbook itself is the first of 32 levels, 256 names, 256 namespaces.
+        (b"<a>" * 31 + b"</a>" * 31, b"<a>" * 32, "nesting bound"),
+        (_numbered(b"<a%d/>", 255), _numbered(b"<a%d/>", 256), "too many names"),
+        (_numbered(b'<a b%d=""/>', 254), _numbered(b'<a b%d=""/>', 255), "too many names"),
+        (_numbered(b'<a xmlns:p%d="u"/>', 255), _numbered(b'<a xmlns:p%d="u"/>', 256),
+         "too many namespaces"),
+        (_numbered(b'<a xmlns:p="u%d"/>', 255), _numbered(b'<a xmlns:p="u%d"/>', 256),
+         "too many namespaces"),
+        (b"<" + b"a" * 512 + b"/>", b"<" + b"a" * 513 + b"/>", "too many names"),
+        (b'<a xmlns:p="' + b"u" * 511 + b'"/>', b'<a xmlns:p="' + b"u" * 512 + b'"/>',
+         "too many namespaces"),
+        (b"<!--" + b"x" * 40_000 + b"-->", b"<!--" + b"x" * 100_000 + b"-->", "oversized tag"),
+        (_IN_ROW + b"<ss:Cell/>" * 32 + b"</ss:Row></ss:Table></ss:Worksheet>",
+         _IN_ROW + b"<ss:Cell/>" * 33, "column bound"),
+        (_IN_ROW + b"<ss:Cell><ss:Data>" + b"x" * 512
+         + b"</ss:Data></ss:Cell></ss:Row></ss:Table></ss:Worksheet>",
+         _IN_ROW + b"<ss:Cell><ss:Data>" + b"x" * 513, "text bound"),
+        (b"", _IN_ROW + b"<ss:Row>", "nests a sheet or row"),
+        (b"", _IN_ROW + b'<ss:Worksheet ss:Name="Tabela 4">', "nests a sheet or row"),
+    ],
+    ids=_case_id,
+)  # fmt: skip
+def test_each_parser_bound_admits_its_edge_and_refuses_the_next_value(
+    within: bytes, beyond: bytes, message: str
+) -> None:
+    with pytest.raises(SourceError, match="header differs"):
+        _ = _parse(_hostile(within) + b"</ss:Workbook>")
+    with pytest.raises(SourceError, match=message):
+        _ = _parse(_hostile(beyond))
+
+
+@pytest.mark.parametrize("place", [b"", _IN_ROW], ids=["outside", "in a row"])
+def test_unexpected_elements_take_no_memory(place: bytes) -> None:
+    content = _hostile(place + b"<a/>" * 200_000)
+    tracemalloc.start()
+    try:
+        with pytest.raises(SourceError):
+            _ = _parse(content)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 2 * 1024 * 1024
+
+
+def test_a_file_past_its_pinned_size_is_not_read_to_the_end() -> None:
+    content = b"x" * 1_000_000
+    source = io.BytesIO(content)
+    with pytest.raises(SourceError, match="differ from the pin"):
+        _ = parse_report(source, _pin(content, size_bytes=1000))
+    assert source.tell() < 100_000
+
+
+def test_a_sheet_that_is_not_read_may_have_any_row() -> None:
+    content = EXCERPT.read_bytes()
+    at = content.index(b"<ss:Worksheet")
+    other = _IN_ROW.replace(b"Tabela 2", b"Tabela 1") + b"<ss:Cell/>" * 40
+    other += b"</ss:Row></ss:Table></ss:Worksheet>"
+    assert _parse(content[:at] + other + content[at:]) == _parse(content)

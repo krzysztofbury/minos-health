@@ -810,7 +810,7 @@ calls `dane.gov.pl` directly, as local runs and tests do.
   the run under 180 seconds to archive and commit. A stated length over 128 MiB gets
   502. When the publisher compresses the answer it states no length, so the watcher
   counts the bytes and stops past the listed size.
-- No answer for a report fails the run. The run records a
+- A failed report download never fails the run. The run records a
   `jgp_statistics_file_unavailable` incident with the month and the reason, repeated
   every 7 days while it lasts, and logs `jgp_statistics_file_failed` on each attempt.
   A Worker without this rule answers 404 for a report: deploy it before the watcher.
@@ -909,7 +909,10 @@ completed NFZ run that reads the listing, with or without a capture, an older wa
 image does not start at all, so RSK and BAW stop with NFZ. `deploy_watcher rollback`,
 and the automatic rollback of a failed activation, restore Compose and keys, not the
 control database. When a download fails after the release, fix forward (the Worker, or
-a new watcher release); never roll the watcher back.
+a new watcher release); never roll the watcher back. The API and the edge cannot go back
+past #532 (`fb5db9b`) either once the new watcher has published: an older API,
+processor and `sources.js` refuse the second report and `capture`, so `/zrodla` and
+the processor would stop.
 
 First rollout (2026-11-13 and 14): the Worker runs on the route
 `dane-gov.minoshealth.pl/*`, which the zone's existing proxied wildcard record
@@ -1251,6 +1254,27 @@ ANSIBLE_CONFIG=infra/ansible/ansible.cfg \
   -e '{"processor_activation_classes": ["icd10-pl", "icd9-pl"]}'
 ```
 
+The third class is `jgp-statistics` (#365). Its rollout has five host steps, in this
+order; the owner approves the exact commands of each:
+
+1. Apply `processor.yml` with the class list as it is now. The new runner works with the
+   API image that is live, so it goes first; the old one refuses the request of a
+   monthly report.
+2. Release the API and the edge with `deploy_validation`. From here the processor judges
+   captured reports, but none is captured yet.
+3. Deploy the `minos-dane-gov` Worker and smoke it from the host
+   ([Polish Egress](#polish-egress-for-danegovpl-349)): the October 2026 report has to
+   arrive with 200, an allowlisted `x-minos-colo`, no `content-encoding` and
+   57,365,255 bytes. Stop here if it does not. Record its download time.
+4. Release the watcher with `deploy_watcher`. After its next NFZ runs the captured
+   October report has the SHA-256 that `manifests/sources/jgp-statistics.json` pins.
+   This step is forward only, for the watcher and for the API and edge.
+5. Wait for the first new report to be judged in shadow: `data-update` shows
+   `would_activate jgp-statistics-...`, then `manual statistics <month>` once, and
+   `data-activation` shows `disabled jgp-statistics-...`. Read its ratios and lost
+   searches in the journal line, then apply `processor.yml` with `jgp-statistics` added
+   to the list. The next run activates the waiting bundle.
+
 `[]` turns it off again. Each apply rewrites the allowlist, so pass the list
 on every apply. `data-update` down with `manual jgp <document id>` means BAW
 published a JGP catalog or characteristics workbook that no live release
@@ -1259,7 +1283,8 @@ it serves those workbooks brings the monitor up. `manual icd11 <version>` is
 the same for a new RSK `99ICD1` ICD-11 PL export or map workbook: download
 the files, add them to the manifest and the archive, upload them to R2
 create-once with the operator key and release a reviewed bundle.
-A new NFZ monthly JGP report (#283) ships as reference data: pin the raw
+A new NFZ monthly JGP report (#283) that the processor refused, or that waits
+while its class is not listed, can ship as reference data: pin the raw
 report in `manifests/sources/jgp-statistics.json` from the `dane.gov.pl` API
 (resource ID, publication date, SHA-256, size, reviewed row counts; the publication
 date cannot lie after the capture), put it in `data/archive`, run
@@ -1331,20 +1356,33 @@ live release itself if it is not there yet, and release a rebuilt bundle. A
 release the list does not apply to needs the next year's rank list instead.
 The monitor stays down until a live bundle binds it.
 
-`manual statistics <month>` means NFZ published a monthly JGP report for that
-month, or replaced one, and no release pins it. It alerts once per report: the
-next run goes back up with `pending statistics <month>`, because reports arrive
-monthly and a monitor held down would hide a real failure for days. A failure
-during that one window, about six hours, sends no second alert. Kuma only notifies
-on a change, so a report arriving while the monitor is already down sends none
-either; the heartbeat history in Kuma's signed-in UI still shows the pending
-message. `check_monitoring` does not report it, because the public status page
-omits push messages (#457); on the host, the processor's summary line carries it
-as `pending_statistics` (`journalctl -u minos-processor.service`). Re-pin it in
-`manifests/sources/jgp-statistics.json` with `scripts/extract_jgp_statistics.py`
-and release; the message clears on the next run. When the report replaces a month
-that is already live, `plan` refuses it as other bytes until the release names it:
-add `--replace-month <month>` to `plan` or `deploy`.
+Monthly JGP reports (#365) have three messages. Each is sent once per report; the next
+run goes back up with `pending statistics <month>`, because a monitor held down would
+hide a real failure for days. A failure during that one window, about six hours, sends no
+second alert. Kuma only notifies on a change, so a report arriving while the monitor is
+already down sends none either; the heartbeat history in Kuma's signed-in UI still shows
+the pending message. `check_monitoring` does not report it, because the public status page
+omits push messages (#457); on the host, the processor's summary line lists each waiting
+report under `statistics` (`journalctl -u minos-processor.service`).
+
+- `rejected jgp-statistics <month> <criterion>/<code>` names the limit or rule the report
+  broke ([list](archive-processing.md#shadow-monthly-jgp-report-365-c1)). It is judged
+  again only when its file, the live bundle, the policy or the processor's rules
+  change. Read the report, then release it by hand as above or leave it.
+- `failed statistics <month> <step>` means a judgment ended without a verdict: `killed`,
+  `build`, `acceptance` or `extract` (the upload to R2). The next run tries once more,
+  then stops with `build/judgment_not_finished`. `fetch` means a file is missing in R2 and
+  is tried on every run. To allow two more attempts after the cause is gone, delete
+  `/var/lib/minos/processor/state/statistics-state.json`; every alert is then sent
+  again once.
+- `manual statistics <month>` means the report is not live and the processor will not
+  change that by itself: it was accepted but `jgp-statistics` is not listed or the
+  activation failed, the watcher has not captured it, or an earlier month or an accepted
+  ICD release waits first.
+
+It clears on the next run after a live bundle holds the report. When a reviewed release
+replaces a month that is already live, `plan` refuses it as other bytes until the release
+names it: add `--replace-month <month>` to `plan` or `deploy`.
 
 `manual size <used> of 1024 MiB`, `manual sources <used> of 16` and
 `manual catalogs <used> of 8` mean the live bundle is close to a limit (#497):
@@ -1352,7 +1390,7 @@ its database takes 70% of the size limit or more, or the next ICD-9 update or
 JGP act would not fit the manifest. Updates still work; at the limit itself every
 new candidate fails to build. Each limit alerts once, then stays visible as
 `pending ...` with the monitor up (`pending_capacity` in the processor's summary
-line), and like `manual statistics` it sends no second alert if the monitor was
+line), and like the messages above it sends no second alert if the monitor was
 already down. It clears on the first run after a live bundle leaves room. Raising a limit or dropping a release is an owner
 decision: each loaded release also takes API memory.
 

@@ -21,6 +21,7 @@ from minos.domain.reference import SourceError
 from minos.ingest.archive_build import (
     ArchiveS3Client,
     ArchiveSelection,
+    R2BlobReader,
     S3ArchiveReader,
 )
 from minos.ingest.reference_artifact import build_reference_artifact
@@ -498,3 +499,94 @@ def test_stream_cleanup_failure_preserves_primary_error_and_never_offers_archive
     assert "PRIVATE_SDK_CLEANUP_TEXT" not in str(error.value)
     assert all(stream.closed for stream in client.streams)
     assert not list(tmp_path.glob(".minos-archive-*"))
+
+
+@final
+class _Store:
+    """Answers a create-once write as R2 does; ``held`` is what the key returns."""
+
+    def __init__(self, held: bytes | None, answer: tuple[int, str] | None) -> None:
+        self.held = held
+        self.answer = answer
+        self.reported_size: int | None = None
+        self.written: list[Mapping[str, object]] = []
+
+    def put_object(self, **parameters: object) -> Mapping[str, object]:
+        self.written.append(parameters)
+        if self.answer is not None:
+            status, code = self.answer
+            raise ClientError(
+                {
+                    "Error": {"Code": code},
+                    "ResponseMetadata": {"HTTPStatusCode": status},
+                },
+                "PutObject",
+            )
+        return {}
+
+    def head_object(self, **parameters: object) -> Mapping[str, object]:
+        if self.held is None:
+            raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
+        assert parameters["ChecksumMode"] == "ENABLED"
+        return {
+            "ContentLength": self.reported_size or len(self.held),
+            "ChecksumSHA256": base64.b64encode(
+                hashlib.sha256(self.held).digest()
+            ).decode(),
+        }
+
+    def get_object(self, **parameters: object) -> Mapping[str, object]:
+        raise AssertionError(parameters)
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    "answer", [None, (412, "PreconditionFailed"), (409, "ObjectLockedByBucketPolicy")]
+)
+def test_a_stored_blob_is_created_once_under_its_digest(
+    answer: tuple[int, str] | None,
+) -> None:
+    content = b"extract"
+    client = _Store(content, answer)
+
+    R2BlobReader(client, "minos-archive").store(content)
+
+    digest = hashlib.sha256(content)
+    assert client.written == [
+        {
+            "Bucket": "minos-archive",
+            "Key": f"blobs/sha256/{digest.hexdigest()}",
+            "Body": content,
+            "ContentLength": len(content),
+            "IfNoneMatch": "*",
+            "ChecksumAlgorithm": "SHA256",
+            "ChecksumSHA256": base64.b64encode(digest.digest()).decode(),
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("held", "answer"),
+    [
+        (b"extract", (403, "AccessDenied")),
+        (b"extract", (409, "ConditionalRequestConflict")),
+        (None, None),
+        (b"extracT", (412, "PreconditionFailed")),
+        (b"extract+", (412, "PreconditionFailed")),
+    ],
+    ids=["denied", "conflict", "missing after", "other bytes", "other size"],
+)
+def test_a_blob_that_is_not_stored_as_written_is_a_failure(
+    held: bytes | None, answer: tuple[int, str] | None
+) -> None:
+    with pytest.raises(SourceError):
+        R2BlobReader(_Store(held, answer), "minos-archive").store(b"extract")
+
+
+def test_a_stored_blob_with_another_reported_size_is_a_failure() -> None:
+    client = _Store(b"extract", None)
+    client.reported_size = 8
+    with pytest.raises(SourceError, match="differs from its content"):
+        R2BlobReader(client, "minos-archive").store(b"extract")
