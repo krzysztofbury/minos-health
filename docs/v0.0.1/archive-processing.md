@@ -169,14 +169,13 @@ candidate unchanged and no row may join a live release
 conditions, statistics and dictionaries). Only what an added release has to
 change is allowed for:
 
-- ids that number rows across the whole bundle shift, so each release's are
-  counted from its first row;
+- document numbers shift, so a number is compared as the text it names;
 - the previous release's `valid_to` must be the new release's start;
 - a synonym pinned to the previous release loses that pin and nothing else;
 - `build_metadata` says how a bundle was built, so only the supporting sources
   that touch a live release are compared.
 
-From schema 14 releases share their terminology and search records, so each live
+Releases share their terminology and search records, so each live
 release is read through the views that show it complete. A shared search document
 has one number in all releases, so it is compared as the line, language and kind
 of text it stands for, also inside a stored name index. Uncoded lines are included: their
@@ -344,6 +343,9 @@ One run:
    the entry's first observation). The CZS `ICD9` dictionary and, when its
    digest is not live, the same-version companion workbook are the ICD-9
    input (fetch time: the CZS observation).
+   A live bundle of another reference schema stops the run with
+   `failed: live_schema` (#497); a manifest that cannot be read is
+   `failed: live_bundle`.
 2. Skips an input whose digest is already a live source. A verdict is keyed by
    the input digests, the live database digest, the policy file digest and
    the processor's rules version, so

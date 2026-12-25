@@ -17,7 +17,7 @@ from minos.store.jgp_condition_reference import code_memberships
 from minos.store.komunikat import procedure_rank_evidence
 from minos.store.query_budget import query_budget
 from minos.store.reference import ReferenceReader
-from minos.store.reference_build import release_sql
+from minos.store.reference_build import reference_sql
 
 MAX_RESPONSE_BYTES = 1024 * 1024
 # ICD-11 NE61 has 484 index-term children (#53).
@@ -56,8 +56,8 @@ def neighbours(
     rows = cast(
         list[tuple[int, str, str, str, str | None, str]],
         connection.execute(
-            release_sql(
-                connection, "concept_parents.sql" if parents else "concept_children.sql"
+            reference_sql(
+                f"queries/concept_{'parents' if parents else 'children'}.sql"
             ),
             {
                 "release_id": release,

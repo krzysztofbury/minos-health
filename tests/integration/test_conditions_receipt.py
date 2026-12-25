@@ -84,10 +84,8 @@ NOT_DECIDING = frozenset(
     }
 )
 
-WRONG_CONDITIONS = (
-    "UPDATE characteristics_evidence SET source_text='unreviewed magic'"
-    " WHERE category='label' AND context='A01'"
-)
+WRONG_CONDITIONS = """UPDATE evidence_text SET source_text='unreviewed magic' WHERE id IN
+    (SELECT text_id FROM evidence_record WHERE category='label' AND context='A01')"""
 NO_RECEIPT = "DELETE FROM build_metadata WHERE key='conditions_check'"
 UNTRUSTED = ("absent", "other_validator", "other_dataset")
 
@@ -214,11 +212,14 @@ def test_wrong_conditions_without_a_matching_receipt_are_refused(
             pass
 
 
-def test_a_bundle_without_conditions_tables_reports_no_check(
+def test_a_bundle_without_conditions_has_a_receipt_too(
     tmp_path: Path, full_checks: list[str], caplog: pytest.LogCaptureFixture
 ) -> None:
-    assert _startup(lineage_bundle(tmp_path), caplog) == "none"
-    assert full_checks == []
+    bundle = lineage_bundle(tmp_path)
+    assert full_checks == ["full"]
+
+    assert _startup(bundle, caplog) == "receipt"
+    assert full_checks == ["full"]
 
 
 @pytest.mark.parametrize("receipt", ["matching", "absent"])

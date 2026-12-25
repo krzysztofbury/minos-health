@@ -32,8 +32,7 @@ The [reviewed taxonomy](jgp-conditions.md) and
   candidate for later executable review only when every reference root is
   `proposed`: currently 455 of 629 groups in 1a (72%) and 98 of 121 in 1ae
   (81%); the original 46/2026 sheet has 518 of 702 (74%).
-- The existing `minos data build` publishes schema 6 when characteristics are
-  selected (schema 5 before the #32/#46 consumers added their indexes). Earlier source manifests keep their schema version. Ingestion
+- `minos data build` imports the characteristics that the manifest selects. Ingestion
   remains offline, transactional and deterministic; failure publishes no bundle.
 - The full check covers manifest bindings, dictionaries, counts, provenance,
   payload types, graph order/arity/depth, source occurrences and exact catalog

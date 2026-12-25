@@ -1,4 +1,4 @@
-"""NFZ monthly figures and the WHO ICD-11 map as schema 14 keeps them (#497).
+"""NFZ monthly figures and the WHO ICD-11 map under short keys (#497).
 
 A figure names its report, hospital level and section by number, and a map row
 names its two codes with their titles by number, so no text is stored again.

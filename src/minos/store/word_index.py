@@ -1,7 +1,6 @@
 """Rank one release's names by words: partial, inflected, inner and misspelt words.
 
-Built once per release, by the bundle build from schema 13 and before readiness
-for an older bundle; a query only reads it.
+Built once per release by the bundle build; a query only reads it.
 """
 
 import math

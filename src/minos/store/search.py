@@ -40,9 +40,8 @@ from minos.store.query_budget import (
     remaining_operations,
 )
 from minos.store.reference_build import (
+    reference_sql,
     release_numbers,
-    release_sql,
-    shares_records,
 )
 from minos.store.search_hydration import MAX_OUTPUT_CHARACTERS, load_hits
 from minos.store.search_jgp import membership_counts
@@ -79,7 +78,7 @@ def search_reference(
                 "SELECT value FROM build_metadata WHERE key='search_version'"
             ).fetchone(),
         )
-        if search_version not in (("lexical-2",), (SEARCH_VERSION,)):
+        if search_version != (SEARCH_VERSION,):
             raise ArtifactError("incompatible reference search version")
         if connection.execute(
             "SELECT value FROM build_metadata WHERE key='morphology_version'"
@@ -151,7 +150,7 @@ def search_reference(
             suggestions,
             index,
             morphology,
-            search_version[0],
+            SEARCH_VERSION,
             corrections,
         )
 
@@ -353,15 +352,11 @@ def _rows[Row: tuple[object, ...]](
     connection: sqlite3.Connection, filename: str, parameters: Mapping[str, object]
 ) -> list[Row]:
     """Shared records are read by the numbers of the release, once per statement."""
-    numbers: Mapping[str, object] = (
-        release_numbers(connection, cast(str, parameters["release_id"]))
-        if shares_records(connection)
-        else {}
-    )
+    numbers = release_numbers(connection, cast(str, parameters["release_id"]))
     return cast(
         list[Row],
         connection.execute(
-            release_sql(connection, filename), {**parameters, **numbers}
+            reference_sql(f"queries/{filename}"), {**parameters, **numbers}
         ).fetchall(),
     )
 
@@ -488,7 +483,6 @@ def _select_matches(
         # Typed diacritics are deliberate: folding them would make "rąk"
         # (hands) retrieve "rak" (cancer) under a "no diacritics" label.
         and fold_polish(request.query.effective_text) == request.query.effective_text
-        and connection.execute("PRAGMA user_version").fetchone()[0] >= 8
     ):
         analyzer = analyzer or PolishMorphology()
         parameters["excluded"] = json.dumps([item[0] for item in selected])

@@ -1,4 +1,4 @@
-"""Word indexes of names as plain values in the bundle (schema 13).
+"""Word indexes of names as plain values in the bundle.
 
 Each row holds little-endian integers and floats and newline-separated UTF-8,
 checked in full before use: a row that is missing, malformed or of another
@@ -23,7 +23,6 @@ from minos.store.word_index import (
     WordColumns,
 )
 
-NAME_INDEX_SCHEMA = 13
 # Why: raise it with any change to the stored bytes; bundle and image then ship together (#476).
 NAME_INDEX_VERSION = 1
 MAX_DICTIONARY_ROWS = 400_000
@@ -39,17 +38,6 @@ class StoredIndex:
     columns: WordColumns
     documents: array[int]
     owners: array[int]
-
-
-def stores_name_indexes(connection: sqlite3.Connection) -> bool:
-    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())
-    return version[0] >= NAME_INDEX_SCHEMA
-
-
-def shares_documents(connection: sqlite3.Connection) -> bool:
-    """From schema 14 a document keeps one id in every release that has it."""
-    version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())
-    return version[0] >= 14
 
 
 def store_index(

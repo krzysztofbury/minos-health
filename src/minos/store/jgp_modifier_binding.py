@@ -169,8 +169,6 @@ def _windows(overlay: LegalOverlay) -> list[tuple[str, str]]:
 def require_modifier_binding(
     connection: sqlite3.Connection, ruleset: dict[str, object]
 ) -> dict[str, object]:
-    if connection.execute("PRAGMA user_version").fetchone()[0] < 7:
-        raise SourceError("MODTAR binding is unbound; final-tariff capability refused")
     from minos.store.jgp_ruleset import resolve_ruleset
 
     resolved = resolve_ruleset(

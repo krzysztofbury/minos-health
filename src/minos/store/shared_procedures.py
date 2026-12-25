@@ -7,7 +7,7 @@ from typing import cast
 
 from minos.domain.reference import ArtifactError
 from minos.store.query_budget import query_budget
-from minos.store.reference_build import release_sql
+from minos.store.reference_build import reference_sql
 from minos.store.search_jgp import selected_manifest
 
 
@@ -21,8 +21,6 @@ def shared_procedures(
 def _shared_procedures(
     connection: sqlite3.Connection, code: str, day: date, icd10_release: str
 ) -> list[dict[str, object]]:
-    if connection.execute("PRAGMA user_version").fetchone()[0] < 8:
-        return []
     result: list[dict[str, object]] = []
     manifest = selected_manifest(connection, day, None)
     if manifest is None or manifest.icd10_release_id != icd10_release:
@@ -34,7 +32,7 @@ def _shared_procedures(
         rows = cast(
             list[tuple[str, str, str]],
             connection.execute(
-                release_sql(connection, "jgp_shared_procedures.sql"),
+                reference_sql("queries/jgp_shared_procedures.sql"),
                 {
                     "icd9_release": manifest.icd9_release_id,
                     "release": identity,

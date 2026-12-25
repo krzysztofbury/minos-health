@@ -706,14 +706,10 @@ def test_accepted_bundle_is_handed_over_with_its_request(
     )
 
 
-@pytest.mark.parametrize(("storage", "schema"), [(None, 13), ("shared", 14)])
-def test_an_update_keeps_the_storage_format_of_the_live_bundle(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    storage: str | None,
-    schema: int,
+def test_an_update_of_a_bundle_with_every_source_is_accepted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    bundle = history._live(tmp_path, storage)  # pyright: ignore[reportPrivateUsage]
+    bundle = history._live(tmp_path)  # pyright: ignore[reportPrivateUsage]
     czs = icd9._generation()  # pyright: ignore[reportPrivateUsage]
     _ = icd9._archive(tmp_path, czs)  # pyright: ignore[reportPrivateUsage]
     run = _Run(tmp_path, bundle, acceptance=_acceptance(tmp_path))
@@ -722,10 +718,10 @@ def test_an_update_keeps_the_storage_format_of_the_live_bundle(
     code, _ = run(capsys)
 
     [accepted] = [path for path in run.accepted.iterdir() if path.is_dir()]
-    built = read_artifact_manifest(accepted)
+    built, live = map(read_artifact_manifest, (accepted, bundle))
     assert code == 0
-    assert read_artifact_manifest(bundle).schema_version == schema
-    assert (built.schema_version, built.dataset.record_storage) == (schema, storage)
+    assert built.schema_version == live.schema_version
+    assert built.database_sha256 != live.database_sha256
 
 
 def test_freed_build_memory_is_returned_before_acceptance_starts(
@@ -828,8 +824,8 @@ def test_wrong_conditions_behind_a_valid_receipt_reject_the_candidate_once(
     [
         (WRONG_CONDITIONS, "non_terminology_rows_changed"),
         (
-            "UPDATE search_word_lemma SET lemma='zmieniony'"
-            + " WHERE rowid=(SELECT min(rowid) FROM search_word_lemma)",
+            """UPDATE search_lemma_record SET lemma='zmieniony' WHERE (word_id, lemma) =
+            (SELECT word_id, lemma FROM search_lemma_record LIMIT 1)""",
             "live_release_rows_changed",
         ),
     ],

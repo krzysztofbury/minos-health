@@ -7,7 +7,7 @@ from typing import cast
 
 from minos.domain.release_diff import DiffInputError
 from minos.store.diff_records import Projection, canonical, fingerprint, rows
-from minos.store.reference_build import release_sql
+from minos.store.reference_build import reference_sql
 
 
 def project_terminology(
@@ -17,7 +17,7 @@ def project_terminology(
         list[tuple[int, str, str, str, str | None]],
         rows(
             connection,
-            release_sql(connection, "diff_nodes.sql"),
+            reference_sql("queries/diff_nodes.sql"),
             (release,),
         ),
     )

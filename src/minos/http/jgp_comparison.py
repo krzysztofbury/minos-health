@@ -98,7 +98,7 @@ def register_comparison_pages(app: FastAPI, *, cache_control: str) -> None:
                 409,
                 "Zbiór zapisany w tym linku nie jest już dostępny. Nie zastępujemy go nowszym wydaniem.",
             )
-        if pool.manifest.schema_version < 4:
+        if not pool.manifest.dataset.catalogs:
             return error(404, "Zbiór nie zawiera katalogów JGP do porównania.")
         try:
             with pool.borrow() as lease, query_budget(lease.connection):

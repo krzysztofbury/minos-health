@@ -5,8 +5,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from minos.http.app import create_app
-from scripts.deploy_validation import DeployError, conditions_sample, verify_conditions
+from scripts.deploy_validation import (
+    DeployError,
+    conditions_sample,
+    jgp_sample,
+    verify_conditions,
+)
 from scripts.render_validation_compose import api_service
+from tests.integration.test_icd10_candidate import (
+    _live,  # pyright: ignore[reportPrivateUsage]
+)
 from tests.integration.test_jgp_condition_consumers import consumer_bundle
 
 
@@ -33,6 +41,23 @@ def test_deployment_probe_checks_real_dated_conditions_not_just_catalog_points(
             _ = verify_conditions(
                 "http://testserver", ("2026-01-01", sample[1], sample[2], sample[3])
             )
+
+
+def test_deployment_picks_a_group_only_from_a_bundle_with_acts(
+    tmp_path: Path,
+) -> None:
+    bundle = consumer_bundle(tmp_path)
+    sample = jgp_sample(bundle)
+    assert sample is not None
+    day, code, release = sample
+    with TestClient(create_app(bundle)) as client:
+        answer = client.get(f"/api/v1/jgp/{day}/groups/{code}")
+    assert answer.status_code == 200
+    assert cast(object, answer.json()["ruleset"]["release_id"]) == release
+
+    (tmp_path / "names").mkdir()
+    _, names_only = _live(tmp_path / "names")
+    assert jgp_sample(names_only) is None
 
 
 def test_api_startup_health_budget_covers_observed_conditions_startup(

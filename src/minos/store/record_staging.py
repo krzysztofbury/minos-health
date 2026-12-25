@@ -1,7 +1,7 @@
-"""Move imported rows from temporary tables into the records of schema 14 (#497).
+"""Move imported rows from temporary tables into the shared records (#497).
 
 A source is imported into temporary tables with the layout and names of the views
-that later show it, so its importer and its checks are those of earlier schemas.
+that later show it, so an importer writes and checks plain rows.
 Because temporary tables hide the views of the same name, they are dropped before
 anything else reads the source.
 """

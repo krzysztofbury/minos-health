@@ -1,4 +1,4 @@
-"""Schema 14 keeps a JGP membership once for the acts that repeat it (#497)."""
+"""A bundle keeps a JGP membership once for the acts that repeat it (#497)."""
 
 import json
 import shutil
@@ -34,11 +34,10 @@ from minos.store.jgp_ruleset import (
 )
 from minos.store.membership_records import build_membership_records
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
-from minos.store.reference_build import reference_sql, tables_for
+from minos.store.reference_build import TABLES, reference_sql
 from minos.store.release_diff import compare_bundles
 from minos.store.shared_procedures import shared_procedures
 from minos.store.shared_records import validate_shared_records
-from scripts.compare_reference_bundles import compare
 from tests.fixtures.grouping_interface import grouping_body
 from tests.fixtures.jgp_acts import (
     ACTS,
@@ -48,7 +47,9 @@ from tests.fixtures.jgp_acts import (
     acts_dataset,
     build_acts,
     group,
+    only_act,
 )
+from tests.fixtures.records import freeze_views
 
 type Catalog = Literal["1a", "1ae"]
 type Request = tuple[str, dict[str, object] | None]
@@ -61,28 +62,23 @@ CONTEXTS: tuple[tuple[str, Catalog], ...] = (
     ("act-102", "1a"),
     ("act-102", "1ae"),
 )
-# Why: a day before every act, one that only the first governs and one of the last.
-DAYS = ("2026-04-30", "2026-06-10", "2026-07-10")
 
 
 @pytest.fixture(scope="module")
 def bundles(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """Every act in one bundle, and each in a bundle of its own under its name."""
     root = tmp_path_factory.mktemp("shared-conditions")
     dataset = acts_dataset(root)
-    return {
-        "copied": build_acts(root, dataset, None),
-        "shared": build_acts(root, dataset, "shared"),
-        "again": build_acts(root, dataset, "shared", "again"),
-    }
+    built = {name: build_acts(root, dataset, name) for name in ("acts", "again")}
+    for act in ACTS:
+        built[act.name] = build_acts(root, only_act(dataset, act.name), act.name)
+    return built
 
 
 @pytest.fixture
-def connections(bundles: dict[str, Path]) -> Iterator[dict[str, sqlite3.Connection]]:
-    with (
-        open_reference_bundle(bundles["copied"]) as (copied, _),
-        open_reference_bundle(bundles["shared"]) as (shared, _),
-    ):
-        yield {"copied": copied, "shared": shared}
+def acts(bundles: dict[str, Path]) -> Iterator[sqlite3.Connection]:
+    with open_reference_bundle(bundles["acts"]) as (connection, _):
+        yield connection
 
 
 def _all(
@@ -91,26 +87,53 @@ def _all(
     return cast(Rows, connection.execute(sql, tuple(values)).fetchall())
 
 
-def test_both_formats_hold_the_same_acts(bundles: dict[str, Path]) -> None:
-    copied, shared, again = (
-        read_artifact_manifest(bundles[name]) for name in ("copied", "shared", "again")
-    )
-    assert (copied.schema_version, shared.schema_version) == (13, 14)
-    assert shared.database_sha256 == again.database_sha256
-    assert compare(bundles["copied"], bundles["shared"])[1] == []
-    for table, count in copied.row_counts.items():
-        assert shared.row_counts[table] == count, table
+def test_acts_that_repeat_each_other_are_stored_once(bundles: dict[str, Path]) -> None:
+    first, again = (read_artifact_manifest(bundles[name]) for name in ("acts", "again"))
+    assert first.database_sha256 == again.database_sha256
     for table, records in {
         "search_jgp_member": "jgp_member_record",
         "search_jgp_count": "jgp_count_record",
         "directional_member": "list_content",
         "characteristics_evidence": "evidence_text",
     }.items():
-        assert 0 < shared.row_counts[records] < shared.row_counts[table], table
+        assert 0 < first.row_counts[records] < first.row_counts[table], table
+
+
+ACT_VIEWS = (
+    "catalog_scope",
+    "characteristics_catalog_row",
+    "characteristics_code",
+    "characteristics_code_evidence",
+    "characteristics_evidence",
+    "characteristics_group",
+    "characteristics_group_catalog",
+    "condition_selector",
+    "directional_list",
+    "directional_member",
+    "group_base_value",
+    "group_condition",
+    "group_definition",
+    "group_scope",
+    "search_jgp_count",
+    "search_jgp_member",
+)
+
+
+@pytest.mark.parametrize("view", ACT_VIEWS)
+def test_every_act_shows_the_rows_it_has_alone(
+    bundles: dict[str, Path], acts: sqlite3.Connection, view: str
+) -> None:
+    query = f"SELECT * FROM {view} WHERE release_id IN (?, ?)"
+    for act in ACTS:
+        names = (act.name, f"catalog-{act.name}")
+        with open_reference_bundle(bundles[act.name]) as (alone, _):
+            rows = Counter(_all(alone, query, names))
+        assert rows
+        assert Counter(_all(acts, query, names)) == rows, act.name
 
 
 def test_every_stored_table_is_named_for_the_checks(bundles: dict[str, Path]) -> None:
-    with closing(sqlite3.connect(bundles["shared"] / DATABASE_NAME)) as connection:
+    with closing(sqlite3.connect(bundles["acts"] / DATABASE_NAME)) as connection:
         stored = {
             name
             for (name,) in _all(
@@ -120,7 +143,7 @@ def test_every_stored_table_is_named_for_the_checks(bundles: dict[str, Path]) ->
             )
         }
     changes = {"jgp_change", "jgp_membership", "terminology_change"}
-    assert stored - {*tables_for(14)} == {
+    assert stored - {*TABLES} == {
         *changes,
         "build_metadata",
         "description_text",
@@ -131,113 +154,46 @@ def test_every_stored_table_is_named_for_the_checks(bundles: dict[str, Path]) ->
     }
 
 
-@pytest.mark.parametrize(
-    ("statement", "table"),
-    [
-        (f"UPDATE {record} SET {column} = {value}", record)
-        for record, column, value in (
-            ("jgp_member_record", "group_code", "group_code || 'X'"),
-            ("jgp_count_record", "group_count", "group_count + 1"),
-            ("list_content", "marks_json", "'[1]'"),
-            ("evidence_text", "source_text", "'x'"),
-            ("directional_list_record", "label", "'x'"),
-            ("group_condition_record", "interpretation_status", "'unsupported'"),
-        )
-    ],
-)
-def test_the_comparison_finds_a_changed_act(
-    bundles: dict[str, Path], tmp_path: Path, statement: str, table: str
-) -> None:
-    changed = shutil.copytree(bundles["shared"], tmp_path / "changed")
-    (changed / DATABASE_NAME).chmod(0o600)
-    with closing(sqlite3.connect(changed / DATABASE_NAME)) as connection:
-        assert connection.execute(statement).rowcount > 0
-        connection.commit()
-    shown = {
-        "jgp_member_record": "search_jgp_member",
-        "jgp_count_record": "search_jgp_count",
-        "list_content": "directional_member",
-        "evidence_text": "characteristics_evidence",
-    }
-    view = shown.get(table, table.removesuffix("_record"))
-    _, from_copies = compare(bundles["copied"], changed)
-    _, from_records = compare(bundles["shared"], changed)
-    assert {item.table for item in from_copies} == {view}
-    assert {item.table for item in from_records} >= {table, view}
-
-
-def test_the_comparison_reads_a_column_added_later(
-    bundles: dict[str, Path], tmp_path: Path
-) -> None:
-    for name, value in (("before", "served"), ("after", "changed")):
-        bundle = shutil.copytree(bundles["shared"], tmp_path / name)
-        (bundle / DATABASE_NAME).chmod(0o600)
-        with closing(sqlite3.connect(bundle / DATABASE_NAME)) as connection:
-            _ = connection.execute(
-                f"ALTER TABLE jgp_member_record ADD COLUMN probe TEXT DEFAULT '{value}'"
-            )
-            connection.commit()
-    _, differences = compare(tmp_path / "before", tmp_path / "after")
-    assert {item.table for item in differences} == {"jgp_member_record"}
-
-
-def _requests(connection: sqlite3.Connection) -> Iterator[Request]:
-    """The pages and answers about every code, group and list on each day."""
+def _requests(connection: sqlite3.Connection, day: str) -> Iterator[Request]:
+    """The answers of the API about every code, group and list on a day."""
     codes = _all(connection, "SELECT DISTINCT system, code FROM directional_member")
-    pages = {"icd9-pl": "icd-9", "icd10-pl": "icd-10"}
     release = {"icd9-pl": "icd9-czs-synthetic-v1", "icd10-pl": "icd10-synthetic-v1"}
     groups = _all(connection, "SELECT DISTINCT code FROM characteristics_group")
-    positions = _all(connection, "SELECT DISTINCT position FROM group_scope")
-    for day in (*DAYS, "2026-12-01"):
-        for system, code in cast("list[tuple[str, str]]", codes):
-            concept = f"/api/v1/concepts/{system}/{release[system]}/{code}/jgp/{day}"
-            page = f"/slowniki/{pages[system]}/{code}/jgp/{day}"
-            yield concept, None
-            yield page, None
-            for catalog in ("1a", "1ae"):
-                yield f"{concept}/{catalog}/pages/1", None
-                yield f"{page}/{catalog}/1", None
-        for (name,) in groups:
-            yield f"/api/v1/jgp/{day}/groups/{name}", None
-            yield f"/jgp/{day}/{name}", None
+    for system, code in cast("list[tuple[str, str]]", codes):
+        concept = f"/api/v1/concepts/{system}/{release[system]}/{code}/jgp/{day}"
+        yield concept, None
         for catalog in ("1a", "1ae"):
-            yield f"/api/v1/jgp/{day}/sections/{catalog}/1", None
-            for identity in range(1, 11):
-                yield f"/api/v1/jgp/{day}/lists/{catalog}/{identity}/pages/1", None
-                yield f"/jgp/{day}/listy/{catalog}/{identity}/1", None
-        yield f"/api/v1/jgp/{day}/sections", None
-        yield f"/jgp/{day}", None
-        for (position,) in positions:
-            yield f"/jgp/{day}/zakres/{position}", None
-        for system, query in (("icd10-pl", "E11"), ("icd9-pl", "A01")):
-            body: dict[str, object] = {
-                "system": system,
-                "query": query,
-                "release_id": release[system],
-                "service_date": day,
-            }
-            yield "/api/v1/search", body
-        for diagnosis in ("G60.4", "A37.0", "E11.2"):
-            encounter = grouping_body()
-            facts = cast(dict[str, object], encounter["encounter"])
-            principal = {"code": diagnosis, "hospitalization_level": True}
-            moved = cast(
-                object,
-                json.loads(
-                    json.dumps({**facts, "principal_diagnosis": principal})
-                    .replace("2026-10-01", day)
-                    .replace("2026-10-05", day)
-                    .replace("2026-10-02", day)
-                ),
-            )
-            encounter |= {"service_date": day, "reporting_month": f"{day[:7]}-01"}
-            yield "/api/v1/group", encounter | {"encounter": moved}
-    acts = {act.name: (f"catalog-{act.name}", act.valid_from) for act in ACTS}
-    for before, after in (("act-46", "act-74"), ("act-74", "act-102")):
-        (old, start), (new, end) = acts[before], acts[after]
-        path = f"/jgp/porownaj/DATASET/{start}/{old}/{end}/{new}"
-        yield f"{path}/wszystkie/wszystkie", None
-        yield f"{path}/wszystkie/A01", None
+            yield f"{concept}/{catalog}/pages/1", None
+    for (name,) in groups:
+        yield f"/api/v1/jgp/{day}/groups/{name}", None
+    for catalog in ("1a", "1ae"):
+        yield f"/api/v1/jgp/{day}/sections/{catalog}/1", None
+        for identity in range(1, 11):
+            yield f"/api/v1/jgp/{day}/lists/{catalog}/{identity}/pages/1", None
+    yield f"/api/v1/jgp/{day}/sections", None
+    for system, query in (("icd10-pl", "E11"), ("icd9-pl", "A01")):
+        body: dict[str, object] = {
+            "system": system,
+            "query": query,
+            "release_id": release[system],
+            "service_date": day,
+        }
+        yield "/api/v1/search", body
+    for diagnosis in ("G60.4", "A37.0", "E11.2"):
+        encounter = grouping_body()
+        facts = cast(dict[str, object], encounter["encounter"])
+        principal = {"code": diagnosis, "hospitalization_level": True}
+        moved = cast(
+            object,
+            json.loads(
+                json.dumps({**facts, "principal_diagnosis": principal})
+                .replace("2026-10-01", day)
+                .replace("2026-10-05", day)
+                .replace("2026-10-02", day)
+            ),
+        )
+        encounter |= {"service_date": day, "reporting_month": f"{day[:7]}-01"}
+        yield "/api/v1/group", encounter | {"encounter": moved}
 
 
 def _answers(bundle: Path, requests: list[Request]) -> list[tuple[str, int, str]]:
@@ -251,9 +207,8 @@ def _answers(bundle: Path, requests: list[Request]) -> list[tuple[str, int, str]
         with TestClient(create_app(bundle)) as client:
             identity = cast(str, client.get("/api/v1/releases").json()["dataset_id"])
             for path, body in batch:
-                target = path.replace("DATASET", identity)
                 answer = (
-                    client.get(target) if body is None else client.post(path, json=body)
+                    client.get(path) if body is None else client.post(path, json=body)
                 )
                 text = answer.text.replace(manifest.database_sha256, "database")
                 answers.append(
@@ -262,30 +217,48 @@ def _answers(bundle: Path, requests: list[Request]) -> list[tuple[str, int, str]
     return answers
 
 
-def test_both_formats_give_the_same_answers_about_groups(
-    bundles: dict[str, Path], connections: dict[str, sqlite3.Connection]
+def _first(answer: object) -> object:
+    """The answer as if its act were the first: alone, an act supersedes nothing."""
+    if isinstance(answer, dict):
+        fields = cast(dict[str, object], answer)
+        return {
+            name: None if name == "supersedes" else _first(value)
+            for name, value in fields.items()
+        }
+    if isinstance(answer, list):
+        return [_first(item) for item in cast(list[object], answer)]
+    return answer
+
+
+GOVERNING = {"2026-06-10": "act-46", "2026-07-10": "act-102", "2026-12-01": "act-102"}
+
+
+@pytest.mark.parametrize("day", GOVERNING)
+def test_a_day_is_answered_as_by_the_act_that_governs_it_alone(
+    bundles: dict[str, Path], acts: sqlite3.Connection, day: str
 ) -> None:
-    requests = list(_requests(connections["copied"]))
-    copied = _answers(bundles["copied"], requests)
-    shared = _answers(bundles["shared"], requests)
+    requests = list(_requests(acts, day))
+    expected = _answers(bundles[GOVERNING[day]], requests)
     kinds = {
         "/api/v1/concepts/": "jgp",
-        "/slowniki/": "DL01",
-        "/api/v1/jgp/2026-07-10/groups/": "DL01 Synthetic group",
-        "/api/v1/jgp/2026-07-10/lists/": "A37.0",
-        "/api/v1/jgp/2026-07-10/sections/": "DL01",
-        "/jgp/2026-07-10/": "DL01",
-        "/jgp/porownaj/": "A01",
+        f"/api/v1/jgp/{day}/groups/": "DL01 Synthetic group",
+        f"/api/v1/jgp/{day}/lists/": "M00",
+        f"/api/v1/jgp/{day}/sections": "DL01",
         "/api/v1/group": "DL01",
         "/api/v1/search": "group",
     }
     for start, text in kinds.items():
         assert [
             path
-            for path, status, answer in copied
+            for path, status, answer in expected
             if path.startswith(start) and status == 200 and text in answer
         ], start
-    assert shared == copied
+    given = _answers(bundles["acts"], requests)
+    for (path, code, text), (_, status, other) in zip(given, expected, strict=True):
+        assert (code, _first(cast(object, json.loads(text)))) == (
+            status,
+            _first(cast(object, json.loads(other))),
+        ), path
 
 
 READS: dict[str, Callable[[sqlite3.Connection, str, Catalog], object]] = {
@@ -304,41 +277,41 @@ READS: dict[str, Callable[[sqlite3.Connection, str, Catalog], object]] = {
 
 
 @pytest.mark.parametrize("read", READS)
-def test_every_act_reads_as_it_did_from_its_own_copy(
-    connections: dict[str, sqlite3.Connection], read: str
+def test_every_act_reads_as_it_does_alone(
+    bundles: dict[str, Path], acts: sqlite3.Connection, read: str
 ) -> None:
     for release, catalog in CONTEXTS:
-        expected = READS[read](connections["copied"], release, catalog)
+        with open_reference_bundle(bundles[release]) as (alone, _):
+            expected = READS[read](alone, release, catalog)
         if (read, catalog) != ("defining", "1ae"):
             assert expected
-        assert READS[read](connections["shared"], release, catalog) == expected
+        assert READS[read](acts, release, catalog) == expected
 
 
 def test_base_points_are_those_of_the_row_on_its_own_sheet(
-    connections: dict[str, sqlite3.Connection],
+    acts: sqlite3.Connection,
 ) -> None:
     """The first rows of attachments 1a and 1ae have one number and other points."""
     expected = {"A01": 20100, "B02": None, "D52": 20300, "AU01": 20000}
-    for connection in connections.values():
-        ruleset = resolve_ruleset(connection, date(2026, 7, 10), date(2026, 7, 23))
-        named = name_search.catalog_groups(connection, "catalog-act-74")
-        read = (
-            {item.code: item.hospitalization for item in named},
-            {
-                item["code"]: item["hospitalization_hundredths"]
-                for item in catalog_index(connection, ruleset, None)
-            },
-            {
-                item["code"]: item["hospitalization_hundredths"]
-                for catalog in ("1a", "1ae")
-                for item in cast(
-                    list[dict[str, object]],
-                    catalog_section(connection, ruleset, catalog, 1)["groups"],
-                )
-            },
-        )
-        for points in read:
-            assert {code: points[code] for code in expected} == expected
+    ruleset = resolve_ruleset(acts, date(2026, 7, 10), date(2026, 7, 23))
+    named = name_search.catalog_groups(acts, "catalog-act-74")
+    read = (
+        {item.code: item.hospitalization for item in named},
+        {
+            item["code"]: item["hospitalization_hundredths"]
+            for item in catalog_index(acts, ruleset, None)
+        },
+        {
+            item["code"]: item["hospitalization_hundredths"]
+            for catalog in ("1a", "1ae")
+            for item in cast(
+                list[dict[str, object]],
+                catalog_section(acts, ruleset, catalog, 1)["groups"],
+            )
+        },
+    )
+    for points in read:
+        assert {code: points[code] for code in expected} == expected
 
 
 def _listed(
@@ -373,15 +346,14 @@ def _listed(
     ids=["unpublished", "day-before", "published", "before-it-applies", "first-day"],
 )
 def test_a_membership_counts_from_its_publication_and_its_validity(
-    connections: dict[str, sqlite3.Connection], service: str, known: str, listed: bool
+    acts: sqlite3.Connection, service: str, known: str, listed: bool
 ) -> None:
-    for connection in connections.values():
-        assert _listed(connection, "A37.0", "DL01", service, known) is listed
-        # Why: a "No" means something only beside a code that both acts list.
-        assert _listed(connection, "M00", "DL01", service, known)
+    assert _listed(acts, "A37.0", "DL01", service, known) is listed
+    # Why: a "No" means something only beside a code that both acts list.
+    assert _listed(acts, "M00", "DL01", service, known)
     assert (
         _all(
-            connections["shared"],
+            acts,
             """SELECT introduced_by FROM jgp_membership
         WHERE catalog = '1a' AND system = 'icd10-pl' AND code = 'A37.0'
           AND group_code = 'DL01' AND published_on <= ? AND valid_from <= ?""",
@@ -392,10 +364,10 @@ def test_a_membership_counts_from_its_publication_and_its_validity(
 
 
 def test_a_membership_ends_and_a_returning_one_starts_again(
-    connections: dict[str, sqlite3.Connection],
+    acts: sqlite3.Connection,
 ) -> None:
     assert _all(
-        connections["shared"],
+        acts,
         """SELECT introduced_by, published_on, valid_from, ended_by, ended_on, valid_to
         FROM jgp_membership WHERE code = 'E11.2' AND group_code = 'DL01'
         ORDER BY published_on""",
@@ -406,10 +378,10 @@ def test_a_membership_ends_and_a_returning_one_starts_again(
 
 
 def test_the_change_view_lists_what_each_act_did(
-    connections: dict[str, sqlite3.Connection],
+    acts: sqlite3.Connection,
 ) -> None:
     changes = _all(
-        connections["shared"],
+        acts,
         """SELECT release_id, catalog, fact, change, subject FROM jgp_change
         WHERE release_id IS NOT 'act-46' OR fact = 'group'
         ORDER BY release_id DESC, catalog, fact, change, subject""",
@@ -475,10 +447,10 @@ def test_the_change_view_lists_what_each_act_did(
 
 
 def test_a_change_shows_the_codes_and_marks_a_list_now_has(
-    connections: dict[str, sqlite3.Connection],
+    acts: sqlite3.Connection,
 ) -> None:
     values = _all(
-        connections["shared"],
+        acts,
         """SELECT release_id, value FROM jgp_change WHERE fact = 'list'
         AND subject = '["icd10-pl","DL01","DL01",1]' ORDER BY release_id DESC""",
     )
@@ -488,7 +460,7 @@ def test_a_change_shows_the_codes_and_marks_a_list_now_has(
         ("act-102", ["A37.0", "E11.2", 'M00 ["**"]']),
     ]
     texts = _all(
-        connections["shared"],
+        acts,
         """SELECT value FROM jgp_change
         WHERE release_id = 'act-102' AND fact = 'group' AND subject = 'A01'""",
     )
@@ -569,7 +541,7 @@ FAULTS = {
 
 @pytest.fixture
 def altered(bundles: dict[str, Path], tmp_path: Path) -> Iterator[sqlite3.Connection]:
-    database = shutil.copy(bundles["shared"] / DATABASE_NAME, tmp_path)
+    database = shutil.copy(bundles["acts"] / DATABASE_NAME, tmp_path)
     Path(database).chmod(0o600)
     with closing(sqlite3.connect(database)) as connection:
         yield connection
@@ -579,7 +551,7 @@ def altered(bundles: dict[str, Path], tmp_path: Path) -> Iterator[sqlite3.Connec
 def test_the_build_refuses_an_act_at_fault(
     bundles: dict[str, Path], altered: sqlite3.Connection, fault: str
 ) -> None:
-    manifest = read_artifact_manifest(bundles["shared"]).dataset
+    manifest = read_artifact_manifest(bundles["acts"]).dataset
     statement, table = FAULTS[fault]
     validate_shared_records(altered, manifest)
     assert altered.execute(statement).rowcount > 0
@@ -608,14 +580,14 @@ def test_an_act_the_records_do_not_reproduce_is_refused(
 
     monkeypatch.setattr("minos.store.shared_conditions.run_statements", lossy)
     with pytest.raises(ArtifactError, match="an act: characteristics_evidence"):
-        _ = build_acts(tmp_path, acts_dataset(tmp_path), "shared")
+        _ = build_acts(tmp_path, acts_dataset(tmp_path))
 
 
 @pytest.mark.parametrize("cited", ["system = 'icd9-pl'", "code = 'X99'"])
 def test_a_row_of_a_list_may_also_name_another_code(
     bundles: dict[str, Path], altered: sqlite3.Connection, cited: str
 ) -> None:
-    manifest = read_artifact_manifest(bundles["shared"]).dataset
+    manifest = read_artifact_manifest(bundles["acts"]).dataset
     _ = altered.execute(FAULTS["code-cited-twice"][0])
     assert altered.execute(
         f"""UPDATE selector_code_record SET {cited}
@@ -625,10 +597,10 @@ def test_a_row_of_a_list_may_also_name_another_code(
 
 
 def test_a_record_that_still_applies_is_open_in_both_attachments(
-    connections: dict[str, sqlite3.Connection],
+    acts: sqlite3.Connection,
 ) -> None:
     assert _all(
-        connections["shared"],
+        acts,
         """SELECT line, max(to_version) FROM jgp_member_record GROUP BY line""",
     ) == [(1, 1_000_000), (2, 1_000_000)]
 
@@ -758,13 +730,14 @@ def test_a_group_lists_the_codes_that_its_conditions_reach(
     ]
 
 
-def test_the_review_summary_counts_the_same_evidence(
+def test_the_review_summary_counts_the_evidence_the_views_show(
     bundles: dict[str, Path], tmp_path: Path
 ) -> None:
-    manifest = read_artifact_manifest(bundles["copied"]).dataset
-    database = Path(shutil.copy(bundles["copied"] / DATABASE_NAME, tmp_path))
+    manifest = read_artifact_manifest(bundles["acts"]).dataset
+    database = Path(shutil.copy(bundles["acts"] / DATABASE_NAME, tmp_path))
     database.chmod(0o600)
     with closing(sqlite3.connect(database)) as connection:
+        freeze_views(connection)
         # Why: one text can be a code of both dictionaries, with evidence of its own.
         for table, rest in (
             (
@@ -803,31 +776,33 @@ def test_the_review_summary_counts_the_same_evidence(
         + f": {count} distinct codes; {edges[key]} code/cell evidence edges"
         for key, count in sorted(distinct.items(), key=str)
     ]
-    copied, shared = (
-        conditions_reconciliation_lines(
-            bundles[name] / DATABASE_NAME, read_artifact_manifest(bundles[name]).dataset
-        )
-        for name in ("copied", "shared")
-    )
-    assert shared == copied
 
 
-def test_two_acts_compare_the_same_in_both_formats(bundles: dict[str, Path]) -> None:
-    for pair in (
-        ("conditions:act-46:act-74",),
-        ("conditions:act-74:act-102",),
-        ("catalog:catalog-act-46:catalog-act-74",),
-    ):
-        copied, shared, mixed = (
-            compare_bundles(bundles[old], bundles[new], pair).changes
-            for old, new in (
-                ("copied", "copied"),
-                ("shared", "shared"),
-                ("copied", "shared"),
-            )
-        )
-        assert copied
-        assert copied == shared == mixed
+@pytest.mark.parametrize(
+    ("kind", "old", "new"),
+    [
+        ("conditions", "act-46", "act-74"),
+        ("conditions", "act-74", "act-102"),
+        ("catalog", "catalog-act-46", "catalog-act-74"),
+    ],
+)
+def test_two_acts_compare_as_they_do_from_bundles_of_their_own(
+    bundles: dict[str, Path], kind: str, old: str, new: str
+) -> None:
+    pair = (f"{kind}:{old}:{new}",)
+    before, after = (bundles[name.removeprefix("catalog-")] for name in (old, new))
+    changes = [
+        [
+            change
+            for change in compare_bundles(first, second, pair).changes
+            # Why: these two show the manifest entry, which names the act before.
+            if change.category
+            not in ("release_applicability", "selected_manifest_identity")
+        ]
+        for first, second in ((before, after), (bundles["acts"], bundles["acts"]))
+    ]
+    assert changes[0]
+    assert changes[1] == changes[0]
 
 
 def _repeated(kind: str) -> tuple[Act, ...]:
@@ -922,13 +897,9 @@ def eight(
     acts = _repeated(cast(str, request.param))
     root = tmp_path_factory.mktemp("eight-acts")
     beside = acts_dataset(root, acts)
-    built = {
-        "eight": build_acts(root, beside, "shared"),
-        "eight-copied": build_acts(root, beside, None),
-    }
+    built = {"eight": build_acts(root, beside)}
     for act in (acts[0], acts[4], acts[7]):
-        alone = tmp_path_factory.mktemp(act.name)
-        built[act.name] = build_acts(alone, acts_dataset(alone, (act,)), "shared")
+        built[act.name] = build_acts(root, only_act(beside, act.name), act.name)
     return built
 
 
@@ -939,10 +910,9 @@ def test_a_read_costs_the_same_beside_seven_other_acts(
     release, day = f"act-{number}", f"2026-0{number}-15"
     beside = _costs(eight["eight"], release, day)
     alone = _costs(eight[release], release, day)
-    copied = _costs(eight["eight-copied"], release, day)
     for name, (_, answer) in beside.items():
         assert answer, name
-        assert answer == copied[name][1], name
+        assert _first(answer) == _first(alone[name][1]), name
     assert {
         name: (cost, alone[name][0])
         for name, (cost, _) in beside.items()

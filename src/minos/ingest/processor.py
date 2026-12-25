@@ -64,6 +64,7 @@ from minos.store.artifact import (
     ArtifactManifest,
     dataset_identity,
 )
+from minos.store.reference_build import UnsupportedSchemaError, require_schema
 
 ICD10_POLICY = "rsk-icd10-automatic.json"
 ICD9_POLICY = "czs-icd9-automatic.json"
@@ -92,7 +93,14 @@ _ICD11_FILES = re.compile(
 _RESOURCE_VERSION = re.compile(r"[0-9A-Za-z.-]{1,16}")
 
 type Failure = Literal[
-    "projection", "live_bundle", "policy", "fetch", "build", "state", "clock"
+    "projection",
+    "live_bundle",
+    "live_schema",
+    "policy",
+    "fetch",
+    "build",
+    "state",
+    "clock",
 ]
 
 
@@ -684,11 +692,16 @@ def _read_projection[T: BaseModel](
 
 def _read_live(bundle: Path) -> ArtifactManifest:
     try:
-        return ArtifactManifest.model_validate_json(
+        live = ArtifactManifest.model_validate_json(
             _read_bounded(bundle / ARTIFACT_MANIFEST_NAME, MAX_PUBLIC_JSON_BYTES)
         )
     except ValidationError, OSError:
         raise ProcessorError("live_bundle") from None
+    try:
+        require_schema(live.schema_version)
+    except UnsupportedSchemaError:
+        raise ProcessorError("live_schema") from None
+    return live
 
 
 def _policy(

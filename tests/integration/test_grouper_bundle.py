@@ -38,6 +38,7 @@ from minos.store.grouper_bundle import directional_index, grouping_sources
 from minos.store.jgp_ruleset import resolve_ruleset
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from tests.fixtures.grouper import encounter, key, registry
+from tests.fixtures.records import freeze_views
 from tests.integration.test_jgp_condition_consumers import consumer_bundle
 from tests.integration.test_jgp_modifier_binding import binding_dataset
 
@@ -67,6 +68,7 @@ def edited(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     _ = shutil.copyfile(bundle / "minos.db", copy)
     copy.chmod(0o600)
     connection = sqlite3.connect(copy)
+    freeze_views(connection)
     selectors = (
         c.Selector(10, c.UnionSelector((1,), "icd9-pl"), (14,)),
         c.Selector(11, c.FamilySelector("E10", "icd10-pl"), (14,)),

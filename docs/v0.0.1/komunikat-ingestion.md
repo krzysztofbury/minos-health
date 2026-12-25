@@ -64,11 +64,10 @@ on the data-update monitor (#410). Each ICD-9
 release is named by at most one komunikat. Ambiguous correspondence,
 supporting-workbook targets and mixed notices fail.
 
-Terminology-only builds retain schema 2. Builds containing komunikat evidence
-use schema 3 and append `003_komunikat.sql`; migrations 1 and 2 are unchanged.
-The reader checks the appropriate migration checksum and table set, and
+Every bundle has the komunikat tables; without a komunikat they are empty.
+The reader checks the migration checksums and table set, and
 compares persisted algorithm source/version/correspondence metadata with the
-artifact manifest. Old immutable schema-2 bundles remain readable.
+artifact manifest.
 
 New tables are `algorithm_release`, `procedure_rank` and
 `department_specialty`. Rank and specialty keys include release, grouper type

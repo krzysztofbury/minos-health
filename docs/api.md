@@ -187,7 +187,7 @@ global and to give group pages shareable URLs.
   evidence, workbook checksum, the explicit unbound modifier state), the group
   (product code, name, procedural flag, chapter, notes, source row and its own
   applicability window and evidence), base values and scope markers. A
-  schema 12 bundle adds `statistics` (#283): NFZ monthly settlement figures of
+  bundle with NFZ reports adds `statistics` (#283): NFZ monthly settlement figures of
   the group, not rules, and the same for every service date. A report covers
   its month, the previous month and the same month a year earlier, and lists
   a group only where it was settled, so every covered month comes from the
@@ -304,7 +304,7 @@ explicit dated pages are cacheable for the immutable bundle. A group present
 only in characteristics has `product_code: null`, no base values and
 `catalog_row_status: not_on_date`, not invented catalog data.
 
-Schema 6 stores pinned MODTAR source rows and optional research candidates.
+The bundle stores pinned MODTAR source rows and optional research candidates.
 `ruleset.modifiers.review_candidate` records the explicitly selected source and
 `pending_legal_review` evidence when present. **Binding remains `unbound`.**
 The candidate is neither an approved compatible binding nor a set of eligible

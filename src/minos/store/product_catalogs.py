@@ -71,9 +71,6 @@ def validate_product_bindings(
 def product_catalog_releases(connection: sqlite3.Connection) -> tuple[str, ...]:
     """Catalog releases whose act has pinned product catalogs, for warm-up."""
     with query_budget(connection):
-        version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())
-        if version[0] < 10:
-            return ()
         rows = cast(
             list[tuple[str]],
             connection.execute(
@@ -89,14 +86,8 @@ def product_catalog_releases(connection: sqlite3.Connection) -> tuple[str, ...]:
 def read_product_classification(
     connection: sqlite3.Connection, catalog_release_id: str
 ) -> ProductClassification | None:
-    """The governing act's classification, or None when it was not pinned.
-
-    A bundle older than schema 10 holds no product catalogs at all.
-    """
+    """The governing act's classification, or None when it was not pinned."""
     with query_budget(connection):
-        version = cast(tuple[int], connection.execute("PRAGMA user_version").fetchone())
-        if version[0] < 10:
-            return None
         release = cast(
             tuple[str] | None,
             connection.execute(

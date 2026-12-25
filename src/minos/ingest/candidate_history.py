@@ -1,14 +1,13 @@
 """Prove that a candidate bundle still holds everything the live bundle serves.
 
 Contents are compared, not row counts, for every table the live database lists,
-so a table added later is covered without a change here. Rows of a terminology
-release are read per release; every other table must be equal as a whole. From
-schema 14 releases share their records, search rows included, so each release is
-read through the views that put it back together. A shared table that no view
-shows would be compared as a whole and refused, never skipped, and a column added
-to one later is refused until this check compares it. Only what adding a release has to
-change is allowed for: row numbers shift, the previous release gets its end date
-and synonyms pinned to it lose the pin.
+so a table added later is covered without a change here. Releases share their
+terminology records, search rows included, so each release is read through the
+views that put it back together; every other table must be equal as a whole. A
+shared table that no view shows would be compared as a whole and refused, never
+skipped, and a column added to one later is refused until this check compares it.
+Only what adding a release has to change is allowed for: document numbers shift,
+the previous release gets its end date and synonyms pinned to it lose the pin.
 """
 
 import json
@@ -23,15 +22,12 @@ from minos.ingest.icd10_candidate import CandidateRejected
 
 _RELEASE = "source_release_id"
 _BATCH_ROWS = 4096
-# Why: these ids number rows across the whole bundle, so an added release shifts them.
-_NUMBERED = {
-    ("concept_description", "id"): "concept_description",
-    ("search_document", "id"): "search_document",
-    ("search_document", "description_id"): "concept_description",
-    ("search_owner", "document_id"): "search_document",
-    ("search_token", "document_id"): "search_document",
+# Why: a document keeps one id in every release, and an added release shifts it, so an id compares as the text it names.
+_DOCUMENT_IDS = {
+    ("search_document", "id"),
+    ("search_owner", "document_id"),
+    ("search_token", "document_id"),
 }
-
 # Why: a view has no key of its own, and rows compare in a fixed order.
 _VIEW_KEYS = {
     "concept": ("node_ordinal",),
@@ -47,7 +43,6 @@ _VIEW_KEYS = {
     "search_word_folded": ("language", "folded", "word"),
     "search_word_lemma": ("language", "lemma", "word"),
 }
-# Why: a shared document keeps one id in every release, so an id compares as the text it names.
 _NAMED_DOCUMENT = """(SELECT json_array(position.ordinal, document.language, document.description_type)
     FROM search_document_record AS document
     JOIN node_position AS position ON position.item_id = document.item_id
@@ -118,7 +113,6 @@ _COMPARED_COLUMNS = {
 }
 
 type _Row = tuple[object, ...]
-type _Spans = dict[tuple[str, str], tuple[int, int]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,20 +130,6 @@ class _Table:
     name: str
     columns: tuple[str, ...]
     key: tuple[str, ...]
-    view: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class _Side:
-    connection: sqlite3.Connection
-    spans: _Spans
-
-    @classmethod
-    def of(cls, connection: sqlite3.Connection, tables: tuple[_Table, ...]) -> _Side:
-        return cls(connection, _spans(connection, tables))
-
-    def first(self, numbering: str, release: str) -> int:
-        return self.spans.get((numbering, release), (0, 0))[0]
 
 
 def require_unchanged_history(
@@ -163,17 +143,18 @@ def require_unchanged_history(
         columns = frozenset(table.columns)
         if columns - _COMPARED_COLUMNS.get(table.name, columns):
             raise CandidateRejected("history", "shared_column_not_compared")
-    left, right = _Side.of(built, tables), _Side.of(served, tables)
     for table in tables:
         if table.name in _SHOWN_BY_VIEWS:
             continue
         special = _SPECIAL.get(table.name)
         if special is not None:
-            same = special(left, right, change)
+            same = special(built, served, change)
         elif _RELEASE in table.columns:
-            same = all(_same_release(left, right, table, item) for item in change.live)
+            same = all(
+                _same_release(built, served, table, item) for item in change.live
+            )
         else:
-            same = _same_table(left, right, table)
+            same = _same_table(built, served, table)
         if not same:
             terminology = table.name in _SPECIAL or _RELEASE in table.columns
             raise CandidateRejected(
@@ -190,9 +171,9 @@ def _tables(connection: sqlite3.Connection) -> tuple[_Table, ...]:
     The build checks each full-text index against its rows.
     """
     names = cast(
-        list[tuple[str, bool]],
+        list[tuple[str]],
         connection.execute(
-            """SELECT name, type = 'view' FROM pragma_table_list WHERE schema = 'main'
+            """SELECT name FROM pragma_table_list WHERE schema = 'main'
             AND (type = 'table' AND name NOT LIKE 'sqlite~_%' ESCAPE '~'
                 OR type = 'view' AND name IN (SELECT value FROM json_each(?)))
             ORDER BY name""",
@@ -200,7 +181,7 @@ def _tables(connection: sqlite3.Connection) -> tuple[_Table, ...]:
         ).fetchall(),
     )
     tables: list[_Table] = []
-    for name, view in names:
+    for (name,) in names:
         rows = cast(
             list[tuple[str, int]],
             connection.execute(
@@ -209,72 +190,32 @@ def _tables(connection: sqlite3.Connection) -> tuple[_Table, ...]:
         )
         key = tuple(column for column, pk in sorted(rows, key=lambda row: row[1]) if pk)
         columns = tuple(column for column, _ in rows)
-        tables.append(
-            _Table(name, columns, key or _VIEW_KEYS.get(name, columns), bool(view))
-        )
+        tables.append(_Table(name, columns, key or _VIEW_KEYS.get(name, columns)))
     return tuple(tables)
 
 
-def _spans(connection: sqlite3.Connection, tables: tuple[_Table, ...]) -> _Spans:
-    """First and last id of each release in the tables that number rows."""
-    spans: _Spans = {}
-    numbering = {
-        table.name for table in tables if "id" in table.columns and not table.view
-    }
-    for table in sorted(numbering.intersection(_NUMBERED.values())):
-        rows = cast(
-            list[tuple[str, int, int]],
-            connection.execute(
-                f"SELECT {_RELEASE}, min(id), max(id) FROM {table} GROUP BY 1"  # nosec B608
-            ).fetchall(),
-        )
-        spans |= {(table, release): (first, last) for release, first, last in rows}
-    return spans
-
-
-def _same_table(built: _Side, served: _Side, table: _Table) -> bool:
+def _same_table(
+    built: sqlite3.Connection, served: sqlite3.Connection, table: _Table
+) -> bool:
     query = f"SELECT {','.join(table.columns)} FROM {table.name} ORDER BY {','.join(table.key)}"  # nosec B608
-    return _same_rows(built.connection.execute(query), served.connection.execute(query))
+    return _same_rows(built.execute(query), served.execute(query))
 
 
-def _same_release(built: _Side, served: _Side, table: _Table, release: str) -> bool:
+def _same_release(
+    built: sqlite3.Connection, served: sqlite3.Connection, view: _Table, release: str
+) -> bool:
+    columns = (
+        _NAMED_DOCUMENT.format(
+            release=f"{view.name}.{_RELEASE}", column=f"{view.name}.{column}"
+        )
+        if (view.name, column) in _DOCUMENT_IDS
+        else column
+        for column in view.columns
+    )
+    order = (str(view.columns.index(column) + 1) for column in view.key)
+    query = f"SELECT {','.join(columns)} FROM {view.name} WHERE {_RELEASE} = ? ORDER BY {','.join(order)}"  # nosec B608
     return _same_rows(
-        _release_rows(built, table, release), _release_rows(served, table, release)
-    )
-
-
-def _release_rows(side: _Side, table: _Table, release: str) -> sqlite3.Cursor:
-    """One release's rows, without the numbers that depend on the whole bundle.
-
-    A copied row's number is counted from the release's first row; a shared
-    document's number stands for the document it names.
-    """
-    columns: dict[str, str] = {}
-    values: list[object] = []
-    for column in table.columns:
-        numbering = _NUMBERED.get((table.name, column))
-        if numbering is None:
-            columns[column] = column
-        elif table.view:
-            columns[column] = _NAMED_DOCUMENT.format(
-                release=f"{table.name}.{_RELEASE}", column=f"{table.name}.{column}"
-            )
-        else:
-            columns[column] = f"{column} - ?"
-            values.append(side.first(numbering, release))
-    where = f"{_RELEASE} = ?"
-    values.append(release)
-    if "id" in table.columns and not table.view and (table.name, "id") in _NUMBERED:
-        # Why: reading the id range beats sorting a release found through an index.
-        where = f"+{where} AND id BETWEEN ? AND ?"
-        values += side.spans.get((table.name, release), (0, 0))
-    order = (
-        str(table.columns.index(column) + 1) if table.view else f"{table.name}.{column}"
-        for column in table.key
-    )
-    return side.connection.execute(
-        f"SELECT {','.join(columns.values())} FROM {table.name} WHERE {where} ORDER BY {','.join(order)}",  # nosec B608
-        values,
+        built.execute(query, (release,)), served.execute(query, (release,))
     )
 
 
@@ -287,11 +228,13 @@ def _same_rows(built: sqlite3.Cursor, served: sqlite3.Cursor) -> bool:
             return True
 
 
-def _same_sources(built: _Side, served: _Side, change: Transition) -> bool:
+def _same_sources(
+    built: sqlite3.Connection, served: sqlite3.Connection, change: Transition
+) -> bool:
     """Only the closed release may differ, and only by its successor's start."""
     query = "SELECT * FROM source_release ORDER BY id"
-    before = _by_id(served.connection.execute(query))
-    after = _by_id(built.connection.execute(query))
+    before = _by_id(served.execute(query))
+    after = _by_id(built.execute(query))
     if after.keys() != {*before, *change.added}:
         return False
     before[change.closed]["valid_to"] = after[change.successor]["valid_from"]
@@ -305,34 +248,38 @@ def _by_id(cursor: sqlite3.Cursor) -> dict[str, dict[str, object]]:
     return {cast(str, row["id"]): row for row in rows}
 
 
-def _same_versions(built: _Side, served: _Side, change: Transition) -> bool:
+def _same_versions(
+    built: sqlite3.Connection, served: sqlite3.Connection, change: Transition
+) -> bool:
     """Numbers shift with an added release; lines and the order in them do not."""
     query = """SELECT release_id, line FROM release_version
         WHERE release_id NOT IN (SELECT value FROM json_each(?))
         ORDER BY line, version"""
     added = (json.dumps(change.added),)
-    return _same_rows(
-        built.connection.execute(query, added), served.connection.execute(query, added)
-    )
+    return _same_rows(built.execute(query, added), served.execute(query, added))
 
 
-def _same_synonyms(built: _Side, served: _Side, change: Transition) -> bool:
+def _same_synonyms(
+    built: sqlite3.Connection, served: sqlite3.Connection, change: Transition
+) -> bool:
     query = "SELECT * FROM search_synonym ORDER BY id"
-    expected = _by_id(served.connection.execute(query))
+    expected = _by_id(served.execute(query))
     pin = f'"release_id":"{change.closed}",'
     for row in expected.values():
         row["entry_json"] = cast(str, row["entry_json"]).replace(pin, "", 1)
-    return _by_id(built.connection.execute(query)) == expected
+    return _by_id(built.execute(query)) == expected
 
 
-def _same_metadata(built: _Side, served: _Side, change: Transition) -> bool:
+def _same_metadata(
+    built: sqlite3.Connection, served: sqlite3.Connection, change: Transition
+) -> bool:
     """The other keys describe the build; opening a bundle checks those it needs."""
     live = {
         release: target
-        for release, target in _supporting(built.connection).items()
+        for release, target in _supporting(built).items()
         if not {release, target} <= {*change.added}
     }
-    return live == _supporting(served.connection)
+    return live == _supporting(served)
 
 
 def _supporting(connection: sqlite3.Connection) -> dict[str, str]:
@@ -345,13 +292,15 @@ def _supporting(connection: sqlite3.Connection) -> dict[str, str]:
     return {} if row is None else cast(dict[str, str], json.loads(row[0]))
 
 
-def _same_name_indexes(built: _Side, served: _Side, change: Transition) -> bool:
+def _same_name_indexes(
+    built: sqlite3.Connection, served: sqlite3.Connection, change: Transition
+) -> bool:
     query = """SELECT * FROM name_index
         WHERE release_id NOT IN (SELECT value FROM json_each(?))
         ORDER BY kind, release_id, language"""
     added = (json.dumps(change.added),)
-    left = built.connection.execute(query, added)
-    right = served.connection.execute(query, added)
+    left = built.execute(query, added)
+    right = served.execute(query, added)
     while True:
         # Why: one index is megabytes, so only one of each side is held at a time.
         before = _name_index(served, right)
@@ -361,20 +310,24 @@ def _same_name_indexes(built: _Side, served: _Side, change: Transition) -> bool:
             return True
 
 
-def _name_index(side: _Side, cursor: sqlite3.Cursor) -> dict[str, object] | None:
-    """The next index with every column, its positions counted within its release."""
+def _name_index(
+    connection: sqlite3.Connection, cursor: sqlite3.Cursor
+) -> dict[str, object] | None:
+    """The next index with every column, its documents named within its release."""
     values = cast(_Row | None, cursor.fetchone())
     if values is None:
         return None
     names = [cast(str, item[0]) for item in cursor.description]
     row = dict(zip(names, values, strict=True))
     row["documents"] = _documents(
-        side, cast(str, row["release_id"]), cast(bytes | None, row["documents"])
+        connection, cast(str, row["release_id"]), cast(bytes | None, row["documents"])
     )
     return row
 
 
-def _documents(side: _Side, release: str, stored: bytes | None) -> list[object] | None:
+def _documents(
+    connection: sqlite3.Connection, release: str, stored: bytes | None
+) -> list[object] | None:
     """The documents of an index, by what they are and not by their number."""
     if stored is None:
         return None
@@ -382,12 +335,9 @@ def _documents(side: _Side, release: str, stored: bytes | None) -> list[object] 
     values.frombytes(stored)
     if sys.byteorder == "big":
         values.byteswap()
-    if ("search_document", release) in side.spans:
-        first = side.first("search_document", release)
-        return [value - first for value in values]
     rows = cast(
         list[tuple[int, int, str, str]],
-        side.connection.execute(
+        connection.execute(
             f"""SELECT id, node_ordinal, language, description_type
             FROM search_document WHERE {_RELEASE} = ?""",  # nosec B608
             (release,),
@@ -397,7 +347,9 @@ def _documents(side: _Side, release: str, stored: bytes | None) -> list[object] 
     return [named.get(value) for value in values]
 
 
-_SPECIAL: dict[str, Callable[[_Side, _Side, Transition], bool]] = {
+_SPECIAL: dict[
+    str, Callable[[sqlite3.Connection, sqlite3.Connection, Transition], bool]
+] = {
     "build_metadata": _same_metadata,
     "name_index": _same_name_indexes,
     "release_version": _same_versions,

@@ -37,6 +37,7 @@ from tests.integration.test_jgp_api import (
     original_release,
 )
 from tests.integration.test_jgp_api import dataset as fixture_dataset
+from tests.integration.test_komunikat_reference import rank_manifest
 from tests.integration.test_reference_pages import recorded_path
 
 
@@ -85,6 +86,17 @@ def test_shared_comparison_preserves_exact_values_and_reverses_additions(
     assert reverse.status_code == 200
     assert 'data-group="H21" data-action="Usunięta"' in reverse.text
     assert "<td>12 871,72</td><td>8 040</td>" in reverse.text
+
+
+def test_a_bundle_without_catalogs_has_nothing_to_compare(tmp_path: Path) -> None:
+    bundle = tmp_path / "bundle"
+    _ = build_reference_artifact(rank_manifest(tmp_path), tmp_path, bundle)
+    identity = dataset_identity(read_artifact_manifest(bundle).dataset)
+    path = comparison_path(identity, "2026-06-15", "2026-07-10", "before", "after")
+    with TestClient(create_app(bundle)) as client:
+        response = client.get(path)
+    assert response.status_code == 404
+    assert "Zbiór nie zawiera katalogów JGP do porównania." in response.text
 
 
 def test_same_release_selects_dated_twins_and_scope_from_either_side(

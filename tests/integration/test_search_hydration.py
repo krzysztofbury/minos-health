@@ -19,11 +19,11 @@ from minos.domain.search import SearchHit, SearchRequest, prepare_query
 from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.reference_build import (
     finalize_reference,
-    import_release,
     initialize_reference,
 )
 from minos.store.search import search_reference
 from minos.store.search_hydration import load_hits
+from tests.fixtures.records import Release, freeze_views, import_lines
 
 ROOT = Path(__file__).parents[2]
 MANIFEST = DatasetManifest.model_validate_json(
@@ -59,6 +59,7 @@ def _database(
         _ = connection.execute("PRAGMA foreign_keys=ON")
         _ = connection.execute("BEGIN")
         initialize_reference(connection, MANIFEST)
+        lines: list[list[Release]] = []
         for release, (nodes, edges) in releases.items():
             source = MANIFEST.sources[0]
             expected = source.expected.model_copy(
@@ -69,15 +70,14 @@ def _database(
                     "descriptions": sum(len(node.descriptions) for node in nodes),
                 }
             )
-            import_release(
-                connection,
-                source.model_copy(update={"release_id": release, "expected": expected}),
-                [
-                    SourceHeader((), ()),
-                    *nodes,
-                    *(ReferenceRelation(*edge, "contains") for edge in edges),
-                ],
-            )
+            changes = {"release_id": release, "expected": expected}
+            events: list[SourceHeader | ReferenceNode | ReferenceRelation] = [
+                SourceHeader((), ()),
+                *nodes,
+                *(ReferenceRelation(*edge, "contains") for edge in edges),
+            ]
+            lines.append([(source.model_copy(update=changes), events)])
+        import_lines(connection, *lines)
         supporting = dict.fromkeys(list(releases)[1:], RELEASE)
         _ = connection.execute(
             "INSERT INTO build_metadata VALUES ('supporting_sources', ?)",
@@ -276,6 +276,7 @@ def test_one_hit_past_the_attribute_limit_is_refused(results: int) -> None:
     nodes += [_concept(n, f"Badanie {n}") for n in range(2, results + 1)]
     with _database({RELEASE: (nodes, [])}) as connection:
         assert max(len(hit.source_attributes) for hit in _search(connection)) == 16
+        freeze_views(connection)
         _ = connection.execute(
             "INSERT INTO reference_node_attribute VALUES (?, 1, 17, 'n16', 'x')",
             (RELEASE,),

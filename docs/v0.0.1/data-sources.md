@@ -633,7 +633,7 @@ in the build would have raised that download from 147 MB to 890 MB, while
 with extracts it was 173 MB. An
 extract must name its report's month and SHA-256, match its reviewed counts,
 keep sorted unique rows and agree on month and age, or the build refuses it.
-Reference schema 12 stores every figure of every
+The bundle stores every figure of every
 report (`jgp_group_statistic`, `jgp_section_statistic`) with its report month,
 so revisions stay visible; a reader takes the newest report for a month. The
 reports from 2025 were published in March 2026, so their figures are more

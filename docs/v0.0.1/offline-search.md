@@ -38,10 +38,9 @@ Optional search parameters:
 | `--json` | Version 1 machine-readable output instead of the table |
 
 Database SHA-256, manifest/schema/migration identity, normalization version and
-search version are checked before returning results. Schema 2 is a fresh artifact
-format: rebuild from pinned source manifests; existing schema-1 bundles are
-rejected, not changed in place. Parser transformation `icd10-reference-v1` and
-normalization v1 are unchanged; the additional projection is `lexical-2`.
+search version are checked before returning results. A bundle of another
+schema is refused by its number, not changed in place: rebuild it from pinned
+source manifests. The search projection is `lexical-3`.
 The analyzer and dictionary identities are also checked at build/search time.
 
 CZS ICD-9 PL XML builds are also supported under `icd9-pl` with `origin: czs`.

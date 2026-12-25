@@ -229,7 +229,6 @@ def acts_dataset(root: Path, acts: Sequence[Act] = ACTS) -> dict[str, object]:
     names = [None, *(act.name for act in acts)]
     numbered = list(zip(acts, names, strict=False))
     return value | {
-        "name_index": "stored",
         "characteristics": [
             conditions_of(
                 root,
@@ -258,13 +257,27 @@ def acts_dataset(root: Path, acts: Sequence[Act] = ACTS) -> dict[str, object]:
     }
 
 
-def build_acts(
-    root: Path, dataset: dict[str, object], storage: str | None, name: str = ""
-) -> Path:
-    bundle = root / (name or storage or "copied")
-    manifest = DatasetManifest.model_validate_json(
-        json.dumps({**dataset, "record_storage": storage})
-    )
+def only_act(dataset: dict[str, object], name: str) -> dict[str, object]:
+    """The same dataset with one of its acts, which then supersedes nothing."""
+    acts: dict[str, object] = {}
+    for kind, field in {
+        "characteristics": "release_id",
+        "catalogs": "release_id",
+        "product_catalogs": "catalog_release_id",
+    }.items():
+        wanted = name if kind == "characteristics" else f"catalog-{name}"
+        [entry] = [
+            item
+            for item in cast(list[dict[str, object]], dataset[kind])
+            if item[field] == wanted
+        ]
+        acts[kind] = [{**entry, "supersedes": None} if "supersedes" in entry else entry]
+    return dataset | acts
+
+
+def build_acts(root: Path, dataset: dict[str, object], name: str = "acts") -> Path:
+    bundle = root / name
+    manifest = DatasetManifest.model_validate_json(json.dumps(dataset))
     _ = build_reference_artifact(manifest, root, bundle)
     trust_constructed_notice(bundle, ALGORITHM_SHA256)
     return bundle

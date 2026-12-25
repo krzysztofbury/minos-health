@@ -73,12 +73,10 @@ class ReferencePool:
                 self.group_index = build_group_index(
                     self._leases[0].connection, self._leases[0].analyzer
                 )
-            # Why: name indexes take seconds to build; a request must never pay that.
+            # Why: name indexes take about a second to load; a request must never pay that.
             began = time.monotonic()
-            prepare(self._leases[0].connection, cache, self._leases[0].analyzer)
-            self.offered_wards = offered_wards(
-                self._leases[0].connection, cache, self._leases[0].analyzer
-            )
+            prepare(self._leases[0].connection, cache)
+            self.offered_wards = offered_wards(self._leases[0].connection, cache)
             LOGGER.info(
                 json.dumps(
                     {

@@ -22,7 +22,9 @@ from minos.store.jgp_statistics import (
     group_statistics,
     validate_jgp_statistics_binding,
 )
-from minos.store.reference import read_artifact_manifest
+from minos.store.reference import open_reference_bundle, read_artifact_manifest
+from minos.store.shared_figures import sharing_statistics
+from tests.integration.test_conditions_receipt import reseal
 from tests.integration.test_icd11_reference import icd11_bundle
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/jgp_statistics"
@@ -96,11 +98,10 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
     return first, second
 
 
-def test_statistics_build_schema_12_with_identical_bytes(
+def test_statistics_build_with_identical_bytes(
     built: tuple[Path, Path],
 ) -> None:
     first, second = (read_artifact_manifest(path) for path in built)
-    assert first.schema_version == 12
     # Figures are integers parsed from decimal text, so two builds agree.
     assert first.database_sha256 == second.database_sha256
     assert first.row_counts["jgp_statistics_report"] == 2
@@ -161,10 +162,43 @@ def test_the_stored_release_must_be_the_manifest_release(
         connection.close()
 
 
-def test_statistics_need_the_schema_11_dataset(tmp_path: Path) -> None:
-    # Schemas are supersets: statistics extend a dataset with the ICD-11 maps.
+def test_a_bundle_with_other_reports_than_its_manifest_is_refused(
+    built: tuple[Path, Path], tmp_path: Path
+) -> None:
+    bundle = tmp_path / "copy"
+    _ = shutil.copytree(built[0], bundle)
+    reseal(bundle, "UPDATE jgp_statistics_release SET manifest_json='{}'")
+    with pytest.raises(ArtifactError, match="binding does not match"):
+        with open_reference_bundle(bundle):
+            pytest.fail("a bundle with other reports was opened")
+
+
+def test_statistics_need_a_dataset_with_the_maps(tmp_path: Path) -> None:
     with pytest.raises(ValidationError, match="extend an ICD-11 map dataset"):
         _ = DatasetManifest.model_validate_json(_dataset(tmp_path, icd11_maps=None))
+
+
+def _share_in_a_new_report(
+    connection: sqlite3.Connection, row: dict[str, object]
+) -> None:
+    _ = connection.execute("BEGIN")
+    for table in (
+        "jgp_group_statistic_record",
+        "jgp_section_statistic_record",
+        "jgp_statistics_section",
+        "jgp_statistics_level",
+        "jgp_statistics_report",
+    ):
+        _ = connection.execute(f"DELETE FROM {table}")
+    with sharing_statistics(connection):
+        _ = connection.execute(
+            "INSERT INTO jgp_statistics_report VALUES (?, ?, '2030-09-28', ?)",
+            (row["release_id"], row["report_month"], "0" * 64),
+        )
+        _ = connection.execute(
+            "INSERT INTO jgp_group_statistic VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            tuple(row.values()),
+        )
 
 
 @pytest.mark.parametrize(
@@ -176,7 +210,7 @@ def test_statistics_need_the_schema_11_dataset(tmp_path: Path) -> None:
         ("points_ten_thousandths", None),  # with no count either: no figure at all
     ],
 )
-def test_the_schema_refuses_rows_the_parser_never_writes(
+def test_the_build_refuses_rows_the_parser_never_writes(
     built: tuple[Path, Path], tmp_path: Path, column: str, value: object
 ) -> None:
     copy = tmp_path / "minos.db"
@@ -203,14 +237,17 @@ def test_the_schema_refuses_rows_the_parser_never_writes(
                 )
             ),
         )
-        row |= {"code": "ZZ99", column: value}
+        row |= {"month": "2029-08", "report_month": "2030-08"}
+        _share_in_a_new_report(connection, row)
+        connection.rollback()
+        row[column] = value
         if column == "points_ten_thousandths":
             row["hospitalizations"] = None
-        with pytest.raises(sqlite3.IntegrityError):
-            _ = connection.execute(
-                "INSERT INTO jgp_group_statistic VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                tuple(row.values()),
-            )
+        with pytest.raises(
+            (sqlite3.IntegrityError, ArtifactError),
+            match="CHECK|reports: jgp_group_statistic$",
+        ):
+            _share_in_a_new_report(connection, row)
     finally:
         connection.close()
 
@@ -305,17 +342,19 @@ def test_a_cell_without_a_value_leaves_its_totals_unknown(
     connection = sqlite3.connect(database)
     try:
         cell = cast(
-            tuple[str, str, str],
+            tuple[int, str, str],
             connection.execute(
-                """SELECT month, report_month, hospital_level
+                """SELECT age_months, report_month, hospital_level
                 FROM jgp_group_statistic
                 WHERE code = 'N01' AND hospitalizations IS NOT NULL AND month = '2025-07'
                 ORDER BY report_month DESC, hospital_level LIMIT 1"""
             ).fetchone(),
         )
-        statement = f"""UPDATE jgp_group_statistic SET {change} WHERE code = 'N01'
-            AND month = ? AND report_month = ? AND hospital_level = ?"""
-        _ = connection.execute(statement, cell)
+        statement = f"""UPDATE jgp_group_statistic_record SET {change}
+            WHERE code = 'N01' AND age_months = ?
+            AND report_id = (SELECT id FROM jgp_statistics_report WHERE report_month = ?)
+            AND level_id = (SELECT id FROM jgp_statistics_level WHERE name = ?)"""
+        assert connection.execute(statement, cell).rowcount == 1
         statistics = group_statistics(connection, "N01")
     finally:
         connection.close()
@@ -333,7 +372,7 @@ def test_a_cell_without_a_value_leaves_its_totals_unknown(
     assert statistics_section(statistics).count("brak danych") == 3
 
 
-def test_a_schema_11_bundle_has_no_statistics(tmp_path: Path) -> None:
+def test_a_bundle_without_reports_has_no_statistics(tmp_path: Path) -> None:
     with TestClient(create_app(icd11_bundle(tmp_path))) as client:
         answer = cast(
             dict[str, object], client.get("/api/v1/jgp/2026-07-01/groups/A01").json()

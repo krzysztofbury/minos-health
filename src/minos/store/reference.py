@@ -1,6 +1,5 @@
 """Verified read-only reference access with typed, bounded hierarchy queries."""
 
-import hashlib
 import json
 import os
 import sqlite3
@@ -23,6 +22,7 @@ from minos.domain.reference import (
     QueryLimitError,
     RelationType,
 )
+from minos.domain.search import SEARCH_VERSION
 from minos.store.artifact import (
     ARTIFACT_MANIFEST_NAME,
     DATABASE_NAME,
@@ -36,10 +36,11 @@ from minos.store.artifact import (
 from minos.store.hierarchy_walk import walk_hierarchy
 from minos.store.reference_build import (
     REFERENCE_APPLICATION_ID,
+    REFERENCE_SCHEMA_VERSION,
+    TABLES,
     migration_identities,
+    require_schema,
     schema_checksum,
-    schema_version_for,
-    tables_for,
 )
 
 type ConditionsCheck = Literal["receipt", "full"]
@@ -47,9 +48,8 @@ type ConditionsCheck = Literal["receipt", "full"]
 # How this process checked the conditions of each (database SHA-256, dataset
 # SHA-256) pair; bounded by the bundles a process opens.
 _VALIDATED_CONDITIONS: dict[tuple[str, str], ConditionsCheck] = {}
-_VALIDATED_MODIFIERS: set[tuple[str, str]] = set()
-_VALIDATED_MODIFIER_BINDINGS: set[tuple[str, str]] = set()
-_VALIDATED_SEARCH_SYNONYMS: set[tuple[str, str]] = set()
+# Why: these pairs passed the modifier and synonym checks, so a pool runs them once.
+_VALIDATED_POLICIES: set[tuple[str, str]] = set()
 # Database files whose SHA-256 this process verified, by stat identity. A pool
 # opens several connections; re-hashing ~445 MB for each dominated host startup
 # under the 512 MiB container limit (#189). A replaced or rewritten file has a
@@ -93,13 +93,12 @@ def read_artifact_manifest(bundle: Path) -> ArtifactManifest:
         if len(content) > MAX_MANIFEST_BYTES:
             raise ArtifactError("reference manifest exceeds size limit")
         manifest = ArtifactManifest.model_validate_json(content)
+        require_schema(manifest.schema_version)
         if content != canonical_json(manifest):
             raise ArtifactError("reference manifest is not canonical")
-        if manifest.schema_version != schema_version_for(manifest.dataset):
-            raise ArtifactError("reference manifest schema and source policy conflict")
-        if manifest.schema_sha256 != schema_checksum(manifest.schema_version):
+        if manifest.schema_sha256 != schema_checksum():
             raise ArtifactError("incompatible reference schema checksum")
-        if set(manifest.row_counts) != set(tables_for(manifest.schema_version)):
+        if set(manifest.row_counts) != set(TABLES):
             raise ArtifactError("invalid reference table counts")
         summary_sha256, _ = file_identity(
             bundle / REVIEW_SUMMARY_NAME, max_bytes=MAX_MANIFEST_BYTES
@@ -122,9 +121,9 @@ def _conditions_key(manifest: ArtifactManifest) -> tuple[str, str]:
     return manifest.database_sha256, dataset_identity(manifest.dataset)
 
 
-def conditions_check(manifest: ArtifactManifest) -> ConditionsCheck | None:
-    """How this process checked an opened bundle's conditions, if it has any."""
-    return _VALIDATED_CONDITIONS.get(_conditions_key(manifest))
+def conditions_check(manifest: ArtifactManifest) -> ConditionsCheck:
+    """How this process checked the conditions of a bundle it has opened."""
+    return _VALIDATED_CONDITIONS[_conditions_key(manifest)]
 
 
 @contextmanager
@@ -156,92 +155,8 @@ def open_reference_bundle(
             _ = connection.execute("PRAGMA trusted_schema = OFF")
             _ = connection.execute("PRAGMA foreign_keys = ON")
             _ = connection.execute("PRAGMA mmap_size = 0")
-            _validate_database_header(connection, manifest.schema_version)
-            if manifest.schema_version >= 3:
-                from minos.store.komunikat_build import validate_komunikat_bindings
-
-                validate_komunikat_bindings(connection, manifest.dataset.komunikaty)
-            if manifest.schema_version >= 4:
-                from minos.store.jgp_catalog_build import validate_catalog_bindings
-
-                validate_catalog_bindings(connection, manifest.dataset)
-            if manifest.schema_version >= 5:
-                # Re-interpreting every release takes seconds. The database
-                # is immutable and its digest was verified above, so one
-                # successful check per process covers every later connection
-                # (a pool opens several) for this exact database and dataset.
-                key = _conditions_key(manifest)
-                known = _VALIDATED_CONDITIONS.get(key)
-                if known is None and not full_conditions_check:
-                    from minos.store.conditions_receipt import has_conditions_receipt
-
-                    if has_conditions_receipt(connection, manifest.dataset):
-                        known = _VALIDATED_CONDITIONS[key] = "receipt"
-                if known is None or (full_conditions_check and known != "full"):
-                    from minos.store.jgp_conditions_build import (
-                        validate_conditions_bindings,
-                    )
-
-                    validate_conditions_bindings(connection, manifest.dataset)
-                    _VALIDATED_CONDITIONS[key] = "full"
-            if manifest.schema_version >= 6:
-                from minos.store.jgp_modifiers_build import validate_modifiers_bindings
-
-                key = (
-                    manifest.database_sha256,
-                    hashlib.sha256(
-                        manifest.dataset.model_dump_json().encode()
-                    ).hexdigest(),
-                )
-                if key not in _VALIDATED_MODIFIERS:
-                    validate_modifiers_bindings(connection, manifest.dataset)
-                    if len(_VALIDATED_MODIFIERS) >= 16:
-                        _VALIDATED_MODIFIERS.clear()
-                    _VALIDATED_MODIFIERS.add(key)
-            if manifest.schema_version >= 7:
-                from minos.store.jgp_modifier_binding import validate_modifier_bindings
-
-                key = (
-                    manifest.database_sha256,
-                    hashlib.sha256(
-                        manifest.dataset.model_dump_json().encode()
-                    ).hexdigest(),
-                )
-                if key not in _VALIDATED_MODIFIER_BINDINGS:
-                    validate_modifier_bindings(connection, manifest.dataset)
-                    if len(_VALIDATED_MODIFIER_BINDINGS) >= 16:
-                        _VALIDATED_MODIFIER_BINDINGS.clear()
-                    _VALIDATED_MODIFIER_BINDINGS.add(key)
-            if manifest.schema_version >= 8:
-                from minos.store.search_synonyms import validate_search_synonyms
-
-                key = (
-                    manifest.database_sha256,
-                    hashlib.sha256(
-                        manifest.dataset.model_dump_json().encode()
-                    ).hexdigest(),
-                )
-                if key not in _VALIDATED_SEARCH_SYNONYMS:
-                    validate_search_synonyms(
-                        connection, manifest.dataset.search_synonyms
-                    )
-                    if len(_VALIDATED_SEARCH_SYNONYMS) >= 16:
-                        _VALIDATED_SEARCH_SYNONYMS.clear()
-                    _VALIDATED_SEARCH_SYNONYMS.add(key)
-            if manifest.schema_version >= 10:
-                from minos.store.product_catalogs import validate_product_bindings
-
-                validate_product_bindings(connection, manifest.dataset.product_catalogs)
-            if manifest.schema_version >= 11:
-                from minos.store.icd11_maps import validate_icd11_map_binding
-
-                validate_icd11_map_binding(connection, manifest.dataset.icd11_maps)
-            if manifest.schema_version >= 12:
-                from minos.store.jgp_statistics import validate_jgp_statistics_binding
-
-                validate_jgp_statistics_binding(
-                    connection, manifest.dataset.jgp_statistics
-                )
+            _validate_database_header(connection)
+            _validate_bindings(connection, manifest, full_conditions_check)
             expected = {
                 source.release_id: source.context_for
                 for source in manifest.dataset.sources
@@ -262,18 +177,68 @@ def open_reference_bundle(
         raise ArtifactError("reference database read failed") from error
 
 
-def _validate_database_header(
-    connection: sqlite3.Connection, schema_version: int
+def _validate_bindings(
+    connection: sqlite3.Connection, manifest: ArtifactManifest, full: bool
 ) -> None:
+    """The stored rows must follow from the reviewed manifest, part by part."""
+    from minos.store.icd11_maps import validate_icd11_map_binding
+    from minos.store.jgp_catalog_build import validate_catalog_bindings
+    from minos.store.jgp_modifier_binding import validate_modifier_bindings
+    from minos.store.jgp_modifiers_build import validate_modifiers_bindings
+    from minos.store.jgp_statistics import validate_jgp_statistics_binding
+    from minos.store.komunikat_build import validate_komunikat_bindings
+    from minos.store.product_catalogs import validate_product_bindings
+    from minos.store.search_synonyms import validate_search_synonyms
+
+    dataset = manifest.dataset
+    validate_komunikat_bindings(connection, dataset.komunikaty)
+    validate_catalog_bindings(connection, dataset)
+    _validate_conditions(connection, manifest, full)
+    key = _conditions_key(manifest)
+    if key not in _VALIDATED_POLICIES:
+        validate_modifiers_bindings(connection, dataset)
+        validate_modifier_bindings(connection, dataset)
+        validate_search_synonyms(connection, dataset.search_synonyms)
+        if len(_VALIDATED_POLICIES) >= 16:
+            _VALIDATED_POLICIES.clear()
+        _VALIDATED_POLICIES.add(key)
+    validate_product_bindings(connection, dataset.product_catalogs)
+    validate_icd11_map_binding(connection, dataset.icd11_maps)
+    validate_jgp_statistics_binding(connection, dataset.jgp_statistics)
+
+
+def _validate_conditions(
+    connection: sqlite3.Connection, manifest: ArtifactManifest, full: bool
+) -> None:
+    # Why: a full check takes seconds and the file cannot change, so a pool's connections share one.
+    from minos.store.conditions_receipt import has_conditions_receipt
+    from minos.store.jgp_conditions_build import validate_conditions_bindings
+
+    key = _conditions_key(manifest)
+    known = _VALIDATED_CONDITIONS.get(key)
+    if known is None and not full:
+        if has_conditions_receipt(connection, manifest.dataset):
+            known = _VALIDATED_CONDITIONS[key] = "receipt"
+    if known is None or (full and known != "full"):
+        validate_conditions_bindings(connection, manifest.dataset)
+        _VALIDATED_CONDITIONS[key] = "full"
+
+
+def _validate_database_header(connection: sqlite3.Connection) -> None:
     if connection.execute("PRAGMA application_id").fetchone() != (
         REFERENCE_APPLICATION_ID,
     ):
         raise ArtifactError("not a Minos reference database")
-    if connection.execute("PRAGMA user_version").fetchone() != (schema_version,):
+    if connection.execute("PRAGMA user_version").fetchone() != (
+        REFERENCE_SCHEMA_VERSION,
+    ):
         raise ArtifactError("incompatible reference schema version")
-    if connection.execute(
-        "SELECT version, sha256 FROM schema_migration ORDER BY version"
-    ).fetchall() != migration_identities(schema_version):
+    if (
+        connection.execute(
+            "SELECT version, sha256 FROM schema_migration ORDER BY version"
+        ).fetchall()
+        != migration_identities()
+    ):
         raise ArtifactError("incompatible reference migration checksum")
     normalization = cast(
         tuple[str] | None,
@@ -289,7 +254,7 @@ def _validate_database_header(
             "SELECT value FROM build_metadata WHERE key='search_version'"
         ).fetchone(),
     )
-    if search != (("lexical-3",) if schema_version >= 8 else ("lexical-2",)):
+    if search != (SEARCH_VERSION,):
         raise ArtifactError("search profile conflicts with reference schema")
 
 

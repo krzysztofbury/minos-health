@@ -14,9 +14,11 @@ from minos.ingest.grouping_request import (
     parse_grouping_request,
 )
 from minos.store.reference import open_reference_bundle
+from minos.store.reference_build import UnsupportedSchemaError
 
 
 def execute_grouping(data: Path, *, output_json: bool) -> int:
+    detail = ""
     try:
         request = parse_grouping_request(
             sys.stdin.buffer.read(MAX_GROUPING_REQUEST_BYTES + 1)
@@ -37,12 +39,14 @@ def execute_grouping(data: Path, *, output_json: bool) -> int:
         code, status = "no_ruleset_for_date", 3
     except QueryTimeoutError, QueryLimitError:
         code, status = "evaluation_limit", 4
-    except ReferenceError, OSError, ValueError:
+    except (ReferenceError, OSError, ValueError) as error:
         code, status = "unavailable", 3
+        if isinstance(error, UnsupportedSchemaError):
+            detail = f": {error}"
     print(
         json.dumps({"schema": SCHEMA, "status": "error", "error": {"code": code}})
         if output_json
-        else f"minos: {code}",
+        else f"minos: {code}{detail}",
         file=sys.stderr,
     )
     return status

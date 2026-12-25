@@ -6,7 +6,7 @@ import platform
 import sqlite3
 import tempfile
 from collections.abc import Iterator
-from contextlib import closing, nullcontext
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO, cast
@@ -27,11 +27,11 @@ from minos.store.artifact import (
     file_identity,
 )
 from minos.store.reference_build import (
+    REFERENCE_SCHEMA_VERSION,
     finalize_reference,
     import_release,
     initialize_reference,
     schema_checksum,
-    schema_version_for,
 )
 
 
@@ -76,10 +76,10 @@ def build_reference_artifact(
             summary = _review_summary(manifest, counts, previous_bundle, database_path)
             _write_synced(candidate / REVIEW_SUMMARY_NAME, summary)
             result = ArtifactManifest(
-                schema_version=schema_version_for(manifest),
+                schema_version=REFERENCE_SCHEMA_VERSION,
                 database_sha256=checksum,
                 database_size_bytes=size_bytes,
-                schema_sha256=schema_checksum(schema_version_for(manifest)),
+                schema_sha256=schema_checksum(),
                 review_summary_sha256=hashlib.sha256(summary).hexdigest(),
                 dataset=manifest,
                 row_counts=counts,
@@ -128,14 +128,7 @@ def _build_database(
         )
         _ = connection.execute("BEGIN IMMEDIATE")
         initialize_reference(connection, manifest)
-        if manifest.record_storage is None:
-            for source in sorted(manifest.sources, key=lambda item: item.release_id):
-                with verified_source(
-                    archive_root, source, staging_directory=database.parent
-                ) as snapshot:
-                    import_release(connection, source, _source_events(snapshot, source))
-        else:
-            _import_shared(connection, manifest, archive_root, database.parent)
+        _import_terminology(connection, manifest, archive_root, database.parent)
         from minos.store.komunikat_build import import_komunikat
 
         for komunikat in sorted(manifest.komunikaty, key=lambda item: item.release_id):
@@ -152,12 +145,11 @@ def _build_database(
         )
         from minos.store.shared_figures import sharing_maps, sharing_statistics
 
-        shares = manifest.record_storage is not None
         # Publication order inserts every superseded release before its successor.
         for catalog in sorted(
             manifest.catalogs, key=lambda item: (item.published_on, item.release_id)
         ):
-            with sharing_catalog(connection) if shares else nullcontext():
+            with sharing_catalog(connection):
                 import_catalog(connection, catalog, archive_root, database.parent)
         record_catalog_knowledge(connection, manifest)
         from minos.store.jgp_conditions_build import (
@@ -165,12 +157,12 @@ def _build_database(
             record_conditions_knowledge,
         )
 
-        with known_conditions(connection) if shares else nullcontext():
+        with known_conditions(connection):
             for item in sorted(
                 manifest.characteristics,
                 key=lambda item: (item.published_on, item.release_id),
             ):
-                with sharing_conditions(connection) if shares else nullcontext():
+                with sharing_conditions(connection):
                     import_characteristics(
                         connection, item, archive_root, database.parent
                     )
@@ -182,7 +174,7 @@ def _build_database(
         )
 
         for modifier in sorted(manifest.modifiers, key=lambda item: item.release_id):
-            with sharing_modifiers(connection) if shares else nullcontext():
+            with sharing_modifiers(connection):
                 import_modifiers(connection, modifier, archive_root, database.parent)
         if manifest.modifiers:
             record_modifier_candidates(connection, manifest)
@@ -192,15 +184,12 @@ def _build_database(
             import_modifier_bindings(
                 connection, manifest, archive_root, database.parent
             )
-        if manifest.search_profile is not None:
-            from minos.store.search_synonyms import (
-                import_search_synonyms,
-                validate_search_synonyms,
-            )
+        from minos.store.search_synonyms import (
+            import_search_synonyms,
+            validate_search_synonyms,
+        )
 
-            import_search_synonyms(connection, manifest.search_synonyms)
-            if not shares:
-                validate_search_synonyms(connection, manifest.search_synonyms)
+        import_search_synonyms(connection, manifest.search_synonyms)
         if manifest.product_catalogs:
             from minos.store.product_catalogs import import_product_catalogs
 
@@ -210,14 +199,14 @@ def _build_database(
         if manifest.jgp_statistics is not None:
             from minos.store.jgp_statistics import import_jgp_statistics
 
-            with sharing_statistics(connection) if shares else nullcontext():
+            with sharing_statistics(connection):
                 import_jgp_statistics(
                     connection, manifest.jgp_statistics, archive_root, database.parent
                 )
         if manifest.icd11_maps is not None:
             from minos.store.icd11_maps import import_icd11_maps
 
-            with sharing_maps(connection) if shares else nullcontext():
+            with sharing_maps(connection):
                 import_icd11_maps(
                     connection, manifest.icd11_maps, archive_root, database.parent
                 )
@@ -231,25 +220,19 @@ def _build_database(
                 database.parent,
             )
         counts = finalize_reference(connection)
-        if manifest.record_storage is not None:
-            from minos.store.shared_records import validate_shared_records
+        from minos.store.shared_records import validate_shared_records
 
-            validate_shared_records(connection, manifest)
-            if manifest.search_profile is not None:
-                from minos.store.search_synonyms import validate_search_synonyms
+        validate_shared_records(connection, manifest)
+        # Why: a shared description's search key exists only once the search index does.
+        validate_search_synonyms(connection, manifest.search_synonyms)
+        from minos.store.conditions_receipt import record_conditions_receipt
+        from minos.store.jgp_conditions_build import validate_conditions_bindings
 
-                # Why: a shared description's search key exists only once the search index does.
-                validate_search_synonyms(connection, manifest.search_synonyms)
-        if schema_version_for(manifest) >= 5:
-            from minos.store.conditions_receipt import record_conditions_receipt
-            from minos.store.jgp_conditions_build import validate_conditions_bindings
-
-            # Why: importers check each release before the later rows exist.
-            validate_conditions_bindings(connection, manifest)
-            record_conditions_receipt(connection, manifest)
+        # Why: importers check each release before the later rows exist.
+        validate_conditions_bindings(connection, manifest)
+        record_conditions_receipt(connection, manifest)
         _ = connection.execute("COMMIT")
-        if shares:
-            _pack(connection, database)
+        _pack(connection, database)
         return counts, options
     finally:
         try:
@@ -269,7 +252,7 @@ def _pack(connection: sqlite3.Connection, database: Path) -> None:
     os.replace(packed, database)
 
 
-def _import_shared(
+def _import_terminology(
     connection: sqlite3.Connection,
     manifest: DatasetManifest,
     archive_root: Path,

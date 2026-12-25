@@ -80,8 +80,6 @@ def conditions_on(
     connection: sqlite3.Connection, day: date, cache: BundleCache | None
 ) -> ConditionsManifest | None:
     """The attachment 9 release governing `day`, when the bundle has one."""
-    if connection.execute("PRAGMA user_version").fetchone()[0] < 8:
-        return None
     try:
         return selected_manifest(connection, day, cache)
     except AmbiguousRuleset:
@@ -111,10 +109,7 @@ def membership_counts(
     cache: BundleCache | None = None,
 ) -> tuple[dict[str, int], date | None]:
     """Groups listing each code; static per source, so a pool caches them (#225)."""
-    if (
-        request.query.code_like
-        or connection.execute("PRAGMA user_version").fetchone()[0] < 8
-    ):
+    if request.query.code_like:
         return {}, None
     # An optional ranking signal: a missing time zone or an ambiguous dated
     # source drops the counts instead of failing the whole search.
