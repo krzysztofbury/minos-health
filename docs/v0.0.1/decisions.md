@@ -2250,6 +2250,20 @@ better defaults, order and wording before hiding anything.
   so a group code pasted elsewhere cannot look like a decision. An outdated result is
   refused in words rather than through a disabled button, which would not say why.
 
+## Discharges From 1 January 2027 (2026-12-25)
+
+The owner approved the January fix on the site and in the app (Refs #527).
+
+- **No carried-over modifiers.** NFZ had not published the 2027 modifier dictionary, so
+  a 2027 date keeps base points, and the answer now says so beside the points and in a
+  copied result. Before, only a line under the result hinted at it.
+- **A ward the catalog does not list is a warning, not an exclusion.** The catalog marks
+  the scopes that may settle a group; the grouper algorithm does not read them, and one
+  hospital ward may work under a contract for another scope. The group therefore stays
+  valid and ranked, with a warning that leads to its card.
+- **No warning on a gap in our table.** The ward names of #519 cover every scope column
+  but not every ward code, so a stay with an uncovered ward gets no warning.
+
 ## Open Gates
 
 - Trademark counsel review of Minos; fallback decision if negative.

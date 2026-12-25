@@ -65,6 +65,7 @@ internal class Grouper(private val database: Database, private val knowledge: Kn
             judged.filter { it.status == Status.VALID }
                 .sortedWith(compareBy({ it.total == null }, { -(it.total ?: 0) }, { it.catalog }, { it.code })),
             near,
+            tariff != null,
         )
     }
 
@@ -130,6 +131,7 @@ internal class Grouper(private val database: Database, private val knowledge: Kn
         return Judged(
             rules.catalog, rules.code, title!!.name, title.product.ifEmpty { null }, row?.number, status, conditions.verdict, reasons, rules.roots,
             conditions.trace, base, if (status == Status.VALID) tariff?.apply(rules.code, codes, base, case) else null,
+            if (row == null) WardListing.UNKNOWN else WardScopes.listing(case.department, marks(catalog, rules.catalog, row.number)),
         )
     }
 
@@ -153,6 +155,13 @@ internal class Grouper(private val database: Database, private val knowledge: Kn
         "SELECT measure, amount FROM group_base_value WHERE release_id=:release AND catalog=:catalog AND source_row=:row",
         "release" to release, "catalog" to catalog, "row" to row,
     ) { it.getText(0) to it.getLong(1) }.toMap()
+
+    private fun marks(release: String, catalog: String, row: Int): List<Marked> = database.rows(
+        """SELECT scope.label, mark.marker FROM group_scope AS mark JOIN catalog_scope AS scope ON scope.release_id=mark.release_id
+        AND scope.catalog=mark.catalog AND scope.position=mark.position
+        WHERE mark.release_id=:release AND mark.catalog=:catalog AND mark.source_row=:row""",
+        "release" to release, "catalog" to catalog, "row" to row,
+    ) { Marked(it.getText(0), it.int(1)) }
 
     private companion object {
         const val ALGORITHM_SHA256 = "a233b231e2d20448f14d28187590803bce743371b727d3c7d6c5dd4fba8de51c"

@@ -624,6 +624,20 @@ try {
       await evaluate(`${copy}.click()`);
       await wait(`${said} === "Skopiowano"`);
       assert.match(await evaluate("navigator.clipboard.readText()"), /Dlaczego ta grupa:\nBrak warunków do oceny w źródle\.\n\nDzień/);
+      const tariffNotice = "Brak tabeli modyfikatorów na ten dzień.", wardNotice = "Katalog nie wymienia zakresu oddziału.", unlisted = { final_points: null, ward_notice: wardNotice };
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("F75", "Poza zakresem oddziału", 200000, unlisted), group("F76", "Druga poza zakresem", 100000, unlisted)]), tariff_status: "unbound", tariff_notice: tariffNotice, service_date: "2027-01-02" })}; true`);
+      await set("#age", "58");
+      await wait("document.querySelector('.result-lead .group-code').textContent === 'F75' && !document.querySelector('.grouper-result.is-stale')");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.result-lead .group-notice'), node => node.textContent)"), [tariffNotice, `${wardNotice} Karta grupy F75`], "both warnings stand by the leading points");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-answer .group-notice a'), link => link.getAttribute('href'))"), ["/jgp/2027-01-02/F75", "/jgp/2027-01-02/F76"], "each unlisted group links to its card on that day");
+      for (const [name, width, height] of WIDTHS) {
+        await size(width, height);
+        await fits(`with warnings at ${width}`);
+        await shot(`warnings-${name}`);
+      }
+      await evaluate(`${copy}.click()`);
+      await wait(`${said} === "Skopiowano"`);
+      assert.ok((await evaluate("navigator.clipboard.readText()")).includes(`\n${tariffNotice}\n${wardNotice}\nInne możliwe grupy: F76 Druga poza zakresem (1 000 pkt, bez zakresu zgłoszonego oddziału)\n`), "the warnings travel with a copied result");
       await evaluate(`window.reply = ${JSON.stringify(answer([]))}; true`);
       await set("#age", "56");
       await wait("document.querySelector('.result-lead.is-empty')");

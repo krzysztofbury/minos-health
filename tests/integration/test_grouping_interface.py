@@ -37,6 +37,9 @@ def test_http_and_installed_cli_share_versioned_trace(tmp_path: Path) -> None:
         )
         assert group["status"] == "valid"
         assert group["final_points"] is None
+        assert "na każdy rok osobno" in cast(str, answer["tariff_notice"])
+        assert group["ward_listing"] == "not_listed"
+        assert "zakresu zgłoszonego oddziału" in cast(str, group["ward_notice"])
         trace = cast(list[dict[str, object]], group["trace"])
         assert trace[0]["matched_codes"] == ["100.01"]
         assert trace[1]["matched_codes"] == ["G60.4"]

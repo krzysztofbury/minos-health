@@ -232,6 +232,13 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
   points are never relabeled final. Possible/unknown modifiers and owner-approved
   tariff assumptions remain visible. Invalid groups are never ranked.
   `unapplied_declared_modifiers` exposes declarations not applied to each group.
+  `tariff_notice` says in Polish that the values are base points while the status
+  is `unbound`, and is `null` otherwise. The page and a copied result show it.
+- `ward_listing` of each group: `listed` when its catalog row on the service date
+  marks a scope ("Zakresy świadczeń") of one of the reported wards, `not_listed`
+  when it marks none of them, and `unknown` when the row marks no scope or a ward
+  or scope is outside the reviewed table in `minos.domain.wards`. `ward_notice`
+  is the Polish warning for `not_listed`. It never changes status or ranking.
 - `not_evaluated` and `underivable`: explain groups outside candidate evaluation.
   `not_evaluated` has one entry per reason with its explanation and the
   governing catalog's groups keyed by catalog. Failure to hit a directional

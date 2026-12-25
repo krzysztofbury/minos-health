@@ -39,6 +39,8 @@ import org.robolectric.annotation.GraphicsMode
 import pl.minoshealth.app.engine.EngineHost
 import pl.minoshealth.app.ui.Case
 import pl.minoshealth.app.ui.Coded
+import pl.minoshealth.reference.TARIFF_NOTICE
+import pl.minoshealth.reference.WARD_NOTICE
 
 /** Every screen on the phones where a layout breaks first: nothing is cut off, and everything can be hit with a thumb. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -126,10 +128,9 @@ class LayoutTest(private val name: String, private val phone: String, private va
         look("grouper")
         window.onActivity { activity ->
             val model = ViewModelProvider(activity)[Screen::class.java].grouper(app.engine)
-            val day = LocalDate.of(2026, 12, 1)
             model.change(
                 Case(
-                    day, day.plusDays(3), "40", principal = Coded("A05", "Incydentaloma nadnerczy o długiej nazwie"),
+                    december, december.plusDays(3), "40", principal = Coded("A05", "Incydentaloma nadnerczy o długiej nazwie"),
                     procedures = listOf(Coded("03.958", "Operacja klasyczna przepukliny z wszczepem syntetycznym")), ward = model.wards.first(),
                 ),
             )
@@ -138,6 +139,19 @@ class LayoutTest(private val name: String, private val phone: String, private va
         look("case")
         tap("Pokaż")
         look("result")
+        window.onActivity { activity ->
+            val model = ViewModelProvider(activity)[Screen::class.java].grouper(app.engine)
+            model.change(
+                model.case.copy(
+                    age = "19", discharged = LocalDate.of(2027, 1, 2), principal = Coded("E11.0", "Cukrzyca typu 2 ze śpiączką"),
+                    procedures = listOf(Coded("03.537", "Pierwsza operacja syntetyczna"), Coded("22.257", "Druga operacja syntetyczna")),
+                ),
+            )
+        }
+        waitFor(TARIFF_NOTICE)
+        tap("Pokaż")
+        waitFor(WARD_NOTICE)
+        look("result-january")
         tap("Słowniki")
         waitFor("ICD-10 rozpoznania")
         look("dictionary")
@@ -154,6 +168,8 @@ class LayoutTest(private val name: String, private val phone: String, private va
     }
 
     companion object {
+        private val december = LocalDate.of(2026, 12, 1)
+
         @JvmStatic
         @Parameters(name = "{0}")
         fun phones() = listOf(

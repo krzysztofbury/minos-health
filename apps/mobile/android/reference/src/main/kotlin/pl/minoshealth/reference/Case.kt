@@ -50,6 +50,9 @@ enum class Verdict { MET, NOT_MET, UNDETERMINED }
 
 enum class Status { VALID, INVALID, UNDETERMINED }
 
+/** Whether the catalog row of a group marks a scope of the reported ward; a warning, never a verdict. */
+enum class WardListing { LISTED, NOT_LISTED, UNKNOWN }
+
 enum class Role { PRINCIPAL, SECONDARY, ANY }
 
 enum class Comparison(val sign: String) {
@@ -127,6 +130,7 @@ data class Judged(
     val base: BasePoints,
     /** Null when no reviewed modifiers govern the day; base points are never shown as final. */
     val final: FinalPoints?,
+    val ward: WardListing = WardListing.UNKNOWN,
 ) {
     val total: Long? get() = if (final != null) final.total else base.total
 }
@@ -142,4 +146,6 @@ data class Grouping(
     /** The groups whose conditions are met, highest points first. */
     val ranking: List<Judged>,
     val nearMisses: List<NearMiss>,
+    /** False when no reviewed modifiers govern the day, so every value is a base value. */
+    val tariffBound: Boolean,
 )

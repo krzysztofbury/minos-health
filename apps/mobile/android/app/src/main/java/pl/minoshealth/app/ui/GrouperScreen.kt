@@ -69,7 +69,10 @@ import pl.minoshealth.reference.Modifier as PointsModifier
 import pl.minoshealth.reference.NEAR_MISS_NOTICE
 import pl.minoshealth.reference.Outcome
 import pl.minoshealth.reference.Status
+import pl.minoshealth.reference.TARIFF_NOTICE
 import pl.minoshealth.reference.Verdict
+import pl.minoshealth.reference.WARD_NOTICE
+import pl.minoshealth.reference.WardListing
 import pl.minoshealth.reference.explanation
 
 private sealed interface Asking {
@@ -285,6 +288,7 @@ private fun Result(model: GrouperModel, grouping: Grouping, onOpen: (Place) -> U
             val note = if (ranked.size > 1) "Najwyższa wartość z ${ranked.size} spełniających grup; wybór należy do świadczeniodawcy."
             else "Jedyna grupa, której obsługiwane warunki są spełnione."
             Text(note, style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
+            if (!grouping.tariffBound) Badge(TARIFF_NOTICE)
         }
         ranked.forEachIndexed { index, group ->
             GroupCard(model, group, index == 0) { onOpen(Place.Group(group.code, grouping.day)) }
@@ -304,12 +308,15 @@ private fun GroupCard(model: GrouperModel, group: Judged, first: Boolean, onOpen
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(points(group.total), style = if (first) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge)
             Small(Rules.basis(group, case.declared.isNotEmpty()))
-            Row(Modifier.clickable(onClick = onOpen).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                CodeChip(group.code)
-                Text(group.title, Modifier.weight(1f).padding(horizontal = 10.dp), style = MaterialTheme.typography.titleMedium)
-                Icon(painterResource(R.drawable.ic_chevron), "Karta grupy", tint = Tokens.accent)
+            Column(Modifier.clickable(onClick = onOpen).padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    CodeChip(group.code)
+                    Icon(painterResource(R.drawable.ic_chevron), "Karta grupy", tint = Tokens.accent)
+                }
+                Text(group.title, style = if (largeLetters()) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium)
             }
             Small("Katalog ${group.catalog}" + group.product?.let { ", produkt $it" }.orEmpty())
+            if (group.ward == WardListing.NOT_LISTED) Badge(WARD_NOTICE)
             group.final?.notes.orEmpty().forEach { Small(it) }
             val offered = group.final?.modifiers.orEmpty().filter { it.outcome != Outcome.REJECTED }
             if (offered.isNotEmpty()) {

@@ -1,64 +1,64 @@
-4010	alergologia
-4011	alergologia dla dzieci
-4260	anestezjologia i intensywna terapia
-4120	angiologia
-4620	audiologia i foniatria
-4621	audiologia i foniatria dla dzieci
-4501	chirurgia dziecięca
-4520	chirurgia klatki piersiowej
-4521	chirurgia klatki piersiowej dla dzieci
-4530	chirurgia naczyniowa
-4500	chirurgia ogólna
-4540	chirurgia onkologiczna
-4541	chirurgia onkologiczna dla dzieci
-4550	chirurgia plastyczna
-4551	chirurgia plastyczna dla dzieci
-4630	chirurgia szczękowo-twarzowa
-4631	chirurgia szczękowo-twarzowa dla dzieci
-4340	choroby zakaźne
-4341	choroby zakaźne dla dzieci
-4200	dermatologia i wenerologia
-4201	dermatologia i wenerologia dla dzieci
-4020	diabetologia
-4021	diabetologia dla dzieci
-4030	endokrynologia
-4031	endokrynologia dla dzieci
-4050	gastroenterologia
-4051	gastroenterologia dla dzieci
-4060	geriatria
-4450	ginekologia i położnictwo
-4460	ginekologia onkologiczna
-4070	hematologia
-4080	immunologia kliniczna
-4081	immunologia kliniczna dla dzieci
-4000	interna (choroby wewnętrzne)
-4560	kardiochirurgia
-4561	kardiochirurgia dla dzieci
-4100	kardiologia
-4101	kardiologia dla dzieci
-4610	laryngologia (otorynolaryngologia)
-4611	laryngologia dla dzieci
-4130	nefrologia
-4131	nefrologia dla dzieci
-4421	neonatologia
-4570	neurochirurgia
-4571	neurochirurgia dla dzieci
-4220	neurologia
-4221	neurologia dla dzieci
-4600	okulistyka
-4601	okulistyka dla dzieci
-4249	onkologia i hematologia dziecięca
-4242	onkologia kliniczna
-4580	ortopedia i traumatologia
-4581	ortopedia i traumatologia dla dzieci
-4401	pediatria
-4272	pulmonologia (choroby płuc)
-4273	pulmonologia dla dzieci
-4280	reumatologia
-4281	reumatologia dla dzieci
-4150	toksykologia kliniczna
-4151	toksykologia kliniczna dla dzieci
-4650	transplantologia kliniczna
-4651	transplantologia kliniczna dla dzieci
-4640	urologia
-4641	urologia dla dzieci
+4010	alergologia	13 alergologia / alegologia dla dzieci	123 alergologia specjalistyczna
+4011	alergologia dla dzieci	23 alergologia / alegologia dla dzieci	123 alergologia specjalistyczna dla dzieci
+4260	anestezjologia i intensywna terapia	123 anestezjologia i intensywna terapia/AiIT dla dzieci/anestezjologia i intensywna terapia - drugi p. ref/AiIT-drugi p. ref. dla dzieci
+4120	angiologia	123 angiologia	123 angiologia specjalistyczna
+4620	audiologia i foniatria	13 audiologia i foniatria / audiologia i foniatria dla dzieci
+4621	audiologia i foniatria dla dzieci	23 audiologia i foniatria / audiologia i foniatria dla dzieci	123 audiologia i foniatria dla dzieci specjalistyczna
+4501	chirurgia dziecięca	123 chirurgia dziecięca
+4520	chirurgia klatki piersiowej	13 chirurgia klatki piersiowej/chirurgia klatki piersiowej dla dzieci	123 chirurgia klatki piersiowej specjalistyczna
+4521	chirurgia klatki piersiowej dla dzieci	23 chirurgia klatki piersiowej/chirurgia klatki piersiowej dla dzieci
+4530	chirurgia naczyniowa	123 chirurgia naczyniowa / chirurgia naczyniowa- drugi p. ref.	123 chirurgia naczyniowa specjalistyczna	123 chirurgia naczyniowa specjalistyczna - drugi poziom ref.
+4500	chirurgia ogólna	123 chirurgia ogólna
+4540	chirurgia onkologiczna	13 chirurgia onkologiczna / chirurgia onkologiczna dla dzieci	123 chirurgia onkologiczna specjalistyczna
+4541	chirurgia onkologiczna dla dzieci	23 chirurgia onkologiczna / chirurgia onkologiczna dla dzieci
+4550	chirurgia plastyczna	13 chirurgia plastyczna / chirurgia plastyczna dla dzieci	123 chirurgia plastyczna specjalistyczna
+4551	chirurgia plastyczna dla dzieci	23 chirurgia plastyczna / chirurgia plastyczna dla dzieci
+4630	chirurgia szczękowo-twarzowa	13 chirurgia szczękowo-twarzowa/chirurgia szczękowo-twarzowa dla dzieci	123 chirurgia szczękowo - twarzowa specjalistyczna
+4631	chirurgia szczękowo-twarzowa dla dzieci	23 chirurgia szczękowo-twarzowa/chirurgia szczękowo-twarzowa dla dzieci
+4340	choroby zakaźne	13 choroby zakaźne / choroby zakaźne dla dzieci
+4341	choroby zakaźne dla dzieci	23 choroby zakaźne / choroby zakaźne dla dzieci
+4200	dermatologia i wenerologia	13 dermatologia i wenerologia/dermatologia i wenerologia dla dzieci	123 dermatologia i wenerologia specjalistyczna
+4201	dermatologia i wenerologia dla dzieci	23 dermatologia i wenerologia/dermatologia i wenerologia dla dzieci	123 dermatologia i wenerologia dla dzieci specjalistyczna
+4020	diabetologia	13 diabetologia / diabetologia dla dzieci	123 diabetologia specjalistyczna
+4021	diabetologia dla dzieci	23 diabetologia / diabetologia dla dzieci	123 diabetologia dla dzieci specjalistyczna
+4030	endokrynologia	13 endokrynologia / endokrynologia dla dzieci
+4031	endokrynologia dla dzieci	23 endokrynologia / endokrynologia dla dzieci	123 endokrynologia dla dzieci specjalistyczna
+4050	gastroenterologia	13 gastroenterologia / gastroenterologia dla dzieci	123 gastroenterologia specjalistyczna
+4051	gastroenterologia dla dzieci	23 gastroenterologia / gastroenterologia dla dzieci
+4060	geriatria	123 geriatria
+4450	ginekologia i położnictwo	123 położnictwo i ginekologia/poł. i gin.-drugi p.ref./poł. i gin.-trzeci p.ref.
+4460	ginekologia onkologiczna	123 ginekologia onkologiczna
+4070	hematologia	123 hematologia
+4080	immunologia kliniczna	13 immunologia kliniczna / immunologia kliniczna dla dzieci
+4081	immunologia kliniczna dla dzieci	23 immunologia kliniczna / immunologia kliniczna dla dzieci	123 immunologia kliniczna dla dzieci specjalistyczna
+4000	interna (choroby wewnętrzne)	123 choroby wewnętrzne
+4560	kardiochirurgia	13 kardiochirurgia / kardiochirurgia dla dzieci
+4561	kardiochirurgia dla dzieci	23 kardiochirurgia / kardiochirurgia dla dzieci
+4100	kardiologia	123 kardiologia	123 kardiologia specjalistyczna
+4101	kardiologia dla dzieci	123 kardiologia dla dzieci	123 kardiologia dla dzieci specjalistyczna
+4610	laryngologia (otorynolaryngologia)	13 otorynolaryngologia / otorynolaryngologia dla dzieci
+4611	laryngologia dla dzieci	23 otorynolaryngologia / otorynolaryngologia dla dzieci
+4130	nefrologia	13 nefrologia / nefrologia dla dzieci	123 nefrologia specjalistyczna
+4131	nefrologia dla dzieci	23 nefrologia / nefrologia dla dzieci
+4421	neonatologia	123 neonatologia/neonatologia-drugi p.ref./neonatologia-trzeci p. ref.
+4570	neurochirurgia	13 neurochirurgia / neurochirurgia dla dzieci
+4571	neurochirurgia dla dzieci	23 neurochirurgia / neurochirurgia dla dzieci
+4220	neurologia	13 neurologia / neurologia dla dzieci	123 neurologia specjalistyczna
+4221	neurologia dla dzieci	23 neurologia / neurologia dla dzieci	123 neurologia dla dzieci specjalistyczna
+4600	okulistyka	13 okulistyka / okulistyka dla dzieci
+4601	okulistyka dla dzieci	23 okulistyka / okulistyka dla dzieci
+4249	onkologia i hematologia dziecięca	123 onkologia i hematologia dziecięca
+4242	onkologia kliniczna	123 onkologia kliniczna	123 onkologia kliniczna specjalistyczna
+4580	ortopedia i traumatologia	13 ortopedia i traumat narz ruchu/ortopedia i traumat narz ruchu dla dzieci
+4581	ortopedia i traumatologia dla dzieci	23 ortopedia i traumat narz ruchu/ortopedia i traumat narz ruchu dla dzieci
+4401	pediatria	123 pediatria
+4272	pulmonologia (choroby płuc)	13 choroby płuc / choroby płuc dla dzieci	123 choroby płuc specjalistyczne
+4273	pulmonologia dla dzieci	23 choroby płuc / choroby płuc dla dzieci	123 choroby płuc dla dzieci specjalistyczne
+4280	reumatologia	13 reumatologia / reumatologia dla dzieci	123 reumatologia specjalistyczna
+4281	reumatologia dla dzieci	23 reumatologia / reumatologia dla dzieci	123 reumatologia dla dzieci specjalistyczna
+4150	toksykologia kliniczna	13 toksykologia kliniczna / toksykologia kliniczna dla dzieci
+4151	toksykologia kliniczna dla dzieci	23 toksykologia kliniczna / toksykologia kliniczna dla dzieci
+4650	transplantologia kliniczna	13 transplantologia kliniczna/transplantologia kliniczna dla dzieci
+4651	transplantologia kliniczna dla dzieci	23 transplantologia kliniczna/transplantologia kliniczna dla dzieci
+4640	urologia	13 urologia / urologia dla dzieci	123 urologia spcjalistyczna
+4641	urologia dla dzieci	23 urologia / urologia dla dzieci

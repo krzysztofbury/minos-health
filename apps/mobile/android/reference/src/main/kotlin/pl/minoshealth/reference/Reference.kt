@@ -194,10 +194,7 @@ class Reference(private val directory: File) : AutoCloseable {
             rank to Ward(it.getText(0), it.getText(1), it.getText(1))
         }
         val names = official.associate { it.second.code to it.second.name }
-        val everyday = Resources.text("wards.tsv").lines().filter(String::isNotEmpty).mapNotNull { line ->
-            val (code, name) = line.split('\t')
-            names[code]?.let { Ward(code, name, it) }
-        }
+        val everyday = WardScopes.wards.mapNotNull { ward -> names[ward.code]?.let { Ward(ward.code, ward.name, it) } }
         everyday + official.sortedBy { it.first }.map { it.second }
     }
 

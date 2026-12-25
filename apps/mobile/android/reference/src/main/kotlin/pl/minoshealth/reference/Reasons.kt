@@ -13,6 +13,14 @@ const val DISCLAIMER =
     "Wynik referencyjny według obsługiwanego zakresu reguł, nie decyzja NFZ ani porada medyczna. Wybór grupy należy do świadczeniodawcy. " +
         "Sprawdzaj wyłącznie udokumentowaną opiekę; nie dopisuj rozpoznań ani procedur dla wyższej wyceny."
 
+const val TARIFF_NOTICE =
+    "To punkty bazowe, bez modyfikatorów taryfy. Dla tego dnia świadczenia Minos nie ma sprawdzonej tabeli modyfikatorów, " +
+        "którą NFZ ogłasza na każdy rok osobno. Wartość rozliczenia może być inna."
+
+const val WARD_NOTICE =
+    "W dniu świadczenia katalog nie wymienia przy tej grupie zakresu zgłoszonego oddziału. " +
+        "Przed rozliczeniem sprawdź zakresy świadczeń w karcie grupy."
+
 val LIMITATIONS = listOf(
     "Ocena obejmuje zatwierdzony podzbiór reguł. Warunki nieobsługiwane pozostają nierozstrzygnięte.",
     "Grupy bez dopasowania listy kierunkowej nie są oceniane; brak kandydata nie dowodzi wykluczenia.",

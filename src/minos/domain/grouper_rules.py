@@ -13,6 +13,7 @@ from minos.domain import jgp_conditions as c
 from minos.domain.encounter import HospitalizationType
 from minos.domain.grouper import GrouperError
 from minos.domain.grouper_candidates import CandidateResult, Catalog
+from minos.domain.wards import WardListing
 
 MAX_GROUP_NODES = 512
 type Verdict = Literal["met", "not_met", "undetermined"]
@@ -47,6 +48,7 @@ class GroupRules:
     # financed stays in days); empty unless exactly one row governs the date.
     source_row: int | None = None
     base_values: tuple[tuple[str, int], ...] = ()
+    scopes: tuple[tuple[str, int], ...] = ()
 
     def __post_init__(self) -> None:
         if len(self.nodes) > MAX_GROUP_NODES:
@@ -138,6 +140,7 @@ class GroupingResult:
     ranking: tuple[tuple[Catalog, str], ...]
     scope: Literal["base_points_without_modifiers"] = "base_points_without_modifiers"
     near_misses: tuple[NearMiss, ...] = ()
+    ward_listings: tuple[WardListing, ...] = ()
 
     def __post_init__(self) -> None:
         order = [(c.catalog, c.group) for c in self.candidates.candidates]
@@ -145,6 +148,8 @@ class GroupingResult:
             raise GrouperError("evaluations must follow the candidates")
         if len(self.points) != len(order):
             raise GrouperError("base points must follow the candidates")
+        if len(self.ward_listings) != len(order):
+            raise GrouperError("ward listings must follow the candidates")
         valid = {(e.catalog, e.group) for e in self.evaluations if e.status == "valid"}
         if set(self.ranking) != valid or len(self.ranking) != len(valid):
             raise GrouperError("ranking must list exactly the valid groups")

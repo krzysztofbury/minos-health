@@ -49,7 +49,7 @@ ENCOUNTERS = 2_000
 STAY = "oddzial-1"
 SHOWN = (
     "catalog", "group", "title", "product_code", "status", "conditions", "reasons",
-    "explanations", "roots", "trace", "base_points", "final_points", "catalog_row",
+    "explanations", "roots", "trace", "base_points", "final_points", "catalog_row", "ward_listing", "ward_notice",
 )  # fmt: skip
 QUALIFIERS = (
     "", "ostra", "przewlekła", "nieokreślona", "wrodzona", "pourazowa", "bez powikłań",
@@ -256,7 +256,7 @@ def encounters(bundle: Path) -> Iterator[dict[str, object]]:
         diagnoses = [c for g in near for c in listed.get((g, "icd10-pl"), ["Z99"])]
         operations = [c for g in near for c in listed.get((g, "icd9-pl"), ["99.99"])]
         days = chance.choice((0, 0, 1, 1, 2, 3, 4, 5, 8, 40))
-        start = date(2026, 7, 1) + timedelta(days=chance.randrange(170 - days))
+        start = date(2026, 7, 1) + timedelta(days=chance.randrange(215 - days))
         end = start + timedelta(days=days)
         done: list[dict[str, object]] = []
         for _ in range(chance.choice((0, 1, 1, 2, 2, 3, 6))):
@@ -295,7 +295,7 @@ def encounters(bundle: Path) -> Iterator[dict[str, object]]:
                 {
                     "identifier": STAY,
                     "department": chance.choice(
-                        ("4000",) * 8 + ("4401", "0010", "1000")
+                        ("4000",) * 5 + ("4500",) * 3 + ("4401", "4300", "0010", "1000")
                     ),
                     "admitted_on": start.isoformat(),
                     "discharged_on": end.isoformat(),
@@ -329,7 +329,14 @@ def shown(answer: dict[str, object]) -> dict[str, object]:
     groups = cast(list[dict[str, object]], answer["groups"])
     return {
         name: answer[name]
-        for name in ("status", "tariff_status", "limitations", "ranking", "near_misses")
+        for name in (
+            "status",
+            "tariff_status",
+            "tariff_notice",
+            "limitations",
+            "ranking",
+            "near_misses",
+        )
     } | {"groups": [{name: group[name] for name in SHOWN} for group in groups]}
 
 

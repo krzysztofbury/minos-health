@@ -60,6 +60,10 @@ CLAUSES = (
     "wszystkich procedur z listy procedur {0}",
     "rozpoznania zasadniczego z listy rozpoznań {0} oraz wiek < 6 tyg. ż.",
 )  # fmt: skip
+# Why: positions 15, 25, 50 and 60 are surgery, internal medicine, neurosurgery and paediatrics.
+SCOPES: tuple[dict[int, object], ...] = (
+    {15: 1, 50: 3}, {25: 1}, {15: 1, 25: 1}, {60: 1}, {}, {50: 2},
+)  # fmt: skip
 type Members = Callable[[int], Sequence[str]]
 
 
@@ -121,7 +125,14 @@ def catalog_rows(chance: random.Random, titles: Sequence[str]) -> tuple[Row, ...
                 values[column] = round(full * share, 2)
         name = titles[place % len(titles)] + ("" if place % 5 == 0 else " *")
         rows.append(
-            Row(place, code, f"5.51.01.{place:07d}", name, values, {15: 1, 50: 3})
+            Row(
+                place,
+                code,
+                f"5.51.01.{place:07d}",
+                name,
+                values,
+                SCOPES[place % len(SCOPES)],
+            )
         )
     return tuple(rows)
 

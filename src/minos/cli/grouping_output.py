@@ -28,6 +28,15 @@ NEAR_MISS_NOTICE = (
     "kwalifikację według obsługiwanych reguł; to nie zalecenie zmiany opieki lub kodowania."
 )
 
+TARIFF_NOTICE = (
+    "To punkty bazowe, bez modyfikatorów taryfy. Dla tego dnia świadczenia Minos nie ma sprawdzonej "
+    "tabeli modyfikatorów, którą NFZ ogłasza na każdy rok osobno. Wartość rozliczenia może być inna."
+)
+WARD_NOTICE = (
+    "W dniu świadczenia katalog nie wymienia przy tej grupie zakresu zgłoszonego oddziału. "
+    "Przed rozliczeniem sprawdź zakresy świadczeń w karcie grupy."
+)
+
 REASONS = {
     "exact_binding": "Wybrano dokładne powiązanie wersji silnika i źródeł.",
     "no_specialty_exclusion": "Specjalność oddziału nie wymaga wyłączenia.",
@@ -330,8 +339,12 @@ def grouping_answer(
     names = outcome.titles
     facts = request.encounter
     groups: list[dict[str, object]] = []
-    for candidate, evaluated, points in zip(
-        result.candidates.candidates, result.evaluations, result.points, strict=True
+    for candidate, evaluated, points, listing in zip(
+        result.candidates.candidates,
+        result.evaluations,
+        result.points,
+        result.ward_listings,
+        strict=True,
     ):
         key = evaluated.catalog, evaluated.group
         final = final_by_group.get(key)
@@ -368,6 +381,8 @@ def grouping_answer(
                 "candidate_rows": list(candidate.evidence_rows),
                 "roots": list(evaluated.roots),
                 "catalog_row": evaluated.catalog_row,
+                "ward_listing": listing,
+                "ward_notice": WARD_NOTICE if listing == "not_listed" else None,
                 "trace": [node_output(event) for event in evaluated.nodes],
                 "base_points": points_output(points),
                 "final_points": final_output(final) if final is not None else None,
@@ -394,6 +409,7 @@ def grouping_answer(
     answer.update(
         groups=groups,
         tariff_status=tariff_status,
+        tariff_notice=TARIFF_NOTICE if tariff_status == "unbound" else None,
         ranking=[{"catalog": p.catalog, "group": p.group} for p in finals]
         if tariff_status == "bound"
         else [{"catalog": catalog, "group": code} for catalog, code in result.ranking],
@@ -536,6 +552,8 @@ def grouping_answer(
 def human_output(answer: dict[str, object]) -> str:
     lines = [DISCLAIMER, f"Stan: {answer['status']}", f"Zestaw: {answer['dataset_id']}"]
     lines.extend(cast(list[str], answer.get("limitations", [])))
+    if answer.get("tariff_notice"):
+        lines.append(cast(str, answer["tariff_notice"]))
     preparation = cast(dict[str, object], answer.get("preparation", {}))
     for event in cast(list[dict[str, object]], preparation.get("trace", [])):
         lines.append(
@@ -546,6 +564,8 @@ def human_output(answer: dict[str, object]) -> str:
         lines.append(
             f"{group['catalog']}/{group['group']} {group['title']}: {group['status']}; punkty bazowe (0.01): {base['total_hundredths']}"
         )
+        if group["ward_notice"] and group["status"] == "valid":
+            lines.append(f"  {group['ward_notice']}")
         lines.extend(cast(list[str], group["explanations"]))
         for node in cast(list[dict[str, object]], group["trace"]):
             lines.append(

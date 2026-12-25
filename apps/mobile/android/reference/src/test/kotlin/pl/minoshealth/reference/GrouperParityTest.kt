@@ -77,6 +77,7 @@ class GrouperParityTest {
 
     private fun site(answer: JSONObject): List<Any?> = listOf(
         answer.getJSONArray("limitations").strings(),
+        answer.orNull("tariff_notice"),
         answer.getJSONArray("ranking").objects().map { it.getString("catalog") to it.getString("group") },
         answer.getJSONArray("near_misses").objects().map { listOf(it.getString("catalog"), it.getString("group"), it.getInt("node"), it.getString("fact"), it.getString("explanation")) },
         answer.getJSONArray("groups").objects().map { group ->
@@ -86,6 +87,7 @@ class GrouperParityTest {
                 group.getString("status"), group.getString("conditions"), group.getJSONArray("reasons").strings(), group.getJSONArray("explanations").strings(),
                 group.getJSONArray("roots").strings(), group.getJSONArray("trace").objects().map(::siteEvent),
                 listOf(base.getString("reason"), base.getString("explanation"), base.orNull("measure"), base.long("total_hundredths"), base.long("standard_hundredths")),
+                group.getString("ward_listing"), group.orNull("ward_notice"),
                 group.optJSONObject("final_points")?.let { final ->
                     listOf(
                         final.long("total_hundredths"), final.getJSONArray("notes").strings(),
@@ -98,6 +100,7 @@ class GrouperParityTest {
 
     private fun phone(answer: Grouping): List<Any?> = listOf(
         LIMITATIONS,
+        TARIFF_NOTICE.takeUnless { answer.tariffBound },
         answer.ranking.map { it.catalog to it.code },
         answer.nearMisses.map {
             val fact = mapOf(Fact.YEARS to "completed_years", Fact.DAYS to "duration_days", Fact.DISCHARGE_MODE to "discharge_mode")[it.fact]
@@ -108,6 +111,7 @@ class GrouperParityTest {
                 group.catalog, group.code, group.title, group.product, group.row, group.status.name.lowercase(), group.conditions.name.lowercase(),
                 group.reasons, group.reasons.map(::explanation), group.roots.map(Int::toString), group.trace.map(::phone),
                 listOf(group.base.reason, explanation(group.base.reason), group.base.measure, group.base.total, group.base.standard),
+                group.ward.name.lowercase(), WARD_NOTICE.takeIf { group.ward == WardListing.NOT_LISTED },
                 group.final?.let { final -> listOf(final.total, final.notes, final.modifiers.map { listOf(it.symbol, it.citation, it.outcome.name.lowercase(), it.wouldAdd) }) },
             )
         },

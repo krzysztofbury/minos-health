@@ -15,6 +15,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Gruper says when it has no tariff modifiers for the service date, and warns when the
+  catalog does not list the reported ward's scope for a group (Refs #527). Both matter
+  for discharges from 2027-01-01: NFZ has not published the 2027 modifiers, and 102/2026
+  section 4(5) removes "chirurgia ogólna" from 25 catalog rows. The group stays in the
+  ranking. The page, a copied result, the CLI, the API (`tariff_notice`, `ward_listing`,
+  `ward_notice`), MCP and the Android app carry the same words.
 - Reference schema 14 is the only bundle format (Refs #497). The build writes it for
   every dataset, and the code, queries and tests for bundles with a full copy of each
   release are gone, `scripts.compare_reference_bundles` included. A bundle of schema 2
