@@ -72,7 +72,15 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (Place) -> Unit)
             Panel(null) {
                 when {
                     engine == EngineHost.State.Starting -> Text("Otwieram dane", style = MaterialTheme.typography.bodyLarge)
-                    engine == EngineHost.State.Failed -> Text("Tego zestawu danych nie udało się otworzyć. Następna wersja pobierze się sama.", color = Tokens.bad)
+                    engine == EngineHost.State.Failed -> {
+                        Text(
+                            "Danych nie udało się otworzyć." + if (app.updates.automatic) " Pobiorą się od nowa przez Wi-Fi." else " Wczytaj je jeszcze raz z pliku.",
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Tokens.bad,
+                        )
+                        FilledTonalButton({ app.engine.start() }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Spróbuj otworzyć jeszcze raz") }
+                    }
                     active == null -> Text(
                         "Słowniki i Gruper działają bez internetu, gdy dane są już w telefonie." +
                             if (app.updates.automatic) " Pobiorą się same przez Wi-Fi." else "",
@@ -95,13 +103,14 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (Place) -> Unit)
                             Text("Pobierz teraz, do ${megabytes(waiting)}")
                         }
                     }
-                    active != null -> Small("Nowe wersje pobierają się i włączają same." + app.updates.checkedAt?.let { " Sprawdzono ${polish(it.atZone(WARSAW).toLocalDate())}." }.orEmpty())
+                    active != null && engine is EngineHost.State.Ready -> Small("Nowe wersje pobierają się i włączają same." + app.updates.checkedAt?.let { " Sprawdzono ${polish(it.atZone(WARSAW).toLocalDate())}." }.orEmpty())
                 }
                 state.progress?.takeIf { it > 0 }?.let { progress ->
                     LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
                     Small("Pobieranie i sprawdzanie danych")
                 }
-                state.message?.let {
+                // Why: a file that arrived whole is no good news while the data do not open.
+                state.message?.takeIf { state.failed || engine != EngineHost.State.Failed }?.let {
                     Text(
                         it,
                         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -110,7 +119,7 @@ fun DataScreen(app: MinosApp, engine: EngineHost.State, onOpen: (Place) -> Unit)
                     )
                 }
                 // Why: a test build has no other way to its first data.
-                if (unlocked || (!app.updates.automatic && active == null)) {
+                if (unlocked || (!app.updates.automatic && engine !is EngineHost.State.Ready)) {
                     TextButton(onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream")) }, Modifier.fillMaxWidth(), enabled = !busy) {
                         Text("Wczytaj z pliku")
                     }

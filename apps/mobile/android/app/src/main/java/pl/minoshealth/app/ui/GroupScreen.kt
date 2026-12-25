@@ -2,6 +2,7 @@ package pl.minoshealth.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -96,7 +97,7 @@ private fun Card(card: GroupCard, onDay: (LocalDate) -> Unit, onOpen: (Place) ->
             }
         }
         item(key = "terms") {
-            Panel(null, Modifier.padding(horizontal = 16.dp)) {
+            Panel(null, Modifier.padding(16.dp, 0.dp, 16.dp, 16.dp)) {
                 val terms = card.terms
                 if (terms == null) Text("Brak zweryfikowanej charakterystyki dla tego dnia i katalogu.", style = MaterialTheme.typography.bodyMedium)
                 else {
@@ -120,7 +121,7 @@ private fun Card(card: GroupCard, onDay: (LocalDate) -> Unit, onOpen: (Place) ->
         item(key = "day") {
             Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp)) {
                 DayRow("Katalog na dzień", card.day, onDay = onDay)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     card.before?.let { day -> OutlinedButton(onClick = { onDay(day) }) { Text("Wcześniej: ${polish(day)}") } }
                     card.after?.let { day -> OutlinedButton(onClick = { onDay(day) }) { Text("Od ${polish(day)}") } }
                 }

@@ -12,7 +12,7 @@ internal class Dictionary(
     val words: WordIndex,
     private val documents: IntArray,
     private val owners: Array<IntArray>,
-    private val codes: Map<Int, String>,
+    val codes: Map<Int, String>,
 ) {
     fun rank(query: NameQuery, limit: Int, exclude: Set<Int> = emptySet()): Matches {
         val ranking = words.rank(query.slots, query.typed, 1000)

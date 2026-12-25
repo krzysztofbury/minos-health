@@ -19,6 +19,12 @@ and the open decisions below come first.
   `scripts/build_mobile_parity.py` records its answers over a full-size
   synthetic bundle, and the Kotlin tests must give the same ones. The `Mobile`
   workflow runs this on every pull request that touches either side.
+- **Search in memory.** The package carries each dictionary's names and words as
+  packed arrays (`morphology.db`, package format 2), so a search asks the
+  database only for the rows it shows. On a desktop JVM with the real names a
+  typed letter takes 1.1 ms on average instead of 9.4 ms; phones are not
+  measured yet. Vector (SIMD) instructions could save at most 8% of the rest,
+  and Android gives Kotlin no access to them, so they are not used.
 - **Native screens.** Search, Gruper, dictionaries, code cards, JGP catalogue,
   group cards, catalogue changes and source licences, with system pickers, back
   gesture, share sheet, app shortcuts, background updates and "Szukaj w Minos"
@@ -34,8 +40,22 @@ and the open decisions below come first.
 
 Sync is one way. The phone downloads a whole package, checks it in a staging
 directory, and moves it into place. The running bundle changes only while the
-app is out of sight with no case in Gruper, or at the next start. A bundle the app refuses gives way
-to the previous one. File hashes are checked at install, not at every start.
+app is out of sight with no case in Gruper, or at the next start. A bundle the
+app refuses, or dies twice while opening, gives way to the last one that worked.
+With nothing to fall back to, the Dane tab offers to try again and the same
+release is fetched once more. File hashes are checked at install, not at every
+start.
+
+`model/DataUpdate.tla` is a TLA+ model of these steps. TLC checks it in the
+`Mobile` workflow with the process killed between any two of them, two releases
+and files that go bad: no open file is removed, a phone that has worked keeps a
+bundle that works, data never change under a result, and every start ends. With
+`Guard = FALSE` it shows the faults of the design before it. The code follows the
+model by hand; the two change together.
+
+```sh
+cd apps/mobile/model && java -cp tla2tools.jar tlc2.TLC DataUpdate.tla
+```
 
 The edge serves three files from the public directory, and answers 404 for each
 until an operator publishes a package. Nothing is published yet:
@@ -54,7 +74,7 @@ the Dane tab offers to download it at once and says how large it is.
 A package can also be opened from a file, for a hospital with no internet at
 all. That is hidden from ordinary users: tap the version line at the bottom of
 the Dane tab seven times. Release builds accept only signed packages;
-debug builds also import unsigned ones.
+debug and preview builds also import unsigned ones.
 
 ### Publishing A Release
 
@@ -105,7 +125,12 @@ cd apps/mobile/android
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-Compare the app with the site. The second command also drives the real screens
+`:app:assemblePreview` makes the build to try on a phone: shrunk and compiled
+like a release, signed with the debug key, and able to open unsigned test data.
+
+Compare the app with the site. `LayoutTest` opens every screen on a small phone,
+with the largest letters, on its side and on a tablet, and fails on text that is
+cut off or a button too small to hit. The second command also drives the real screens
 on this computer; add `-Pminos.pictures=DIRECTORY` to keep pictures of them:
 
 ```sh
@@ -150,7 +175,7 @@ adb push /tmp/parity/data.zip /data/local/tmp/minos-data.zip
   Plausible, which silently drops events of an unknown site. Debug builds send
   nothing unless built with `-Pminos.reports=app.minoshealth.pl`. Freezes and
   crashes in native code are not caught; Google Play reports those.
-- **Only the debug build exists.** No release signing, store listing or
+- **No public build exists.** No release signing, store listing or
   accessibility audit with TalkBack.
 
 ## Open Decisions

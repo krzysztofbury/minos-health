@@ -112,6 +112,25 @@ class UpdaterTest {
     }
 
     @Test
+    fun `data that went bad on the phone are fetched again, once`() {
+        val release = packages.build('a', "2026-12-01T10:00:00Z")
+        publish(release)
+        val updates = updates()
+        updates.keepUp(free = true)
+        store.activatePending()
+        store.opened(release.id)
+        assertNull(store.rollBack())
+        assertTrue(updates.due(Instant.now()))
+        updates.keepUp(free = true)
+        assertEquals(release.id, updates.state.value.pending?.datasetId)
+        store.activatePending()
+        assertNull(store.rollBack())
+        asked.clear()
+        updates.keepUp(free = true)
+        assertTrue("the same copy is not fetched for ever", asked.none { "data.zip" in it })
+    }
+
+    @Test
     fun `a failed check changes nothing and is repeated`() {
         val release = packages.build('a', "2026-12-01T10:00:00Z", size = 400_000)
         publish(release)

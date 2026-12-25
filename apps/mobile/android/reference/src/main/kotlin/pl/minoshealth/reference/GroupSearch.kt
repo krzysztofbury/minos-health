@@ -215,11 +215,11 @@ internal class GroupSearch(
     private fun rank(group: Group, query: Query, variants: List<List<String>>, folding: Boolean): Int? = when {
         group.code == query.codeKey -> 0
         group.code.startsWith(query.codeKey) -> 1
-        !query.isCode && query.tokens.all { token -> token in group.words || (usesPrefix(token) && group.words.any { it.startsWith(token) }) } -> 2
+        !query.isCode && query.tokens.all { token -> token in group.words || (query.unfinished(token) && group.words.any { it.startsWith(token) }) } -> 2
         variants.isNotEmpty() && variants.all { forms -> forms.any(group.lemmas::contains) } -> 3
         // Why: as in the dictionaries, typed diacritics are not broadened.
-        folding && variants.isNotEmpty() && fold(query.effective) == query.effective && query.tokens.indices.all { at ->
-            variants[at].any { fold(it) in group.folded } || (usesPrefix(query.tokens[at]) && group.folded.any { it.startsWith(query.tokens[at]) })
+        folding && variants.isNotEmpty() && query.bare && query.tokens.indices.all { at ->
+            variants[at].any { fold(it) in group.folded } || (query.unfinished(query.tokens[at]) && group.folded.any { it.startsWith(query.tokens[at]) })
         } -> 4
         else -> null
     }

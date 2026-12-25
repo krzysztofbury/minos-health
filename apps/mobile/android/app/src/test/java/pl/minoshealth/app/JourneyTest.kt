@@ -46,17 +46,18 @@ import pl.minoshealth.app.engine.EngineHost
 class JourneyTest {
     @get:Rule
     val screen = createEmptyComposeRule()
+    private lateinit var window: ActivityScenario<MainActivity>
+    private val app: MinosApp get() = ApplicationProvider.getApplicationContext()
     private val data = System.getProperty("minos.package").orEmpty()
 
     @Before
     fun openTheApp() {
         assumeTrue("no data package", data.isNotEmpty())
-        val app = ApplicationProvider.getApplicationContext<MinosApp>()
         runBlocking { app.updates.import { File(data).inputStream() } }
         app.engine.start()
         screen.waitUntil(PATIENCE) { app.engine.state.value.let { it is EngineHost.State.Ready || it is EngineHost.State.Failed } }
         check(app.engine.state.value is EngineHost.State.Ready) { "the package did not open: ${app.engine.state.value}" }
-        ActivityScenario.launch(MainActivity::class.java).moveToState(Lifecycle.State.RESUMED)
+        window = ActivityScenario.launch(MainActivity::class.java).moveToState(Lifecycle.State.RESUMED)
     }
 
     private fun sees(text: String) = try {
@@ -97,7 +98,7 @@ class JourneyTest {
     fun aSearchLeadsToACodeItsGroupAndTheGroupsList() {
         sees("Najczęściej rozliczane grupy")
         keep("0-start")
-        type("Procedura, rozpoznanie", "A01")
+        type("Nazwa albo kod", "A01")
         sees("Operacja przepukliny w kresie")
         keep("1-search")
         tap("Operacja przepukliny w kresie")
@@ -132,7 +133,7 @@ class JourneyTest {
 
     @Test
     fun anUnfinishedWordFindsWhatItStartsAndIsCompleted() {
-        type("Procedura, rozpoznanie", "kolono")
+        type("Nazwa albo kod", "kolono")
         sees("Procedury")
         sees("pkt")
         assertEquals(0, screen.onAllNodesWithText("kolano", substring = true, ignoreCase = true).fetchSemanticsNodes().size)
@@ -150,7 +151,7 @@ class JourneyTest {
 
     @Test
     fun aMisspelledWordSaysWhatItIsReadAs() {
-        type("Procedura, rozpoznanie", "kolanp")
+        type("Nazwa albo kod", "kolanp")
         sees("Wyniki dla")
         keep("18-kolanp")
     }
@@ -177,6 +178,20 @@ class JourneyTest {
 
     @Test
     fun aCaseIsGroupedAndExplained() {
+        aCase()
+        keep("11-case")
+        tap("Pokaż")
+        screen.waitForIdle()
+        keep("12-result")
+        tap("Popraw")
+        sees("Pokaż")
+        tap("Wyczyść")
+        sees("Brakuje: rozpoznanie zasadnicze")
+        tap("Cofnij czyszczenie")
+        sees("Pokaż")
+    }
+
+    private fun aCase() {
         tap("Gruper")
         tap("Zasadnicze")
         type("Rozpoznanie", "A05")
@@ -198,10 +213,77 @@ class JourneyTest {
         type("Oddział", "interna")
         tap("interna (choroby")
         sees("Pokaż")
-        keep("11-case")
-        tap("Pokaż")
-        screen.waitForIdle()
-        keep("12-result")
+    }
+
+    /** A signed-looking bundle whose databases are noise: installed by a file, refused by the engine. */
+    private fun unreadable(id: Char) = runBlocking {
+        val bundle = Packages().build(id, "2036-01-01T10:00:00Z", signed = false)
+        app.updates.import { bundle.zip.inputStream() }
+        checkNotNull(app.updates.state.value.pending)
+    }
+
+    private fun opened() = app.engine.state.value as? EngineHost.State.Ready
+
+    private fun settles() = screen.waitUntil(PATIENCE) { app.engine.state.value != EngineHost.State.Starting }
+
+    @Test
+    fun turningThePhoneKeepsTheQueryThePageAndTheCase() {
+        aCase()
+        window.recreate()
+        sees("Incydentaloma nadnerczy")
+        sees("Pokaż")
+        tap("Szukaj")
+        type("Nazwa albo kod", "A01")
+        tap("Operacja przepukliny w kresie")
+        sees("Warunek NFZ")
+        window.recreate()
+        sees("Warunek NFZ")
+        back()
+        sees("Operacja przepukliny w kresie")
+    }
+
+    @Test
+    fun newDataWaitWhileACaseIsOpen() {
+        aCase()
+        val before = checkNotNull(opened()).datasetId
+        unreadable('e')
+        window.moveToState(Lifecycle.State.CREATED)
+        app.switchOn()
+        settles()
+        assertEquals("nothing changes under an open case", before, app.updates.state.value.active?.datasetId)
+        assertEquals("e".repeat(64), app.updates.state.value.pending?.datasetId)
+        window.moveToState(Lifecycle.State.RESUMED)
+        sees("Pokaż")
+    }
+
+    @Test
+    fun aBundleThatCannotBeReadGivesWayToTheOneInUse() {
+        val before = checkNotNull(opened()).datasetId
+        unreadable('e')
+        assertEquals("nothing changes on screen", before, opened()?.datasetId)
+        window.moveToState(Lifecycle.State.CREATED)
+        screen.waitUntil(PATIENCE) { app.updates.state.value.pending == null && opened() != null }
+        assertEquals(before, opened()?.datasetId)
+        window.moveToState(Lifecycle.State.RESUMED)
+        type("Nazwa albo kod", "A01")
+        sees("Operacja przepukliny w kresie")
+    }
+
+    @Test
+    fun dataThatWentBadSaySoAndCanBeRepaired() {
+        val folder = File(app.noBackupFilesDir, "datasets/${checkNotNull(opened()).datasetId}")
+        val whole = folder.listFiles().orEmpty().associateWith { it.readBytes() }
+        folder.listFiles().orEmpty().filter { it.name.endsWith(".db") }.forEach { it.writeBytes(ByteArray(4096)) }
+        // Why: the same files read by a new process; the open connections still hold the old ones.
+        app.engine.close()
+        app.engine.start()
+        sees("Danych nie udało się otworzyć")
+        keep("19-unreadable")
+        tap("Spróbuj otworzyć jeszcze raz")
+        sees("Danych nie udało się otworzyć")
+        whole.forEach { (file, content) -> file.writeBytes(content) }
+        tap("Spróbuj otworzyć jeszcze raz")
+        sees("Najczęściej rozliczane grupy")
     }
 
     @Test

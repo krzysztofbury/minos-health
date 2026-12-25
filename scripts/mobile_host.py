@@ -73,7 +73,7 @@ def identity(content: bytes) -> dict[str, str]:
     database = cast(dict[str, dict[str, str]], value["files"])["minos.db"]["sha256"]
     dataset, built_at = cast(str, value["dataset_id"]), cast(str, value["built_at"])
     host.require(
-        value.get("format") == 1
+        value.get("format") == 2
         and host.DIGEST.fullmatch(dataset) is not None
         and host.DIGEST.fullmatch(database) is not None
         and BUILT_AT.fullmatch(built_at) is not None,

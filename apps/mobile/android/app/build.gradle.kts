@@ -33,7 +33,17 @@ android {
         release {
             buildConfigField("boolean", "ALLOW_UNSIGNED_IMPORT", "false")
             buildConfigField("String", "REPORTS", "\"app.minoshealth.pl\"")
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro")
+        }
+        // Why: Android runs a debuggable app without most optimisations, so the owner tries the release code, with debug's rights and key.
+        create("preview") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "ALLOW_UNSIGNED_IMPORT", "true")
+            buildConfigField("String", "REPORTS", "\"${findProperty("minos.reports") ?: ""}\"")
+            matchingFallbacks += "release"
         }
     }
 
@@ -74,6 +84,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.work:work-runtime:2.12.0")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     androidTestImplementation(compose)
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test:runner:1.7.0")

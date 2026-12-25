@@ -1,7 +1,6 @@
 package pl.minoshealth.reference
 
 import org.json.JSONArray
-import org.json.JSONObject
 
 data class Hit(
     /** Null for a heading that the dictionary itself gives no code. */
@@ -17,26 +16,16 @@ data class Results(val hits: List<Hit>, val more: Boolean, val searchedAs: Strin
 /** The groups that list a code, and the least and most their hospitalization is worth. */
 data class Worth(val groups: Int, val least: Long?, val most: Long?)
 
-private class Found(val ordinal: Int, val document: Int, val match: String)
-
-/** Lexical search of one dictionary release, in the site's stages and with the site's SQL. */
+/** Lexical search of one dictionary release, in the site's stages. */
 internal class DictionarySearch(
     private val database: Database,
     private val analyzer: Words,
     private val synonyms: Synonyms,
     private val system: String,
     private val release: String,
-    /** How many JGP groups list each code today; commoner codes lead. */
-    counts: Map<String, Int>,
-    load: () -> Dictionary,
+    private val dictionary: Dictionary,
+    private val shelf: Shelf,
 ) {
-    private val dictionary by lazy(LazyThreadSafetyMode.NONE, load)
-    private val numbers: Map<String, Any?> = database.rows(
-        "SELECT id, line, version FROM release_version WHERE release_id=:release", "release" to release,
-    ) { mapOf("version_id" to it.int(0), "line" to it.int(1), "version" to it.int(2)) }.singleOrNull()
-        ?: throw BundleException("release has no version number")
-    private val allCounts = JSONObject(counts).toString()
-
     fun search(query: Query, limit: Int, unfinished: (String) -> Boolean): Results {
         val literal = stages(query, limit)
         val rewrites = HashMap<Int, String>()
@@ -66,77 +55,27 @@ internal class DictionarySearch(
     }
 
     private fun stages(query: Query, limit: Int): List<Found> {
-        val words = query.tokens.distinct()
         val found = ArrayList<Found>()
-        val base = numbers + mapOf(
-            "language" to "pl",
-            "text" to query.effective,
-            "literal_text" to query.literal,
-            "code_key" to query.codeKey,
-            "code_upper" to upperBound(query.codeKey),
-            "code_like" to if (query.isCode) 1 else 0,
-            "ranges" to JSONArray(words.map { range(it, usesPrefix(it)) }).toString(),
-            "match" to "token_text : (" + words.joinToString(" AND ") { "\"$it\"" + if (usesPrefix(it)) "*" else "" } + ")",
-            // Why: ICD-10 has real X00-X59 codes; only ICD-11 chapter X is supplementary.
-            "supplementary_prefix" to if (system == "icd11-pl") "X" else "",
-            "jgp_counts" to if (query.isCode) "{}" else allCounts,
-        )
-        fun stage(name: String, match: String, extra: Map<String, Any?> = emptyMap()) {
-            val values = base + extra + mapOf(
-                "excluded" to JSONArray(found.map(Found::ordinal)).toString(),
-                "row_limit" to limit + 1 - found.size,
-            )
-            found += database.rows(Resources.sql(name), values) { Found(it.int(0), it.int(1), match) }
+        fun full(stage: (Int, Set<Int>) -> List<Found>): Boolean {
+            found += stage(limit + 1 - found.size, found.mapTo(HashSet(), Found::ordinal))
+            return found.size > limit
         }
-        fun frequency(name: String, vararg extra: Pair<String, Any?>): Int =
-            database.rows(Resources.sql(name), base + mapOf("cap" to 5000) + extra) { it.int(0) }.single()
-
-        for ((name, match) in listOf(
-            "search_exact_code" to "exact_code",
-            "search_exact_description" to "exact_description",
-            "search_fts" to "prefix_tokens",
-        )) {
-            stage(name, match)
-            if (found.size > limit) return found
+        found += shelf.code(query.codeKey)
+        if (full { room, taken -> shelf.exact(query.literal, room, taken) }) return found
+        if (query.isCode) {
+            full { room, taken -> shelf.coded(query.codeKey, room, taken) }
+            return found
         }
-        if (query.isCode) return found
-        val variants = words.map(analyzer::variants)
-            .sortedBy { frequency("search_morphology_frequency", "alternatives" to JSONArray(it).toString()) }
-        stage("search_morphology", "morphology_tokens", mapOf("variants" to JSONArray(variants.map(::JSONArray)).toString()))
-        if (found.isEmpty() && query.effective.length >= 3) {
-            // Why: a word between two others is a whole source word wherever the text occurs.
-            val driver = query.tokens.drop(1).dropLast(1).distinct().minByOrNull { frequency("search_token_frequency", "word" to it) }
-            stage("search_substring", "substring", mapOf("driver_word" to driver.orEmpty()))
-        }
+        if (full { room, taken -> shelf.prefixed(query, room, taken) }) return found
+        val variants = query.tokens.distinct().map(analyzer::variants)
+        full { room, taken -> shelf.inflected(query, variants, room, taken) }
+        if (found.isEmpty() && query.effective.length >= 3) full { room, taken -> shelf.containing(query, room, taken) }
         // Why: folding a typed diacritic would let "rąk" (hands) find "rak" (cancer).
-        if (found.size < minOf(5, limit) && fold(query.effective) == query.effective) {
-            val ranges = "folded_ranges" to foldedRanges(query)
-            val positions = query.tokens.indices.sortedBy { frequency("search_folded_frequency", ranges, "position" to it) }
-            stage(
-                "search_folded",
-                "folded_tokens",
-                mapOf(
-                    ranges,
-                    "folded_text" to fold(query.effective),
-                    "folded_positions" to JSONArray(positions).toString(),
-                    "driver_position" to positions[0],
-                    "second_position" to (positions.getOrNull(1) ?: -1),
-                ),
-            )
+        if (found.size < minOf(5, limit) && query.bare) {
+            full { room, taken -> shelf.folded(query, analyzer::variants, room, taken) }
         }
         return found
     }
-
-    private fun range(word: String, prefix: Boolean) =
-        JSONObject().put("lower", word).put("upper", upperBound(word)).put("prefix", prefix)
-
-    private fun foldedRanges(query: Query): String = JSONArray(
-        query.tokens.flatMapIndexed { position, token ->
-            (listOf(token) + analyzer.variants(token)).map(::fold).distinct().sorted().map {
-                range(it, usesPrefix(token) && it == fold(token)).put("position", position)
-            }
-        },
-    ).toString()
 
     /** Reviewed synonyms lead, but half a page stays for what the user typed. */
     private fun withSynonyms(query: Query, limit: Int, original: List<Found>, rewrites: MutableMap<Int, String>): List<Found> {

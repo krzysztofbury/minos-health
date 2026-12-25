@@ -8,6 +8,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
@@ -18,10 +19,16 @@ import java.util.zip.ZipInputStream
  * into place whole. The pointer changes last, so a crash at any step leaves the
  * previous bundle active. `pending` waits for the next start or the user's tap:
  * a result on screen never changes its data underneath.
+ *
+ * `works` names the bundle that opened last, `trying` the one being opened with
+ * the number of times that was begun, `broken` the one that cannot be opened
+ * while there is nothing to fall back to. `apps/mobile/model/DataUpdate.tla`
+ * checks these steps with the process killed between any two of them.
  */
 class DatasetStore(private val root: File, private val signature: ReleaseSignature) {
     private val datasets = File(root, "datasets")
     private val staging = File(root, "staging")
+    private val unpacking = ConcurrentHashMap.newKeySet<String>()
 
     data class Installed(val directory: File, val release: Release)
 
@@ -29,28 +36,49 @@ class DatasetStore(private val root: File, private val signature: ReleaseSignatu
 
     fun pending(): Installed? = pointed(PENDING)?.takeIf { it.release.datasetId != active()?.release?.datasetId }
 
+    /** The bundle that cannot be opened, with nothing to fall back to; the site may send it again. */
+    fun broken(): String? = read(BROKEN)
+
+    /** Nothing is replaced while [work] runs, so a bundle can be opened in peace. */
+    fun <T> undisturbed(work: () -> T): T = synchronized(this, work)
+
     /** Check and unpack a package; the caller chooses when to activate it. */
-    @Synchronized
     fun install(source: InputStream, allowUnsigned: Boolean, allowOlder: Boolean, progress: (Float) -> Unit = {}): Release {
         val work = File(staging, UUID.randomUUID().toString())
-        if (!work.mkdirs()) throw IOException("staging unavailable")
+        unpacking += work.name
         try {
+            if (!work.mkdirs()) throw IOException("staging unavailable")
+            // Why: unpacking takes long, and the present bundle must stay free to open meanwhile.
             val release = unpack(source, work, allowUnsigned, progress)
-            val current = active()?.release
-            if (!allowOlder && current != null && release.builtAt < current.builtAt) {
-                throw ReleaseRejected(ReleaseRejected.Reason.OLDER)
-            }
-            val target = File(datasets, release.datasetId)
-            datasets.mkdirs()
-            if (current?.datasetId != release.datasetId) {
-                target.deleteRecursively()
-                Files.move(work.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
-            }
-            point(PENDING, release.datasetId)
+            place(work, release, allowOlder)
             return release
         } finally {
             work.deleteRecursively()
+            unpacking -= work.name
         }
+    }
+
+    @Synchronized
+    private fun place(work: File, release: Release, allowOlder: Boolean) {
+        val current = active()?.release
+        val repair = release.datasetId == broken()
+        if (!allowOlder && current != null && current.datasetId != broken() && release.builtAt < current.builtAt) {
+            throw ReleaseRejected(ReleaseRejected.Reason.OLDER)
+        }
+        val target = File(datasets, release.datasetId)
+        datasets.mkdirs()
+        if (current?.datasetId != release.datasetId || repair) {
+            target.deleteRecursively()
+            Files.move(work.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        }
+        point(PENDING, release.datasetId)
+        if (!repair) return
+        // Why: a copy that fails again is the site's to repair, so it is fetched once and not for ever.
+        point(REFUSED, release.datasetId)
+        if (read(WORKS) == release.datasetId) point(PREVIOUS, release.datasetId)
+        File(root, BROKEN).delete()
+        File(root, TRYING).delete()
+        if (current?.datasetId == release.datasetId) File(root, ACTIVE).delete()
     }
 
     private fun unpack(source: InputStream, work: File, allowUnsigned: Boolean, progress: (Float) -> Unit): Release {
@@ -135,12 +163,48 @@ class DatasetStore(private val root: File, private val signature: ReleaseSignatu
     /** Make the pending bundle active and keep the replaced one to fall back to. */
     @Synchronized
     fun activatePending(): Installed? {
-        val next = pending() ?: return active()
-        active()?.let { point(PREVIOUS, it.release.datasetId) }
+        val next = pending()
+        if (next == null) {
+            sweep()
+            return active()
+        }
+        // Why: only a bundle that has opened is worth falling back to.
+        active()?.release?.datasetId?.takeIf { it == read(WORKS) }?.let { point(PREVIOUS, it) }
         point(ACTIVE, next.release.datasetId)
         File(root, PENDING).delete()
         sweep()
         return next
+    }
+
+    /** False when the app has died too often while opening this bundle, so that it does not die for ever. */
+    @Synchronized
+    fun mayOpen(datasetId: String): Boolean {
+        val (last, begun) = trying()
+        val before = if (last == datasetId) begun else 0
+        if (before >= PATIENCE) return false
+        try {
+            File(root, TRYING).writeText("$datasetId ${before + 1}")
+        } catch (error: IOException) {
+            // Why: a phone with no room left must still open the data it has.
+            File(root, TRYING).delete()
+        }
+        return true
+    }
+
+    @Synchronized
+    fun opened(datasetId: String) {
+        try {
+            if (read(WORKS) != datasetId) point(WORKS, datasetId)
+        } catch (error: IOException) {
+            android.util.Log.w("minos", "the bundle that works was not noted")
+        }
+        File(root, BROKEN).delete()
+        File(root, TRYING).delete()
+    }
+
+    private fun trying(): Pair<String?, Int> {
+        val parts = File(root, TRYING).takeIf { it.isFile }?.readText()?.split(' ').orEmpty()
+        return parts.firstOrNull() to (parts.getOrNull(1)?.toIntOrNull() ?: 0)
     }
 
     /** The engine refused the active bundle: return to the previous one, or null if there is none. */
@@ -150,10 +214,13 @@ class DatasetStore(private val root: File, private val signature: ReleaseSignatu
         val refused = active()
         if (previous == null || previous.release.datasetId == refused?.release?.datasetId) {
             // Why: without a previous bundle the refused one stays, since the failure may be the phone's, not the data's.
+            File(root, TRYING).delete()
+            refused?.let { point(BROKEN, it.release.datasetId) }
             return null
         }
-        point(ACTIVE, previous.release.datasetId)
+        // Why: noted first, so that a kill here cannot bring the refused bundle back.
         refused?.let { point(REFUSED, it.release.datasetId) }
+        point(ACTIVE, previous.release.datasetId)
         File(root, PREVIOUS).delete()
         sweep()
         return previous
@@ -165,7 +232,7 @@ class DatasetStore(private val root: File, private val signature: ReleaseSignatu
     private fun sweep() {
         val kept = setOfNotNull(read(ACTIVE), read(PENDING), read(PREVIOUS))
         datasets.listFiles().orEmpty().filter { it.name !in kept }.forEach { it.deleteRecursively() }
-        staging.deleteRecursively()
+        staging.listFiles().orEmpty().filter { it.name !in unpacking }.forEach { it.deleteRecursively() }
     }
 
     private fun read(name: String): String? =
@@ -201,6 +268,10 @@ class DatasetStore(private val root: File, private val signature: ReleaseSignatu
         const val PENDING = "pending"
         const val PREVIOUS = "previous"
         const val REFUSED = "refused"
+        const val WORKS = "works"
+        const val TRYING = "trying"
+        const val BROKEN = "broken"
+        const val PATIENCE = 2
         val ID = Regex("[0-9a-f]{64}")
     }
 }

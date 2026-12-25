@@ -82,7 +82,7 @@ class MinosApp : Application() {
 
     /** Newer data take over while the app is out of sight; otherwise at its next start. */
     fun switchOn() {
-        if (!held && updates.state.value.pending != null) engine.start()
+        if (updates.state.value.pending != null) engine.switchOn { held }
     }
 
     private fun releaseKey(): String? = try {

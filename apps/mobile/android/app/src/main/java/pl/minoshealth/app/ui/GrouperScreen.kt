@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
@@ -20,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,6 +89,7 @@ fun GrouperScreen(model: GrouperModel, lookup: Lookup, onOpen: (Place) -> Unit) 
     var asking by remember { mutableStateOf<Asking?>(null) }
     val scroll = rememberScrollState()
     var resultTop by remember { mutableIntStateOf(0) }
+    val atResult by remember { derivedStateOf { resultTop > 0 && scroll.value >= minOf(resultTop, scroll.maxValue) } }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val case = model.case
@@ -94,7 +98,10 @@ fun GrouperScreen(model: GrouperModel, lookup: Lookup, onOpen: (Place) -> Unit) 
     LaunchedEffect(asking) { if (asking != null) focus.clearFocus() }
 
     Column(Modifier.fillMaxSize().imePadding()) {
-        TitleBand("Gruper JGP", action = { if (case != Case()) TextButton(onClick = model::clear) { Text("Wyczyść", color = Tokens.surface) } })
+        TitleBand("Gruper JGP", action = {
+            if (case != Case()) TextButton(onClick = model::clear) { Text("Wyczyść", color = Tokens.surface) }
+            else if (model.cleared != null) TextButton(onClick = model::restore) { Text("Cofnij czyszczenie", color = Tokens.surface) }
+        })
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             CaseForm(model) { asking = it }
             Text(
@@ -109,9 +116,9 @@ fun GrouperScreen(model: GrouperModel, lookup: Lookup, onOpen: (Place) -> Unit) 
         }
         // Why: above the keyboard, a list of what is missing would cover the field being filled in.
         if (model.answer != Answer.Waiting || !WindowInsets.isImeVisible) {
-            ResultBar(model) {
+            ResultBar(model, atResult) {
                 focus.clearFocus()
-                scope.launch { scroll.animateScrollTo(resultTop) }
+                scope.launch { scroll.animateScrollTo(if (atResult) 0 else resultTop) }
             }
         }
     }
@@ -158,10 +165,11 @@ private fun CaseForm(model: GrouperModel, ask: (Asking) -> Unit) {
         TextButton(onClick = { ask(Asking.Procedure) }) { Text("Dodaj procedurę") }
     }
     Panel("Pobyt") {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Choice("Przyjęcie", case.admitted?.let(::polish), Modifier.weight(1f)) { ask(Asking.Admitted) }
-            Choice("Wypis", case.discharged?.let(::polish), Modifier.weight(1f)) { ask(Asking.Discharged) }
+        val dates: @Composable (Modifier) -> Unit = { width ->
+            Choice("Przyjęcie", case.admitted?.let(::polish), width) { ask(Asking.Admitted) }
+            Choice("Wypis", case.discharged?.let(::polish), width) { ask(Asking.Discharged) }
         }
+        if (largeLetters()) dates(Modifier) else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { dates(Modifier.weight(1f)) }
         case.days?.toInt()?.let { days ->
             val sameDay = if (days == 0) " (przyjęcie i wypis tego samego dnia)" else ""
             Text("Pobyt: $days ${plural(days, "dzień", "dni", "dni")}$sameDay", style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
@@ -170,21 +178,23 @@ private fun CaseForm(model: GrouperModel, ask: (Asking) -> Unit) {
             case.age,
             { text -> model.change(case.copy(age = text.filter(Char::isDigit).take(3))) },
             Modifier.fillMaxWidth(),
-            label = { Text("Wiek w ukończonych latach") },
+            label = { Text("Wiek w latach") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { focus.clearFocus() }),
             shape = MaterialTheme.shapes.medium,
         )
         Choice("Oddział", case.ward?.let { "${it.name} (${it.code})" }) { ask(Asking.WardChoice) }
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        if (largeLetters()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Mode.entries.forEach { mode -> FilterChip(case.mode == mode, { model.change(case.copy(mode = mode)) }, { Text(mode.label) }) }
+        } else SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             Mode.entries.forEachIndexed { index, mode ->
                 SegmentedButton(
                     selected = case.mode == mode,
                     onClick = { model.change(case.copy(mode = mode)) },
                     shape = SegmentedButtonDefaults.itemShape(index, Mode.entries.size),
                     icon = {},
-                    label = { Text(mode.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                    label = { SegmentName(mode.label) },
                 )
             }
         }
@@ -212,8 +222,10 @@ private fun CodeRow(item: Coded, note: String, onClick: (() -> Unit)?, onRemove:
     val open = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).then(open).padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-            CodeChip(item.code)
-            Column(Modifier.padding(start = 10.dp)) {
+            val below = largeLetters()
+            if (!below) CodeChip(item.code)
+            Column(Modifier.padding(start = if (below) 0.dp else 10.dp)) {
+                if (below) CodeChip(item.code)
                 Text(item.label, style = MaterialTheme.typography.bodyMedium)
                 Text(note, style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
             }
@@ -223,7 +235,7 @@ private fun CodeRow(item: Coded, note: String, onClick: (() -> Unit)?, onRemove:
 }
 
 @Composable
-private fun ResultBar(model: GrouperModel, onShow: () -> Unit) {
+private fun ResultBar(model: GrouperModel, atResult: Boolean, onShow: () -> Unit) {
     val missing = model.case.missing()
     val answer = model.answer
     val text = when (answer) {
@@ -243,7 +255,7 @@ private fun ResultBar(model: GrouperModel, onShow: () -> Unit) {
                     Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.titleMedium,
                 )
-                if (ready) Text("Pokaż", style = MaterialTheme.typography.labelLarge)
+                if (ready) Text(if (atResult) "Popraw" else "Pokaż", style = MaterialTheme.typography.labelLarge)
             }
         }
     }

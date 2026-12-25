@@ -11,11 +11,8 @@ kotlin.compilerOptions.jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM
 
 tasks.processResources {
     // Why: the phone asks the site's own SQL and reads its pinned vocabulary; the analyzer's answers carry its licences.
-    val queries = repository.dir("database/reference/sqlite/queries")
-    from(queries.dir("shared")) { into("minos/sql") }
-    from(queries) {
-        include("tree_attributes.sql", "tree_canonical.sql", "tree_codes.sql", "tree_find_code.sql", "tree_owner_*.sql", "tree_unplaced.sql")
-        include("hierarchy_nodes.sql", "hierarchy_parents.sql")
+    from(repository.dir("database/reference/sqlite/queries")) {
+        include("search_context_nodes.sql", "tree_*.sql", "hierarchy_*.sql", "map_*.sql", "jgp_shared_procedures.sql")
         into("minos/sql")
     }
     from(repository.dir("src/minos/store/data")) { into("minos/data") }

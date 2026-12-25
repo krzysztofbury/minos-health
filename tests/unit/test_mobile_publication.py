@@ -56,7 +56,7 @@ def package(
     }
     descriptor = json.dumps(
         {
-            "format": 1,
+            "format": 2,
             "dataset_id": "a" * 64,
             "schema_version": 14,
             "built_at": built_at,

@@ -54,14 +54,14 @@ class FileIdentity(BaseModel):
 
 class Descriptor(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-    format: Literal[1]
+    format: Literal[2]
     dataset_id: Digest
     schema_version: int
     built_at: AwareDatetime
     files: dict[str, FileIdentity]
 
 
-assert FORMAT == 1
+assert FORMAT == 2
 
 
 @final

@@ -29,7 +29,7 @@ data class Release(
         const val DESCRIPTOR = "release.json"
         const val SIGNATURE = "release.sig"
         const val MAX_DESCRIPTOR_BYTES = 64 * 1024
-        const val FORMAT = 1
+        const val FORMAT = 2
         const val MAX_DATASET_BYTES = 1536L * 1024 * 1024
         val FILES = setOf("minos.db", "manifest.json", "review.txt", "morphology.db")
         private val DIGEST = Regex("[0-9a-f]{64}")

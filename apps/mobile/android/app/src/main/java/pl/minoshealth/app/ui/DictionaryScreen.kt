@@ -32,7 +32,7 @@ fun DictionaryScreen(engine: EngineHost, dataset: String, source: Source, onSour
                     onClick = { onSource(item) },
                     shape = SegmentedButtonDefaults.itemShape(index, DICTIONARIES.size),
                     icon = {},
-                    label = { Text(item.label) },
+                    label = { SegmentName(item.label) },
                 )
             }
         }

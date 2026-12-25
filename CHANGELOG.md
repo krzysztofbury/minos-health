@@ -208,7 +208,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   opened screens and crashes anonymously in Plausible, with a switch to turn it
   off; nothing typed and no code is sent. The site gains three addresses under `/mobile/v1/` for the
   app's data, and `scripts/publish_mobile_package.py` publishes or withdraws a
-  signed package there. They answer 404 until then: nothing is published, and
+  signed package there. The app's search reads packed arrays from the package (format 2)
+  and the data updates follow a TLA+ model checked in the workflow.
+  The addresses answer 404 until an operator publishes: nothing is published, and
   the open decisions are in [apps/mobile/README.md](apps/mobile/README.md).
 - Every page asks "Czego brakuje w Minos Health?" in a closed box above the
   footer links, and a link under search and grouper results opens it

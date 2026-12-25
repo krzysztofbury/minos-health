@@ -52,13 +52,18 @@ internal const val MAX_SLOTS = 48
 
 private class Term(val word: Int, val similarity: Double, val reach: Reach)
 
-/** Integer runs under sorted, unique keys. */
-private class Runs(val keys: Array<String>, val starts: IntArray, val values: IntArray) {
+/** Integer runs, under sorted, unique keys or, without any, under their own number. */
+internal class Runs(val keys: Array<String>, val starts: IntArray, val values: IntArray) {
+    val size: Int get() = starts.size - 1
+
     init {
-        if (starts.size != keys.size + 1 || starts[0] != 0 || starts.last() != values.size) throw BundleException("damaged name index")
-        for (at in 1 until starts.size) if (starts[at - 1] >= starts[at]) throw BundleException("damaged name index")
-        for (at in 1 until keys.size) if (keys[at - 1] >= keys[at]) throw BundleException("damaged name index")
+        val whole = starts.isNotEmpty() && starts[0] == 0 && starts.last() == values.size && (keys.isEmpty() || keys.size == size)
+        if (!whole || (1 until starts.size).any { starts[it - 1] > starts[it] } || (1 until keys.size).any { keys[it - 1] >= keys[it] }) {
+            throw BundleException("damaged name index")
+        }
     }
+
+    fun find(key: String): Int = keys.binarySearch(key)
 
     inline fun each(key: Int, visit: (Int) -> Unit) {
         for (at in starts[key] until starts[key + 1]) visit(values[at])
@@ -67,13 +72,14 @@ private class Runs(val keys: Array<String>, val starts: IntArray, val values: In
     fun size(key: Int): Int = starts[key + 1] - starts[key]
 }
 
-/** Ranks short source names by their words; a faithful port of the site's `store/word_index.py`. */
-internal class WordIndex(private val postings: Postings, private val norms: DoubleArray, lemmas: Postings) {
-    class Postings(val keys: Array<String>, val starts: IntArray, val values: IntArray)
+internal fun integers(content: ByteArray): IntArray =
+    ByteBuffer.wrap(content).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().let { from -> IntArray(from.remaining()).also(from::get) }
 
+internal fun lines(text: String): Array<String> = if (text.isEmpty()) emptyArray() else text.split('\n').toTypedArray()
+
+/** Ranks short source names by their words; a faithful port of the site's `store/word_index.py`. */
+internal class WordIndex(private val documents: Runs, private val norms: DoubleArray, private val byLemma: Runs) {
     val size: Int get() = norms.size
-    private val documents = Runs(postings.keys, postings.starts, postings.values)
-    private val byLemma = Runs(lemmas.keys, lemmas.starts, lemmas.values)
     private val words = documents.keys
     private val idf = DoubleArray(words.size) { ln((norms.size + 1).toDouble() / (documents.size(it) + 1)) + 1.0 }
     private val highestIdf = idf.maxOrNull() ?: 1.0
@@ -217,7 +223,13 @@ internal class WordIndex(private val postings: Postings, private val norms: Doub
         return corrected + terms.filter { it.reach == Reach.INNER } to Correction(token, used)
     }
 
-    private fun expand(token: String, variants: List<String>): Collection<Term> {
+    // Why: one typed letter asks for the same words up to three times, and the words before it stay the same.
+    private val expanded = Recent<Pair<String, List<String>>, Collection<Term>>(64)
+    private val corrected = Recent<String, String?>(64)
+
+    private fun expand(token: String, variants: List<String>): Collection<Term> = expanded.of(token to variants) { spread(token, variants) }
+
+    private fun spread(token: String, variants: List<String>): Collection<Term> {
         val found = LinkedHashMap<Int, Term>()
         find(token).let { if (it >= 0) found.keep(Term(it, EXACT, Reach.EXACT)) }
         if (isLiteral(token)) return found.values
@@ -255,21 +267,24 @@ internal class WordIndex(private val postings: Postings, private val norms: Doub
 
     private fun inner(token: String, found: MutableMap<Int, Term>) {
         if (token.length < 5) return
-        for (length in token.length downTo maxOf(5, token.length - 2)) {
-            val piece = token.take(length)
-            var start = blob.indexOf(piece)
-            while (start != -1) {
-                if (blob[start - 1] != '\n') {
-                    val word = offsets.binarySearch(start).let { if (it < 0) -it - 2 else it }
-                    found.keep(Term(word, INNER * length / token.length, Reach.INNER))
-                }
-                start = blob.indexOf(piece, start + 1)
+        val least = maxOf(5, token.length - 2)
+        val piece = token.take(least)
+        var start = blob.indexOf(piece)
+        while (start != -1) {
+            if (blob[start - 1] != '\n') {
+                val word = offsets.binarySearch(start).let { if (it < 0) -it - 2 else it }
+                var length = least
+                while (length < token.length && blob[start + length] == token[length]) length++
+                found.keep(Term(word, INNER * length / token.length, Reach.INNER))
             }
+            start = blob.indexOf(piece, start + 1)
         }
     }
 
     /** The one indexed word a few edits away; a tie of different words is no answer. */
-    private fun misspelling(token: String): String? {
+    private fun misspelling(token: String): String? = corrected.of(token) { closest(token) }
+
+    private fun closest(token: String): String? {
         if (token.length < 5 || Vocabulary.segment(token) != null || Vocabulary.glossary(listOf(token), 0) != null) return null
         var closest = if (token.length < 8) 1 else 2
         val best = ArrayList<Int>()
@@ -297,13 +312,23 @@ internal class WordIndex(private val postings: Postings, private val norms: Doub
                 "kind" to kind, "release" to release,
             ) { row ->
                 if (row.int(0) != 1) throw BundleException("name index of another version")
-                val text = { column: Int -> row.getBlob(column).toString(Charsets.UTF_8).let { if (it.isEmpty()) emptyArray() else it.split('\n').toTypedArray() } }
-                val whole = { column: Int -> buffer(row.getBlob(column)).asIntBuffer().let { from -> IntArray(from.remaining()).also(from::get) } }
-                val norms = buffer(row.getBlob(4)).asDoubleBuffer().let { from -> DoubleArray(from.remaining()).also(from::get) }
-                WordIndex(Postings(text(1), whole(2), whole(3)), norms, Postings(text(5), whole(6), whole(7))) to (whole(8) to whole(9))
+                val text = { column: Int -> lines(row.getBlob(column).toString(Charsets.UTF_8)) }
+                val whole = { column: Int -> integers(row.getBlob(column)) }
+                val norms = ByteBuffer.wrap(row.getBlob(4)).order(ByteOrder.LITTLE_ENDIAN).asDoubleBuffer().let { from -> DoubleArray(from.remaining()).also(from::get) }
+                WordIndex(Runs(text(1), whole(2), whole(3)), norms, Runs(text(5), whole(6), whole(7))) to (whole(8) to whole(9))
             }.singleOrNull() ?: throw BundleException("name index is missing")
+    }
+}
 
-        private fun buffer(content: ByteArray) = ByteBuffer.wrap(content).order(ByteOrder.LITTLE_ENDIAN)
+/** The last few answers to a question asked again. */
+internal class Recent<K, V>(private val most: Int) {
+    private val known = object : LinkedHashMap<K, V>(most, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<K, V>) = size > most
+    }
+
+    fun of(key: K, answer: () -> V): V {
+        if (key in known) return known.getValue(key)
+        return answer().also { known[key] = it }
     }
 }
 

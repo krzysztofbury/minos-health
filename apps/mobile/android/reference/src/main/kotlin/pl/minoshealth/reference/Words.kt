@@ -13,7 +13,7 @@ internal class Words(file: File) : AutoCloseable {
 
     init {
         val identity = database.rows("SELECT key, value FROM identity") { it.getText(0) to it.getText(1) }.toMap()
-        if (identity["format"] != "minos-morphology-1") throw BundleException("word table of another format")
+        if (identity["format"] != "minos-morphology-2") throw BundleException("word table of another format")
     }
 
     private fun lemmas(word: String): List<String> = recent.getOrPut(word) {
@@ -34,6 +34,10 @@ internal class Words(file: File) : AutoCloseable {
         }
         return found.toList()
     }
+
+    /** A release's names; they are packed beside the words, since the bundle's own file must not change. */
+    fun shelf(release: String, codes: Map<Int, String>, supplementary: Char?, counts: Map<String, Int>): Shelf =
+        Shelf.load(database, release, codes, supplementary, counts)
 
     override fun close() = database.close()
 }

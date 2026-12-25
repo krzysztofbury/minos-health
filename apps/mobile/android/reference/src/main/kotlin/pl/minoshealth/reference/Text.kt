@@ -49,6 +49,13 @@ internal class Query(
     val codeKey: String = effective.uppercase(Locale.ROOT)
     val isCode: Boolean = CODE.matches(effective)
 
+    /** No Polish letter was typed, so names are also read without them. */
+    val bare: Boolean = fold(effective) == effective
+    private val prefixes = tokens.filterTo(HashSet(), ::usesPrefix)
+
+    /** A long word may still go on. */
+    fun unfinished(token: String): Boolean = token in prefixes
+
     companion object {
         fun of(text: String): Query {
             val length = text.codePointCount(0, text.length)

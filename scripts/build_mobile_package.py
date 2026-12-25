@@ -3,9 +3,10 @@
     uv run python -m scripts.build_mobile_package --bundle /path/to/bundle \
         --output /path/to/minos-data.zip --signing-key /path/to/key.pem
 
-The package holds the unchanged bundle files, the word forms the phone needs in
-place of the native Polish analyzer, and `release.json` naming every file by
-SHA-256. `release.sig` is an ECDSA P-256 signature over the exact bytes of
+The package holds the unchanged bundle files, what the phone needs beside them,
+and `release.json` naming every file by SHA-256. `morphology.db` has the word forms
+in place of the native Polish analyzer, and each dictionary's names as columns the
+phone reads whole, because asking SQLite for them took most of every search. `release.sig` is an ECDSA P-256 signature over the exact bytes of
 `release.json`; without a key the package is unsigned and only debug builds of
 the app accept it.
 """
@@ -15,8 +16,10 @@ import hashlib
 import json
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import zipfile
+from array import array
 from collections.abc import Iterable, Iterator
 from importlib import import_module
 from pathlib import Path
@@ -34,8 +37,8 @@ from minos.store.artifact import (
 from minos.store.name_vocabulary import vocabulary
 from minos.store.reference import open_reference_bundle
 
-FORMAT = 1
-MORPHOLOGY_FORMAT = "minos-morphology-1"
+FORMAT = 2
+MORPHOLOGY_FORMAT = "minos-morphology-2"
 MORPHOLOGY_NAME = "morphology.db"
 RELEASE_NAME = "release.json"
 SIGNATURE_NAME = "release.sig"
@@ -141,6 +144,122 @@ def write_word_table(output: Path, words: Iterable[str], version: str) -> int:
     return count
 
 
+def _integers(values: Iterable[int]) -> bytes:
+    content = array("i", values)
+    if sys.byteorder == "big":
+        content.byteswap()
+    return content.tobytes()
+
+
+def _runs[T](runs: Iterable[Iterable[T]]) -> tuple[list[int], list[T]]:
+    starts, values = [0], list[T]()
+    for run in runs:
+        values.extend(run)
+        starts.append(len(values))
+    return starts, values
+
+
+def write_shelves(output: Path, bundle: sqlite3.Connection) -> None:
+    """Each release's Polish names, their words and the concepts they belong to.
+
+    `owners` are what a name's text finds: usually its own concept, and for an
+    attribute the concepts that carry it. Integers are 32-bit and little-endian.
+    """
+    with sqlite3.connect(output) as connection:
+        _ = connection.execute(
+            """CREATE TABLE shelf (
+                release_id TEXT PRIMARY KEY, texts TEXT NOT NULL, kinds TEXT NOT NULL,
+                documents BLOB NOT NULL, places BLOB NOT NULL,
+                owner_starts BLOB NOT NULL, owners BLOB NOT NULL,
+                words TEXT NOT NULL, word_starts BLOB NOT NULL, postings BLOB NOT NULL,
+                lemmas TEXT NOT NULL, lemma_starts BLOB NOT NULL, lemma_words BLOB NOT NULL
+            ) STRICT"""
+        )
+        releases = cast(
+            list[tuple[str, int]],
+            bundle.execute("SELECT release_id, id FROM release_version").fetchall(),
+        )
+        for release, version in releases:
+            _ = connection.execute(
+                "INSERT INTO shelf VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (release, *_shelf(bundle, release, version)),
+            )
+    connection.close()
+
+
+def _shelf(
+    bundle: sqlite3.Connection, release: str, version: int
+) -> tuple[str | bytes, ...]:
+    names = cast(
+        list[tuple[int, int, str, str]],
+        bundle.execute(
+            """SELECT id, node_ordinal, description_type, normalized_text
+            FROM search_document WHERE source_release_id=? AND language='pl'
+            ORDER BY node_ordinal, description_type, id""",
+            (release,),
+        ).fetchall(),
+    )
+    owned: dict[int, list[int]] = {}
+    for document, owner in cast(
+        Iterable[tuple[int, int]],
+        bundle.execute(
+            """SELECT document.id, place.ordinal
+            FROM search_document AS named
+            JOIN search_document_record AS document ON document.id=named.id
+            LEFT JOIN search_owner_item AS owner ON owner.item_id=document.item_id
+            JOIN node_position AS place ON place.version_id=:version
+             AND place.item_id=coalesce(owner.owner_id, document.item_id)
+            WHERE named.source_release_id=:release AND named.language='pl'
+            ORDER BY document.id, place.ordinal""",
+            {"release": release, "version": version},
+        ),
+    ):
+        owned.setdefault(document, []).append(owner)
+    position = {name[0]: at for at, name in enumerate(names)}
+    holding: dict[str, list[int]] = {}
+    for word, document in cast(
+        Iterable[tuple[str, int]],
+        bundle.execute(
+            """SELECT word, document_id FROM search_token
+            WHERE source_release_id=? AND language='pl'""",
+            (release,),
+        ),
+    ):
+        holding.setdefault(word, []).append(position[document])
+    words = sorted(holding)
+    numbered = {word: at for at, word in enumerate(words)}
+    forms: dict[str, list[int]] = {}
+    for lemma, word in cast(
+        Iterable[tuple[str, str]],
+        bundle.execute(
+            """SELECT lemma, word FROM search_word_lemma
+            WHERE source_release_id=? AND language='pl'""",
+            (release,),
+        ),
+    ):
+        forms.setdefault(lemma, []).append(numbered[word])
+    if any("\n" in name[3] for name in names):
+        raise ValueError("a name spans lines")
+    lemmas = sorted(forms)
+    owner_starts, owners = _runs(owned.get(name[0], []) for name in names)
+    word_starts, postings = _runs(sorted(holding[word]) for word in words)
+    lemma_starts, lemma_words = _runs(sorted(forms[lemma]) for lemma in lemmas)
+    return (
+        "\n".join(name[3] for name in names),
+        "".join(name[2][0] for name in names),
+        _integers(name[0] for name in names),
+        _integers(name[1] for name in names),
+        _integers(owner_starts),
+        _integers(owners),
+        "\n".join(words),
+        _integers(word_starts),
+        _integers(postings),
+        "\n".join(lemmas),
+        _integers(lemma_starts),
+        _integers(lemma_words),
+    )
+
+
 def _identity(path: Path) -> dict[str, object]:
     with path.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
@@ -168,6 +287,7 @@ def build_package(bundle: Path, output: Path, signing_key: Path | None) -> None:
                 bundle_words(connection),
                 cast(str, vars(import_module("morfeusz2"))["__version__"]),
             )
+            write_shelves(words, connection)
         members = {
             name: bundle / name
             for name in (DATABASE_NAME, ARTIFACT_MANIFEST_NAME, REVIEW_SUMMARY_NAME)

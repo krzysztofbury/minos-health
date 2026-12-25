@@ -48,7 +48,7 @@ class Updates(
     val checkedAt: Instant? get() = checked.lastModified().takeIf { it > 0 }?.let(Instant::ofEpochMilli)
 
     /** Opening the app asks the site again only after a while, unless something is still missing. */
-    fun due(now: Instant): Boolean = automatic && (store.active() == null || checkedAt?.plus(REST)?.isAfter(now) != true)
+    fun due(now: Instant): Boolean = automatic && (store.active() == null || store.broken() != null || checkedAt?.plus(REST)?.isAfter(now) != true)
 
     /** Takes a newer release over a [free] network, and only notes it on one that may cost money. */
     fun keepUp(free: Boolean) {

@@ -3,12 +3,9 @@
 import re
 from pathlib import Path
 
-import pytest
-
-from minos.domain.reference import ArtifactError
 from minos.domain.wards import WARDS
 from minos.grouper import szp_2026
-from minos.store.reference_build import migrations_for
+from minos.store.reference_build import require_schema
 
 ROOT = Path(__file__).resolve().parents[2]
 READER = ROOT / "apps/mobile/android/reference/src/main"
@@ -23,9 +20,7 @@ def _constant(name: str, file: str) -> str:
 
 def test_the_app_reads_the_newest_schema_the_site_builds() -> None:
     schema = int(_constant("SCHEMA", "Reference"))
-    assert migrations_for(schema)
-    with pytest.raises(ArtifactError):
-        _ = migrations_for(schema + 1)
+    require_schema(schema)
 
 
 def test_the_app_implements_the_algorithm_the_site_does() -> None:

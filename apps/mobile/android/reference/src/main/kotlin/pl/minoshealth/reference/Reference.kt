@@ -2,11 +2,13 @@ package pl.minoshealth.reference
 
 import java.io.File
 import java.time.LocalDate
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionException
 import org.json.JSONObject
 
 /** The dictionaries and the JGP catalog of one verified bundle, read on the phone. Use from one thread at a time. */
-class Reference(directory: File) : AutoCloseable {
-    private val database = Database(File(directory, "minos.db"))
+class Reference(private val directory: File) : AutoCloseable {
+    private val database = Database(File(directory, DATABASE))
     private val analyzer: Words
     private val knowledge by lazy(LazyThreadSafetyMode.NONE) { Knowledge(database) }
     private val grouper by lazy(LazyThreadSafetyMode.NONE) { Grouper(database, knowledge) }
@@ -18,7 +20,7 @@ class Reference(directory: File) : AutoCloseable {
     init {
         try {
             if (database.rows("PRAGMA user_version") { it.int(0) } != listOf(SCHEMA)) throw BundleException("bundle of another schema")
-            analyzer = Words(File(directory, "morphology.db"))
+            analyzer = Words(File(directory, WORDS))
         } catch (error: BundleException) {
             database.close()
             throw error
@@ -42,10 +44,43 @@ class Reference(directory: File) : AutoCloseable {
     fun search(system: String, release: String, text: String, limit: Int, day: LocalDate, typing: Boolean = false): Results {
         val query = Query.of(text)
         val search = searches.getOrPut(Triple(system, release, day)) {
-            val counts = knowledge.conditions(day)?.counts(database, system, release).orEmpty()
-            DictionarySearch(database, analyzer, synonyms, system, release, counts) { dictionary(release) }
+            val dictionary = dictionary(release)
+            DictionarySearch(database, analyzer, synonyms, system, release, dictionary, shelf(database, analyzer, knowledge, dictionary, system, release, day))
         }
         return search.search(query, limit, unfinished(day, typing))
+    }
+
+    private fun shelf(from: Database, words: Words, acts: Knowledge, dictionary: Dictionary, system: String, release: String, day: LocalDate): Shelf =
+        // Why: only ICD-11 has a supplementary chapter X; ICD-10 has real X00-X59 codes.
+        words.shelf(release, dictionary.codes, if (system == "icd11-pl") 'X' else null, acts.conditions(day)?.counts(from, system, release).orEmpty())
+
+    /** Reads what every search needs. A phone has cores to spare, so each dictionary is read beside the groups, over a connection of its own. */
+    fun open(day: LocalDate) {
+        val read = listOf("icd10-pl", "icd9-pl").mapNotNull { system -> edition(system, day)?.let { system to it.id } }.map { (system, release) ->
+            Triple(system, release, CompletableFuture.supplyAsync {
+                Database(File(directory, DATABASE)).use { own ->
+                    Words(File(directory, WORDS)).use { words ->
+                        val dictionary = Dictionary.load(own, release)
+                        dictionary to shelf(own, words, Knowledge(own), dictionary, system, release, day)
+                    }
+                }
+            })
+        }
+        try {
+            groupSearch(day)
+        } finally {
+            // Why: nothing may still read the files once this bundle is closed.
+            read.forEach { (_, _, future) -> runCatching { future.join() } }
+        }
+        for ((system, release, future) in read) {
+            val (dictionary, shelf) = try {
+                future.join()
+            } catch (error: CompletionException) {
+                throw error.cause ?: error
+            }
+            dictionaries[release] = dictionary
+            searches[Triple(system, release, day)] = DictionarySearch(database, analyzer, synonyms, system, release, dictionary, shelf)
+        }
     }
 
     /** JGP groups for a code or a name, with base points; null on a day no catalog covers. */
@@ -210,5 +245,7 @@ class Reference(directory: File) : AutoCloseable {
 
     companion object {
         const val SCHEMA = 14
+        private const val DATABASE = "minos.db"
+        private const val WORDS = "morphology.db"
     }
 }

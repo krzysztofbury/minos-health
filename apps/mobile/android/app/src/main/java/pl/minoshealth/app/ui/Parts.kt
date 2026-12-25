@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,13 +37,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.io.IOException
 import java.time.LocalDate
 import pl.minoshealth.app.BuildConfig
@@ -73,10 +77,26 @@ fun Small(text: String, modifier: Modifier = Modifier, color: Color = Tokens.mut
 fun Band(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
     Column(modifier.fillMaxWidth().background(Tokens.accentStrong), content = content)
 
+/** A phone on its side has room for a control or for its decoration, not for both. */
+@Composable
+fun low(): Boolean = LocalConfiguration.current.screenHeightDp < 480
+
+/** Letters so large that a name and its points no longer fit side by side. */
+@Composable
+fun largeLetters(): Boolean = LocalDensity.current.fontScale >= 1.5f
+
+/** The name of a segment: it shrinks before it breaks or loses its end. */
+@Composable
+fun SegmentName(name: String) {
+    val style = MaterialTheme.typography.labelMedium
+    Text(name, autoSize = TextAutoSize.StepBased(7.sp, style.fontSize), style = style, softWrap = false, maxLines = 1)
+}
+
 @Composable
 fun TitleBand(title: String, action: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit = {}) = Band {
-    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Tokens.surface)
+    val low = low()
+    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = if (low) 48.dp else 64.dp).padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f).semantics { heading() }, style = if (low) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineMedium, color = Tokens.surface)
         action()
     }
     content()
@@ -180,14 +200,17 @@ fun FoldRow(title: String, open: Boolean, count: Int? = null, onClick: () -> Uni
 @Composable
 fun LinkRow(code: String?, label: String, note: String? = null, indent: Int = 0, value: String? = null, onClick: (() -> Unit)?) {
     val open = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
+    val below = largeLetters()
+    val worth: @Composable (Modifier) -> Unit = { place -> value?.let { Text(it, place, style = MaterialTheme.typography.titleSmall, color = Tokens.accentStrong) } }
     Column(Modifier.background(Tokens.surface).then(open)) {
         Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).padding((16 + indent * 14).dp, 11.dp, 16.dp, 11.dp), verticalAlignment = Alignment.Top) {
             code?.let { CodeChip(it) }
             Column(Modifier.weight(1f).padding(start = if (code == null) 0.dp else 12.dp, top = 2.dp)) {
                 Text(label, style = if (code == null) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
                 note?.let { Small(it) }
+                if (below) worth(Modifier.padding(top = 4.dp))
             }
-            value?.let { Text(it, Modifier.padding(start = 12.dp, top = 2.dp), style = MaterialTheme.typography.titleSmall, color = Tokens.accentStrong) }
+            if (!below) worth(Modifier.padding(start = 12.dp, top = 2.dp))
         }
         HorizontalDivider(color = Tokens.line)
     }

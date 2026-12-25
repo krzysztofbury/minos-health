@@ -46,7 +46,7 @@ fun CatalogScreen(engine: EngineHost, dataset: String, choice: CatalogChoice, fi
     val day = choice.day ?: today()
     Column(Modifier.fillMaxSize().imePadding()) {
         TitleBand("Grupy JGP") {
-            SearchField(filter, "Filtruj, np. H21 albo endoproteza", remember { FocusRequester() }, Modifier.padding(16.dp, 0.dp, 16.dp, 14.dp)) {
+            SearchField(filter, "Filtruj grupy", remember { FocusRequester() }, Modifier.padding(16.dp, 0.dp, 16.dp, if (low()) 4.dp else 14.dp)) {
                 Icon(painterResource(R.drawable.ic_search), null)
             }
         }
@@ -97,7 +97,7 @@ private fun Groups(catalog: Catalog, calendar: List<LocalDate>, choice: CatalogC
                 val open = filter.isNotBlank() || (key in folds) != alone
                 item(key = key) { FoldRow(groups.first().chapter, open, groups.size) { folds.toggle(key) } }
                 if (open) items(groups, key = { "$key-${it.code}" }) { group ->
-                    LinkRow(group.code, group.name, group.marker?.let(MARKERS::get), value = group.points?.let(::points) ?: "brak wartości") {
+                    LinkRow(group.code, group.name.trimEnd(' ', '*'), group.marker?.let(MARKERS::get), value = group.points?.let(::points) ?: "brak wartości") {
                         onOpen(Place.Group(group.code, choice.day))
                     }
                 }

@@ -93,10 +93,23 @@ class GrouperModel(private val engine: EngineHost, private val scope: CoroutineS
     fun change(next: Case) {
         // Why: a confirmed modifier belongs to the facts it was confirmed for.
         case = if (next.copy(declared = case.declared) == case) next else next.copy(declared = emptySet())
+        cleared = null
         evaluate()
     }
 
-    fun clear() = change(Case())
+    /** The case cleared last, until another is begun: one tap must not cost the whole entry. */
+    var cleared by mutableStateOf<Case?>(null)
+        private set
+
+    fun clear() {
+        val gone = case
+        change(Case())
+        cleared = gone
+    }
+
+    fun restore() {
+        cleared?.let(::change)
+    }
 
     /** Adds a code found elsewhere: a procedure, or a diagnosis that is principal while none is. */
     fun take(source: Source, coded: Coded) = change(

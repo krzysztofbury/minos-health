@@ -15,17 +15,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,11 +40,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +79,7 @@ import pl.minoshealth.app.ui.SearchScreen
 import pl.minoshealth.app.ui.Searching
 import pl.minoshealth.app.ui.Source
 import pl.minoshealth.app.ui.Tokens
+import pl.minoshealth.app.ui.low
 import pl.minoshealth.app.ui.today
 
 enum class Tab(val label: String, val icon: Int) {
@@ -171,7 +180,7 @@ private fun Shell(app: MinosApp, screen: Screen) {
         }
     }
     val updates by app.updates.state.collectAsStateWithLifecycle()
-    var empty by remember { mutableStateOf(false) }
+    var empty by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(engine, updates.pending) {
         when (engine) {
             EngineHost.State.NoData, EngineHost.State.Failed -> {
@@ -196,22 +205,18 @@ private fun Shell(app: MinosApp, screen: Screen) {
     }
     BackHandler(enabled = screen.tab != Tab.SEARCH && screen.pages.isEmpty()) { screen.show(Tab.SEARCH) }
 
+    val low = low()
+    val choose: (Tab) -> Unit = { tab ->
+        // Why: the search tab tapped again asks for the field, as in other apps.
+        if (tab == Tab.SEARCH && screen.tab == tab && screen.pages.isEmpty()) screen.searching.wanted++
+        screen.show(tab)
+    }
     Scaffold(
         containerColor = Tokens.canvas,
         bottomBar = {
-            NavigationBar(containerColor = Tokens.surface) {
+            if (!low) NavigationBar(containerColor = Tokens.surface) {
                 Tab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = screen.tab == tab,
-                        onClick = {
-                            // Why: the search tab tapped again asks for the field, as in other apps.
-                            if (tab == Tab.SEARCH && screen.tab == tab && screen.pages.isEmpty()) screen.searching.wanted++
-                            screen.show(tab)
-                        },
-                        icon = { Icon(painterResource(tab.icon), null) },
-                        label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
-                        enabled = ready != null || tab == Tab.DATA,
-                    )
+                    NavigationBarItem(screen.tab == tab, { choose(tab) }, { Icon(painterResource(tab.icon), null) }, label = { TabName(tab) }, enabled = ready != null || tab == Tab.DATA)
                 }
             }
         },
@@ -219,36 +224,55 @@ private fun Shell(app: MinosApp, screen: Screen) {
         // Why: the keyboard covers the tab bar, so only the rest of its height may shorten a screen.
         Column(Modifier.fillMaxSize().background(Tokens.accentStrong).padding(inside).consumeWindowInsets(inside).background(Tokens.canvas)) {
             if (ready?.invented == true) InventedData()
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                val page = screen.pages.lastOrNull()
-                val open: (Place) -> Unit = { screen.pages += it }
-                val dataset = ready?.datasetId
-                // Why: going back must return to the same row of the same list.
-                kept.SaveableStateProvider("${screen.tab}/${screen.pages.size}/$page") {
-                    when {
-                        page != null && dataset != null -> Page(app.engine, page, dataset, screen, open)
-                        screen.tab == Tab.DATA -> DataScreen(app, engine, open)
-                        // Why: typing need not wait for the data to open; the answer does.
-                        dataset == null && (screen.tab != Tab.SEARCH || page != null) -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            CircularProgressIndicator()
-                            Text("Otwieram dane", color = Tokens.muted)
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                // Why: on its side the phone has width to spare and no height.
+                if (low) NavigationRail(Modifier.fillMaxHeight().background(Tokens.surface).verticalScroll(rememberScrollState()), containerColor = Tokens.surface, windowInsets = WindowInsets(0)) {
+                    Tab.entries.forEach { tab ->
+                        NavigationRailItem(screen.tab == tab, { choose(tab) }, { Icon(painterResource(tab.icon), null) }, label = { TabName(tab) }, enabled = ready != null || tab == Tab.DATA)
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    val page = screen.pages.lastOrNull()
+                    val open: (Place) -> Unit = { screen.pages += it }
+                    val dataset = ready?.datasetId
+                    // Why: going back must return to the same row of the same list.
+                    kept.SaveableStateProvider("${screen.tab}/${screen.pages.size}/$page") {
+                        when {
+                            page != null && dataset != null -> Page(app.engine, page, dataset, screen, open)
+                            screen.tab == Tab.DATA -> DataScreen(app, engine, open)
+                            // Why: typing need not wait for the data to open; the answer does.
+                            dataset == null && (screen.tab != Tab.SEARCH || page != null) -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                CircularProgressIndicator()
+                                Text("Otwieram dane", color = Tokens.muted)
+                            }
+                            dataset != null && screen.tab == Tab.GROUPER -> GrouperScreen(grouper, lookup, open)
+                            dataset != null && screen.tab == Tab.DICTIONARIES -> DictionaryScreen(app.engine, dataset, screen.dictionary, { screen.dictionary = it }, open)
+                            dataset != null && screen.tab == Tab.GROUPS -> CatalogScreen(app.engine, dataset, screen.catalog, screen.filter, { screen.catalog = it }, open)
+                            else -> SearchScreen(
+                                lookup, dataset, screen.searching,
+                                go = { next, dictionary ->
+                                    dictionary?.let { screen.dictionary = it }
+                                    screen.show(next)
+                                },
+                            ) { hit -> open(if (hit.source == Source.JGP) Place.Group(hit.code) else Place.Code(hit.source, hit.code)) }
                         }
-                        dataset != null && screen.tab == Tab.GROUPER -> GrouperScreen(grouper, lookup, open)
-                        dataset != null && screen.tab == Tab.DICTIONARIES -> DictionaryScreen(app.engine, dataset, screen.dictionary, { screen.dictionary = it }, open)
-                        dataset != null && screen.tab == Tab.GROUPS -> CatalogScreen(app.engine, dataset, screen.catalog, screen.filter, { screen.catalog = it }, open)
-                        else -> SearchScreen(
-                            lookup, dataset, screen.searching,
-                            go = { next, dictionary ->
-                                dictionary?.let { screen.dictionary = it }
-                                screen.show(next)
-                            },
-                        ) { hit -> open(if (hit.source == Source.JGP) Place.Group(hit.code) else Place.Code(hit.source, hit.code)) }
                     }
                 }
             }
         }
     }
 }
+
+/** Five names share the width of the phone, so the largest letters are held back here, as Material does. */
+@Composable
+private fun TabName(tab: Tab) {
+    val style = MaterialTheme.typography.labelSmall
+    val scale = LocalDensity.current.fontScale
+    val held = if (scale > MAX_TAB_SCALE) MAX_TAB_SCALE / scale else 1f
+    Text(tab.label, softWrap = false, maxLines = 1, style = style.copy(fontSize = style.fontSize * held, lineHeight = style.lineHeight * held))
+}
+
+private const val MAX_TAB_SCALE = 1.2f
 
 private fun shown(tab: Tab, page: Place?): Shown = when (page) {
     is Place.Code -> Shown.CODE

@@ -36,7 +36,7 @@ class Packages {
         val listed = JSONObject()
         files.forEach { (name, content) -> listed.put(name, JSONObject().put("sha256", digest(content)).put("size_bytes", content.size)) }
         val dataset = id.toString().repeat(64)
-        val descriptor = JSONObject().put("format", 1).put("schema_version", schema).put("dataset_id", dataset)
+        val descriptor = JSONObject().put("format", 2).put("schema_version", schema).put("dataset_id", dataset)
             .put("built_at", builtAt).put("files", listed).toString().toByteArray()
         val signature = Signature.getInstance("SHA256withECDSA").run {
             initSign(keys.private)

@@ -29,7 +29,7 @@ class Updater(
         val descriptor = small("release.json", Release.MAX_DESCRIPTOR_BYTES) ?: return Result.NotPublished
         signature.verify(descriptor, small("release.sig", 1024))
         val release = Release.parse(descriptor)
-        val newest = listOfNotNull(store.active(), store.pending()).maxByOrNull { it.release.builtAt }?.release
+        val newest = listOfNotNull(store.active(), store.pending()).filter { it.release.datasetId != store.broken() }.maxByOrNull { it.release.builtAt }?.release
         val known = newest?.datasetId == release.datasetId || store.refused(release.datasetId)
         return if (known || (newest != null && release.builtAt <= newest.builtAt)) Result.Current
         else Result.Available(release)

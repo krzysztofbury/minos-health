@@ -25,11 +25,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import pl.minoshealth.app.R
 import pl.minoshealth.app.Tab
@@ -145,8 +147,9 @@ fun SearchScreen(lookup: Lookup, dataset: String?, searching: Searching, go: (Ta
 
     Column(Modifier.fillMaxSize()) {
         Band {
-            Brand(Modifier.padding(16.dp, 10.dp, 16.dp, 0.dp))
-            SearchField(searching.typed, "Procedura, rozpoznanie albo kod", field, Modifier.padding(16.dp, 10.dp, 16.dp, 14.dp)) {
+            val low = low()
+            if (!low) Brand(Modifier.padding(16.dp, 10.dp, 16.dp, 0.dp))
+            SearchField(searching.typed, "Nazwa albo kod", field, if (low) Modifier.padding(16.dp, 4.dp) else Modifier.padding(16.dp, 10.dp, 16.dp, 14.dp)) {
                 Icon(painterResource(R.drawable.ic_search), null)
             }
         }
@@ -167,7 +170,8 @@ fun SearchField(state: TextFieldState, hint: String, focus: FocusRequester, modi
     OutlinedTextField(
         state = state,
         modifier = modifier.fillMaxWidth().focusRequester(focus),
-        placeholder = { Text(hint, maxLines = 1) },
+        // Why: with the largest letters the hint shrinks rather than lose its end.
+        placeholder = { Text(hint, autoSize = TextAutoSize.StepBased(10.sp, MaterialTheme.typography.bodyLarge.fontSize), maxLines = 1) },
         leadingIcon = icon,
         trailingIcon = {
             // Why: a button that comes and goes would shift the text beside it.
@@ -175,7 +179,7 @@ fun SearchField(state: TextFieldState, hint: String, focus: FocusRequester, modi
                 if (state.text.isNotEmpty()) Icon(painterResource(R.drawable.ic_close), "Wyczyść")
             }
         },
-        inputTransformation = InputTransformation.maxLength(256),
+        inputTransformation = InputTransformation.maxLengthTrim(256),
         lineLimits = TextFieldLineLimits.SingleLine,
         shape = MaterialTheme.shapes.medium,
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search),
@@ -251,14 +255,17 @@ private fun Titled(title: String, action: @Composable () -> Unit = {}) {
 private fun Shortcuts(home: Home?, go: (Tab, Source?) -> Unit) {
     fun version(source: Source) = home?.versions?.get(source)?.let { ", wersja $it" }.orEmpty()
     val groups = home?.catalog?.groups
+    val tiles: List<@Composable (Modifier) -> Unit> = listOf(
+        { Tile(R.drawable.ic_grouper, "Policz przypadek", "Grupa i punkty za pobyt", it) { go(Tab.GROUPER, null) } },
+        { Tile(R.drawable.ic_layers, "Katalog JGP", groups?.let { count -> "$count ${plural(count, "grupa", "grupy", "grup")} z punktami" } ?: "Grupy z punktami", it) { go(Tab.GROUPS, null) } },
+        { Tile(R.drawable.ic_book, "Słownik ICD-10", "Rozpoznania" + version(Source.ICD10), it) { go(Tab.DICTIONARIES, Source.ICD10) } },
+        { Tile(R.drawable.ic_book, "Słownik ICD-9", "Procedury" + version(Source.ICD9), it) { go(Tab.DICTIONARIES, Source.ICD9) } },
+    )
     Column(Modifier.padding(16.dp, 14.dp, 16.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Tile(R.drawable.ic_grouper, "Policz przypadek", "Grupa i punkty za pobyt", Modifier.weight(1f)) { go(Tab.GROUPER, null) }
-            Tile(R.drawable.ic_layers, "Katalog JGP", groups?.let { "$it ${plural(it, "grupa", "grupy", "grup")} z punktami" } ?: "Grupy z punktami", Modifier.weight(1f)) { go(Tab.GROUPS, null) }
-        }
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Tile(R.drawable.ic_book, "Słownik ICD-10", "Rozpoznania" + version(Source.ICD10), Modifier.weight(1f)) { go(Tab.DICTIONARIES, Source.ICD10) }
-            Tile(R.drawable.ic_book, "Słownik ICD-9", "Procedury" + version(Source.ICD9), Modifier.weight(1f)) { go(Tab.DICTIONARIES, Source.ICD9) }
+        tiles.chunked(if (largeLetters()) 1 else 2).forEach { row ->
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { tile -> tile(Modifier.weight(1f)) }
+            }
         }
     }
 }
@@ -328,6 +335,7 @@ private fun LazyListScope.section(hits: Hits, query: String, searching: Searchin
 /** One result: what it is on the left, what it is worth on the right. */
 @Composable
 fun HitRow(hit: Hit, query: String = "", sourced: Boolean = false, onClick: () -> Unit) {
+    val below = largeLetters()
     Column(Modifier.background(Tokens.surface).clickable(onClick = onClick)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(16.dp, 10.dp),
@@ -340,19 +348,20 @@ fun HitRow(hit: Hit, query: String = "", sourced: Boolean = false, onClick: () -
                     CodeChip(hit.code)
                     listOfNotNull(hit.source.label.takeIf { sourced }, hit.note).joinToString(" · ").takeIf(String::isNotEmpty)?.let { Small(it) }
                 }
+                if (below) Worthy(hit, Alignment.Start)
             }
-            Worthy(hit)
+            if (!below) Worthy(hit, Alignment.End)
         }
         HorizontalDivider(color = Tokens.line)
     }
 }
 
 @Composable
-private fun Worthy(hit: Hit) {
+private fun Worthy(hit: Hit, side: Alignment.Horizontal) {
     val amount = hit.points?.let(::points) ?: hit.worth?.let(::span)
     val count = hit.worth?.let { groupCount(it.groups) }
     if (amount == null && count == null) return
-    Column(horizontalAlignment = Alignment.End) {
+    Column(horizontalAlignment = side) {
         amount?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Tokens.accentStrong, textAlign = TextAlign.End) }
         count?.let { Small(it) }
     }
