@@ -19,6 +19,11 @@ from minos.ingest.watchers.control import (
     ControlStore,
     SourceConfiguration,
 )
+from minos.ingest.watchers.dane_gov.client import (
+    NewestReport,
+    ReportFile,
+    fetch_report,
+)
 from minos.ingest.watchers.orchestrator import WatcherOrchestrator
 from minos.ingest.watchers.protocols import RetryableWatcherError
 from tests.integration.test_baw_collection import (
@@ -52,6 +57,8 @@ class _Publisher:
 
     reports: dict[str, bytes]
     modified: dict[str, str] = field(default_factory=dict)
+    days: dict[str, str] = field(default_factory=dict)
+    resource_ids: dict[str, str] = field(default_factory=dict)
     answers: dict[str, Answer] = field(default_factory=dict)
     downloads: list[str] = field(default_factory=list)
     listing_fails: bool = False
@@ -66,13 +73,12 @@ class _Publisher:
                     "meta": {"count": len(self.reports)},
                     "data": [
                         {
-                            "id": month.replace("-", ""),
+                            "id": self.resource_ids.get(month, month.replace("-", "")),
                             "attributes": {
                                 "title": f"Raport {month}",
                                 "data_date": "2026-12-01",
                                 "modified": self.modified.get(month, "first"),
-                                "link": "https://api.dane.gov.pl"
-                                + _path(month, "20261201"),
+                                "link": "https://api.dane.gov.pl" + self.path(month),
                                 "file_size": len(content),
                             },
                         }
@@ -82,12 +88,13 @@ class _Publisher:
                 headers={"content-type": "application/vnd.api+json"},
             )
         month = next(
-            month
-            for month in self.reports
-            if request.url.path == _path(month, "20261201")
+            month for month in self.reports if request.url.path == self.path(month)
         )
         self.downloads.append(month)
         return self.answers.get(month, _served)(self.reports[month])
+
+    def path(self, month: str) -> str:
+        return _path(month, self.days.get(month, "20261201"))
 
 
 @dataclass
@@ -248,6 +255,25 @@ def test_a_replaced_report_is_captured_again_and_a_relisted_one_keeps_its_time(
         assert watcher.archived(_content("2026-10"))
 
 
+@pytest.mark.parametrize(
+    ("part", "value"),
+    [("days", "20261215"), ("resource_ids", "999")],
+    ids=["address", "resource ID"],
+)
+def test_a_report_listed_elsewhere_is_downloaded_again(
+    tmp_path: Path, part: str, value: str
+) -> None:
+    with _watcher(tmp_path, "2026-10") as watcher:
+        _ = watcher.run()
+        first = watcher.captures()["2026-10"]
+
+        cast(dict[str, str], getattr(watcher.publisher, part))["2026-10"] = value
+        _ = watcher.run()
+
+        assert watcher.publisher.downloads == ["2026-10"] * 2
+        assert watcher.captures()["2026-10"] == first
+
+
 def _cut_off(content: bytes) -> httpx.Response:
     def part() -> Iterator[bytes]:
         yield content[:10]
@@ -377,6 +403,36 @@ def test_no_report_is_fetched_when_the_claim_is_almost_over(tmp_path: Path) -> N
             cursor = watcher.store.load_source_state("nfz").cursor
             assert ("statistics_files" in cursor) == bool(downloads)
         assert watcher.incidents() == []
+
+
+def test_a_download_gets_only_the_time_the_claim_can_spare(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: list[float] = []
+
+    def timed(
+        client: httpx.Client,
+        report: NewestReport,
+        write: Callable[[bytes], object],
+        *,
+        max_seconds: float,
+    ) -> ReportFile:
+        given.append(max_seconds)
+        return fetch_report(client, report, write, max_seconds=max_seconds)
+
+    monkeypatch.setattr("minos.ingest.watchers.nfz.collector.fetch_report", timed)
+    with _watcher(tmp_path, "2026-10", "2026-09") as watcher:
+        for claim_s in (600, 225):
+            _ = watcher.store.configure_source(
+                SourceConfiguration(
+                    "nfz", "nfz", {"operation_deadline_seconds": claim_s}, True
+                )
+            )
+            _ = watcher.run()
+
+        roomy, short = given
+        assert roomy == 240
+        assert 30 <= short <= 45
 
 
 def test_a_listing_that_went_back_a_month_keeps_the_captures(tmp_path: Path) -> None:

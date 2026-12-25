@@ -656,8 +656,12 @@ A report that cannot be fetched or archived never fails the run, so the orders a
 notices of the same run are kept. The month stays without `capture`, the next run
 tries again (the other missing month first), and a
 `jgp_statistics_file_unavailable` incident is recorded at the start and again every 7
-days while it lasts. A report over 128 MiB is not requested. A watcher image older
-than this refuses a cursor that holds a capture: roll forward, not back.
+days while it lasts. A report over 128 MiB is not requested.
+
+The watcher release with this step is forward only. From its first completed NFZ run
+that reads the listing, with or without a capture, an older watcher image does not start
+at all, so RSK and BAW stop with NFZ: at startup it restores the NFZ public projection
+from that run and refuses the second report, and its cursor refuses `statistics_files`.
 
 A month past the live pins alerts the owner and
 waits for a reviewed release; nothing is pinned automatically yet. Refreshing the

@@ -23,8 +23,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   its SHA-256 and first capture time, which `/zrodla` shows under "Szczegóły". A report
   that cannot be fetched or archived never fails the run: it records a
   `jgp_statistics_file_unavailable` incident, repeated every 7 days. Nothing reads the
-  copies yet. Deploy order: API and edge, Worker, watcher; an older watcher refuses the
-  new state, so there is no way back from the first capture but forward.
+  copies yet. Deploy order: API and edge, Worker, watcher. The watcher release is forward
+  only: from its first completed NFZ run that reads the listing, with or without a
+  capture, an older watcher does not start at all, and RSK and BAW stop with it.
 
 ### Changed
 

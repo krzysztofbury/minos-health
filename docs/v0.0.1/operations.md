@@ -902,6 +902,15 @@ After it, check that the next NFZ run is green with
 `minos watcher status nfz --json`; a read through the Worker also clears the
 statistics cursor's `unreachable_since`.
 
+Release the watcher that captures reports (#365) only after the Worker has answered the
+October 2026 report from the host correctly: 200, an allowlisted `x-minos-colo`, no
+`content-encoding` and 57,365,255 bytes. The release is forward only. From its first
+completed NFZ run that reads the listing, with or without a capture, an older watcher
+image does not start at all, so RSK and BAW stop with NFZ. `deploy_watcher rollback`,
+and the automatic rollback of a failed activation, restore Compose and keys, not the
+control database. When a download fails after the release, fix forward (the Worker, or
+a new watcher release); never roll the watcher back.
+
 First rollout (2026-11-13 and 14): the Worker runs on the route
 `dane-gov.minoshealth.pl/*`, which the zone's existing proxied wildcard record
 covered without a DNS change. The host smoke returned 403, 404, and 200 from
