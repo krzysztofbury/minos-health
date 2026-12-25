@@ -321,7 +321,9 @@ The command judges one archived raw report (see
 [NFZ Monthly JGP Reports](data-sources.md#nfz-monthly-jgp-reports-283)) and
 activates nothing. The report and exit codes are those of B1, with the finished
 `pin` and every measured ratio (`measures`) added. The processor does not run it
-yet, so a report still needs a reviewed release (#365 C2 to C4).
+yet, so a report still needs a reviewed release (#365 C3 and C4). Once it does, the
+next reviewed release keeps the activated months: `plan` refuses a bundle without
+them, and `scripts.copy_live_statistics` copies their pins into the repository.
 
 A candidate is the live dataset with one more pin. The command reads the report
 once with the build's parser, takes the pin's month from the file and its counts
@@ -353,7 +355,8 @@ Refusals before a build name the criterion and a code. `bytes`:
 `report_content_unchanged`, `report_older_than_newest_month`,
 `report_skips_a_month`, `report_published_before_live_report`,
 `previous_month_not_live`. `parse`: `report_rejected_by_parser`,
-`candidate_manifest_invalid`, `report_extract_invalid` (the figures do not fit the
+`candidate_manifest_invalid` (for example a publication date after the capture
+date), `report_extract_invalid` (the figures do not fit the
 extract a build reads, for example a Table 4 without any figure). `regression`: one
 `..._outside_bound` code per ratio and `unknown_group_codes_exceed_bound`.
 

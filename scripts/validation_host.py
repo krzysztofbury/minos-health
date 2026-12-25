@@ -1068,8 +1068,8 @@ def live_revision(layout: Layout, identities: dict[str, str]) -> str | None:
     return matches[0] if matches else None
 
 
-def live_sources(layout: Layout, database: str) -> list[str] | None:
-    """Release identities of the live bundle, which may hold activated data."""
+def live_dataset(layout: Layout, database: str) -> dict[str, object] | None:
+    """The live bundle's dataset, which may hold activated data."""
     path = layout.bundle(database) / "manifest.json"
     if not path.is_file():
         return None
@@ -1078,7 +1078,17 @@ def live_sources(layout: Layout, database: str) -> list[str] | None:
         return None
     # Unreadable is reported, never guessed; the workstation plan then refuses.
     try:
-        dataset = cast(dict[str, object], json.loads(content)["dataset"])
+        dataset = cast(object, json.loads(content)["dataset"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return cast(dict[str, object], dataset) if isinstance(dataset, dict) else None
+
+
+def live_sources(dataset: dict[str, object] | None) -> list[str] | None:
+    """Release identities of the live terminology sources."""
+    if dataset is None:
+        return None
+    try:
         return sorted(
             cast(str, cast(dict[str, object], source)["release_id"])
             for source in cast(list[object], dataset["sources"])
@@ -1099,13 +1109,16 @@ def inspect(layout: Layout, _: dict[str, object]) -> dict[str, object]:
     content, compose = load_compose(layout.compose)
     identities = live_identities(compose)
     stage = live_revision(layout, identities)
+    dataset = live_dataset(layout, identities["database_sha256"])
     return {
         "compose_sha256": sha256_bytes(content),
         "live": identities,
         # The code revision, also for a data-only activation's stage.
         "live_revision": None if stage is None else stage_revision(layout, stage),
         "live_stage": stage,
-        "live_sources": live_sources(layout, identities["database_sha256"]),
+        "live_sources": live_sources(dataset),
+        # Why: the workstation validates these pins; it has no other way to read them.
+        "live_statistics": None if dataset is None else dataset.get("jgp_statistics"),
         "available_mib": memory_available_mib(),
         "free_bytes": shutil.disk_usage(layout.root).free,
         "operational": operational(layout),

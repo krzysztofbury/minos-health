@@ -2217,6 +2217,11 @@ C1 only judges such a report; collecting and activating it follow separately.
 - **The first report is judged in shadow.** It is published only after the owner
   lists the class on the host.
 - **A Telegram message follows each activation.**
+- **A reviewed release never loses a live month.** `deploy_validation plan` compares
+  each month's SHA-256 with the live bundle and refuses a missing or other file. A
+  reviewed replacement stays possible, but only when the release names the month, so
+  it cannot happen by a stale manifest. The raw report comes from `dane.gov.pl`, not
+  R2, so the workstation needs no archive key.
 
 ## Open Gates
 
