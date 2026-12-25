@@ -35,6 +35,8 @@ try {
       const callback = pending.get(message.id); pending.delete(message.id);
       if (message.error) callback.reject(new Error(message.error.message)); else callback.resolve(message.result);
     } else if (message.method === "Network.requestWillBeSent") loading.add(message.params.requestId);
+    // Why: a page does not read the body of a refused request, so that request never reports that it finished.
+    else if (message.method === "Network.responseReceived" && message.params.response.status >= 400) loading.delete(message.params.requestId);
     else if (message.method === "Network.loadingFinished" || message.method === "Network.loadingFailed") loading.delete(message.params.requestId);
     else if (message.method === "Runtime.exceptionThrown") errors.push(message.params.exceptionDetails.exception?.description);
   });
@@ -60,7 +62,7 @@ try {
     await send("Page.navigate", { url: origin + route });
     await wait(`location.pathname === '${route}' && document.readyState === 'complete' && document.fonts.status === 'loaded' && ${stylesheetsApplied}`);
     // Why: a dictionary fetches its tree after the load event, and the longer page moves the box from under a click.
-    for (let quiet = 0, tries = 0; quiet < 3 && tries < 200; tries++) { await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"); quiet = loading.size ? 0 : quiet + 1; }
+    for (let quiet = 0, tries = 0; quiet < 3 && tries < 200; tries++) { await new Promise(resolve => setTimeout(resolve, 50)); quiet = loading.size ? 0 : quiet + 1; }
     assert.equal(loading.size, 0, `${route} finishes loading`);
   };
   const size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
