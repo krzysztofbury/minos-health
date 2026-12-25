@@ -112,6 +112,53 @@ _COMPARED_COLUMNS = {
     "release_version": frozenset(("id", "release_id", "line", "version")),
 }
 
+# Why: a new section name renumbers the others, so figures compare through the views that name them.
+_STATISTICS_COLUMNS = {
+    "jgp_statistics_release": frozenset(("id", "manifest_json")),
+    "jgp_statistics_report": frozenset(
+        ("id", "release_id", "report_month", "published_on", "sha256")
+    ),
+    "jgp_statistics_section": frozenset(("id", "name")),
+    "jgp_statistics_level": frozenset(("id", "name")),
+    "jgp_group_statistic_record": frozenset(
+        (
+            "code",
+            "report_id",
+            "age_months",
+            "level_id",
+            "section_id",
+            "hospitalizations",
+            "suppressed",
+            "points_ten_thousandths",
+        )
+    ),
+    "jgp_section_statistic_record": frozenset(
+        (
+            "section_id",
+            "report_id",
+            "age_months",
+            "admission",
+            "character",
+            "hospitalizations",
+            "suppressed",
+            "mean_stay_hundredths",
+            "mean_age_tenths",
+        )
+    ),
+}
+_KEPT_FIGURES = (
+    """SELECT report_month, published_on, sha256 FROM jgp_statistics_report
+    WHERE report_month IS NOT ? ORDER BY report_month""",
+    """SELECT code, report_month, age_months, hospital_level, month, section,
+    hospitalizations, suppressed, points_ten_thousandths FROM jgp_group_statistic
+    WHERE report_month IS NOT ? ORDER BY code, report_month, age_months, hospital_level""",
+    """SELECT section, report_month, age_months, admission, character, month,
+    hospitalizations, suppressed, mean_stay_hundredths, mean_age_tenths
+    FROM jgp_section_statistic
+    WHERE report_month IS NOT ?
+    ORDER BY section, report_month, age_months, admission, character""",
+)
+
 type _Row = tuple[object, ...]
 
 
@@ -123,6 +170,18 @@ class Transition:
     closed: str
     successor: str
     added: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ReportChange:
+    """The month a candidate adds and the live month it leaves out.
+
+    Both are the same month when a report is replaced; ``removed`` is None when
+    no live report goes.
+    """
+
+    added: str
+    removed: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +224,36 @@ def require_unchanged_history(
             )
 
 
+def require_only_one_report_changed(
+    built: sqlite3.Connection, served: sqlite3.Connection, change: ReportChange
+) -> None:
+    """Refuse a candidate that changes anything but one monthly report (#365).
+
+    No release joins, so every other table must be equal as a whole, numbers
+    included; ``build_metadata`` says how a bundle was built.
+    """
+    tables = _tables(served)
+    if _tables(built) != tables:
+        raise CandidateRejected("history", "bundle_layout_changed")
+    for table in tables:
+        columns = _STATISTICS_COLUMNS.get(table.name)
+        if columns is not None:
+            if frozenset(table.columns) - columns:
+                raise CandidateRejected("history", "shared_column_not_compared")
+        elif not (
+            _supporting(built) == _supporting(served)
+            if table.name == "build_metadata"
+            else _same_table(built, served, table)
+        ):
+            raise CandidateRejected("history", "non_statistics_rows_changed")
+    for query in _KEPT_FIGURES:
+        if not _same_rows(
+            built.execute(query, (change.added,)),
+            served.execute(query, (change.removed,)),
+        ):
+            raise CandidateRejected("history", "live_report_rows_changed")
+
+
 def _tables(connection: sqlite3.Connection) -> tuple[_Table, ...]:
     """Ordinary tables, and the views that show shared records.
 
@@ -198,7 +287,9 @@ def _same_table(
     built: sqlite3.Connection, served: sqlite3.Connection, table: _Table
 ) -> bool:
     query = f"SELECT {','.join(table.columns)} FROM {table.name} ORDER BY {','.join(table.key)}"  # nosec B608
-    return _same_rows(built.execute(query), served.execute(query))
+    # Why: one stored name index is megabytes, so only one of each side is held at a time.
+    batch = 1 if table.name == "name_index" else _BATCH_ROWS
+    return _same_rows(built.execute(query), served.execute(query), batch)
 
 
 def _same_release(
@@ -219,10 +310,13 @@ def _same_release(
     )
 
 
-def _same_rows(built: sqlite3.Cursor, served: sqlite3.Cursor) -> bool:
+def _same_rows(
+    built: sqlite3.Cursor, served: sqlite3.Cursor, batch: int | None = None
+) -> bool:
+    size = _BATCH_ROWS if batch is None else batch
     while True:
-        rows = cast(list[_Row], served.fetchmany(_BATCH_ROWS))
-        if cast(list[_Row], built.fetchmany(_BATCH_ROWS)) != rows:
+        rows = cast(list[_Row], served.fetchmany(size))
+        if cast(list[_Row], built.fetchmany(size)) != rows:
             return False
         if not rows:
             return True

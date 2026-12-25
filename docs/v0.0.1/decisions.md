@@ -2194,6 +2194,30 @@ better defaults, order and wording before hiding anything.
   so a group code pasted elsewhere cannot look like a decision. An outdated result is
   refused in words rather than through a disabled button, which would not say why.
 
+### Monthly JGP Reports Without Review (#365, 2026-12-25)
+
+The owner approved a class of updates: an NFZ monthly JGP report that stays
+within fixed limits may go live without a review, as ICD-10 and ICD-9 releases do.
+C1 only judges such a report; collecting and activating it follow separately.
+
+- **Limits as planned.** They sit in `manifests/policy/jgp-statistics-automatic.json`,
+  so a changed limit is a reviewed change of one number.
+- **36 reports.** The 37th drops the oldest from the site; the archive keeps it.
+  The manifest format has the same bound, so this number changes only with it.
+- **Up to two name searches may lose their group.** New settlement figures alone
+  reorder the groups of a search, and at most two of the reviewed searches that
+  expect a group may drop it from the top five in one update. The activation
+  message names them. This replaces the plan's limit of none, which would have
+  refused two of the 13 past updates. A search that the new bundle answers with an
+  error does not count towards the two: it refuses the report.
+- **A replaced report is held to the replaced file in every month it reports**: the
+  newest, the one before and the same month a year earlier.
+- **Only the newest month is replaced automatically.** An older month that NFZ
+  replaces waits for the owner.
+- **The first report is judged in shadow.** It is published only after the owner
+  lists the class on the host.
+- **A Telegram message follows each activation.**
+
 ## Open Gates
 
 - Trademark counsel review of Minos; fallback decision if negative.

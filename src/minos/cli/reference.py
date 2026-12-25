@@ -177,6 +177,36 @@ def add_reference_commands(
         )
         _ = icd9.add_argument("--policy", type=Path, required=True)
         _ = icd9.add_argument("--work", type=Path, required=True)
+        report = data_commands.add_parser(
+            "candidate-jgp-statistics",
+            help="Build and judge a shadow candidate for one archived NFZ monthly JGP report.",
+        )
+        _ = report.add_argument("--live-bundle", type=Path, required=True)
+        _ = report.add_argument(
+            "--archive-root",
+            type=Path,
+            required=True,
+            help="Archive with the raw report; its extract is stored here create-once.",
+        )
+        _ = report.add_argument("--report-sha256", required=True)
+        _ = report.add_argument(
+            "--source-url", required=True, help="The report's dane.gov.pl file URL."
+        )
+        _ = report.add_argument("--resource-id", type=int, required=True)
+        _ = report.add_argument(
+            "--published-on", required=True, help="dane.gov.pl data date, ISO 8601."
+        )
+        _ = report.add_argument(
+            "--fetched-at", required=True, help="Download time, ISO 8601."
+        )
+        _ = report.add_argument("--policy", type=Path, required=True)
+        _ = report.add_argument(
+            "--acceptance-directory",
+            type=Path,
+            required=True,
+            help="Folder with grouping-cases.json and name-to-points-v1.json.",
+        )
+        _ = report.add_argument("--work", type=Path, required=True)
 
 
 def reference_main(argv: Sequence[str] | None = None) -> None:

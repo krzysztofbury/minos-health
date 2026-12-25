@@ -23,6 +23,10 @@ performance regression for developer convenience.
 Queued work runs through the role skills on the project board named in
 `.agents/cos.json`. The approver escalates by `.agents/escalation.md`; retro
 appends to `.agents/retro.jsonl` and proposes rule changes as pull requests.
+When a repeat review finds no error in the program and wants only tests or texts
+changed, the work continues without asking the owner, who is told about it. A
+second review that finds a real error still goes to the owner, as does every
+merge that the escalation policy sends there.
 
 ## Work Rhythm
 

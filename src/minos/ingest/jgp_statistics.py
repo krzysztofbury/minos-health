@@ -98,6 +98,15 @@ class ReportFigures:
     sections: tuple[SectionFigure, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class MeasuredReport:
+    """The figures with the data rows they came from; a row may hold no figure."""
+
+    figures: ReportFigures
+    group_rows: int
+    section_rows: int
+
+
 def month_before(report: str, age: int) -> str:
     """The month ``age`` months before the reporting month."""
     year, month = (int(part) for part in report.split("-"))
@@ -179,6 +188,17 @@ def _require_header(
 
 def parse_report(source: BinaryIO, pin: ReportPin) -> ReportFigures:
     """Every Table 2 and Table 4 figure of the report, in source order."""
+    measured = measure_report(source, pin)
+    if (measured.group_rows, measured.section_rows) != (
+        pin.group_rows,
+        pin.section_rows,
+    ):
+        raise SourceError("monthly report does not match the reviewed row counts")
+    return measured.figures
+
+
+def measure_report(source: BinaryIO, pin: ReportPin) -> MeasuredReport:
+    """Parse a report whose rows are not reviewed yet; the pin's counts only bound them."""
     content = source.read(pin.size_bytes + 1)
     if (
         len(content) != pin.size_bytes
@@ -252,9 +272,11 @@ def parse_report(source: BinaryIO, pin: ReportPin) -> ReportFigures:
         .startswith("Tabela 2: Liczba hospitalizacji i liczba punktów")
     ):
         raise SourceError("monthly report Table 2 no longer reports points")
-    if len(seen_groups) != pin.group_rows or len(seen_sections) != pin.section_rows:
-        raise SourceError("monthly report does not match the reviewed row counts")
-    return ReportFigures(tuple(groups), tuple(sections))
+    return MeasuredReport(
+        ReportFigures(tuple(groups), tuple(sections)),
+        group_rows=len(seen_groups),
+        section_rows=len(seen_sections),
+    )
 
 
 def _group_row(

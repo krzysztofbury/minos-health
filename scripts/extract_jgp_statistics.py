@@ -12,14 +12,12 @@ same bytes and changes nothing.
 """
 
 import argparse
-import hashlib
 import json
-import os
 import tempfile
 from pathlib import Path
 from typing import cast, final
 
-from minos.ingest.archive_source import verified_source
+from minos.ingest.archive_source import archive_blob, verified_source
 from minos.ingest.jgp_statistics import parse_report
 from minos.ingest.jgp_statistics_extract import write_extract
 from minos.ingest.jgp_statistics_manifest import JgpStatistics, ReportPin
@@ -34,21 +32,6 @@ type Json = dict[str, object]
 @final
 class Arguments(argparse.Namespace):
     archive_root: Path = Path("data/archive")
-
-
-def _archive(root: Path, content: bytes) -> str:
-    digest = hashlib.sha256(content).hexdigest()
-    target = root / "blobs" / "sha256" / digest
-    if target.exists():
-        if target.read_bytes() != content:
-            raise SystemExit(f"archive blob {digest} differs from its extract")
-        return digest
-    partial = target.with_name(target.name + ".partial")
-    with partial.open("xb") as stream:
-        _ = stream.write(content)
-    os.chmod(partial, 0o444)
-    _ = partial.rename(target)
-    return digest
 
 
 def _write_json(path: Path, value: Json) -> None:
@@ -72,7 +55,7 @@ def main() -> None:
                 figures = parse_report(source, pin)
             content = write_extract(figures, pin)
             report["extract"] = {
-                "sha256": _archive(arguments.archive_root, content),
+                "sha256": archive_blob(arguments.archive_root, content),
                 "size_bytes": len(content),
                 "group_figures": len(figures.groups),
                 "section_figures": len(figures.sections),

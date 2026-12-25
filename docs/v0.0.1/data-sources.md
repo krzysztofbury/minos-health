@@ -623,7 +623,8 @@ notation, any DTD, and more rows than reviewed.
 
 `manifests/sources/jgp-statistics.json` pins the fourteen reports for
 September 2025 to October 2026 (857,857,928 bytes, each with its
-`dane.gov.pl` resource ID and publication date); the manifest holds at most 36.
+`dane.gov.pl` resource ID and publication date); the manifest holds at most 36,
+and the 37th drops the oldest, which stays in the archive (#365).
 The raw reports are provenance: builds read one canonical extract per report
 (about 2.2 MB, 31 MB for all fourteen), written by
 `scripts/extract_jgp_statistics.py` through the same parser and pinned beside
@@ -642,8 +643,12 @@ publication date.
 
 The NFZ watcher reads the dataset's listing on each run, never a report, and
 publishes the newest month. A month past the live pins alerts the owner and
-waits for a reviewed release; nothing is pinned automatically. Refreshing the
-figures is therefore one monthly `deploy_validation`.
+waits for a reviewed release; nothing is pinned automatically yet. Refreshing the
+figures is therefore one monthly `deploy_validation`. `minos data
+candidate-jgp-statistics` already judges an archived report against the live
+bundle and writes its pin and extract
+([Shadow Monthly JGP Report](archive-processing.md#shadow-monthly-jgp-report-365-c1)),
+but nothing on the host runs it.
 
 Since 2026-11-10 `dane.gov.pl` (`185.41.93.0/24`, Centralny Ośrodek
 Informatyki behind Imperva) answers only Polish addresses: a TCP probe from 40

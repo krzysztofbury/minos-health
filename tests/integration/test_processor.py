@@ -19,7 +19,7 @@ from botocore.exceptions import ClientError  # type: ignore[import-untyped]
 
 from minos.cli.processor import execute_processor
 from minos.domain.jgp_ruleset import TimeZoneUnavailable
-from minos.ingest import candidate_evaluation, processor
+from minos.ingest import candidate_evaluation, heap, processor
 from minos.ingest.archive_build import ArchiveObject, R2BlobReader, source_files
 from minos.ingest.jgp_statistics_manifest import JgpStatistics
 from minos.ingest.processor import BlobReader
@@ -739,7 +739,7 @@ def test_freed_build_memory_is_returned_before_acceptance_starts(
     def accept(*_paths: object, **_options: object) -> None:
         steps.append("accept")
 
-    monkeypatch.setattr(processor, "_return_freed_memory", trim)
+    monkeypatch.setattr(processor, "return_freed_memory", trim)
     monkeypatch.setattr(processor, "accept_candidate", accept)
 
     code, _ = run(capsys)
@@ -760,7 +760,7 @@ def test_freed_memory_is_returned_by_trimming_this_processs_heap(
     libraries: dict[str | None, CLibrary] = {None: CLibrary()}
     monkeypatch.setattr(ctypes, "CDLL", libraries.__getitem__)
 
-    processor._return_freed_memory()  # pyright: ignore[reportPrivateUsage]
+    heap.return_freed_memory()
 
     assert pads == [0]
 
@@ -779,7 +779,7 @@ def test_a_c_library_without_heap_trimming_is_skipped(
 ) -> None:
     monkeypatch.setattr(ctypes, "CDLL", load)
 
-    processor._return_freed_memory()  # pyright: ignore[reportPrivateUsage]
+    heap.return_freed_memory()
 
 
 def test_wrong_conditions_behind_a_valid_receipt_reject_the_candidate_once(
