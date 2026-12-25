@@ -1241,8 +1241,9 @@ release a reviewed bundle; without the extract in R2 the processor reports
 `failed: fetch`. `minos data candidate-jgp-statistics` checks the archived raw
 report against a copy of the live bundle first (#365): exit 0 prints the finished
 pin, row counts and extract included, and leaves the extract in the archive, so
-only the two uploads and the release remain. Exit 9 names the limit it broke;
-read the report before pinning it by hand.
+only the two uploads and the release remain; `lost_searches` lists up to two
+reviewed names the new figures would push out of the top five. Exit 9 names the
+limit it broke; read the report before pinning it by hand.
 `manual eli <dictionary>` means the Dziennik Ustaw act behind the ward
 specialty or discharge-mode dictionary has a new amendment, consolidated text
 or status (#282; `/zrodla` lists the findings): check the annex, then either

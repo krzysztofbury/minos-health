@@ -59,7 +59,37 @@ class CandidateReport(BaseModel):
     changed_preferred_descriptions: int | None = None
 
 
+class LostSearch(BaseModel):
+    """A reviewed name whose expected groups left the top five of its search."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True)
+
+    name: str
+    groups: tuple[str, ...]
+
+
+class NameSearchesLost(CandidateRejected):
+    """More reviewed name searches lost their groups than the policy allows."""
+
+    def __init__(self, lost: tuple[LostSearch, ...]) -> None:
+        super().__init__("regression", "name_search_groups_lost")
+        self.lost_searches: tuple[LostSearch, ...] = lost
+
+
+class LostSearchesReport(CandidateReport):
+    """A refusal that names the lost searches, taken from the reviewed cases."""
+
+    lost_searches: tuple[LostSearch, ...]
+
+
 def rejected(error: CandidateRejected) -> CandidateReport:
+    if isinstance(error, NameSearchesLost):
+        return LostSearchesReport(
+            decision="rejected",
+            criterion=error.criterion,
+            code=error.code,
+            lost_searches=error.lost_searches,
+        )
     return CandidateReport(
         decision="rejected", criterion=error.criterion, code=error.code
     )

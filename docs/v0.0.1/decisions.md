@@ -2203,6 +2203,11 @@ C1 only judges such a report; collecting and activating it follow separately.
 - **Limits as planned.** They sit in `manifests/policy/jgp-statistics-automatic.json`,
   so a changed limit is a reviewed change of one number.
 - **36 reports.** The 37th drops the oldest from the site; the archive keeps it.
+- **Up to two name searches may lose their group.** New settlement figures alone
+  reorder the groups of a search, and at most two of the reviewed searches that
+  expect a group may drop it from the top five in one update. The activation
+  message names them. This replaces the plan's limit of none, which would have
+  refused two of the 13 past updates.
 - **Only the newest month is replaced automatically.** An older month that NFZ
   replaces waits for the owner.
 - **The first report is judged in shadow.** It is published only after the owner

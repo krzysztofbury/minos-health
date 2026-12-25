@@ -13,6 +13,7 @@ from minos.domain.reference import ArtifactError
 from minos.ingest.acceptance import accept_statistics
 from minos.ingest.candidate_evaluation import (
     CandidateReport,
+    LostSearch,
     Stage,
     build_twice,
     compared,
@@ -50,11 +51,13 @@ class StatisticsCandidateReport(CandidateReport):
 
     ``removed_month`` is the live report that leaves: the pin's own month when it
     is replaced, the oldest one when 36 are full, otherwise absent.
+    ``lost_searches`` are the reviewed names accepted as lost.
     """
 
     removed_month: str | None = None
     pin: MonthlyReport
     measures: dict[str, float]
+    lost_searches: tuple[LostSearch, ...]
 
 
 def judge_statistics_candidate(
@@ -92,7 +95,7 @@ def judge_statistics_candidate(
     )
     return_freed_memory()
     with stage("accept"):
-        accept_statistics(
+        lost = accept_statistics(
             live_bundle,
             work / "first",
             cases=cases,
@@ -108,6 +111,7 @@ def judge_statistics_candidate(
         removed_month=change.removed,
         pin=after.reports[-1],
         measures=proposal.measures,
+        lost_searches=lost,
     )
 
 

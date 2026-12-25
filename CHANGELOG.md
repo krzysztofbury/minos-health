@@ -210,10 +210,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
   monthly JGP report against the live bundle without activating it (Refs #365, C1).
   It writes the pin and the extract itself, keeps 36 reports, holds the report to the
   owner's limits in `manifests/policy/jgp-statistics-automatic.json`, builds twice,
-  and proves that nothing but that report changed and that no reviewed name search
-  loses its groups. On the 13 past updates its pins and extracts equal the reviewed
-  ones; two are refused because the new figures move an expected group out of the
-  first five results. The processor does not run it yet.
+  and proves that nothing but that report changed. Up to two reviewed name searches
+  may lose their expected group from the first five results, and the report names
+  them. All 13 past updates pass, with pins and extracts equal to the reviewed
+  ones. The processor does not run it yet.
 - Every page asks "Czego brakuje w Minos Health?" in a closed box above the
   footer links, and a link under search and grouper results opens it
   (Refs #462). A visitor can tap a role and write an e-mail with two prefilled

@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from minos.domain.jgp_ruleset import today_in_poland
 from minos.http.app import create_app
+from minos.ingest.candidate_evaluation import LostSearch, NameSearchesLost
 from minos.ingest.icd10_candidate import CandidateRejected
 
 # A busy or timed-out answer is asked again; it is not a regression.
@@ -80,11 +81,12 @@ class _NameCases(_Loose):
 
 def accept_statistics(
     live: Path, candidate: Path, *, cases: Path, max_lost_names: int
-) -> None:
-    """Refuse new monthly figures when they cost a reviewed answer (#365).
+) -> tuple[LostSearch, ...]:
+    """Refuse new monthly figures when they cost too many reviewed answers (#365).
 
     Settled stays order the groups of a name search, so a new month may move a
-    group out of the top five; grouping never reads them and must not move.
+    group out of the top five: up to ``max_lost_names`` searches may lose theirs,
+    and they are returned. Grouping never reads the figures and must not move.
     """
     try:
         names = _name_searches(cases)
@@ -98,13 +100,19 @@ def accept_statistics(
     expected = {case.id for case in names} | groups
     if set(before) != expected or set(after) != expected:
         raise AcceptanceUnavailable("acceptance answers are incomplete")
-    found = [case.id for case in names if before[case.id]]
+    found = [case for case in names if before[case.id]]
     if not found:
         raise CandidateRejected("regression", "name_searches_find_nothing")
-    if sum(not after[name] for name in found) > max_lost_names:
-        raise CandidateRejected("regression", "name_search_groups_lost")
+    lost = tuple(
+        LostSearch(name=case.query, groups=case.codes)
+        for case in found
+        if not after[case.id]
+    )
+    if len(lost) > max_lost_names:
+        raise NameSearchesLost(lost)
     if any(before[group] != after[group] for group in groups):
         raise CandidateRejected("regression", "grouping_golden_case_changed")
+    return lost
 
 
 def _name_searches(cases: Path) -> tuple[_SearchCase, ...]:

@@ -21,6 +21,7 @@ from minos.ingest import (
     jgp_statistics_evaluation,
 )
 from minos.ingest.archive_source import archive_blob
+from minos.ingest.candidate_evaluation import LostSearch, NameSearchesLost
 from minos.ingest.candidate_history import (
     ReportChange,
     require_only_one_report_changed,
@@ -764,6 +765,7 @@ def test_the_command_judges_a_report_and_names_what_it_would_activate(
     built = read_artifact_manifest(work / "first")
     assert (code, report["decision"]) == (0, "would_activate")
     assert "removed_month" not in report
+    assert report["lost_searches"] == []
     assert report["pin"] == expected
     assert report["previous_release_id"] == "jgp-statistics-synthetic"
     assert report["database_sha256"] == built.database_sha256
@@ -790,6 +792,40 @@ def test_the_command_names_the_month_a_newer_file_replaces(
     assert (code, report["removed_month"]) == (0, "2026-07")
     built = read_artifact_manifest(tmp_path / "work/first")
     assert built.row_counts["jgp_statistics_report"] == 3
+
+
+@pytest.mark.parametrize(("limit", "exit_code"), [(1, 0), (0, 9)])
+def test_the_command_names_each_lost_search_whether_it_accepts_or_refuses(
+    command: Command,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    limit: int,
+    exit_code: int,
+) -> None:
+    answered = acceptance._answers_in_child  # pyright: ignore[reportPrivateUsage]
+
+    def lose(bundle: Path, system: str, day: date, cases: Path) -> Json:
+        answers = answered(bundle, system, day, cases)
+        if bundle.name == "live":
+            assert answers["name-0"] is True
+            return answers
+        return answers | {"name-0": False}
+
+    monkeypatch.setattr(acceptance, "_answers_in_child", lose)
+    policy = tmp_path / "policy.json"
+    shipped = cast(Json, json.loads(_POLICY.read_text()))
+    _ = policy.write_text(json.dumps(shipped | {"max_lost_name_searches": limit}))
+    changes = ["--policy", str(policy), "--work", str(tmp_path / "work")]
+
+    code, printed = _run([*command.arguments, *changes], capsys)
+
+    report = cast(Json, json.loads(printed))
+    assert code == exit_code
+    assert report["lost_searches"] == [
+        {"name": "synthetic numeric procedure", "groups": ["A01"]}
+    ]
+    assert report.get("code") == (None if limit else "name_search_groups_lost")
 
 
 def test_a_refusal_exits_9_with_its_criterion_and_builds_nothing(
@@ -849,8 +885,8 @@ def _judge_answers(
     lost: int = 0,
     found: int | None = None,
     moved: Json | None = None,
-) -> None:
-    """Accept or refuse with ``lost`` of the ``found`` names gone from the top five."""
+) -> tuple[LostSearch, ...]:
+    """Judge with ``lost`` of the ``found`` names gone, under the shipped limit."""
     names = [case.id for case in acceptance._name_searches(cases)]  # pyright: ignore[reportPrivateUsage]
     golden = cast(
         dict[str, list[Json]], json.loads((cases / "grouping-cases.json").read_text())
@@ -867,9 +903,30 @@ def _judge_answers(
         return live if bundle.name == "live" else candidate
 
     monkeypatch.setattr(acceptance, "_answers_in_child", answers)
-    acceptance.accept_statistics(
-        Path("live"), Path("candidate"), cases=cases, max_lost_names=1
+    limit = JgpStatisticsPolicy.load(_POLICY).max_lost_name_searches
+    return acceptance.accept_statistics(
+        Path("live"), Path("candidate"), cases=cases, max_lost_names=limit
     )
+
+
+def _reviewed_names(cases: Path, count: int) -> tuple[LostSearch, ...]:
+    """The first ``count`` reviewed names that expect a group, as the file has them."""
+    value = cast(
+        dict[str, list[Json]],
+        json.loads((cases / "name-to-points-v1.json").read_text()),
+    )
+    named = [
+        LostSearch(
+            name=cast(str, case["name"]),
+            groups=(
+                *cast(list[str], case["jgp"]),
+                *cast(list[str], case["jgp_child"]),
+            ),
+        )
+        for case in value["cases"]
+        if case["jgp"] or case["jgp_child"]
+    ]
+    return tuple(named[:count])
 
 
 def test_acceptance_bounds_lost_names_and_lets_no_grouping_answer_move(
@@ -879,17 +936,22 @@ def test_acceptance_bounds_lost_names_and_lets_no_grouping_answer_move(
         source = _ROOT / "tests" / name
         _ = (tmp_path / source.name).write_bytes(source.read_bytes())
 
-    _judge_answers(monkeypatch, tmp_path, lost=1)
-    with pytest.raises(CandidateRejected, match="name_search_groups_lost"):
-        _judge_answers(monkeypatch, tmp_path, lost=2)
+    assert _judge_answers(monkeypatch, tmp_path) == ()
+    two = _judge_answers(monkeypatch, tmp_path, lost=2)
+    assert two == _reviewed_names(tmp_path, 2)
+    # Why: a name the live bundle already misses is not a loss of this update.
+    assert _judge_answers(monkeypatch, tmp_path, found=10, lost=2) == two
+    with pytest.raises(NameSearchesLost, match="name_search_groups_lost") as refused:
+        _ = _judge_answers(monkeypatch, tmp_path, lost=3)
+    assert refused.value.lost_searches == _reviewed_names(tmp_path, 3)
     with pytest.raises(CandidateRejected, match="name_searches_find_nothing"):
-        _judge_answers(monkeypatch, tmp_path, found=0)
+        _ = _judge_answers(monkeypatch, tmp_path, found=0)
     with pytest.raises(CandidateRejected, match="grouping_golden_case_changed"):
-        _judge_answers(monkeypatch, tmp_path, moved={"real-hernia-f72": "B"})
+        _ = _judge_answers(monkeypatch, tmp_path, moved={"real-hernia-f72": "B"})
     with pytest.raises(acceptance.AcceptanceUnavailable, match="incomplete"):
-        _judge_answers(monkeypatch, tmp_path, moved={"unasked": True})
+        _ = _judge_answers(monkeypatch, tmp_path, moved={"unasked": True})
     (tmp_path / "name-to-points-v1.json").unlink()
     with pytest.raises(CandidateRejected, match="acceptance_cases_unreadable"):
-        acceptance.accept_statistics(
-            Path("live"), Path("candidate"), cases=tmp_path, max_lost_names=1
+        _ = acceptance.accept_statistics(
+            Path("live"), Path("candidate"), cases=tmp_path, max_lost_names=2
         )

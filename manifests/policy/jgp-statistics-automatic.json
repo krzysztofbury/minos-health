@@ -15,5 +15,5 @@
   "year_earlier_total": { "min": 0.97, "max": 1.03 },
   "replaced_report_total": { "min": 0.90, "max": 1.25 },
   "max_unknown_group_code_ratio": 0.05,
-  "max_lost_name_searches": 0
+  "max_lost_name_searches": 2
 }

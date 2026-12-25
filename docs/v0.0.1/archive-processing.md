@@ -341,7 +341,7 @@ checked separately:
 | Total of the same month a year earlier, against its own report | 0.97 to 1.03 | 1.00 (two updates) |
 | Every total of a replaced report, against the replaced file | 0.90 to 1.25 | none so far |
 | Group codes no live catalog knows | 5% | 1.4% to 1.9% |
-| Name searches that lose their expected groups | 0 | 0, twice 1 or 2 |
+| Name searches that lose their expected groups | 2 | 0, once 1, once 2 |
 
 Refusals before a build name the criterion and a code. `bytes`:
 `report_not_archived`, `report_exceeds_byte_bound` (128 MiB),
@@ -363,7 +363,11 @@ Settled stays order the groups in the name search, so a new report can move a
 group out of the top five although no name changed. Acceptance therefore asks
 every reviewed name with an expected group (`name-to-points-v1.json`) of both
 bundles: a case the live bundle answers in its top five and the candidate does
-not counts against the limit (`name_search_groups_lost`). The golden grouping
+not is lost. Up to two may be lost in one update (owner, 2026-12-25); three are
+refused (`name_search_groups_lost`). The report lists them in `lost_searches`,
+each with the name and the groups that search expects, both on `would_activate`
+(an empty list when none) and on that refusal. Each update is compared with the
+live bundle only, so losses can add up over the months. The golden grouping
 cases must answer the same (`grouping_golden_case_changed`).
 
 Real-data evidence (2026-12-25, workstation): each of the 13 past updates,
