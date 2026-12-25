@@ -372,11 +372,10 @@ cases must answer the same (`grouping_golden_case_changed`).
 
 Real-data evidence (2026-12-25, workstation): each of the 13 past updates,
 October 2025 to October 2026, was judged against a bundle holding only the
-earlier reports. All 13 pass every limit on the report itself, and each pin and
-extract equals the reviewed one byte for byte. Eleven end in `would_activate`.
-December 2025 and July 2026 are refused with `name_search_groups_lost`: they lose
-one and two of the 245 name searches that expect a group. A judgment took about
-5 minutes with five running at once.
+earlier reports. All 13 end in `would_activate`, and each pin and extract equals
+the reviewed one byte for byte. Of the 245 name searches that expect a group,
+December 2025 loses one (F14) and July 2026 two (F93, B04); the other eleven
+updates lose none. A judgment took 6 to 7.5 minutes with four running at once.
 
 At the processor's 0.5 CPU and 512 MiB, with other work on the machine, the
 October 2026 report took 11.9 minutes. Sampled every 0.25 seconds, anonymous
