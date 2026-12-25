@@ -311,8 +311,11 @@ minos data candidate-jgp-statistics --live-bundle <live bundle> \
   --resource-id <dane.gov.pl resource> --published-on <date> \
   --fetched-at <observation time> \
   --policy manifests/policy/jgp-statistics-automatic.json \
-  --acceptance-directory <grouping and name search cases> --work <new directory>
+  --acceptance-directory <folder with the two case files> --work <new directory>
 ```
+
+`--acceptance-directory` is one folder that holds copies of
+`tests/golden/grouping-cases.json` and `tests/evaluation/name-to-points-v1.json`.
 
 The command judges one archived raw report (see
 [NFZ Monthly JGP Reports](data-sources.md#nfz-monthly-jgp-reports-283)) and
@@ -322,11 +325,12 @@ yet, so a report still needs a reviewed release (#365 C2 to C4).
 
 A candidate is the live dataset with one more pin. The command reads the report
 once with the build's parser, takes the pin's month from the file and its counts
-from the rows, and writes the extract to the archive create-once, only after
-every limit below has passed. A new month must follow the newest live one, and
-the 37th report drops the oldest from the bundle, never from the archive. A file
-for a live month replaces it only when it is the newest; `removed_month` names
-the live report that leaves.
+from the rows, reads the finished extract back as a build would, and writes it to
+the archive create-once, only after every limit below has passed. A new month
+must follow the newest live one, and the 37th report drops the oldest from the
+bundle, never from the archive. The manifest format holds 36 reports, so the
+policy accepts no other `max_reports`. A file for a live month replaces it only
+when it is the newest; `removed_month` names the live report that leaves.
 
 `manifests/policy/jgp-statistics-automatic.json` holds the owner's limits
 (2026-12-25). The ratios compare with the live bundle, and stays and points are
@@ -339,7 +343,7 @@ checked separately:
 | Total of the new month, against the month before in its own report | 0.70 to 1.40 | 0.85 to 1.13 |
 | Total of the month before, against its own report | 0.95 to 1.25 | 1.00 to 1.15 |
 | Total of the same month a year earlier, against its own report | 0.97 to 1.03 | 1.00 (two updates) |
-| Every total of a replaced report, against the replaced file | 0.90 to 1.25 | none so far |
+| Each month in a replaced report, against the same month in the replaced file | 0.90 to 1.25 | none so far |
 | Group codes no live catalog knows | 5% | 1.4% to 1.9% |
 | Name searches that lose their expected groups | 2 | 0, once 1, once 2 |
 
@@ -349,7 +353,8 @@ Refusals before a build name the criterion and a code. `bytes`:
 `report_content_unchanged`, `report_older_than_newest_month`,
 `report_skips_a_month`, `report_published_before_live_report`,
 `previous_month_not_live`. `parse`: `report_rejected_by_parser`,
-`candidate_manifest_invalid`. `regression`: one
+`candidate_manifest_invalid`, `report_extract_invalid` (the figures do not fit the
+extract a build reads, for example a Table 4 without any figure). `regression`: one
 `..._outside_bound` code per ratio and `unknown_group_codes_exceed_bound`.
 
 The history check compares every table outside the statistics as a whole, and
