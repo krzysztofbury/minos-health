@@ -22,7 +22,7 @@ and the open decisions below come first.
 - **Search in memory.** The package carries each dictionary's names and words as
   packed arrays (`morphology.db`, package format 2), so a search asks the
   database only for the rows it shows. On a desktop JVM with the real names a
-  typed letter takes 1.1 ms on average instead of 9.4 ms; phones are not
+  typed letter takes 1.4 ms on average instead of 9.4 ms; phones are not
   measured yet. Vector (SIMD) instructions could save at most 8% of the rest,
   and Android gives Kotlin no access to them, so they are not used.
 - **Native screens.** Search, Gruper, dictionaries, code cards, JGP catalogue,
