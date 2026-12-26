@@ -426,10 +426,17 @@ try {
   bawUnavailable = false;
   const nfz = JSON.parse(await readFile(new URL("../fixtures/nfz_projection.json", import.meta.url), "utf8"));
   const listed = nfz.entries.find((entry) => entry.channel === "statistics");
-  nfz.entries.push({
-    ...listed, month: "2026-07", source_url: listed.source_url.replace("2026_8", "2026_7"),
-    capture: { sha256: "c".repeat(64), captured_at: nfz.observed_at },
-  });
+  nfz.entries = [
+    ...nfz.entries.filter((entry) => entry.channel !== "statistics"),
+    {
+      ...listed,
+      title: "Raport dot. hospitalizacji JGP - lipiec 2026",
+      month: "2026-07",
+      source_url: listed.source_url.replace("2026_8", "2026_7"),
+      capture: { sha256: "c".repeat(64), captured_at: nfz.observed_at },
+    },
+    listed,
+  ];
   await writeFile(nfzFixture, JSON.stringify(nfz));
   for (const [width, height, name] of [[1440, 900, "desktop"], [390, 844, "mobile"], [320, 568, "mobile-320"]]) {
     await navigate(client, width, height, "is-ready");
@@ -442,7 +449,18 @@ try {
     assert.equal(await evaluate(client, `document.querySelector('a[href="https://isap.sejm.gov.pl/isap.nsf/DocDetails.xsp?id=WDU20250001588"]') !== null`), true);
     assert.match(await evaluate(client, `document.getElementById('catalog-results').textContent`), /Projekt, nie obowiązująca/);
     assert.match(await evaluate(client, `document.getElementById('catalog-results').textContent`), /Sygnał taryfikacji AOTMiT/);
-    assert.match(await evaluate(client, `document.getElementById('catalog-results').textContent`), /Statystyka rozliczeń NFZ, nie reguła/);
+    assert.match(
+      await evaluate(client, `document.getElementById('catalog-results').textContent`),
+      /Statystyka rozliczeń NFZ, nie reguła\. Nowy raport trafia do Minos dopiero po sprawdzeniu\./,
+    );
+    assert.doesNotMatch(
+      await evaluate(client, `document.getElementById('catalog-results').textContent`),
+      /Nowy raport czeka na przegląd i nie zmienia danych automatycznie\./,
+    );
+    assert.deepEqual(
+      await evaluate(client, `[...document.querySelectorAll('.source-card')].filter(card => card.querySelector('.source-tag')?.textContent === 'dane.gov.pl - raport miesięczny JGP').map(card => card.querySelector('h3').textContent)`),
+      ["Raport dot. hospitalizacji JGP - sierpień 2026", "Raport dot. hospitalizacji JGP - lipiec 2026"],
+    );
     assert.match(await evaluate(client, `document.getElementById('source-summary').textContent`), /Obserwacja wymaga odświeżenia/);
     assert.equal(await evaluate(client, `document.documentElement.scrollWidth > innerWidth`), false);
     await evaluate(client, `window.scrollTo(0, 0); document.activeElement.blur()`);

@@ -478,6 +478,85 @@ test("BAW orders keep their own badge, distinct from NFZ publications", () => {
   assert.notEqual(sources.sourceTag("baw"), "NFZ");
 });
 
+test("monthly report cards state the approved review notice and sort newest month first", () => {
+  assert.equal(
+    sources.nfzNotice("statistics"),
+    "Statystyka rozliczeń NFZ, nie reguła. Nowy raport trafia do Minos dopiero po sprawdzeniu.",
+  );
+  assert.equal(sources.nfzNotice("project"), "Projekt, nie obowiązująca reguła rozliczeniowa.");
+  assert.equal(sources.nfzNotice("aotmit"), "Sygnał taryfikacji AOTMiT, nie reguła rozliczeniowa NFZ.");
+  assert.equal(
+    sources.nfzNotice("eli"),
+    "Status aktu, z którego pochodzi słownik grupera. Nowa zmiana czeka na przegląd i nie zmienia słownika automatycznie.",
+  );
+  for (const channel of ["order", "news", "czs", "toString"]) {
+    assert.equal(
+      sources.nfzNotice(channel),
+      "Obserwacja publikacji. Okres stosowania do rozliczeń nie został tu ustalony.",
+    );
+  }
+
+  const base = nfzFixture.entries.find(entry => entry.channel === "statistics");
+  const july = {
+    ...base,
+    title: "Raport dot. hospitalizacji JGP - lipiec 2026",
+    month: "2026-07",
+    source_url: base.source_url.replace("2026_8", "2026_7"),
+  };
+  const august = { ...base };
+  const december = {
+    ...base,
+    title: "Raport dot. hospitalizacji JGP - grudzień 2025",
+    month: "2025-12",
+    source_url: base.source_url.replace("2026_8", "2025_12"),
+  };
+  const january = {
+    ...base,
+    title: "Raport dot. hospitalizacji JGP - styczeń 2026",
+    month: "2026-01",
+    source_url: base.source_url.replace("2026_8", "2026_1"),
+  };
+  const middle = {
+    ...nfzFixture.entries.find(entry => entry.channel === "news"),
+    title: "Raport dot. hospitalizacji JGP - nowość",
+  };
+  const withEntries = entries => sources.validateNfzProjection({ ...cloned(nfzFixture), entries });
+
+  for (const pair of [[july, august], [august, july]]) {
+    const cards = sources.allCards(null, null, withEntries(pair));
+    assert.deepEqual(cards.map(card => card.entry.month), ["2026-08", "2026-07"]);
+    const hits = sources.searchCatalog(sources.buildCatalogIndex(cards), "raport jgp", "nfz").hits;
+    assert.deepEqual(hits.map(hit => hit.card.entry.month), ["2026-08", "2026-07"]);
+  }
+
+  for (const pair of [[december, january], [january, december]]) {
+    const cards = sources.allCards(null, null, withEntries(pair));
+    assert.deepEqual(cards.map(card => card.entry.month), ["2026-01", "2025-12"]);
+  }
+
+  const expectedThree = [middle.source_url, august.source_url, july.source_url];
+  for (const entries of [
+    [july, middle, august],
+    [july, august, middle],
+    [middle, july, august],
+    [middle, august, july],
+    [august, july, middle],
+    [august, middle, july],
+  ]) {
+    assert.deepEqual(sources.allCards(null, null, withEntries(entries)).map(card => card.id), expectedThree);
+  }
+
+  const rsk = sources.validateProjection(projection({
+    entries: [entry(), entry({ hcd: "AA0001", resource_name: "Inny słownik RSK" })],
+  }));
+  const baw = sources.validateBawProjection(bawProjection());
+  const mixed = sources.allCards(rsk, baw, withEntries([july, middle, august]));
+  assert.deepEqual(
+    mixed.map(card => card.id),
+    ["00CD10", "43943", "AA0001", middle.source_url, august.source_url, july.source_url],
+  );
+});
+
 test("every flow catalog link selects its source and publisher in the catalog", () => {
   const fs = require("node:fs");
   const html = fs.readFileSync(path.join(__dirname, "../../infra/ansible/files/sources.html"), "utf8");
