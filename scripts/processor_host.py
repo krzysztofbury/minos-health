@@ -45,6 +45,10 @@ API_IMAGE = re.compile(
 BUNDLE = re.compile(r"/opt/minos/reference/[a-f0-9]{64}")
 RELEASE = re.compile(r"[a-z0-9][a-z0-9-]{0,95}")
 DIGEST = re.compile(r"[a-f0-9]{64}")
+GROUP = re.compile(r"[A-Z0-9]{2,8}")
+STATISTICS = "jgp-statistics"
+SOURCE_CLASSES = ("icd10-pl", "icd9-pl", STATISTICS)
+MAX_LOST_SEARCHES = 10
 MAX_COMPOSE_BYTES = 1024 * 1024
 MAX_STATE_BYTES = 64 * 1024
 # The processor directory as the container sees it.
@@ -264,6 +268,7 @@ def activate_accepted(
     """Activate the accepted bundle, if allowed, within the attempt budget."""
     accepted = processor / "accepted"
     request = _read_request(accepted)
+    lost = _read_lost_searches(accepted)
     if request is None:
         # An activation whose receipt was not recorded is reported again.
         return _read_json(processor / "activation" / "pending.json") or {
@@ -276,7 +281,12 @@ def activate_accepted(
         request["database_sha256"],
     )
     if system not in _allowed_classes():
-        return {"version": 1, "status": "disabled", "release_id": release_id}
+        # Why: an unlisted class may wait for months, but an unrecorded receipt must not.
+        return _read_json(processor / "activation" / "pending.json") or {
+            "version": 1,
+            "status": "disabled",
+            "release_id": release_id,
+        }
     attempts_path = processor / "activation" / "attempts.json"
     attempts = _read_json(attempts_path) or {}
     used = attempts.get(database, 0)
@@ -328,6 +338,9 @@ def activate_accepted(
             "attempt": used,
             "operator": "minos-processor",
         }
+        # Why: only a monthly report's message names them, so an ICD record stays as it was.
+        if lost:
+            activation["lost_searches"] = lost
         try:
             activator.finish(staged, activation)
         except (HostError, OSError, ValueError, KeyError):
@@ -368,10 +381,14 @@ def _read_request(accepted: Path) -> dict[str, str] | None:
         return None
     if value.get("version") != 1:
         raise HostError("accepted bundle request is invalid")
-    request = {key: str(item) for key, item in value.items() if key != "version"}
+    request = {
+        key: str(item)
+        for key, item in value.items()
+        if key not in ("version", "lost_searches")
+    }
     if (
         set(request) != {"system", "release_id", "database_sha256", "dataset_id"}
-        or request.get("system") not in ("icd10-pl", "icd9-pl")
+        or request.get("system") not in SOURCE_CLASSES
         or RELEASE.fullmatch(str(request.get("release_id"))) is None
         or DIGEST.fullmatch(str(request.get("database_sha256"))) is None
         or DIGEST.fullmatch(str(request.get("dataset_id"))) is None
@@ -381,6 +398,40 @@ def _read_request(accepted: Path) -> dict[str, str] | None:
     return request
 
 
+def _read_lost_searches(accepted: Path) -> list[object]:
+    """The reviewed names a monthly report may lose, with their expected groups."""
+    request = _read_json(accepted / "request.json") or {}
+    if "lost_searches" not in request:
+        return []
+    value = request["lost_searches"]
+    if (
+        request.get("system") != STATISTICS
+        or not isinstance(value, list)
+        or len(cast(list[object], value)) > MAX_LOST_SEARCHES
+        or not all(_is_lost_search(item) for item in cast(list[object], value))
+    ):
+        raise HostError("accepted bundle request is invalid")
+    return cast(list[object], value)
+
+
+def _is_lost_search(value: object) -> bool:
+    if not isinstance(value, dict):
+        return False
+    item = cast(dict[str, object], value)
+    name, groups = item.get("name"), item.get("groups")
+    return (
+        set(item) == {"name", "groups"}
+        and isinstance(name, str)
+        and 1 <= len(name) <= 160
+        and isinstance(groups, list)
+        and 1 <= len(cast(list[object], groups)) <= 16
+        and all(
+            isinstance(group, str) and GROUP.fullmatch(group) is not None
+            for group in cast(list[object], groups)
+        )
+    )
+
+
 def _allowed_classes() -> frozenset[str]:
     """Owner-managed through processor.yml; an absent file allows nothing."""
     value = _read_json(SECRETS / "activation.json")
@@ -388,7 +439,7 @@ def _allowed_classes() -> frozenset[str]:
         return frozenset()
     classes = value.get("classes")
     if not isinstance(classes, list) or not all(
-        item in ("icd10-pl", "icd9-pl") for item in cast(list[object], classes)
+        item in SOURCE_CLASSES for item in cast(list[object], classes)
     ):
         raise HostError("activation allowlist is invalid")
     return frozenset(cast(list[str], classes))

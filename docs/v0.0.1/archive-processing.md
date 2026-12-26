@@ -320,13 +320,13 @@ minos data candidate-jgp-statistics --live-bundle <live bundle> \
 The command judges one archived raw report (see
 [NFZ Monthly JGP Reports](data-sources.md#nfz-monthly-jgp-reports-283)) and
 activates nothing. The report and exit codes are those of B1, with the finished
-`pin` and every measured ratio (`measures`) added. The processor does not run it
-yet, so a report still needs a reviewed release (#365 C3 and C4). Once it does, the
-next reviewed release keeps the activated months: `plan` refuses a bundle without
+`pin` and every measured ratio (`measures`) added. The host processor makes the same
+judgment on its timer ([step 8](#host-processor-141-phase-b3)). The next reviewed
+release keeps the months it activated: `plan` refuses a bundle without
 them, and `scripts.copy_live_statistics` copies their pins into the repository.
 
 A candidate is the live dataset with one more pin. The command reads the report
-once with the build's parser, takes the pin's month from the file and its counts
+once with the build's parser, which keeps only the current row, takes the pin's month from the file and its counts
 from the rows, reads the finished extract back as a build would, and writes it to
 the archive create-once, only after every limit below has passed. A new month
 must follow the newest live one, and the 37th report drops the oldest from the
@@ -344,10 +344,24 @@ checked separately:
 | Rows in the section table, against the month before | 0.90 to 1.10 | 1.00 |
 | Total of the new month, against the month before in its own report | 0.70 to 1.40 | 0.85 to 1.13 |
 | Total of the month before, against its own report | 0.95 to 1.25 | 1.00 to 1.15 |
-| Total of the same month a year earlier, against its own report | 0.97 to 1.03 | 1.00 (two updates) |
+| Total of the same month a year earlier, against the newest figure held for it | 0.97 to 1.10 | 1.00 (three updates) |
 | Each month in a replaced report, against the same month in the replaced file | 0.90 to 1.25 | none so far |
 | Group codes no live catalog knows | 5% | 1.4% to 1.9% |
 | Name searches that lose their expected groups | 2 | 0, once 1, once 2 |
+
+The newest figure held for the month a year earlier is the month-before column of the
+following month's report, or the month's own report when that one is not held. Before
+the owner's decision of 2026-12-25 the limit was 0.97 to 1.03 against the month's own
+report. That report is weeks old, and later settlements raised its points by 2.3% to
+4.6% in seven months of 2026 and by 14.7% in July 2026.
+
+The report comes from outside, so the parser bounds what it holds: 32 levels, 32 cells
+in a row, 512 characters in a cell or a name, 256 names and 256 namespaces. One tag or
+comment over about 64 KiB is refused, and an element it does not know takes no memory.
+Files of 16 MiB filled with one hostile shape each (16 shapes) peaked at 33 to 35 MiB
+and were refused; before, 16 MiB of `<a/>` took 407 MiB and deep nesting 1,722 MiB. The
+fourteen real reports give the reviewed extracts byte for byte at a 36 MiB peak,
+against 112 MiB.
 
 Refusals before a build name the criterion and a code. `bytes`:
 `report_not_archived`, `report_exceeds_byte_bound` (128 MiB),
@@ -386,12 +400,19 @@ October 2025 to October 2026, was judged against a bundle holding only the
 earlier reports. All 13 end in `would_activate`, and each pin and extract equals
 the reviewed one byte for byte. Of the 245 name searches that expect a group,
 December 2025 loses one (F14) and July 2026 two (F93, B04); the other eleven
-updates lose none. A judgment took 6 to 7.5 minutes with four running at once.
+updates lose none.
 
-At the processor's 0.5 CPU and 512 MiB, with other work on the machine, the
-October 2026 report took 11.9 minutes. Sampled every 0.25 seconds, anonymous
-memory peaked at 471 MiB in the acceptance step and stayed below 250 MiB in both
-builds. No process was killed; the file cache filled the rest of the limit.
+The 13 updates were repeated through `minos processor run` with the year-earlier limit
+of 0.97 to 1.10 and a local stand-in for R2 that hid the reviewed extract (#365 C4).
+All 13 end in `would_activate`, store the reviewed extract, hand over a bundle with the
+reviewed pin and lose the same searches. A judgment took 5.2 to 5.7 minutes with four
+running at once.
+
+At the processor's 0.5 CPU and 512 MiB, in the API image without network and with other
+work on the machine, the October 2026 report took 9.9 minutes through the processor.
+Sampled every 0.25 seconds, anonymous memory peaked at 468 MiB in the acceptance step
+(471 MiB in C1) and stayed below 250 MiB in both builds. No process was killed; the
+file cache filled the rest of the limit. Nothing was timed on the host.
 
 ## Host Processor (#141 Phase B3)
 
@@ -433,6 +454,7 @@ One run:
    the entry's first observation). The CZS `ICD9` dictionary and, when its
    digest is not live, the same-version companion workbook are the ICD-9
    input (fetch time: the CZS observation).
+   The captured NFZ monthly reports are the third class (step 8).
    A live bundle of another reference schema stops the run with
    `failed: live_schema` (#497); a manifest that cannot be read is
    `failed: live_bundle`.
@@ -441,7 +463,8 @@ One run:
    the processor's rules version, so
    each input is judged once per live bundle and policy.
 3. For a new key, pins every live input and the new blobs (a HEAD supplies
-   the size, bounded at 64 MiB and 1 MiB for basic-info), downloads them with
+   the size, bounded at 64 MiB, 1 MiB for basic-info and, for a monthly report only,
+   the 128 MiB of its policy), downloads them with
    checksum mode, and runs the B1 or B2 proposal and evaluation.
 4. Stores the reports in `state/verdicts.json` (current keys only) and pushes
    the `data-update` monitor: up with `idle` or
@@ -477,15 +500,35 @@ One run:
    entry of the NFZ projection with findings pushes `data-update` down with
    `manual eli <dictionary>`; it clears once the watcher's reviewed sets or a
    re-pin cover the change.
-8. Reports NFZ monthly JGP reports that wait for review (#283). A `statistics`
-   entry of the NFZ projection that the live bundle's pins do not cover pushes
-   `data-update` down once with `manual statistics <month>`: a newer month, or the
-   newest month with another resource ID or size. Later runs stay up with
-   `pending statistics <month>` until a reviewed release pins the report. The
-   alerted report sits in `statistics-alert.json` beside the verdicts, and is
-   written only after the push succeeds. Of two such reports the newest is named. The
-   processor does not read the archived copy (`capture`) yet (#365 C4). It is
-   silent while the live bundle has no statistics.
+8. Judges an NFZ monthly JGP report (#365). A `statistics` entry of the NFZ projection
+   whose captured SHA-256 (`capture`) no live pin carries, for the newest live month or
+   a later one, waits. A run judges at most one, the oldest first: the next month, or a
+   newer file for the newest live month. An ICD release goes first: a run that judged one, or whose
+   accepted ICD bundle still waits, judges no report.
+   - The steps are those of
+     [Shadow Monthly JGP Report](#shadow-monthly-jgp-report-365-c1), journaled as
+     `jgp-statistics`, then `extract`: the extract is written to R2 create-once and
+     its size and checksum are read back. Only then is the bundle handed to phase C, so a
+     failed upload accepts nothing.
+   - `data-update` is up with `would_activate <release_id>`, or down once with
+     `rejected jgp-statistics <month> <criterion>/<code>`. Later runs are up with
+     `pending statistics <month>`. The journal line lists each report under
+     `statistics`; the run that judged adds the ratios and the lost searches.
+   - A judgment without a verdict is down once with `failed statistics <month> <step>`:
+     `killed` (reported by the next run), `build`, `acceptance` or `extract`. The
+     attempt is recorded before it starts and there are at most two, so the second one
+     ends as `build/judgment_not_finished` and is not tried again. `fetch` (a file is
+     missing in R2) costs no attempt. None of these fails the run or stops an ICD
+     release.
+   - `manual statistics <month>` is down once for a report that needs the owner: accepted
+     but not live one run later, not captured, or waiting behind an earlier report or an
+     ICD release. The same holds without an acceptance folder. The step is silent while the live
+     bundle has no statistics.
+   - Progress sits in `statistics-state.json` beside the verdicts, which an older image
+     still reads. A verdict holds for one file, live database, policy, SQLite version
+     and rules version; an accepted one also only while its bundle waits.
+     An alert counts as sent only after the push succeeded. While the listing is
+     unreachable the projection names no report and the known ones stand.
 9. Reports ICD-9 releases that wait for a rank review (#410). A canonical CZS
    release of the live bundle in force today or starting later that no
    komunikat binds, in `icd9_release_id` or `additional_icd9_release_ids`,
@@ -653,7 +696,8 @@ terminology release (`regression/grouping_golden_case_changed`). Each bundle
 is asked in its own child process through the real HTTP application with one
 pool lease; busy answers are asked again, and an answer that stays
 unavailable fails the run (`failed: build`) rather than the candidate. The
-cases ship in the API image as `/app/acceptance`. The first build then moves
+cases ship in the API image as `/app/acceptance`, with `name-to-points-v1.json` for a
+monthly report. The first build then moves
 to `/var/lib/minos/processor/accepted/<database SHA-256>` with `request.json`.
 An accepted bundle that no current verdict accepts any more, for example after
 a policy or rules change, is deleted on the next run.
@@ -661,7 +705,10 @@ a policy or rules change, is deleted on the next run.
 The runner, still under the deployment lock:
 
 1. Reads `/etc/minos/processor/activation.json`. A class not listed reports
-   `disabled <release>` and keeps the bundle; an absent file allows nothing.
+   `disabled <release>` and keeps the bundle; an absent file allows nothing. The
+   classes are `icd10-pl`, `icd9-pl` and `jgp-statistics` (#365). A receipt that waits
+   in `activation/pending.json` is finalized first, so an unlisted class never holds
+   it back.
 2. Gives each database at most two attempts, counted in
    `activation/attempts.json` before each try: every observed failed API start
    (#198) succeeded on retry. A spent budget reports
@@ -682,9 +729,14 @@ The runner, still under the deployment lock:
    accepted copy.
 6. Writes `activation/outcome.json` (root-owned, readable by the processor)
    and runs `minos processor finalize`, which appends the receipt to the R2
-   `deployment-receipts/` chain and pushes `data-activation`: up with `idle`,
-   `disabled <release>` or `activated <release>`, down with
-   `activation failed: <stage>`. Each `deployment-receipts/<sequence>.json`
+   `deployment-receipts/` chain and pushes `data-activation`: up with `idle` or
+   `disabled <release>`, down with `activation failed: <stage>`. An activation of any
+   class pushes `activated <release>` down and then up, because Kuma notifies only
+   on a change and has no retries on this monitor, so Telegram names each release. For a
+   monthly report the message goes on with `; lost search <name> [<groups>]` for each
+   reviewed search it lost, at most two. The judgment writes them to `request.json`,
+   since the stored verdict does not keep them; the runner checks their shape and
+   copies them into the activation record. Each `deployment-receipts/<sequence>.json`
    names its predecessor's SHA-256; the writer verifies the whole chain first
    and creates the next key with `If-None-Match: *`; the bucket lock keeps
    receipts forever. Data-only receipts are unsigned and carry no release

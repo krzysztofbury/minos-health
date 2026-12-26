@@ -27,22 +27,35 @@ _PUSH_TOKEN = re.compile(r"[A-Za-z0-9]{32}")
 # Data-update verdicts (#141 B3) reach Telegram, so only release identifiers,
 # fixed criteria and refusal codes may appear in them.
 _VERDICT = r"would_activate [a-z0-9][a-z0-9-]{0,95} \+[0-9]{1,6} -[0-9]{1,6} ~[0-9]{1,6}|rejected icd(?:10|9)-pl [a-z]{1,16}/[a-z0-9_]{1,64}"
+_MONTH = r"20[0-9]{2}-[0-9]{2}"
+# Why: monthly reports have no codes to count, and a refusal names the month (#365).
+_STATISTICS = (
+    r"would_activate jgp-statistics-[a-z0-9-]{1,80}"
+    + rf"|rejected jgp-statistics {_MONTH} [a-z]{{1,16}}/[a-z0-9_]{{1,64}}"
+    + rf"|failed statistics {_MONTH} (?:fetch|killed|build|acceptance|extract)"
+    + rf"|(?:manual|pending) statistics {_MONTH}"
+)
 # A BAW document whose JGP workbooks, an RSK ICD-11 PL version whose files, a
-# legal grouping dictionary whose act changed, an NFZ monthly report no release
-# pins, an ICD-9 release no rank list binds or a bundle limit nearby needs review.
+# legal grouping dictionary whose act changed, an ICD-9 release no rank list binds or a bundle limit nearby needs review.
 _MANUAL = (
     r"manual jgp [1-9][0-9]{0,8}|manual icd11 [0-9A-Za-z.-]{1,16}"
     + r"|manual eli (?:specialties|discharge_modes)"
     + r"|manual ranks icd9-[a-z0-9][a-z0-9-]{0,90}"
-    + r"|(?:manual|pending) statistics 20[0-9]{2}-[0-9]{2}"
     + r"|(?:manual|pending) size [1-9][0-9]{0,4} of [1-9][0-9]{0,4} MiB"
     + r"|(?:manual|pending) (?:sources|catalogs) [1-9][0-9]? of [1-9][0-9]?"
 )
-# Data-activation outcomes (#141 phase C) use the same closed vocabulary.
-_ACTIVATION = (
-    r"(?:activated|disabled) [a-z0-9][a-z0-9-]{0,95}|activation failed: [a-z_]{1,32}"
+# Data-activation outcomes (#141 phase C) use the same closed vocabulary. The
+# lost searches of a monthly report are names from the reviewed case file (#365).
+_LOST_SEARCH = (
+    r"; lost search [\w \"'()*+,./:\N{EN DASH}\N{MINUS SIGN}\-"
+    + r"\N{DOUBLE LOW-9 QUOTATION MARK}\N{RIGHT DOUBLE QUOTATION MARK}]{1,160}"
+    + r" \[[A-Z0-9]{2,8}(?: [A-Z0-9]{2,8}){0,15}\]"
 )
-_PART = rf"(?:{_VERDICT}|{_MANUAL})"
+_ACTIVATION = (
+    rf"activated [a-z0-9][a-z0-9-]{{0,95}}(?:{_LOST_SEARCH}){{0,10}}"
+    + r"|disabled [a-z0-9][a-z0-9-]{0,95}|activation failed: [a-z_]{1,32}"
+)
+_PART = rf"(?:{_VERDICT}|{_STATISTICS}|{_MANUAL})"
 _REPORT = re.compile(
     rf"idle|failed: [a-z_]{{1,32}}|{_ACTIVATION}|"
     + rf"{_PART}(?:; {_PART}){{0,11}}|{_PART}(?:; {_PART}){{10}}; more [1-9][0-9]?"

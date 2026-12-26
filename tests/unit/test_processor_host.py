@@ -192,11 +192,11 @@ def layout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]
     return root, processor
 
 
-def _accept(processor: Path, classes: list[str] | None) -> None:
+def _accept(processor: Path, classes: list[str] | None, **changes: object) -> None:
     (processor / "accepted" / _DATABASE).mkdir()
     request = {"version": 1, "system": "icd9-pl", "database_sha256": _DATABASE,
                "release_id": "icd9-czs-5-90-gen-94-0a1b2c3d4e5f", "dataset_id": _DATASET}  # fmt: skip
-    _ = (processor / "accepted/request.json").write_text(json.dumps(request))
+    _ = (processor / "accepted/request.json").write_text(json.dumps(request | changes))
     if classes is not None:
         _ = (host.SECRETS / "activation.json").write_text(
             json.dumps({"version": 1, "classes": classes})
@@ -418,3 +418,103 @@ def test_an_unrecorded_receipt_is_reported_again(layout: tuple[Path, Path]) -> N
     assert (first, pending, second) == ("finalize exited 1", True, "activated")
     assert _outcome(processor)["release_id"] == "icd9-czs-5-90-gen-94-0a1b2c3d4e5f"
     assert not (processor / "activation/pending.json").exists()
+
+
+_MONTHLY: dict[str, object] = {
+    "system": "jgp-statistics",
+    "release_id": "jgp-statistics-2581-2025-09-2026-11-0a1b2c3d4e5f",
+}
+_LOST: list[object] = [{"name": "Operacja przepukliny", "groups": ["F72", "PZF09"]}]
+
+
+@pytest.mark.parametrize("lost", [[], _LOST], ids=["none lost", "one lost"])
+def test_a_monthly_report_activates_once_its_class_is_listed(
+    layout: tuple[Path, Path], lost: list[object]
+) -> None:
+    root, processor = layout
+    _accept(processor, ["icd9-pl"], **_MONTHLY, lost_searches=lost)
+    activator = _Activator()
+    docker = _Docker(processor / "work")
+
+    waiting = host.run_once(root, processor, docker, activator)
+    listed = {"version": 1, "classes": ["icd9-pl", "jgp-statistics"]}
+    _ = (host.SECRETS / "activation.json").write_text(json.dumps(listed))
+    activated = host.run_once(root, processor, docker, activator)
+
+    assert (waiting, activated) == ("disabled", "activated")
+    assert activator.calls == ["stage", "activate", "finish"]
+    outcome = _outcome(processor)
+    assert outcome["release_id"] == _MONTHLY["release_id"]
+    activation = cast(dict[str, object], outcome["activation"])
+    assert activation.get("lost_searches", []) == lost
+
+
+def test_an_image_from_before_the_monthly_class_reads_every_outcome(
+    layout: tuple[Path, Path],
+) -> None:
+    # Why: the runner is installed first, so that image still finalizes its ICD runs.
+    root, processor = layout
+    _accept(processor, ["icd9-pl"])
+
+    _ = host.run_once(root, processor, _Docker(processor / "work"), _Activator())
+
+    outcome = _outcome(processor)
+    assert set(outcome) == {"version", "status", "release_id", "activation"}
+    assert "lost_searches" not in cast(dict[str, object], outcome["activation"])
+
+
+_REFUSED_REQUESTS: list[dict[str, object]] = [
+    *(
+        {**_MONTHLY, "lost_searches": lost}
+        for lost in cast(
+            list[object],
+            [
+                "F72",
+                _LOST * 11,
+                ["F72"],
+                [{"name": "x"}],
+                [{"name": "x", "groups": ["F72"], "code": "1"}],
+                [{"name": "", "groups": ["F72"]}],
+                [{"name": "x" * 161, "groups": ["F72"]}],
+                [{"name": "x", "groups": []}],
+                [{"name": "x", "groups": ["F72"] * 17}],
+                [{"name": "x", "groups": ["../F72"]}],
+            ],
+        )
+    ),
+    {"lost_searches": _LOST},
+    {"system": "icd11-pl"},
+]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    _REFUSED_REQUESTS,
+)
+def test_a_request_outside_the_reviewed_shape_is_refused_before_any_step(
+    layout: tuple[Path, Path], changes: dict[str, object]
+) -> None:
+    root, processor = layout
+    _accept(processor, ["icd9-pl", "jgp-statistics"], **changes)
+    activator = _Activator()
+
+    with pytest.raises(host.HostError, match="request is invalid"):
+        _ = host.run_once(root, processor, _Docker(processor / "work"), activator)
+
+    assert activator.calls == []
+
+
+def test_an_unlisted_class_does_not_hold_back_an_unrecorded_receipt(
+    layout: tuple[Path, Path],
+) -> None:
+    root, processor = layout
+    _accept(processor, ["icd9-pl"])
+    docker = _Docker(processor / "work", starts=[0, 1, 0, 0, 0, 0])
+    _ = host.run_once(root, processor, docker, _Activator())
+    assert (processor / "activation/pending.json").exists()
+    _accept(processor, None, **_MONTHLY, lost_searches=[])
+
+    recorded = host.run_once(root, processor, docker, _Activator())
+    after = host.run_once(root, processor, docker, _Activator())
+
+    assert (recorded, after) == ("activated", "disabled")

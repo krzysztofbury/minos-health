@@ -15,6 +15,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- The data processor judges a captured NFZ monthly JGP report on its timer and hands an
+  accepted one to the runner (Refs #365, C4). It goes live only when the owner lists the
+  new class `jgp-statistics` in `processor.yml`; until then it shows as `disabled`. An
+  ICD release goes first, the extract is stored in R2 before anything is accepted, and a
+  judgment that is killed or cannot finish is tried at most twice. A refusal alerts once
+  with its reason. The new runner works with the previous API image, so `processor.yml`
+  is applied first.
+- Telegram names every activated release, ICD-9 and ICD-10 included (Refs #365). For a
+  monthly report the message also names the reviewed searches that lost their group.
 - The NFZ watcher archives the raw files of the two newest monthly JGP reports
   (Refs #365, C3). It fetches at most one per run through the `minos-dane-gov` Worker,
   which now also streams the exact address of a report file, checks the size against
@@ -22,13 +31,19 @@ signed-release and deployment-acceptance gates remain #41/#27.
   bytes. The public NFZ projection lists both reports and names each archived copy with
   its SHA-256 and first capture time, which `/zrodla` shows under "Szczegóły". A report
   that cannot be fetched or archived never fails the run: it records a
-  `jgp_statistics_file_unavailable` incident, repeated every 7 days. Nothing reads the
-  copies yet. Deploy order: API and edge, Worker, watcher. The watcher release is forward
+  `jgp_statistics_file_unavailable` incident, repeated every 7 days. Deploy
+  order: API and edge, Worker, watcher. The watcher release is forward
   only: from its first completed NFZ run that reads the listing, with or without a
-  capture, an older watcher does not start at all, and RSK and BAW stop with it.
+  capture, an older watcher does not start at all, and RSK and BAW stop with it. The API
+  and edge cannot go back past this change from then on either.
 
 ### Changed
 
+- A monthly JGP report is compared with the newest figures held for the same month a year
+  earlier, and they may differ by 0.97 to 1.10 (Refs #365, owner's decision). Before, it
+  was 0.97 to 1.03 against that month's own first report.
+- The processor's summary line lists waiting monthly reports under `statistics`, in
+  place of `manual_statistics` and `pending_statistics` (Refs #365).
 - `scripts.copy_live_statistics` keeps a waiting replacement that was published on the
   same day as the live file but captured later (Refs #365).
 - Search no longer corrects an unfinished or valid word into another one (Refs #525).
@@ -235,7 +250,7 @@ signed-release and deployment-acceptance gates remain #41/#27.
   and proves that nothing but that report changed. Up to two reviewed name searches
   may lose their expected group from the first five results, and the report names
   them; a search that answers with an error refuses it. All 13 past updates pass, with pins and extracts equal to the reviewed
-  ones. The processor does not run it yet.
+  ones.
 - Every page asks "Czego brakuje w Minos Health?" in a closed box above the
   footer links, and a link under search and grouper results opens it
   (Refs #462). A visitor can tap a role and write an e-mail with two prefilled
@@ -467,6 +482,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Security
 
+- The parser of monthly JGP reports holds only the current row and bounds nesting, names,
+  cells and text (Refs #365), since the host now reads these outside files. A hostile file
+  of 16 MiB stays under 36 MiB of memory; it could take up to 1.7 GiB before. Real reports
+  give the same extracts at 36 MiB instead of 112.
 - Repaired the two container checks that failed on every branch (#453). The
   watcher image pins Alpine `busybox`, `busybox-binsh` and `ssl_client` to
   `1.37.0-r34`, since Alpine 3.23 no longer serves `1.37.0-r31`, and

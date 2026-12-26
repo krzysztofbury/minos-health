@@ -295,12 +295,12 @@ def _check_totals(
         previous,
         policy.restated_month_total,
     )
-    held = {pin.month: pin for pin in kept}.get(month_before(month, 12))
-    if held is not None:
+    year_earlier = _year_earlier(archive_root, month, kept)
+    if year_earlier is not None:
         checks.totals(
             "year_earlier_total",
             _totals(figures, 12),
-            _totals(_read(archive_root, held), 0),
+            year_earlier,
             policy.year_earlier_total,
         )
     if replaced is not None:
@@ -312,6 +312,22 @@ def _check_totals(
                 _totals(replaced_figures, age),
                 policy.replaced_report_total,
             )
+
+
+def _year_earlier(
+    archive_root: Path, month: str, kept: tuple[MonthlyReport, ...]
+) -> _Totals | None:
+    """The newest totals held for the same month a year earlier, if any.
+
+    The following month's report restates it and so knows more late settlements
+    than the month's own report (owner, 2026-12-25).
+    """
+    held = {pin.month: pin for pin in kept}
+    for age in (1, 0):
+        pin = held.get(month_before(month, 12 - age))
+        if pin is not None:
+            return _totals(_read(archive_root, pin), age)
+    return None
 
 
 def _check_codes(

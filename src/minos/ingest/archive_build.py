@@ -23,7 +23,11 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from minos.domain.reference import SourceError
 from minos.ingest.manifest_types import Digest
-from minos.ingest.object_storage import R2_REGION, validate_r2_endpoint
+from minos.ingest.object_storage import (
+    R2_REGION,
+    found_existing_object,
+    validate_r2_endpoint,
+)
 from minos.ingest.reference_manifest import MAX_ICD11_SOURCE_BYTES, DatasetManifest
 from minos.store.artifact import dataset_identity
 
@@ -127,6 +131,8 @@ class ArchiveS3Client(Protocol):
 class BlobS3Client(ArchiveS3Client, Protocol):
     def head_object(self, **kwargs: object) -> Mapping[str, object]: ...
 
+    def put_object(self, **kwargs: object) -> Mapping[str, object]: ...
+
 
 class _Boto3(Protocol):
     def client(
@@ -192,7 +198,8 @@ class R2BlobReader:
 
     Public projections carry digests but not every size (#141 B3). A HEAD
     answer bounded by the caller supplies the size; the download then pins
-    both, and the body digest must still equal the key.
+    both, and the body digest must still equal the key. ``store`` adds the one
+    file the processor makes itself, a monthly report's extract (#365).
     """
 
     def __init__(self, client: BlobS3Client, bucket: str) -> None:
@@ -241,6 +248,44 @@ class R2BlobReader:
             raise SourceError(
                 "archive object metadata differs from its bound"
             ) from None
+
+    def store(self, content: bytes) -> None:
+        """Write a blob create-once, then require R2 to name exactly these bytes."""
+        digest = hashlib.sha256(content)
+        checksum = base64.b64encode(digest.digest()).decode("ascii")
+        key = f"blobs/sha256/{digest.hexdigest()}"
+        try:
+            _ = self._client.put_object(
+                Bucket=self._bucket,
+                Key=key,
+                Body=content,
+                ContentLength=len(content),
+                IfNoneMatch="*",
+                ChecksumAlgorithm="SHA256",
+                ChecksumSHA256=checksum,
+            )
+        except ClientError as error:
+            response = cast(dict[str, dict[str, object]], error.response)
+            status = response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            code = response.get("Error", {}).get("Code")
+            if not found_existing_object(
+                status if isinstance(status, int) else None,
+                code if isinstance(code, str) else None,
+            ):
+                raise SourceError("archive blob write failed") from None
+        except BotoCoreError:
+            raise SourceError("archive blob write failed") from None
+        try:
+            stored = self._client.head_object(
+                Bucket=self._bucket, Key=key, ChecksumMode="ENABLED"
+            )
+        except BotoCoreError, ClientError:
+            raise SourceError("archive object metadata read failed") from None
+        if (stored.get("ContentLength"), stored.get("ChecksumSHA256")) != (
+            len(content),
+            checksum,
+        ):
+            raise SourceError("stored archive object differs from its content")
 
     def download(self, objects: Iterable[ArchiveObject], archive: Path) -> None:
         """Write each blob under ``archive``; an existing file is never replaced."""
