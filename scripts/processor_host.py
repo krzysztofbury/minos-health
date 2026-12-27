@@ -46,6 +46,10 @@ BUNDLE = re.compile(r"/opt/minos/reference/[a-f0-9]{64}")
 RELEASE = re.compile(r"[a-z0-9][a-z0-9-]{0,95}")
 DIGEST = re.compile(r"[a-f0-9]{64}")
 GROUP = re.compile(r"[A-Z0-9]{2,8}")
+LOST_NAME = re.compile(
+    r"[\w \"'()*+,./:\N{EN DASH}\N{MINUS SIGN}\-"
+    + r"\N{DOUBLE LOW-9 QUOTATION MARK}\N{RIGHT DOUBLE QUOTATION MARK}]{1,160}"
+)
 STATISTICS = "jgp-statistics"
 SOURCE_CLASSES = ("icd10-pl", "icd9-pl", STATISTICS)
 MAX_LOST_SEARCHES = 10
@@ -422,7 +426,7 @@ def _is_lost_search(value: object) -> bool:
     return (
         set(item) == {"name", "groups"}
         and isinstance(name, str)
-        and 1 <= len(name) <= 160
+        and LOST_NAME.fullmatch(name) is not None
         and isinstance(groups, list)
         and 1 <= len(cast(list[object], groups)) <= 16
         and all(

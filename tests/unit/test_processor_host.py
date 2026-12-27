@@ -476,6 +476,12 @@ _REFUSED_REQUESTS: list[dict[str, object]] = [
                 [{"name": "x", "groups": ["F72"], "code": "1"}],
                 [{"name": "", "groups": ["F72"]}],
                 [{"name": "x" * 161, "groups": ["F72"]}],
+                [{"name": "Operacja\nprzepukliny", "groups": ["F72"]}],
+                [{"name": "Operacja\rprzepukliny", "groups": ["F72"]}],
+                [{"name": "Operacja\tprzepukliny", "groups": ["F72"]}],
+                [{"name": "Operacja\x00przepukliny", "groups": ["F72"]}],
+                [{"name": "Operacja\x7fprzepukliny", "groups": ["F72"]}],
+                [{"name": "<b>Operacja</b>", "groups": ["F72"]}],
                 [{"name": "x", "groups": []}],
                 [{"name": "x", "groups": ["F72"] * 17}],
                 [{"name": "x", "groups": ["../F72"]}],
@@ -485,6 +491,40 @@ _REFUSED_REQUESTS: list[dict[str, object]] = [
     {"lost_searches": _LOST},
     {"system": "icd11-pl"},
 ]
+
+
+def test_every_reviewed_name_passes_host_request_validation(
+    layout: tuple[Path, Path],
+) -> None:
+    root, processor = layout
+    path = Path(__file__).parents[1] / "evaluation/name-to-points-v1.json"
+    cases = cast(list[dict[str, object]], json.loads(path.read_text())["cases"])
+    assert len(cases) == 295
+    items = [
+        {
+            "name": case["name"],
+            "groups": [
+                *cast(list[str], case["jgp"]),
+                *cast(list[str], case["jgp_child"]),
+            ]
+            or ["F72"],
+        }
+        for case in cases
+    ]
+    plan = host.read_plan(root)
+    (processor / "accepted" / _DATABASE).mkdir()
+    for offset in range(0, len(items), host.MAX_LOST_SEARCHES):
+        batch = items[offset : offset + host.MAX_LOST_SEARCHES]
+        request = {
+            "version": 1,
+            **_MONTHLY,
+            "database_sha256": _DATABASE,
+            "dataset_id": _DATASET,
+            "lost_searches": batch,
+        }
+        _ = (processor / "accepted/request.json").write_text(json.dumps(request))
+        outcome = host.activate_accepted(processor, _Activator(), plan)
+        assert outcome["status"] == "disabled"
 
 
 @pytest.mark.parametrize(

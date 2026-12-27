@@ -508,7 +508,8 @@ class _Store:
     def __init__(self, held: bytes | None, answer: tuple[int, str] | None) -> None:
         self.held = held
         self.answer = answer
-        self.reported_size: int | None = None
+        self.reported_size: object = None
+        self.checksum_type: str | None = None
         self.written: list[Mapping[str, object]] = []
 
     def put_object(self, **parameters: object) -> Mapping[str, object]:
@@ -528,12 +529,17 @@ class _Store:
         if self.held is None:
             raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
         assert parameters["ChecksumMode"] == "ENABLED"
-        return {
-            "ContentLength": self.reported_size or len(self.held),
+        response: dict[str, object] = {
+            "ContentLength": (
+                len(self.held) if self.reported_size is None else self.reported_size
+            ),
             "ChecksumSHA256": base64.b64encode(
                 hashlib.sha256(self.held).digest()
             ).decode(),
         }
+        if self.checksum_type is not None:
+            response["ChecksumType"] = self.checksum_type
+        return response
 
     def get_object(self, **parameters: object) -> Mapping[str, object]:
         raise AssertionError(parameters)
@@ -545,11 +551,13 @@ class _Store:
 @pytest.mark.parametrize(
     "answer", [None, (412, "PreconditionFailed"), (409, "ObjectLockedByBucketPolicy")]
 )
+@pytest.mark.parametrize("checksum_type", [None, "FULL_OBJECT"])
 def test_a_stored_blob_is_created_once_under_its_digest(
-    answer: tuple[int, str] | None,
+    answer: tuple[int, str] | None, checksum_type: str | None
 ) -> None:
     content = b"extract"
     client = _Store(content, answer)
+    client.checksum_type = checksum_type
 
     R2BlobReader(client, "minos-archive").store(content)
 
@@ -585,8 +593,21 @@ def test_a_blob_that_is_not_stored_as_written_is_a_failure(
         R2BlobReader(_Store(held, answer), "minos-archive").store(b"extract")
 
 
-def test_a_stored_blob_with_another_reported_size_is_a_failure() -> None:
-    client = _Store(b"extract", None)
-    client.reported_size = 8
+@pytest.mark.parametrize(
+    ("content", "reported_size", "checksum_type"),
+    [
+        (b"extract", 8, None),
+        (b"x", True, None),
+        (b"x", 1.0, None),
+        (b"extract", None, "COMPOSITE"),
+    ],
+    ids=["other size", "boolean size", "float size", "composite checksum"],
+)
+def test_a_stored_blob_with_mismatched_metadata_is_a_failure(
+    content: bytes, reported_size: object, checksum_type: str | None
+) -> None:
+    client = _Store(content, None)
+    client.reported_size = reported_size
+    client.checksum_type = checksum_type
     with pytest.raises(SourceError, match="differs from its content"):
-        R2BlobReader(client, "minos-archive").store(b"extract")
+        R2BlobReader(client, "minos-archive").store(content)

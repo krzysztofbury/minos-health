@@ -332,4 +332,28 @@ def test_a_sheet_that_is_not_read_may_have_any_row() -> None:
     at = content.index(b"<ss:Worksheet")
     other = _IN_ROW.replace(b"Tabela 2", b"Tabela 1") + b"<ss:Cell/>" * 40
     other += b"</ss:Row></ss:Table></ss:Worksheet>"
-    assert _parse(content[:at] + other + content[at:]) == _parse(content)
+    assert _parse(content[:at] + other + other + content[at:]) == _parse(content)
+
+
+@pytest.mark.parametrize("sheet", ["Tabela 2", "Tabela 4"])
+def test_a_repeated_wanted_sheet_fails_closed(sheet: str) -> None:
+    content = EXCERPT.read_bytes()
+    extra = f'<ss:Worksheet ss:Name="{sheet}"/>'.encode()
+    duplicated = content.replace(b"</ss:Workbook>", extra + b"</ss:Workbook>", 1)
+    with pytest.raises(SourceError, match="repeats a worksheet"):
+        _ = _parse(duplicated)
+
+
+def test_a_row_after_a_closed_worksheet_is_not_read_into_that_sheet() -> None:
+    content = EXCERPT.read_bytes()
+    closing = b"</ss:Table></ss:Worksheet></ss:Workbook>"
+    end = content.index(closing)
+    start = content.rindex(b"<ss:Row>", 0, end)
+    moved = (
+        content[:start]
+        + b"</ss:Table></ss:Worksheet>"
+        + content[start:end]
+        + b"</ss:Workbook>"
+    )
+    with pytest.raises(SourceError, match="reviewed row counts"):
+        _ = _parse(moved)

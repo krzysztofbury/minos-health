@@ -281,9 +281,13 @@ class R2BlobReader:
             )
         except BotoCoreError, ClientError:
             raise SourceError("archive object metadata read failed") from None
-        if (stored.get("ContentLength"), stored.get("ChecksumSHA256")) != (
-            len(content),
-            checksum,
+        length = stored.get("ContentLength")
+        if (
+            not isinstance(length, int)
+            or isinstance(length, bool)
+            or length != len(content)
+            or stored.get("ChecksumSHA256") != checksum
+            or stored.get("ChecksumType") not in (None, "FULL_OBJECT")
         ):
             raise SourceError("stored archive object differs from its content")
 
