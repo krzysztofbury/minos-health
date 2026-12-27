@@ -42,6 +42,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - A monthly JGP report is compared with the newest figures held for the same month a year
   earlier, and they may differ by 0.97 to 1.10 (Refs #365, owner's decision). Before, it
   was 0.97 to 1.03 against that month's own first report.
+- Monthly JGP report parsing and automatic judgment now refuse reports with missing or
+  misplaced rows (Refs #534, #365): `Tabela 2` and `Tabela 4` must each have one
+  `ss:Table` whose `ss:ExpandedRowCount` matches the rows read (header rows included),
+  nested worksheets and out-of-sheet/out-of-table rows are refused, and automatic
+  judgment refuses a report when group and hospital-level combinations that disappeared
+  from it altogether had more than 50 newest-month stays in the newest live report
+  (`regression/disappeared_groups_exceed_bound`, proposed limit awaiting owner decision).
 - The processor's summary line lists waiting monthly reports under `statistics`, in
   place of `manual_statistics` and `pending_statistics` (Refs #365).
 - `scripts.copy_live_statistics` keeps a waiting replacement that was published on the

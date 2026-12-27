@@ -347,6 +347,7 @@ checked separately:
 | Total of the same month a year earlier, against the newest figure held for it | 0.97 to 1.10 | 1.00 (three updates) |
 | Each month in a replaced report, against the same month in the replaced file | 0.90 to 1.25 | none so far |
 | Group codes no live catalog knows | 5% | 1.4% to 1.9% |
+| Disappeared groups' newest-month stays, against the newest live report | 50 (proposed, #534) | 0 to 12 |
 | Name searches that lose their expected groups | 2 | 0, once 1, once 2 |
 
 The newest figure held for the month a year earlier is the month-before column of the
@@ -358,7 +359,10 @@ report. That report is weeks old, and later settlements raised its points by 2.3
 The report comes from outside, so the parser bounds what it holds: 32 levels, 32 cells
 in a row, 512 characters in a cell or a name, 256 names and 256 namespaces. One tag or
 comment over about 64 KiB is refused, and an element it does not know takes no memory.
-Files of 16 MiB filled with one hostile shape each (16 shapes) peaked at 33 to 35 MiB
+Both `Tabela 2` and `Tabela 4` must appear once, with one `ss:Table` each whose
+`ss:ExpandedRowCount` is a plain bounded whole number matching the rows read (header
+rows included); nested worksheets and rows outside a worksheet or table are refused
+(#534). Files of 16 MiB filled with one hostile shape each (16 shapes) peaked at 33 to 35 MiB
 and were refused; before, 16 MiB of `<a/>` took 407 MiB and deep nesting 1,722 MiB. The
 fourteen real reports give the reviewed extracts byte for byte at a 36 MiB peak,
 against 112 MiB.
@@ -372,7 +376,10 @@ Refusals before a build name the criterion and a code. `bytes`:
 `candidate_manifest_invalid` (for example a publication date after the capture
 date), `report_extract_invalid` (the figures do not fit the
 extract a build reads, for example a Table 4 without any figure). `regression`: one
-`..._outside_bound` code per ratio and `unknown_group_codes_exceed_bound`.
+`..._outside_bound` code per ratio, `unknown_group_codes_exceed_bound`, and
+`disappeared_groups_exceed_bound` (combinations of group code and hospital level that
+had stays in the newest month of the newest live report, with `<5` counted as 1, and
+are absent from the new report altogether).
 
 The history check compares every table outside the statistics as a whole, and
 every figure of the kept reports through the views that name its month, section

@@ -741,3 +741,67 @@ def test_the_shipped_image_holds_every_case_file_the_acceptance_reads() -> None:
         "search-gold-v1.json",
     ]
     assert all((_ROOT / item).is_file() and f"!{item}" in allowed for item in sources)
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_reason"),
+    [
+        ("disappeared", "regression/disappeared_groups_exceed_bound"),
+        ("misplaced", "parse/report_rejected_by_parser"),
+    ],
+)
+def test_missing_rows_refuse_and_reach_the_owner_through_statistics_messages(
+    run: host._Run,  # pyright: ignore[reportPrivateUsage]
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    expected_reason: str,
+) -> None:
+    if mode == "disappeared":
+        candidate = replace(
+            AUGUST,
+            codes=_CODES[1:],
+            stays=("100", "120", "100"),
+            points=("1000", "1200", "1000"),
+            empty_rows=21,
+            resource_id=1010,
+        )
+        raw = candidate.content
+        url = candidate.source_url
+        resource_id = candidate.resource_id
+        published_on = candidate.published_on
+    else:
+        raw = AUGUST.content
+        t4_marker = b'</ss:Table></ss:Worksheet><ss:Worksheet ss:Name="Tabela 4">'
+        end2 = raw.index(t4_marker)
+        start2 = raw.rindex(b"<ss:Row>", 0, end2)
+        row2 = raw[start2:end2]
+        extra = b"<ss:Worksheet><ss:Table>" + row2 + b"</ss:Table></ss:Worksheet>"
+        raw = (raw[:start2] + raw[end2:]).replace(
+            b"</ss:Workbook>", extra + b"</ss:Workbook>", 1
+        )
+        url = AUGUST.source_url
+        resource_id = AUGUST.resource_id
+        published_on = AUGUST.published_on
+    digest = hashlib.sha256(raw).hexdigest()
+    run.r2.blobs[digest] = raw
+    entry = Statistics(
+        channel="statistics",
+        title="Raport dot. hospitalizacji JGP",
+        source_url=url,
+        sha256="e" * 64,
+        observed_at=_SEEN,
+        month="2026-08",
+        resource_id=resource_id,
+        published_date=published_on,
+        size_bytes=len(raw),
+        capture=Capture(sha256=digest, captured_at=_SEEN),
+    )
+    _listing(run, entry)
+
+    code, _ = run(capsys)
+
+    assert code == 0
+    assert run.pushes == [
+        ("down", f"rejected jgp-statistics 2026-08 {expected_reason}")
+    ]
+    assert list(run.accepted.iterdir()) == []

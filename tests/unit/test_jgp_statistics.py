@@ -269,7 +269,7 @@ def test_manifest_binds_url_month_and_order() -> None:
 
 
 _ROOT_TAG = b'<ss:Workbook xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'
-_IN_ROW = b'<ss:Worksheet ss:Name="Tabela 2"><ss:Table><ss:Row>'
+_IN_ROW = b'<ss:Worksheet ss:Name="Tabela 2"><ss:Table ss:ExpandedRowCount="1"><ss:Row>'
 
 
 def _hostile(body: bytes) -> bytes:
@@ -339,12 +339,13 @@ def test_a_file_past_its_pinned_size_is_not_read_to_the_end() -> None:
 def test_a_sheet_that_is_not_read_may_have_any_row() -> None:
     content = EXCERPT.read_bytes()
     at = content.index(b"<ss:Worksheet")
-    other = _IN_ROW.replace(b"Tabela 2", b"Tabela 1") + b"<ss:Cell/>" * 40
-    other += b"</ss:Row></ss:Table></ss:Worksheet>"
+    other = b'<ss:Worksheet ss:Name="Tabela 1"><ss:Table><ss:Row>'
+    other += b"<ss:Cell/>" * 40 + b"</ss:Row></ss:Table><ss:Table/></ss:Worksheet>"
     unnamed = (
         b"<ss:Worksheet><ss:Table><ss:Row><ss:Cell/></ss:Row></ss:Table></ss:Worksheet>"
     )
-    wrapped = content[:at] + other + other + unnamed + content[at:]
+    tableless = b'<ss:Worksheet ss:Name="Spis"/>'
+    wrapped = content[:at] + other + other + unnamed + tableless + content[at:]
     assert _parse(wrapped) == _parse(content)
     assert _measure(wrapped).figures == _measure(content).figures
 
@@ -410,11 +411,193 @@ def test_a_row_outside_a_worksheet_fails_closed_under_measure_report(
             + content[start:end]
             + tail
             + content[end + len(closing + tail) :]
-        )
+        ).replace(b'ss:ExpandedRowCount="40"', b'ss:ExpandedRowCount="39"', 1)
     else:
         closing = b"</ss:Table></ss:Worksheet>"
         end = content.index(closing + b"</ss:Workbook>")
         start = content.rindex(b"<ss:Row>", 0, end)
-        moved = content[:start] + closing + content[start:end] + b"</ss:Workbook>"
+        moved = (
+            content[:start] + closing + content[start:end] + b"</ss:Workbook>"
+        ).replace(b'ss:ExpandedRowCount="8"', b'ss:ExpandedRowCount="7"', 1)
     with pytest.raises(SourceError, match="row outside a worksheet"):
         _ = _measure(moved)
+
+
+@pytest.mark.parametrize(
+    ("target", "replacement", "message"),
+    [
+        (
+            b'ss:Name="Tabela 2"><ss:Table ss:ExpandedRowCount="40">',
+            b'ss:Name="Tabela 2"><ss:Table>',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:Name="Tabela 4"><ss:Table ss:ExpandedRowCount="8">',
+            b'ss:Name="Tabela 4"><ss:Table>',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="0"',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="040"',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="-40"',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="40 "',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="4_0"',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            'ss:ExpandedRowCount="٤٠"'.encode(),
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="20005"',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="8"',
+            b'ss:ExpandedRowCount="1005"',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="41"',
+            "row count differs from its table",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="39"',
+            "row count differs from its table",
+        ),
+        (
+            b'ss:ExpandedRowCount="8"',
+            b'ss:ExpandedRowCount="9"',
+            "row count differs from its table",
+        ),
+        (
+            b'ss:ExpandedRowCount="8"',
+            b'ss:ExpandedRowCount="7"',
+            "row count differs from its table",
+        ),
+        (
+            b'<ss:Table ss:ExpandedRowCount="40">',
+            b'<ss:Table ss:ExpandedRowCount="1"/><ss:Table ss:ExpandedRowCount="40">',
+            "repeats a table",
+        ),
+        (
+            b'<ss:Table ss:ExpandedRowCount="8">',
+            b'<ss:Table ss:ExpandedRowCount="1"/><ss:Table ss:ExpandedRowCount="8">',
+            "repeats a table",
+        ),
+        (
+            b'<ss:Table ss:ExpandedRowCount="40">',
+            b"",
+            "row outside a table",
+        ),
+        (
+            b'</ss:Table></ss:Worksheet><ss:Worksheet ss:Name="Tabela 4">',
+            b'</ss:Table><ss:Row><ss:Cell/></ss:Row></ss:Worksheet><ss:Worksheet ss:Name="Tabela 4">',
+            "row outside a table",
+        ),
+    ],
+)
+def test_stated_table_row_count_and_single_table_are_enforced(
+    target: bytes, replacement: bytes, message: str
+) -> None:
+    content = EXCERPT.read_bytes().replace(target, replacement, 1)
+    if target == b'<ss:Table ss:ExpandedRowCount="40">' and replacement == b"":
+        content = content.replace(b"</ss:Table>", b"", 1)
+    with pytest.raises(SourceError, match=message):
+        _ = _measure(content)
+    with pytest.raises(SourceError, match=message):
+        _ = _parse(content)
+
+
+@pytest.mark.parametrize("sheet", ["Tabela 2", "Tabela 4"])
+def test_a_wanted_sheet_without_a_table_fails_closed(sheet: str) -> None:
+    content = EXCERPT.read_bytes()
+    marker = f'<ss:Worksheet ss:Name="{sheet}">'.encode()
+    start = content.index(marker)
+    end = content.index(b"</ss:Worksheet>", start) + len(b"</ss:Worksheet>")
+    empty_sheet = content[:start] + marker + b"</ss:Worksheet>" + content[end:]
+    with pytest.raises(SourceError, match="has no table"):
+        _ = _measure(empty_sheet)
+    with pytest.raises(SourceError, match="has no table"):
+        _ = _parse(empty_sheet)
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "unnamed-sheet",
+        "unprefixed-name-sheet",
+        "trailing-space-sheet",
+        "non-ss-row",
+        "tabela-2-header-row-1",
+        "tabela-4-header-row-1",
+    ],
+)
+def test_lost_row_shapes_fail_closed_under_measure_report(shape: str) -> None:
+    content = EXCERPT.read_bytes()
+    t4_marker = b'</ss:Table></ss:Worksheet><ss:Worksheet ss:Name="Tabela 4">'
+    end2 = content.index(t4_marker)
+    start2 = content.rindex(b"<ss:Row>", 0, end2)
+    row2 = content[start2:end2]
+    without_last2 = content[:start2] + content[end2:]
+    if shape == "unnamed-sheet":
+        extra = b"<ss:Worksheet><ss:Table>" + row2 + b"</ss:Table></ss:Worksheet>"
+        damaged = without_last2.replace(b"</ss:Workbook>", extra + b"</ss:Workbook>", 1)
+    elif shape == "unprefixed-name-sheet":
+        extra = (
+            b'<ss:Worksheet Name="Tabela 2"><ss:Table>'
+            + row2
+            + b"</ss:Table></ss:Worksheet>"
+        )
+        damaged = without_last2.replace(b"</ss:Workbook>", extra + b"</ss:Workbook>", 1)
+    elif shape == "trailing-space-sheet":
+        extra = (
+            b'<ss:Worksheet ss:Name="Tabela 2 "><ss:Table>'
+            + row2
+            + b"</ss:Table></ss:Worksheet>"
+        )
+        damaged = without_last2.replace(b"</ss:Workbook>", extra + b"</ss:Workbook>", 1)
+    elif shape == "non-ss-row":
+        unns = row2.replace(b"<ss:Row>", b'<Row xmlns="">', 1).replace(
+            b"</ss:Row>", b"</Row>", 1
+        )
+        damaged = content[:start2] + unns + content[end2:]
+    elif shape == "tabela-2-header-row-1":
+        t2_start = without_last2.index(b'<ss:Worksheet ss:Name="Tabela 2">')
+        r1_start = without_last2.index(b"<ss:Row>", t2_start)
+        r1_end = without_last2.index(b"</ss:Row>", r1_start) + len(b"</ss:Row>")
+        damaged = without_last2[:r1_start] + row2 + without_last2[r1_end:]
+    else:
+        end4 = content.index(b"</ss:Table></ss:Worksheet></ss:Workbook>")
+        start4 = content.rindex(b"<ss:Row>", 0, end4)
+        row4 = content[start4:end4]
+        without_last4 = content[:start4] + content[end4:]
+        t4_start = without_last4.index(b'<ss:Worksheet ss:Name="Tabela 4">')
+        r1_start = without_last4.index(b"<ss:Row>", t4_start)
+        r1_end = without_last4.index(b"</ss:Row>", r1_start) + len(b"</ss:Row>")
+        damaged = without_last4[:r1_start] + row4 + without_last4[r1_end:]
+    with pytest.raises(SourceError, match="row count differs from its table"):
+        _ = _measure(damaged)
+    with pytest.raises(SourceError, match="row count differs from its table"):
+        _ = _parse(damaged)

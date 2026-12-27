@@ -2,7 +2,7 @@
   "schema_version": 1,
   "source_class": "jgp-statistics",
   "approved_on": "2026-12-25",
-  "approval": "Owner decision 2026-12-25 (#365): an NFZ monthly JGP report that passes the limits below goes live without manual review once the class is listed on the host. The site keeps 36 reports, and a replaced report is taken automatically only when it is the newest month. The same month a year earlier is compared with the newest figure held for it, 0.97 to 1.10.",
+  "approval": "Owner decision 2026-12-25 (#365): an NFZ monthly JGP report that passes the limits below goes live without manual review once the class is listed on the host. The site keeps 36 reports, and a replaced report is taken automatically only when it is the newest month. The same month a year earlier is compared with the newest figure held for it, 0.97 to 1.10. Proposed with #534 (awaiting owner decision): max_disappeared_group_stays is 50.",
   "dataset": "https://dane.gov.pl/pl/dataset/2581",
   "publisher": "Narodowy Fundusz Zdrowia",
   "license": "CC0 1.0",
@@ -15,5 +15,6 @@
   "year_earlier_total": { "min": 0.97, "max": 1.10 },
   "replaced_report_total": { "min": 0.90, "max": 1.25 },
   "max_unknown_group_code_ratio": 0.05,
+  "max_disappeared_group_stays": 50,
   "max_lost_name_searches": 2
 }

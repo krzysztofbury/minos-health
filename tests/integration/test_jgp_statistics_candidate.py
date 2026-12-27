@@ -271,6 +271,108 @@ def test_at_most_one_code_in_twenty_may_be_missing_from_the_live_catalogs(
         _ = _propose(dataset, tmp_path, NEXT, known=CODES[2:])
 
 
+def test_disappeared_groups_are_bounded_at_fifty_stays_with_suppressed_as_one(
+    dataset: tuple[Path, Json], tmp_path: Path
+) -> None:
+    (tmp_path / "blobs/sha256").mkdir(parents=True)
+
+    def judge(
+        stays_a: str, next_extra: tuple[tuple[str, str, tuple[str, str, str]], ...]
+    ) -> StatisticsProposal:
+        prev = Report(
+            "2026-07",
+            resource_id=1000,
+            extra_groups=(
+                ("X20", "POZA PSZ", (stays_a, "0", "0")),
+                ("X21", "POZA PSZ", ("<5", "0", "0")),
+            ),
+        )
+        reports = (*past_reports(1, "2026-06"), prev)
+        base = DatasetManifest.model_validate_json(
+            json.dumps(with_reports(tmp_path, dataset[1], reports))
+        )
+        candidate = replace(NEXT, extra_groups=next_extra)
+        return propose_jgp_statistics(
+            base,
+            tmp_path,
+            report=_published(tmp_path, candidate),
+            known_codes=frozenset((*CODES, "X20", "X21")),
+            policy=JgpStatisticsPolicy.load(_POLICY),
+        )
+
+    admitted = judge("49", ())
+    assert admitted.measures["disappeared_group_stays"] == 50.0
+    with pytest.raises(
+        CandidateRejected, match="^regression: disappeared_groups_exceed_bound$"
+    ):
+        _ = judge("50", ())
+    with pytest.raises(
+        CandidateRejected, match="^regression: disappeared_groups_exceed_bound$"
+    ):
+        _ = judge("50", (("X20", "SZPITAL I STOPNIA", ("50", "0", "0")),))
+    restated_only = judge(
+        "50",
+        (
+            ("X20", "POZA PSZ", ("", "50", "")),
+            ("X21", "POZA PSZ", ("", "<5", "")),
+        ),
+    )
+    assert restated_only.measures["disappeared_group_stays"] == 0.0
+
+
+def test_a_group_without_newest_month_stays_may_disappear(
+    dataset: tuple[Path, Json], tmp_path: Path
+) -> None:
+    (tmp_path / "blobs/sha256").mkdir(parents=True)
+    prev = Report(
+        "2026-07",
+        resource_id=1000,
+        extra_groups=(("X20", "POZA PSZ", ("", "90", "90")),),
+    )
+    reports = (*past_reports(1, "2026-06"), prev)
+    base = DatasetManifest.model_validate_json(
+        json.dumps(with_reports(tmp_path, dataset[1], reports))
+    )
+    proposal = propose_jgp_statistics(
+        base,
+        tmp_path,
+        report=_published(tmp_path, NEXT),
+        known_codes=frozenset((*CODES, "X20")),
+        policy=JgpStatisticsPolicy.load(_POLICY),
+    )
+    assert proposal.measures["disappeared_group_stays"] == 0.0
+
+
+def test_a_replaced_report_checks_disappeared_groups_against_the_replaced_file(
+    dataset: tuple[Path, Json], tmp_path: Path
+) -> None:
+    def replace_with(stays: str) -> StatisticsProposal:
+        live = replace(
+            AGAIN,
+            resource_id=1000,
+            extra_groups=(("X20", "POZA PSZ", (stays, "0", "0")),),
+        )
+        candidate = replace(AGAIN, resource_id=1001, extra_groups=())
+        (tmp_path / "blobs/sha256").mkdir(parents=True, exist_ok=True)
+        reports = (*past_reports(2, "2026-06"), live)
+        base = DatasetManifest.model_validate_json(
+            json.dumps(with_reports(tmp_path, dataset[1], reports))
+        )
+        return propose_jgp_statistics(
+            base,
+            tmp_path,
+            report=_published(tmp_path, candidate),
+            known_codes=frozenset((*CODES, "X20")),
+            policy=JgpStatisticsPolicy.load(_POLICY),
+        )
+
+    assert replace_with("50").measures["disappeared_group_stays"] == 50.0
+    with pytest.raises(
+        CandidateRejected, match="^regression: disappeared_groups_exceed_bound$"
+    ):
+        _ = replace_with("51")
+
+
 def test_a_suppressed_count_adds_its_minimum(
     dataset: tuple[Path, Json], tmp_path: Path
 ) -> None:
@@ -564,7 +666,7 @@ def test_a_refused_report_leaves_no_extract(
     "unreadable",
     [
         replace(NEXT, section_cells=("", "", "")),
-        replace(NEXT, codes=("x00", *CODES[1:])),
+        replace(NEXT, codes=(*CODES, "x00")),
     ],
     ids=["table_4_without_a_figure", "lowercase_code"],
 )
@@ -602,6 +704,8 @@ def test_a_stored_extract_is_never_overwritten(tmp_path: Path) -> None:
         {"group_rows": {"min": 1.01, "max": 1.25}},
         {"month_total": {"min": 0.7, "max": 0.99}},
         {"license": "CC BY 4.0"},
+        {"max_disappeared_group_stays": -1},
+        {"max_disappeared_group_stays": 10_001},
         {"unreviewed": True},
     ],
 )

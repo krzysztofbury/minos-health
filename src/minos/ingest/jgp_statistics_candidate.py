@@ -24,6 +24,7 @@ from minos.domain.reference import SourceError
 from minos.ingest.archive_source import ArchivedBlob, archive_blob, verified_source
 from minos.ingest.icd10_candidate import CandidateRejected
 from minos.ingest.jgp_statistics import (
+    Count,
     MeasuredReport,
     ReportFigures,
     measure_report,
@@ -90,6 +91,7 @@ class JgpStatisticsPolicy(BaseModel):
     year_earlier_total: RatioRange
     replaced_report_total: RatioRange
     max_unknown_group_code_ratio: Annotated[Decimal, Field(ge=0, le=Decimal("0.2"))]
+    max_disappeared_group_stays: int = Field(ge=0, le=10_000)
     max_lost_name_searches: int = Field(ge=0, le=10)
 
     @classmethod
@@ -155,8 +157,11 @@ def propose_jgp_statistics(
     measured, pin = _measure(archive_root, blob, month, report)
     checks = _Checks({})
     _check_rows(checks, measured, kept[-1], policy)
-    _check_totals(checks, archive_root, measured.figures, month, kept, replaced, policy)
+    baseline = _check_totals(
+        checks, archive_root, measured.figures, month, kept, replaced, policy
+    )
     _check_codes(checks, measured.figures, known_codes, policy)
+    _check_disappeared(checks, measured.figures, baseline, policy)
     added, extract = _finished_pin(measured, pin)
     _ = archive_blob(archive_root, extract)
     reports = (*kept, added)[-policy.max_reports :]
@@ -285,9 +290,10 @@ def _check_totals(
     kept: tuple[MonthlyReport, ...],
     replaced: MonthlyReport | None,
     policy: JgpStatisticsPolicy,
-) -> None:
+) -> ReportFigures:
     current = _totals(figures, 0)
-    previous = _totals(_read(archive_root, kept[-1]), 0)
+    previous_figures = _read(archive_root, kept[-1])
+    previous = _totals(previous_figures, 0)
     checks.totals("month_total", current, previous, policy.month_total)
     checks.totals(
         "restated_month_total",
@@ -312,6 +318,8 @@ def _check_totals(
                 _totals(replaced_figures, age),
                 policy.replaced_report_total,
             )
+        return replaced_figures
+    return previous_figures
 
 
 def _year_earlier(
@@ -343,6 +351,27 @@ def _check_codes(
     checks.measures["unknown_group_codes"] = round(unknown / len(codes), 4)
 
 
+def _check_disappeared(
+    checks: _Checks,
+    figures: ReportFigures,
+    previous: ReportFigures,
+    policy: JgpStatisticsPolicy,
+) -> None:
+    stays = _disappeared_group_stays(figures, previous)
+    if stays > policy.max_disappeared_group_stays:
+        raise CandidateRejected("regression", "disappeared_groups_exceed_bound")
+    checks.measures["disappeared_group_stays"] = float(stays)
+
+
+def _disappeared_group_stays(figures: ReportFigures, previous: ReportFigures) -> int:
+    present = {(item.code, item.hospital_level) for item in figures.groups}
+    return sum(
+        _stays(item.hospitalizations)
+        for item in previous.groups
+        if item.age_months == 0 and (item.code, item.hospital_level) not in present
+    )
+
+
 def _read(archive_root: Path, pin: MonthlyReport) -> ReportFigures:
     with tempfile.TemporaryDirectory(prefix=".minos-candidate-") as staging:
         with verified_source(
@@ -351,13 +380,14 @@ def _read(archive_root: Path, pin: MonthlyReport) -> ReportFigures:
             return read_extract(snapshot, pin)
 
 
+def _stays(count: Count) -> int:
+    return 1 if count == "<5" else count or 0
+
+
 def _totals(figures: ReportFigures, age: int) -> _Totals:
     rows = [item for item in figures.groups if item.age_months == age]
     return _Totals(
-        stays=sum(
-            1 if item.hospitalizations == "<5" else item.hospitalizations or 0
-            for item in rows
-        ),
+        stays=sum(_stays(item.hospitalizations) for item in rows),
         points=sum(item.points_ten_thousandths or 0 for item in rows),
     )
 

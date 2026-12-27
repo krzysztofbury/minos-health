@@ -21,11 +21,15 @@ from typing import BinaryIO, Literal, final
 from defusedxml.ElementTree import XMLParser
 
 from minos.domain.reference import SourceError
-from minos.ingest.jgp_statistics_manifest import ReportPin
+from minos.ingest.jgp_statistics_manifest import (
+    MAX_GROUP_ROWS,
+    MAX_SECTION_ROWS,
+    ReportPin,
+)
 
 _NS = "{urn:schemas-microsoft-com:office:spreadsheet}"
-_WORKSHEET, _ROW, _CELL, _DATA = (
-    _NS + name for name in ("Worksheet", "Row", "Cell", "Data")
+_WORKSHEET, _TABLE, _ROW, _CELL, _DATA = (
+    _NS + name for name in ("Worksheet", "Table", "Row", "Cell", "Data")
 )
 _MONTHS = (
     "Styczeń",
@@ -68,6 +72,8 @@ _MAX_STALLED_CHUNKS = 4
 # Every data row ends at the last column of its table's header, so a missing
 # or extra cell cannot shift a value into another month.
 _WIDTHS = {"Tabela 2": 14, "Tabela 4": 19}
+_TABLE_ROWS = {"Tabela 2": MAX_GROUP_ROWS + 4, "Tabela 4": MAX_SECTION_ROWS + 4}
+_ROW_COUNT = re.compile(r"[1-9][0-9]{0,5}")
 _INDEX = re.compile(r"[1-9][0-9]?")
 _COUNT = re.compile(r"0|[1-9][0-9]{0,8}")
 # Report values are binary floats written as text, sometimes in exponent form
@@ -173,7 +179,9 @@ class _RowReader:
         self._namespaces: set[tuple[str, str]] = set()
         self._seen_sheets: set[str] = set()
         self._in_sheet = False
+        self._in_table = False
         self._sheet: str | None = None
+        self._table_rows: int | None = None
         self._number = 0
         self._row: list[_Cell] | None = None
         self._row_depth = 0
@@ -205,11 +213,26 @@ class _RowReader:
                 if sheet in self._seen_sheets:
                     raise SourceError("monthly report repeats a worksheet")
                 self._seen_sheets.add(sheet)
-            self._in_sheet, self._sheet, self._number = True, sheet, 0
+            self._in_sheet, self._in_table = True, False
+            self._sheet, self._table_rows, self._number = sheet, None, 0
+        elif tag == _TABLE:
+            if self._sheet is not None and self._sheet in self._sheets:
+                if self._table_rows is not None:
+                    raise SourceError("monthly report repeats a table")
+                raw = attributes.get(_NS + "ExpandedRowCount")
+                if (
+                    raw is None
+                    or _ROW_COUNT.fullmatch(raw) is None
+                    or int(raw) > _TABLE_ROWS[self._sheet]
+                ):
+                    raise SourceError("monthly report table row count is invalid")
+                self._table_rows, self._in_table = int(raw), True
         elif tag == _ROW:
             if not self._in_sheet:
                 raise SourceError("monthly report places a row outside a worksheet")
             if self._sheet in self._sheets:
+                if not self._in_table:
+                    raise SourceError("monthly report places a row outside a table")
                 self._row, self._row_depth = [], len(self._path)
         elif self._row is not None:
             self._start_in_row(self._row, tag, attributes)
@@ -246,7 +269,16 @@ class _RowReader:
         self.events += 1
         _ = self._path.pop()
         if tag == _WORKSHEET:
-            self._in_sheet, self._sheet = False, None
+            if self._sheet in self._sheets:
+                if self._table_rows is None:
+                    raise SourceError("monthly report sheet has no table")
+                if self._number != self._table_rows:
+                    raise SourceError("monthly report row count differs from its table")
+            self._in_sheet, self._in_table = False, False
+            self._sheet, self._table_rows = None, None
+        elif tag == _TABLE:
+            if self._sheet in self._sheets:
+                self._in_table = False
         elif tag == _ROW:
             self._number += 1
             if self._row is not None and self._sheet is not None:
