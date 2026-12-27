@@ -11,8 +11,10 @@ from pydantic import ValidationError
 from minos.domain.reference import SourceError
 from minos.ingest.jgp_statistics import (
     GroupFigure,
+    MeasuredReport,
     ReportFigures,
     SectionFigure,
+    measure_report,
     parse_report,
 )
 from minos.ingest.jgp_statistics_manifest import JgpStatistics, MonthlyReport, ReportPin
@@ -44,6 +46,13 @@ def _pin(content: bytes, **changes: object) -> ReportPin:
 
 def _parse(content: bytes, **changes: object) -> ReportFigures:
     return parse_report(io.BytesIO(content), _pin(content, **changes))
+
+
+def _measure(content: bytes, **changes: object) -> MeasuredReport:
+    return measure_report(
+        io.BytesIO(content),
+        _pin(content, group_rows=100, section_rows=20, **changes),
+    )
 
 
 def test_excerpt_keeps_suppressed_absent_and_exact_figures_apart() -> None:
@@ -332,7 +341,12 @@ def test_a_sheet_that_is_not_read_may_have_any_row() -> None:
     at = content.index(b"<ss:Worksheet")
     other = _IN_ROW.replace(b"Tabela 2", b"Tabela 1") + b"<ss:Cell/>" * 40
     other += b"</ss:Row></ss:Table></ss:Worksheet>"
-    assert _parse(content[:at] + other + other + content[at:]) == _parse(content)
+    unnamed = (
+        b"<ss:Worksheet><ss:Table><ss:Row><ss:Cell/></ss:Row></ss:Table></ss:Worksheet>"
+    )
+    wrapped = content[:at] + other + other + unnamed + content[at:]
+    assert _parse(wrapped) == _parse(content)
+    assert _measure(wrapped).figures == _measure(content).figures
 
 
 @pytest.mark.parametrize("sheet", ["Tabela 2", "Tabela 4"])
@@ -341,19 +355,66 @@ def test_a_repeated_wanted_sheet_fails_closed(sheet: str) -> None:
     extra = f'<ss:Worksheet ss:Name="{sheet}"/>'.encode()
     duplicated = content.replace(b"</ss:Workbook>", extra + b"</ss:Workbook>", 1)
     with pytest.raises(SourceError, match="repeats a worksheet"):
-        _ = _parse(duplicated)
+        _ = _measure(duplicated)
 
 
-def test_a_row_after_a_closed_worksheet_is_not_read_into_that_sheet() -> None:
+@pytest.mark.parametrize(
+    "kind",
+    ["wanted-named", "wanted-unnamed", "unnamed-open", "unwanted-open"],
+)
+def test_a_nested_worksheet_fails_closed_under_measure_report(kind: str) -> None:
     content = EXCERPT.read_bytes()
-    closing = b"</ss:Table></ss:Worksheet></ss:Workbook>"
-    end = content.index(closing)
-    start = content.rindex(b"<ss:Row>", 0, end)
-    moved = (
-        content[:start]
-        + b"</ss:Table></ss:Worksheet>"
-        + content[start:end]
-        + b"</ss:Workbook>"
-    )
-    with pytest.raises(SourceError, match="reviewed row counts"):
-        _ = _parse(moved)
+    if kind == "wanted-named":
+        marker = b'</ss:Table></ss:Worksheet><ss:Worksheet ss:Name="Tabela 4">'
+        end = content.index(marker)
+        start = content.rindex(b"<ss:Row>", 0, end)
+        nested = content[:start] + b'<ss:Worksheet ss:Name="X"/>' + content[start:]
+    elif kind == "wanted-unnamed":
+        end = content.index(b"</ss:Table></ss:Worksheet></ss:Workbook>")
+        start = content.rindex(b"<ss:Row>", 0, end)
+        nested = content[:start] + b"<ss:Worksheet/>" + content[start:]
+    elif kind == "unnamed-open":
+        at = content.index(b"<ss:Worksheet")
+        extra = b'<ss:Worksheet><ss:Worksheet ss:Name="Tabela 1"/></ss:Worksheet>'
+        nested = content[:at] + extra + content[at:]
+    else:
+        at = content.index(b"<ss:Worksheet")
+        extra = (
+            b'<ss:Worksheet ss:Name="Tabela 1">'
+            b'<ss:Worksheet ss:Name="Other"/></ss:Worksheet>'
+        )
+        nested = content[:at] + extra + content[at:]
+    with pytest.raises(SourceError, match="nests a worksheet"):
+        _ = _measure(nested)
+
+
+@pytest.mark.parametrize(
+    "placement",
+    ["before-first-sheet", "after-tabela-2", "after-tabela-4"],
+)
+def test_a_row_outside_a_worksheet_fails_closed_under_measure_report(
+    placement: str,
+) -> None:
+    content = EXCERPT.read_bytes()
+    if placement == "before-first-sheet":
+        at = content.index(b"<ss:Worksheet")
+        moved = content[:at] + b"<ss:Row><ss:Cell/></ss:Row>" + content[at:]
+    elif placement == "after-tabela-2":
+        tail = b'<ss:Worksheet ss:Name="Tabela 4">'
+        closing = b"</ss:Table></ss:Worksheet>"
+        end = content.index(closing + tail)
+        start = content.rindex(b"<ss:Row>", 0, end)
+        moved = (
+            content[:start]
+            + closing
+            + content[start:end]
+            + tail
+            + content[end + len(closing + tail) :]
+        )
+    else:
+        closing = b"</ss:Table></ss:Worksheet>"
+        end = content.index(closing + b"</ss:Workbook>")
+        start = content.rindex(b"<ss:Row>", 0, end)
+        moved = content[:start] + closing + content[start:end] + b"</ss:Workbook>"
+    with pytest.raises(SourceError, match="row outside a worksheet"):
+        _ = _measure(moved)

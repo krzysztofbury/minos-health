@@ -172,6 +172,7 @@ class _RowReader:
         self._names: set[str] = set()
         self._namespaces: set[tuple[str, str]] = set()
         self._seen_sheets: set[str] = set()
+        self._in_sheet = False
         self._sheet: str | None = None
         self._number = 0
         self._row: list[_Cell] | None = None
@@ -197,13 +198,17 @@ class _RowReader:
         if tag in (_WORKSHEET, _ROW) and self._row is not None:
             raise SourceError("monthly report nests a sheet or row in a row")
         if tag == _WORKSHEET:
+            if self._in_sheet:
+                raise SourceError("monthly report nests a worksheet")
             sheet = attributes.get(_NS + "Name")
             if sheet is not None and sheet in self._sheets:
                 if sheet in self._seen_sheets:
                     raise SourceError("monthly report repeats a worksheet")
                 self._seen_sheets.add(sheet)
-            self._sheet, self._number = sheet, 0
+            self._in_sheet, self._sheet, self._number = True, sheet, 0
         elif tag == _ROW:
+            if not self._in_sheet:
+                raise SourceError("monthly report places a row outside a worksheet")
             if self._sheet in self._sheets:
                 self._row, self._row_depth = [], len(self._path)
         elif self._row is not None:
@@ -241,7 +246,7 @@ class _RowReader:
         self.events += 1
         _ = self._path.pop()
         if tag == _WORKSHEET:
-            self._sheet = None
+            self._in_sheet, self._sheet = False, None
         elif tag == _ROW:
             self._number += 1
             if self._row is not None and self._sheet is not None:
