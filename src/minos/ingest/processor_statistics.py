@@ -179,7 +179,13 @@ def run_reports(
             if judging.resume(progress):
                 failed[progress.report.month] = "killed"
         due = _due(waiting, statistics)
-        if due is not None and due.verdict is None and not icd_first and not failed:
+        if (
+            due is not None
+            and due.verdict is None
+            and due.attempts < MAX_ATTEMPTS
+            and not icd_first
+            and not failed
+        ):
             due.running, due.attempts = True, due.attempts + 1
             _write_state(paths, waiting)
             try:
@@ -340,7 +346,7 @@ class _Judging:
             and progress.accepted
             and verdict.database_sha256 != accepted_database(self.accepted)
         ):
-            progress.verdict = None
+            progress.verdict, progress.attempts = None, 0
         return killed
 
     def _key(self) -> str:

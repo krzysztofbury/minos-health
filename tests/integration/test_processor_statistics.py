@@ -214,6 +214,58 @@ def test_an_icd_release_goes_first_and_voids_an_accepted_report(
     assert (up, message.split("; ")[0]) == ("down", "manual statistics 2026-08")
 
 
+def test_an_icd_release_after_a_second_attempt_acceptance_does_not_reject_the_report(
+    run: host._Run,  # pyright: ignore[reportPrivateUsage]
+    judge: _Judge,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _listing(run, _entry(AUGUST))
+    judge.faults = [AcceptanceUnavailable("acceptance answers are unavailable")]
+    _ = run(capsys)
+    _ = run(capsys)
+    assert _request(run)["system"] == "jgp-statistics"
+
+    _listing(run, _entry(AUGUST), _icd9_entry(), revision=8)
+    _ = run(capsys)
+    _ = run(capsys)
+
+    assert judge.months == ["2026_8", "2026_8"]
+    assert all("rejected jgp-statistics" not in msg for _, msg in run.pushes)
+    assert run.pushes[2][1].endswith("; pending statistics 2026-08")
+    assert (run.pushes[3][0], run.pushes[3][1].split("; ")[0]) == (
+        "down",
+        "manual statistics 2026-08",
+    )
+    [state] = cast(
+        list[Json],
+        json.loads((run.root / "statistics-state.json").read_text())["reports"],
+    )
+    assert "attempts" not in state and "verdict" not in state
+
+
+def test_exhausted_attempts_without_verdict_refuses_without_a_third_attempt(
+    run: host._Run,  # pyright: ignore[reportPrivateUsage]
+    judge: _Judge,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _listing(run, _entry(AUGUST))
+    judge.faults = [AcceptanceUnavailable("acceptance answers are unavailable")]
+    _ = run(capsys)
+    state_path = run.root / "statistics-state.json"
+    stored = cast(Json, json.loads(state_path.read_text()))
+    [report_state] = cast(list[Json], stored["reports"])
+    report_state["attempts"] = processor_statistics.MAX_ATTEMPTS
+    _ = state_path.write_text(json.dumps(stored))
+
+    _ = run(capsys)
+
+    assert judge.months == ["2026_8"]
+    assert run.pushes[1] == (
+        "down",
+        "rejected jgp-statistics 2026-08 build/judgment_not_finished",
+    )
+
+
 class _Judge:
     """Stands in for the two builds; the state around them is what is tested."""
 

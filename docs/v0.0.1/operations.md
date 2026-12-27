@@ -808,8 +808,9 @@ calls `dane.gov.pl` directly, as local runs and tests do.
   covers only the start of the answer; the watcher ends a slow download after 240
   seconds, earlier when the run's claim is short, and starts none that would leave
   the run under 180 seconds to archive and commit. A stated length over 128 MiB gets
-  502. When the publisher compresses the answer it states no length, so the watcher
-  counts the bytes and stops past the listed size.
+  502. The Worker also counts streamed bytes and stops past 128 MiB when
+  `content-length` is missing, malformed or understated, and the watcher stops
+  past the listed size.
 - A failed report download never fails the run. The run records a
   `jgp_statistics_file_unavailable` incident with the month and the reason, repeated
   every 7 days while it lasts, and logs `jgp_statistics_file_failed` on each attempt.
@@ -892,7 +893,8 @@ key_header | ssh_host "curl -sS -K - -D /dev/stderr -o /dev/null \
 For the report files (#365), run the last command again with a report's address as
 `url`, `https://<worker-host>/media/resources/20261214/raport_SZP_i_kardiologia_2026_10.xml`,
 and `-w '%{size_download} %{time_total}\n'` added to curl; `grep` must let that
-line through (`|^[0-9]+ `). It must download 57,365,255 bytes.
+line through (`|^[0-9]+ `). It must download 57,365,255 bytes without hitting the
+Worker's CPU limit (10 ms on Workers Free).
 
 Expect 200, an allowlisted `x-minos-colo` (`WAW` or `HEL`) and no
 `content-encoding`. The watcher validates the body on its next NFZ run. The
