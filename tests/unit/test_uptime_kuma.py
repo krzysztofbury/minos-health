@@ -285,6 +285,13 @@ def test_uptime_kuma_target_file_rejects_duplicate_keys(tmp_path: Path) -> None:
         ("; ".join(["manual jgp 1"] * 12) + "; more 9", False),
         ("manual statistics 2026-09; pending statistics 2026-10", True),
         ("pending statistics 09-2026", False),
+        ("would_activate jgp-statistics-2581-2025-09-2026-11-0a1b2c3d4e5f", True),
+        ("would_activate icd9-czs-5-90-gen-94-0a1b2c3d4e5f", False),
+        ("rejected jgp-statistics 2026-11 regression/month_total_outside_bound", True),
+        ("rejected jgp-statistics regression/month_total_outside_bound", False),
+        ("failed statistics 2026-11 killed; manual jgp 44042", True),
+        ("failed statistics 2026-11 acceptance", True),
+        ("failed statistics 2026-11 /var/lib/minos", False),
         ("manual size 871 of 1024 MiB; pending sources 15 of 16", True),
         ("pending size 1024 of 1024 MiB; manual catalogs 8 of 8", True),
         ("manual size /var/lib/minos of 1024 MiB", False),
@@ -312,3 +319,56 @@ def test_data_update_report_sends_only_fixed_verdict_shapes(
 
     expected = httpx.QueryParams({"status": "down", "msg": message, "ping": ""})
     assert queries == ([str(expected).encode()] if sent else [])
+
+
+def _activation_push(tmp_path: Path, message: str) -> bool:
+    targets = _write_targets(tmp_path / "targets.json", {"data-activation": _TOKEN})
+
+    def handle(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"ok": True})
+
+    with UptimeKumaClient(targets, transport=httpx.MockTransport(handle)) as client:
+        try:
+            client.report("data-activation", up=True, message=message)
+        except UptimeKumaError:
+            return False
+    return True
+
+
+def test_every_reviewed_name_can_be_reported_as_a_lost_search(tmp_path: Path) -> None:
+    path = Path(__file__).parents[1] / "evaluation/name-to-points-v1.json"
+    cases = cast(list[dict[str, object]], json.loads(path.read_text())["cases"])
+    release = "activated jgp-statistics-2581-2025-09-2026-11-0a1b2c3d4e5f"
+    parts = [
+        f"; lost search {case['name']} [{' '.join(groups)}]"
+        for case in cases
+        if (
+            groups := [
+                *cast(list[str], case["jgp"]),
+                *cast(list[str], case["jgp_child"]),
+            ]
+        )
+    ]
+    assert len(parts) > 50
+    refused = [part for part in parts if not _activation_push(tmp_path, release + part)]
+    assert refused == []
+    assert _activation_push(tmp_path, release + parts[0] + parts[1])
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "; lost search <b>name</b> [F72]",
+        "; lost search name https://source.invalid/?q=1 [F72]",
+        "; lost search name\nToken: secret [F72]",
+        "; lost search name []",
+        "; lost search name",
+        "; lost search " + "x" * 161 + " [F72]",
+    ],
+)
+def test_a_lost_search_outside_the_reviewed_shape_is_never_sent(
+    tmp_path: Path, tail: str
+) -> None:
+    release = "activated jgp-statistics-2581-2025-09-2026-11-0a1b2c3d4e5f"
+    assert _activation_push(tmp_path, release)
+    assert not _activation_push(tmp_path, release + tail)

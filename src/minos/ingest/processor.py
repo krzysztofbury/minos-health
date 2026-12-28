@@ -6,22 +6,21 @@ runs the shadow candidates and activates nothing. A verdict is stored once per
 input, live bundle and policy, so an unchanged rejection is not rebuilt; every
 run reports the current verdicts to the data-update Kuma monitor. JGP catalogs
 are not built here: a BAW workbook the live bundle lacks is reported as a
-manual step until a reviewed release serves it.
+manual step until a reviewed release serves it. NFZ monthly reports follow the
+ICD classes, in ``processor_statistics``.
 """
 
 import hashlib
 import json
 import os
 import re
-import shutil
 import sqlite3
-import time
-from collections.abc import Callable, Generator
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, ClassVar, Literal, Protocol, cast
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -33,7 +32,6 @@ from minos.domain.jgp_ruleset import (
 from minos.domain.reference import ReferenceError
 from minos.http.source_models import BawProjection
 from minos.ingest.acceptance import AcceptanceUnavailable, accept_candidate
-from minos.ingest.archive_build import ArchiveObject, source_files
 from minos.ingest.candidate_evaluation import (
     CandidateReport,
     evaluate_candidate,
@@ -47,6 +45,20 @@ from minos.ingest.icd10_candidate import (
     RskIcd10Policy,
     propose_icd10_release,
 )
+from minos.ingest.processor_files import (
+    MAX_STATE_BYTES,
+    BlobReader,
+    ProcessorError,
+    ProcessorPaths,
+    accepted_database,
+    clear,
+    fetch_inputs,
+    hand_over,
+    journaled_stage,
+    read_bounded,
+    write_private,
+)
+from minos.ingest.processor_statistics import ReportOutcome, run_reports
 from minos.ingest.reference_manifest import DatasetManifest
 from minos.ingest.watchers.nfz.public_models import (
     Companion,
@@ -70,7 +82,6 @@ ICD10_POLICY = "rsk-icd10-automatic.json"
 ICD9_POLICY = "czs-icd9-automatic.json"
 MAX_BLOB_BYTES = 64 * 1024 * 1024
 MAX_BASIC_INFO_BYTES = 1024 * 1024
-MAX_STATE_BYTES = 64 * 1024
 MAX_POLICY_BYTES = 64 * 1024
 # Two terminologies, each with at most one new input set at a time.
 MAX_VERDICTS = 8
@@ -91,46 +102,6 @@ _ICD11_FILES = re.compile(
     r"icd11_20[0-9]{2}-[0-9]{2}_pl_in|(10To11MapdoJednejKategorii|10To11MapdowieluKategorii|11To10MapdoJednejKategorii)_20[0-9]{2}-[0-9]{2}"
 )
 _RESOURCE_VERSION = re.compile(r"[0-9A-Za-z.-]{1,16}")
-
-type Failure = Literal[
-    "projection",
-    "live_bundle",
-    "live_schema",
-    "policy",
-    "fetch",
-    "build",
-    "state",
-    "clock",
-]
-
-
-class ProcessorError(Exception):
-    """A processor step failed; nothing is stored and the next run retries."""
-
-    def __init__(self, failure: Failure) -> None:
-        super().__init__(failure)
-        self.failure: Failure = failure
-
-
-class BlobReader(Protocol):
-    def pin(self, sha256: str, *, max_bytes: int) -> ArchiveObject: ...
-
-    def download(self, objects: list[ArchiveObject], archive: Path) -> None: ...
-
-    def close(self) -> None: ...
-
-
-@dataclass(frozen=True, slots=True)
-class ProcessorPaths:
-    public_directory: Path
-    live_bundle: Path
-    policy_directory: Path
-    work: Path
-    state: Path
-    # Reviewed acceptance cases (criterion 4) and the hand-over directory for
-    # an accepted bundle; both are optional so the shadow mode stays possible.
-    acceptance_directory: Path | None = None
-    accepted: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,10 +142,18 @@ class _State(BaseModel):
     verdicts: Annotated[dict[str, Verdict], Field(max_length=MAX_VERDICTS)] = {}
 
 
+@dataclass(frozen=True, slots=True)
+class Judged:
+    """The verdict for each new ICD input and where each waiting report stands."""
+
+    verdicts: tuple[Verdict, ...]
+    reports: tuple[ReportOutcome, ...]
+
+
 def run_processor(
     paths: ProcessorPaths, reader_factory: Callable[[], BlobReader]
-) -> tuple[Verdict, ...]:
-    """Return the verdict for each new input, judging only unseen ones."""
+) -> Judged:
+    """Judge the unseen ICD inputs, then a monthly report if none needed the run."""
     live = _read_live(paths.live_bundle)
     inputs = (
         *_icd10_inputs(paths.public_directory, live.dataset),
@@ -182,11 +161,13 @@ def run_processor(
     )
     state = _read_state(paths.state)
     current: dict[str, Verdict] = {}
+    icd_first = False
     for item in inputs:
         policy_path, policy = _policy(paths.policy_directory, item.system)
         key = item.key(live.database_sha256, _sha256_file(policy_path))
         verdict = state.verdicts.get(key)
         if verdict is None:
+            icd_first = True
             verdict = Verdict(
                 system=item.system,
                 report=_judge(item, live.dataset, paths, policy, reader_factory),
@@ -195,8 +176,21 @@ def run_processor(
     # Only verdicts for the current inputs are kept, so the file stays bounded.
     if current != state.verdicts:
         _write_state(paths.state, _State(verdicts=current))
-    _drop_stale_acceptance(paths, current)
-    return tuple(current.values())
+    accepted = {
+        verdict.report.database_sha256
+        for verdict in current.values()
+        if verdict.report.decision == "would_activate"
+    }
+    # Why: judging a report would replace an accepted ICD bundle that still waits.
+    run = run_reports(
+        paths,
+        live,
+        _listed_reports(paths.public_directory),
+        icd_first=icd_first or bool(accepted),
+        reader_factory=reader_factory,
+    )
+    _drop_stale_acceptance(paths, accepted | run.accepted)
+    return Judged(tuple(current.values()), run.outcomes)
 
 
 def manual_jgp(paths: ProcessorPaths) -> tuple[int, ...]:
@@ -270,67 +264,6 @@ def manual_eli(paths: ProcessorPaths) -> tuple[str, ...]:
     )
 
 
-class PendingReport(BaseModel):
-    """An NFZ monthly report no live pin covers. A replacement keeps its month."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(
-        extra="forbid", strict=True, frozen=True
-    )
-    month: str
-    resource_id: int
-    size_bytes: int
-
-
-def manual_statistics(paths: ProcessorPaths) -> PendingReport | None:
-    """The NFZ monthly report the live pins do not cover, if any (#283).
-
-    Compared with the live bundle, so it clears once a reviewed release pins it. A
-    replaced report keeps its month, so resource and size decide, not the month.
-    """
-    statistics = _read_live(paths.live_bundle).dataset.jgp_statistics
-    projection = _read_projection(
-        paths.public_directory / "nfz", "api/v1/provenance/nfz.json", NfzProjection
-    )
-    if statistics is None or projection is None:
-        return None
-    pins = {(pin.month, pin.resource_id, pin.size_bytes) for pin in statistics.reports}
-    newest = max(pin.month for pin in statistics.reports)
-    pending = [
-        entry
-        for entry in projection.entries
-        if isinstance(entry, Statistics)
-        and entry.month >= newest
-        and (entry.month, entry.resource_id, entry.size_bytes) not in pins
-    ]
-    if not pending:
-        return None
-    latest = max(pending, key=lambda entry: entry.month)
-    return PendingReport(
-        month=latest.month,
-        resource_id=latest.resource_id,
-        size_bytes=latest.size_bytes,
-    )
-
-
-def statistics_alerted(paths: ProcessorPaths) -> PendingReport | None:
-    """The report the owner was last told about; unreadable means tell them again."""
-    try:
-        return PendingReport.model_validate_json(
-            _read_bounded(_alert_path(paths), MAX_STATE_BYTES)
-        )
-    except ValidationError, OSError, ProcessorError:
-        return None
-
-
-def mark_statistics_alerted(paths: ProcessorPaths, report: PendingReport) -> None:
-    """Beside the verdicts, not in them: an older image still reads that file."""
-    _write_private(_alert_path(paths), report.model_dump_json().encode())
-
-
-def _alert_path(paths: ProcessorPaths) -> Path:
-    return paths.state.with_name("statistics-alert.json")
-
-
 def manual_capacity(paths: ProcessorPaths) -> tuple[CapacityWarning, ...]:
     """Limits the live bundle is close to; empty once a release leaves room (#497)."""
     return capacity_warnings(_read_live(paths.live_bundle))
@@ -345,7 +278,7 @@ def capacity_alerted(paths: ProcessorPaths) -> frozenset[Resource]:
     """Limits the owner was already told about; unreadable means tell them again."""
     try:
         return _ToldCapacity.model_validate_json(
-            _read_bounded(_capacity_path(paths), MAX_STATE_BYTES)
+            read_bounded(_capacity_path(paths), MAX_STATE_BYTES)
         ).resources
     except ValidationError, OSError:
         return frozenset()
@@ -356,7 +289,7 @@ def mark_capacity_alerted(
 ) -> None:
     """Replace the set, so a limit that was solved alerts again if it returns."""
     told = _ToldCapacity(resources=resources)
-    _write_private(_capacity_path(paths), told.model_dump_json().encode())
+    write_private(_capacity_path(paths), told.model_dump_json().encode())
 
 
 def _capacity_path(paths: ProcessorPaths) -> Path:
@@ -404,30 +337,13 @@ def manual_icd11(paths: ProcessorPaths) -> str | None:
     return pending[0]
 
 
-def _drop_stale_acceptance(paths: ProcessorPaths, current: dict[str, Verdict]) -> None:
+def _drop_stale_acceptance(paths: ProcessorPaths, accepted: set[str | None]) -> None:
     """An accepted bundle lives only while a current verdict still accepts it."""
     if paths.accepted is None:
         return
-    accepted = {
-        verdict.report.database_sha256
-        for verdict in current.values()
-        if verdict.report.decision == "would_activate"
-    }
-    try:
-        request = cast(
-            object, json.loads(_read_bounded(paths.accepted / "request.json", 4096))
-        )
-        database = (
-            cast(dict[str, object], request).get("database_sha256")
-            if isinstance(request, dict)
-            else None
-        )
-    except FileNotFoundError:
-        return
-    except ValueError, OSError:
-        database = None
-    if database not in accepted:
-        _clear(paths.accepted)
+    database = accepted_database(paths.accepted)
+    if database is not None and database not in accepted:
+        clear(paths.accepted)
 
 
 def _judge(
@@ -437,15 +353,15 @@ def _judge(
     policy: RskIcd10Policy | CzsIcd9Policy,
     reader_factory: Callable[[], BlobReader],
 ) -> CandidateReport:
-    _clear(paths.work)
+    clear(paths.work)
 
     def stage(name: str) -> AbstractContextManager[None]:
-        return _stage(item.system, name)
+        return journaled_stage(item.system, name)
 
     try:
         archive = paths.work / "archive"
         with stage("fetch"):
-            _fetch(item, live, archive, reader_factory)
+            fetch_inputs(item.blobs, live, archive, reader_factory)
         work = paths.work / "build"
         work.mkdir(mode=0o700)
         try:
@@ -471,21 +387,7 @@ def _judge(
         except ReferenceError, ValidationError, OSError, AcceptanceUnavailable:
             raise ProcessorError("build") from None
     finally:
-        _clear(paths.work)
-
-
-@contextmanager
-def _stage(system: str, name: str) -> Generator[None]:
-    """Journal each finished stage of a judgment with its duration (#353).
-
-    The runner kills a run at its cap; the stage after the last line is the one
-    it was in. The line names the system and stage only, never a path or input.
-    """
-    started = time.monotonic()
-    yield
-    seconds = round(time.monotonic() - started, 1)
-    line = {"version": 1, "system": system, "stage": name, "seconds": seconds}
-    print(json.dumps(line), flush=True)
+        clear(paths.work)
 
 
 def _accept(
@@ -499,7 +401,7 @@ def _accept(
     if paths.acceptance_directory is None or paths.accepted is None:
         return
     built = ArtifactManifest.model_validate_json(
-        _read_bounded(bundle / ARTIFACT_MANIFEST_NAME, MAX_PUBLIC_JSON_BYTES)
+        read_bounded(bundle / ARTIFACT_MANIFEST_NAME, MAX_PUBLIC_JSON_BYTES)
     )
     [release] = [
         source
@@ -517,17 +419,12 @@ def _accept(
             effective=polish_date(release.valid_from),
             cases=paths.acceptance_directory,
         )
-    # One accepted bundle at a time; a newer verdict replaces the older one.
-    _clear(paths.accepted)
-    os.rename(bundle, paths.accepted / built.database_sha256)
-    request = {
-        "version": 1,
+    request: dict[str, object] = {
         "system": system,
         "release_id": report.release_id,
-        "database_sha256": built.database_sha256,
         "dataset_id": dataset_identity(built.dataset),
     }
-    _write_private(paths.accepted / "request.json", json.dumps(request).encode())
+    hand_over(paths.accepted, bundle, built.database_sha256, request)
 
 
 def _propose(
@@ -554,32 +451,6 @@ def _propose(
         policy=policy,
         workbook=item.workbook,
     )
-
-
-def _fetch(
-    item: _Input,
-    live: DatasetManifest,
-    archive: Path,
-    reader_factory: Callable[[], BlobReader],
-) -> None:
-    pinned = {blob.sha256: blob.size_bytes for blob in source_files(live)}
-    try:
-        reader = reader_factory()
-        try:
-            new = [
-                reader.pin(digest, max_bytes=bound)
-                for digest, bound in item.blobs
-                if digest not in pinned
-            ]
-            objects = [
-                ArchiveObject(sha256=digest, size_bytes=size)
-                for digest, size in pinned.items()
-            ]
-            reader.download([*objects, *new], archive)
-        finally:
-            reader.close()
-    except ReferenceError, ValidationError, OSError:
-        raise ProcessorError("fetch") from None
 
 
 def _icd10_inputs(public: Path, live: DatasetManifest) -> tuple[_Input, ...]:
@@ -649,6 +520,14 @@ def _icd9_inputs(public: Path, live: DatasetManifest) -> tuple[_Input, ...]:
     )
 
 
+def _listed_reports(public: Path) -> tuple[Statistics, ...]:
+    projection = _read_projection(
+        public / "nfz", "api/v1/provenance/nfz.json", NfzProjection
+    )
+    entries = () if projection is None else projection.entries
+    return tuple(entry for entry in entries if isinstance(entry, Statistics))
+
+
 def _live_has(live: DatasetManifest, digest: str | None) -> bool:
     return any(source.sha256 == digest for source in live.sources)
 
@@ -672,7 +551,7 @@ def _read_projection[T: BaseModel](
     if match is None:
         raise ProcessorError("projection")
     try:
-        content = _read_bounded(root / target / relative, MAX_PUBLIC_JSON_BYTES)
+        content = read_bounded(root / target / relative, MAX_PUBLIC_JSON_BYTES)
         if hashlib.sha256(content).hexdigest() != match.group(1):
             raise ProcessorError("projection")
         return model.model_validate_json(content)
@@ -683,7 +562,7 @@ def _read_projection[T: BaseModel](
 def _read_live(bundle: Path) -> ArtifactManifest:
     try:
         live = ArtifactManifest.model_validate_json(
-            _read_bounded(bundle / ARTIFACT_MANIFEST_NAME, MAX_PUBLIC_JSON_BYTES)
+            read_bounded(bundle / ARTIFACT_MANIFEST_NAME, MAX_PUBLIC_JSON_BYTES)
         )
     except ValidationError, OSError:
         raise ProcessorError("live_bundle") from None
@@ -709,7 +588,7 @@ def _policy(
 
 def _read_state(path: Path) -> _State:
     try:
-        return _State.model_validate_json(_read_bounded(path, MAX_STATE_BYTES))
+        return _State.model_validate_json(read_bounded(path, MAX_STATE_BYTES))
     except FileNotFoundError:
         return _State()
     except ValidationError, OSError:
@@ -718,44 +597,14 @@ def _read_state(path: Path) -> _State:
 
 def _write_state(path: Path, state: _State) -> None:
     try:
-        _write_private(path, state.model_dump_json(exclude_none=True).encode())
+        write_private(path, state.model_dump_json(exclude_none=True).encode())
     except OSError:
         raise ProcessorError("state") from None
 
 
-def _write_private(path: Path, content: bytes) -> None:
-    temporary = path.with_name(f".{path.name}.partial")
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "wb") as target:
-        _ = target.write(content)
-        target.flush()
-        os.fsync(target.fileno())
-    os.replace(temporary, path)
-
-
-def _read_bounded(path: Path, limit: int) -> bytes:
-    with path.open("rb") as source:
-        content = source.read(limit + 1)
-    if len(content) > limit:
-        raise OSError("file exceeds its byte bound")
-    return content
-
-
 def _sha256_file(path: Path) -> str:
     try:
-        content = _read_bounded(path, MAX_POLICY_BYTES)
+        content = read_bounded(path, MAX_POLICY_BYTES)
     except OSError:
         raise ProcessorError("policy") from None
     return hashlib.sha256(content).hexdigest()
-
-
-def _clear(work: Path) -> None:
-    """Empty the processor's own work directory, keeping the mount point."""
-    try:
-        for child in work.iterdir():
-            if child.is_dir() and not child.is_symlink():
-                shutil.rmtree(child)
-            else:
-                child.unlink()
-    except OSError:
-        raise ProcessorError("build") from None

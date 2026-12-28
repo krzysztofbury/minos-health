@@ -2200,10 +2200,16 @@ better defaults, order and wording before hiding anything.
 
 The owner approved a class of updates: an NFZ monthly JGP report that stays
 within fixed limits may go live without a review, as ICD-10 and ICD-9 releases do.
-C1 only judges such a report; collecting and activating it follow separately.
+The class starts unlisted on the host, so nothing goes live before the owner adds it.
 
-- **Limits as planned.** They sit in `manifests/policy/jgp-statistics-automatic.json`,
+- **Limits as planned, one changed.** They sit in `manifests/policy/jgp-statistics-automatic.json`,
   so a changed limit is a reviewed change of one number.
+- **A year earlier means the newest figure held.** The same month a year earlier is
+  compared with the following month's report, which restates it, or with the month's own
+  report when that one is not held. Allowed: 0.97 to 1.10. The planned 0.97 to 1.03
+  against the month's own report could have refused normal reports from February 2027 on,
+  because late settlements raised most months of 2026 by more than 2% after their first
+  report.
 - **36 reports.** The 37th drops the oldest from the site; the archive keeps it.
   The manifest format has the same bound, so this number changes only with it.
 - **Up to two name searches may lose their group.** New settlement figures alone
@@ -2224,7 +2230,11 @@ C1 only judges such a report; collecting and activating it follow separately.
   reviewed replacement stays possible, but only when the release names the month, so
   it cannot happen by a stale manifest. The raw report comes from `dane.gov.pl`, not
   R2, so the workstation needs no archive key.
-- **The watcher captures the report file, the processor will parse it.** The Worker
+- **At most two attempts for one report, and none may stop ICD.** The attempt is
+  recorded before the judgment starts, so a killed one is reported and counted. ICD
+  verdicts are stored before a report is judged, and an ICD release that waits is never
+  replaced by a report.
+- **The watcher captures the report file, the processor parses it.** The Worker
   streams the file and gets no archive access. The watcher checks the size against
   the listing, hashes what it received and archives create-once.
 - **A report never costs the run its orders and notices.** The capture is the last
@@ -2232,6 +2242,18 @@ C1 only judges such a report; collecting and activating it follow separately.
   owner still hears of the month through `manual statistics <month>`.
 - **The capture time is that of the first copy of those bytes**, so a relisted report
   does not look new.
+- **Missing rows are caught by stated table counts and disappeared groups (#534).**
+  The parser requires one `ss:Table` per wanted sheet (`Tabela 2`, `Tabela 4`) with a
+  plain bounded `ss:ExpandedRowCount` matching the rows read (header rows included),
+  and refuses nested worksheets or rows outside a worksheet or table. In automatic
+  judgment, group and hospital-level combinations that had stays in the newest month of
+  the newest live report (the replaced live file for a same-month replacement, else the
+  previous month's report) and vanish from the new report altogether are summed with
+  `<5` counted as 1; more than `max_disappeared_group_stays` (50, approved by the owner
+  on 2026-12-28, #534; observed 0 to 12 across the 13 past updates) refuses the
+  report as `regression/disappeared_groups_exceed_bound`. Single missing figures where
+  the group row remains present are not refused, because NFZ's August 2026 report
+  omitted July figures on 226 retained group rows while total July stays rose.
 
 ## Open Gates
 

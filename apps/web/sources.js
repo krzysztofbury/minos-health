@@ -600,6 +600,15 @@
         version: entry.version || "Nie ustalono", observed: entry.observed_at, files: entry.files || [], entry: entry };
     });
   }
+  var NFZ_NOTICES = {
+    statistics: "Statystyka rozliczeń NFZ, nie reguła. Nowy raport trafia do Minos dopiero po sprawdzeniu.",
+    project: "Projekt, nie obowiązująca reguła rozliczeniowa.",
+    aotmit: "Sygnał taryfikacji AOTMiT, nie reguła rozliczeniowa NFZ.",
+    eli: "Status aktu, z którego pochodzi słownik grupera. Nowa zmiana czeka na przegląd i nie zmienia słownika automatycznie.",
+  };
+  function nfzNotice(channel) {
+    return Object.hasOwn(NFZ_NOTICES, channel) ? NFZ_NOTICES[channel] : "Obserwacja publikacji. Okres stosowania do rozliczeń nie został tu ustalony.";
+  }
   function renderNfzCard(card) {
     var entry = card.entry;
     var article = element("article", "source-card");
@@ -623,8 +632,7 @@
     }
     if (entry.channel === "statistics") fact(facts, "Miesiąc raportu", entry.month.slice(5) + "." + entry.month.slice(0, 4));
     article.append(facts);
-    var notice = entry.channel === "statistics" ? "Statystyka rozliczeń NFZ, nie reguła. Nowy raport czeka na przegląd i nie zmienia danych automatycznie." : entry.channel === "project" ? "Projekt, nie obowiązująca reguła rozliczeniowa." : entry.channel === "aotmit" ? "Sygnał taryfikacji AOTMiT, nie reguła rozliczeniowa NFZ." : entry.channel === "eli" ? "Status aktu, z którego pochodzi słownik grupera. Nowa zmiana czeka na przegląd i nie zmienia słownika automatycznie." : "Obserwacja publikacji. Okres stosowania do rozliczeń nie został tu ustalony.";
-    article.append(element("p", "card-notice", notice));
+    article.append(element("p", "card-notice", nfzNotice(entry.channel)));
     var links = element("div", "nfz-links");
     links.append(entry.channel === "eli" ? externalLink(isapUrl(entry.eli), "Otwórz w ISAP ↗") : externalLink(entry.source_url, "Otwórz w oficjalnym źródle ↗"));
     article.append(links);
@@ -797,13 +805,21 @@
     if (rsk) cards.push.apply(cards, rskDatasets(rsk));
     if (baw) cards.push.apply(cards, bawDatasets(baw));
     if (nfz) cards.push.apply(cards, nfzDatasets(nfz));
+    function isStatistics(card) {
+      return card.source === "nfz" && card.entry.channel === "statistics";
+    }
     function priority(card) {
       if (card.id === "00CD10") return 0;
       if (card.id === "00CD09") return 1;
       if (card.source === "baw") return card.original.lineage && card.original.lineage.automatic_type === 6 ? 3 : 2;
-      return 4;
+      return isStatistics(card) ? 5 : 4;
     }
-    return cards.sort(function (left, right) { return priority(left) - priority(right) || left.title.localeCompare(right.title, "pl-PL"); });
+    return cards.sort(function (left, right) {
+      return priority(left) - priority(right) ||
+        (isStatistics(left) ? right.entry.month.localeCompare(left.entry.month, "en") : 0) ||
+        left.title.localeCompare(right.title, "pl-PL") ||
+        left.id.localeCompare(right.id, "en");
+    });
   }
   function cardPublisher(card) {
     if (card.source === "baw") return "nfz";
@@ -1461,6 +1477,8 @@
       validateBawProjection: validateBawProjection,
       validateNfzProjection: validateNfzProjection,
       nfzDatasets: nfzDatasets,
+      nfzNotice: nfzNotice,
+      allCards: allCards,
       normalizeSearch: normalizeSearch,
       buildCatalogIndex: buildCatalogIndex,
       searchCatalog: searchCatalog,

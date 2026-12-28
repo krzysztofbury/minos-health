@@ -22,7 +22,7 @@ from minos.domain.jgp_ruleset import TimeZoneUnavailable
 from minos.ingest import candidate_evaluation, heap, processor
 from minos.ingest.archive_build import ArchiveObject, R2BlobReader, source_files
 from minos.ingest.jgp_statistics_manifest import JgpStatistics
-from minos.ingest.processor import BlobReader
+from minos.ingest.processor_files import BlobReader
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import MAX_ICD11_SOURCE_BYTES, DatasetManifest
 from minos.ingest.watchers.nfz.public_models import (
@@ -70,6 +70,8 @@ class _R2:
             path.name: path.read_bytes() for path in (root / "blobs/sha256").iterdir()
         }
         self.reads: list[str] = []
+        self.stored: list[str] = []
+        self.refuses_writes = False
 
     def _found(self, parameters: Mapping[str, object]) -> tuple[str, bytes]:
         assert parameters["Bucket"] == _BUCKET
@@ -94,6 +96,18 @@ class _R2:
             "ContentLength": len(content),
             "ChecksumSHA256": base64.b64encode(bytes.fromhex(digest)).decode(),
         }
+
+    def put_object(self, **parameters: object) -> Mapping[str, object]:
+        assert parameters["Bucket"] == _BUCKET
+        assert parameters["IfNoneMatch"] == "*"
+        if self.refuses_writes:
+            raise ClientError({"Error": {"Code": "AccessDenied"}}, "PutObject")
+        content = cast(bytes, parameters["Body"])
+        digest = hashlib.sha256(content).hexdigest()
+        assert parameters["Key"] == f"blobs/sha256/{digest}"
+        self.blobs[digest] = content
+        self.stored.append(digest)
+        return {}
 
     def close(self) -> None:
         pass
@@ -480,6 +494,11 @@ def _pinned_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[_Run, 
     return _Run(tmp_path, bundle), czs
 
 
+def _line(month: str, state: str) -> dict[str, str]:
+    status = f"{state} statistics {month}"
+    return {"system": "jgp-statistics", "month": month, "status": status}
+
+
 AUGUST = ("2026-08", "20261020", 2834329, 57567445)
 SEPTEMBER = ("2026-09", "20261120", 2900000, 57567445)
 
@@ -510,7 +529,7 @@ def test_a_report_past_the_pins_alerts(
 
     expected: dict[str, object] = {"version": 1, "verdicts": []}
     if pending:
-        expected["manual_statistics"] = report[0]
+        expected["statistics"] = [_line(report[0], "manual")]
     assert (code, summary) == (0, expected)
     assert run.pushes == [
         ("down", f"manual statistics {report[0]}") if pending else ("up", "idle")
@@ -525,7 +544,7 @@ def test_a_report_past_the_pins_alerts(
     ],
     ids=["replaced first", "newest first"],
 )
-def test_the_newest_of_two_uncovered_reports_is_named(
+def test_each_of_two_uncovered_reports_is_named_oldest_first(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -540,7 +559,8 @@ def test_the_newest_of_two_uncovered_reports_is_named(
 
     _ = run(capsys)
 
-    assert run.pushes == [("down", "manual statistics 2026-09")]
+    message = "manual statistics 2026-08; manual statistics 2026-09"
+    assert run.pushes == [("down", message)]
 
 
 def test_a_report_alerts_once_then_stays_listed_without_holding_the_monitor(
@@ -554,7 +574,11 @@ def test_a_report_alerts_once_then_stays_listed_without_holding_the_monitor(
 
     assert (code, summary) == (
         0,
-        {"version": 1, "verdicts": [], "pending_statistics": "2026-09"},
+        {
+            "version": 1,
+            "verdicts": [],
+            "statistics": [_line("2026-09", "pending")],
+        },
     )
     assert run.pushes == [
         ("down", "manual statistics 2026-09"),

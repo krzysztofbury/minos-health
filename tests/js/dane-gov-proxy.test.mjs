@@ -257,3 +257,154 @@ test("a report upstream that never answers is 504", async () => {
   );
   assert.equal((await handle(request(REPORT), ENV)).status, 504);
 });
+
+function repeatedChunkStream(chunks, { close = true, onCancel } = {}) {
+  let index = 0;
+  return new ReadableStream({
+    pull(controller) {
+      if (index < chunks.length) {
+        controller.enqueue(chunks[index]);
+        index += 1;
+      } else if (close) {
+        controller.close();
+      }
+    },
+    cancel(reason) {
+      if (onCancel) {
+        onCancel(reason);
+      }
+    },
+  });
+}
+
+async function drainBytes(body) {
+  const reader = body.getReader();
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      return total;
+    }
+    total += value.byteLength;
+  }
+}
+
+test("a streamed report without content-length passes at the exact limit and fails past it", async () => {
+  const mib = new Uint8Array(1024 * 1024);
+  const limit = 128 * 1024 * 1024;
+
+  const exactChunks = [new Uint8Array(0), ...Array.from({ length: 128 }, () => mib)];
+  const { handle: allowExact } = upstream(() => new Response(repeatedChunkStream(exactChunks)));
+  const exactResponse = await allowExact(request(REPORT), ENV);
+  assert.equal(exactResponse.status, 200);
+  assert.equal(await drainBytes(exactResponse.body), limit);
+
+  for (const [label, chunks, headers] of [
+    ["1 byte over, no content-length", [...Array.from({ length: 128 }, () => mib), new Uint8Array(1)], {}],
+    [
+      "chunk crossing limit, no content-length",
+      [...Array.from({ length: 127 }, () => mib), new Uint8Array(512 * 1024), mib],
+      {},
+    ],
+    [
+      "lying content-length",
+      [...Array.from({ length: 128 }, () => mib), new Uint8Array(1)],
+      { "content-length": "10" },
+    ],
+    [
+      "non-numeric content-length",
+      [...Array.from({ length: 128 }, () => mib), new Uint8Array(1)],
+      { "content-length": "invalid" },
+    ],
+  ]) {
+    let cancelled = false;
+    let total = 0;
+    const { handle } = upstream(
+      () =>
+        new Response(
+          repeatedChunkStream(chunks, { close: false, onCancel: () => { cancelled = true; } }),
+          { headers },
+        ),
+    );
+    const response = await handle(request(REPORT), ENV);
+    assert.equal(response.status, 200, label);
+    const reader = response.body.getReader();
+    await assert.rejects(async () => {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        total += value.byteLength;
+      }
+    }, /too large/i, label);
+    assert.equal(cancelled, true, `${label}: upstream stream must be cancelled`);
+    assert.ok(total <= limit, `${label}: forwarded ${total} bytes past limit`);
+  }
+});
+
+test("streamed report byte counting uses chunk byteLength, supports empty body, and propagates cancel", async () => {
+  const backing = new ArrayBuffer(1024 * 1024);
+  const slice = new Uint8Array(backing, 16, 100);
+  const { handle: sliceHandle } = upstream(
+    () => new Response(repeatedChunkStream(Array.from({ length: 200 }, () => slice))),
+  );
+  const sliceResponse = await sliceHandle(request(REPORT), ENV);
+  assert.equal(sliceResponse.status, 200);
+  assert.equal(await drainBytes(sliceResponse.body), 20_000);
+
+  const { handle: emptyHandle } = upstream(() => new Response(null, { status: 200 }));
+  const emptyResponse = await emptyHandle(request(REPORT), ENV);
+  assert.equal(emptyResponse.status, 200);
+  assert.equal(await emptyResponse.text(), "");
+
+  let cancelled = false;
+  const open = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1, 2, 3]));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const { handle: cancelHandle } = upstream(() => new Response(open));
+  const cancelResponse = await cancelHandle(request(REPORT), ENV);
+  await cancelResponse.body.cancel();
+  assert.equal(cancelled, true);
+
+  let pendingCancelled = false;
+  const pending = new ReadableStream({
+    pull() {
+      return new Promise(() => {});
+    },
+    cancel() {
+      pendingCancelled = true;
+    },
+  });
+  const { handle: pendingHandle } = upstream(() => new Response(pending));
+  const pendingResponse = await pendingHandle(request(REPORT), ENV);
+  const pendingReader = pendingResponse.body.getReader();
+  const readPromise = pendingReader.read();
+  await pendingReader.cancel();
+  const readResult = await readPromise;
+  assert.equal(readResult.done, true);
+  assert.equal(pendingCancelled, true);
+
+  let nonBinaryCancelled = false;
+  const nonBinary = new ReadableStream({
+    pull(controller) {
+      controller.enqueue("not-bytes");
+    },
+    cancel() {
+      nonBinaryCancelled = true;
+    },
+  });
+  const { handle: nonBinaryHandle } = upstream(() => ({
+    status: 200,
+    headers: new Headers(),
+    body: nonBinary,
+  }));
+  const nonBinaryResponse = await nonBinaryHandle(request(REPORT), ENV);
+  await assert.rejects(drainBytes(nonBinaryResponse.body), /not binary/i);
+  assert.equal(nonBinaryCancelled, true);
+});
