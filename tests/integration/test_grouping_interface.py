@@ -172,6 +172,41 @@ def test_without_a_qualifying_group_the_notice_names_no_base_points(
     assert notice in printed
 
 
+def test_undetermined_candidates_alone_get_a_notice_without_base_points(
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+
+    from minos.cli.grouping_output import grouping_answer
+    from minos.domain.grouping_request import GroupingOutcome
+    from minos.grouper.pipeline import group_request
+    from minos.ingest.grouping_request import parse_grouping_request
+    from minos.store.reference import open_reference_bundle
+
+    body = grouping_body()
+    encounter = cast(dict[str, object], body["encounter"])
+    cast(dict[str, object], encounter["principal_diagnosis"])["code"] = "A00"
+    request = parse_grouping_request(json.dumps(body).encode())
+    with open_reference_bundle(grouping_bundle(tmp_path)) as (connection, manifest):
+        outcome = group_request(connection, manifest.dataset, request)
+    assert isinstance(outcome, GroupingOutcome)
+    undetermined = replace(
+        outcome.result,
+        evaluations=tuple(
+            replace(evaluation, status="undetermined")
+            for evaluation in outcome.result.evaluations
+        ),
+    )
+    answer = grouping_answer(manifest, request, replace(outcome, result=undetermined))
+    groups = cast(list[dict[str, object]], answer["groups"])
+    assert {g["group"]: g["status"] for g in groups} == {"A01": "undetermined"}
+    assert answer["ranking"] == []
+    assert answer["tariff_notice"] == (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
+    )
+
+
 def test_the_missing_modifiers_notice_names_the_order_governing_the_date(
     tmp_path: Path,
 ) -> None:
