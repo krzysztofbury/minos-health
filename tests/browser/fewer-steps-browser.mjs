@@ -657,6 +657,11 @@ try {
       await set("#age", "56");
       await wait("document.querySelector('.result-lead.is-empty')");
       assert.equal(await evaluate(copy), null, "no group, nothing to copy");
+      assert.equal(await evaluate("document.querySelector('#group-result .group-notice')"), null, "bound modifiers, no notice");
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; true`);
+      await set("#age", "63");
+      await wait("document.querySelector('#group-result .group-notice') && !document.querySelector('.grouper-result.is-stale')");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice')).map(node => node.textContent)"), ["Brak modyfikatorów."], "without any candidate the notice still shows");
       await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H24", "Nierozstrzygnięta", 1, { ...plain, status: "undetermined" })]), ranking: [], tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; true`);
       await set("#age", "59");
       await wait("document.querySelector('.result-lead.is-empty') && document.querySelector('.other-candidates') && !document.querySelector('.grouper-result.is-stale')");

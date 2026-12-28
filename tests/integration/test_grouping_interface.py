@@ -136,6 +136,42 @@ def test_only_an_answer_without_bound_modifiers_says_they_are_missing(
     assert "  Uwaga: Katalog NFZ nie podaje" in human_output(unbound)
 
 
+@pytest.mark.parametrize(
+    ("procedures", "candidates"),
+    [(True, {"A01": "invalid"}), (False, {})],
+    ids=["every candidate fails", "no candidate"],
+)
+def test_without_a_qualifying_group_the_notice_names_no_base_points(
+    tmp_path: Path, procedures: bool, candidates: dict[str, str]
+) -> None:
+    body = grouping_body()
+    encounter = cast(dict[str, object], body["encounter"])
+    cast(dict[str, object], encounter["principal_diagnosis"])["code"] = "A00"
+    if not procedures:
+        encounter["procedures"] = []
+    bundle = grouping_bundle(tmp_path)
+    with TestClient(create_app(bundle)) as client:
+        response = client.post("/api/v1/group", json=body)
+    answer = cast(dict[str, object], response.json())
+    printed = subprocess.run(
+        [str(Path(sys.executable).with_name("minos")), "group", "--data", str(bundle)],
+        input=json.dumps(body),
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=True,
+    ).stdout.splitlines()
+    notice = (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
+    )
+    groups = cast(list[dict[str, object]], answer["groups"])
+    assert {g["group"]: g["status"] for g in groups} == candidates
+    assert answer["ranking"] == []
+    assert answer["tariff_notice"] == notice
+    assert notice in printed
+
+
 def test_the_missing_modifiers_notice_names_the_order_governing_the_date(
     tmp_path: Path,
 ) -> None:

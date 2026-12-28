@@ -249,16 +249,21 @@ def _order_in_force(manifest: ArtifactManifest, release_id: str) -> str | None:
     return None
 
 
-def _tariff_notice(service_date: date, order: str | None) -> str:
-    """Why the answer has no final points, for a date without bound modifiers."""
+def _tariff_notice(service_date: date, order: str | None, *, qualified: bool) -> str:
+    """Why the answer has no final points, for a date without bound modifiers.
+
+    Without a qualifying group the answer names no points of its own, so the
+    notice does not speak of base points.
+    """
     source = (
         f" Według zarządzenia NFZ {order}. Nowsze mogą zmienić punkty i zakresy."
         if order is not None
         else ""
     )
+    base_only = " To tylko punkty bazowe, nie końcowe." if qualified else ""
     return (
         f"Minos nie ma modyfikatorów dla dnia {service_date:%d.%m.%Y}."
-        + " To tylko punkty bazowe, nie końcowe."
+        + base_only
         + source
     )
 
@@ -449,6 +454,7 @@ def grouping_answer(
         else _tariff_notice(
             request.service_date,
             _order_in_force(manifest, source.characteristics_release_id),
+            qualified=bool(result.ranking),
         ),
         ranking=[{"catalog": p.catalog, "group": p.group} for p in finals]
         if tariff_status == "bound"

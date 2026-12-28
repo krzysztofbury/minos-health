@@ -238,6 +238,13 @@ def test_group_case_summary_drops_traces_that_detail_keeps(
         for group in cast(list[Json], short["groups"])
     }
     assert warned["A01"] == ["ward_scope_not_listed"]
+    unmatched = {**case, "principal_diagnosis": {"code": "A00"}}
+    _, none_qualifies = _call(grouping, "group_case", {"case": unmatched})
+    assert none_qualifies["ranking"] == []
+    assert none_qualifies["tariff_notice"] == (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
+    )
     assert dictionaries["hospitalization_types"] == [
         "hospitalization",
         "planned",
