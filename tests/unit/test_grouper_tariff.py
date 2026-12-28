@@ -130,6 +130,11 @@ def test_the_former_bilateral_hernia_symbol_counts_as_its_published_one_once(
     assert unapplied_declarations(frozenset(declared), result) == noted
 
 
+def test_without_a_binding_every_declaration_stays_unapplied() -> None:
+    declared = frozenset({"manual-17-6a", "M17"})
+    assert unapplied_declarations(declared, None) == ["M17", "manual-17-6a"]
+
+
 def test_food_ratio_and_known_risks_are_visible_notes() -> None:
     august = points([], set(), day=date(2026, 8, 31))
     assert any("food-standard ratio" in note for note in august.notes)
