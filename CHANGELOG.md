@@ -48,7 +48,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   nested worksheets and out-of-sheet/out-of-table rows are refused, and automatic
   judgment refuses a report when group and hospital-level combinations that disappeared
   from it altogether had more than 50 newest-month stays in the newest live report
-  (`regression/disappeared_groups_exceed_bound`, proposed limit awaiting owner decision).
+  (`regression/disappeared_groups_exceed_bound`, limit approved by the owner on
+  2026-12-28).
 - The processor's summary line lists waiting monthly reports under `statistics`, in
   place of `manual_statistics` and `pending_statistics` (Refs #365).
 - `scripts.copy_live_statistics` keeps a waiting replacement that was published on the

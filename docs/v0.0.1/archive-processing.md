@@ -347,7 +347,7 @@ checked separately:
 | Total of the same month a year earlier, against the newest figure held for it | 0.97 to 1.10 | 1.00 (three updates) |
 | Each month in a replaced report, against the same month in the replaced file | 0.90 to 1.25 | none so far |
 | Group codes no live catalog knows | 5% | 1.4% to 1.9% |
-| Disappeared groups' newest-month stays, against the newest live report | 50 (proposed, #534) | 0 to 12 |
+| Disappeared groups' newest-month stays, against the newest live report | 50 (owner approved 2026-12-28, #534) | 0 to 12 |
 | Name searches that lose their expected groups | 2 | 0, once 1, once 2 |
 
 The newest figure held for the month a year earlier is the month-before column of the
