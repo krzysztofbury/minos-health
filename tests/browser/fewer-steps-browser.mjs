@@ -629,6 +629,10 @@ try {
       await evaluate(`${copy}.click()`);
       await wait(`${said} === "Skopiowano"`);
       assert.match(await evaluate("navigator.clipboard.readText()"), /^Grupa JGP: H22 Pierwsza\nPunkty: 2 000 pkt, punkty bazowe\nBrak modyfikatorów\.\nBrak zakresu 1\.\nKatalog[^]*\nH23: Brak zakresu 2\.\n\nDlaczego/);
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H26", "Jedyna", 100000, { ...plain, ...ward("Brak zakresu 5.") })]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; true`);
+      await set("#age", "60");
+      await wait("document.querySelector('.result-lead .group-code').textContent === 'H26' && !document.querySelector('.grouper-result.is-stale')");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice')).map(node => [Boolean(node.closest('.result-lead')), node.textContent])"), [[true, "Brak modyfikatorów."], [true, "Brak zakresu 5."]], "a sole group's warning stands once, next to the points");
       await evaluate(`window.reply = ${JSON.stringify(answer([group("F74", "Bez warunków w źródle", 100000)]))}; true`);
       await set("#age", "57");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'F74' && !document.querySelector('.grouper-result.is-stale')");

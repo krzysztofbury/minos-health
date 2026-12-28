@@ -123,20 +123,75 @@ def test_only_an_answer_without_bound_modifiers_says_they_are_missing(
     with open_reference_bundle(grouping_bundle(tmp_path)) as (connection, manifest):
         outcome = group_request(connection, manifest.dataset, request)
     assert isinstance(outcome, GroupingOutcome)
-    known = manifest.dataset.catalog_knowledge_as_of
-    assert known is not None
     unbound = grouping_answer(manifest, request, outcome)
     bound = grouping_answer(manifest, request, replace(outcome, tariff_bound=True))
     notice = (
         "Minos nie ma modyfikatorów dla dnia 05.10.2026."
         + " To tylko punkty bazowe, nie końcowe."
-        + f" Zarządzenia NFZ sprawdzone do {known:%d.%m.%Y}."
-        + " Nowsze mogą zmienić punkty i zakresy."
+        + " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
     )
     assert (unbound["tariff_notice"], bound["tariff_notice"]) == (notice, None)
     assert notice in human_output(unbound).splitlines()
     assert "Minos nie ma modyfikatorów" not in human_output(bound)
     assert "  Uwaga: Katalog NFZ nie podaje" in human_output(unbound)
+
+
+def test_the_missing_modifiers_notice_names_the_order_governing_the_date(
+    tmp_path: Path,
+) -> None:
+    from minos.cli.grouping_output import grouping_answer
+    from minos.domain.grouping_request import GroupingOutcome
+    from minos.grouper.pipeline import group_request
+    from minos.ingest.grouping_request import parse_grouping_request
+    from minos.store.reference import open_reference_bundle
+
+    request = parse_grouping_request(json.dumps(grouping_body()).encode())
+    with open_reference_bundle(grouping_bundle(tmp_path)) as (connection, manifest):
+        outcome = group_request(connection, manifest.dataset, request)
+    assert isinstance(outcome, GroupingOutcome)
+    used = outcome.result.candidates.sources.characteristics_release_id
+    [governing] = [
+        item for item in manifest.dataset.characteristics if item.release_id == used
+    ]
+    other = governing.model_copy(
+        update={"release_id": "conditions-other", "act_number": "5/2025/DSOZ"}
+    )
+    consolidated = "46/2026/DSOZ (tekst po zmianach {}/DSOZ)"
+    expected = {
+        "46/2026/DSOZ": "46/2026",
+        consolidated.format("74/2026"): "74/2026",
+        consolidated.format("102/2026"): "102/2026",
+        "46/2026/DSOZ (tekst jednolity)": None,
+        consolidated.format("74/2026/DSOZ, 102/2026"): None,
+        None: None,
+    }
+    named: dict[str | None, str] = {}
+    for act_number in expected:
+        releases = (
+            (other,)
+            if act_number is None
+            else (
+                other,
+                governing.model_copy(update={"act_number": act_number}),
+                other.model_copy(update={"release_id": "conditions-later"}),
+            )
+        )
+        dataset = manifest.dataset.model_copy(update={"characteristics": releases})
+        answer = grouping_answer(
+            manifest.model_copy(update={"dataset": dataset}), request, outcome
+        )
+        named[act_number] = str(answer["tariff_notice"])
+    base = (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " To tylko punkty bazowe, nie końcowe."
+    )
+    assert named == {
+        act_number: base
+        if order is None
+        else f"{base} Według zarządzenia NFZ {order}."
+        + " Nowsze mogą zmienić punkty i zakresy."
+        for act_number, order in expected.items()
+    }
 
 
 def test_http_reuses_release_static_inputs_without_changing_answers(

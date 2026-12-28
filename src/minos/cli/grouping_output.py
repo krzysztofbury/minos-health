@@ -4,6 +4,7 @@ Do not use dataclass reflection here: new internal fields are not automatically
 part of the public protocol. Returned facts belong only in the response.
 """
 
+import re
 from collections.abc import Container
 from datetime import date
 from typing import cast
@@ -234,18 +235,31 @@ LIMITATIONS = [
 ]
 
 
-def _tariff_notice(service_date: date, known_as_of: date | None) -> str:
+_ORDER_NAME = re.compile(
+    r"(\d+/20\d\d)/DSOZ(?: \(tekst po zmianach (\d+/20\d\d)/DSOZ\))?"
+)
+
+
+def _order_in_force(manifest: ArtifactManifest, release_id: str) -> str | None:
+    """The order whose text the characteristics release holds, if its name says."""
+    for release in manifest.dataset.characteristics:
+        if release.release_id == release_id:
+            named = _ORDER_NAME.fullmatch(release.act_number)
+            return (named[2] or named[1]) if named else None
+    return None
+
+
+def _tariff_notice(service_date: date, order: str | None) -> str:
     """Why the answer has no final points, for a date without bound modifiers."""
-    checked = (
-        f" Zarządzenia NFZ sprawdzone do {known_as_of:%d.%m.%Y}."
-        + " Nowsze mogą zmienić punkty i zakresy."
-        if known_as_of is not None
+    source = (
+        f" Według zarządzenia NFZ {order}. Nowsze mogą zmienić punkty i zakresy."
+        if order is not None
         else ""
     )
     return (
         f"Minos nie ma modyfikatorów dla dnia {service_date:%d.%m.%Y}."
         + " To tylko punkty bazowe, nie końcowe."
-        + checked
+        + source
     )
 
 
@@ -433,7 +447,8 @@ def grouping_answer(
         tariff_notice=None
         if outcome.tariff_bound
         else _tariff_notice(
-            request.service_date, manifest.dataset.catalog_knowledge_as_of
+            request.service_date,
+            _order_in_force(manifest, source.characteristics_release_id),
         ),
         ranking=[{"catalog": p.catalog, "group": p.group} for p in finals]
         if tariff_status == "bound"

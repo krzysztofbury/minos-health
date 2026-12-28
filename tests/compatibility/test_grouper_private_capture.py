@@ -9,6 +9,7 @@ from typing import cast
 
 import pytest
 
+from minos.cli.grouping_output import grouping_answer
 from minos.domain.encounter import (
     Diagnosis,
     Encounter,
@@ -479,6 +480,14 @@ def test_real_pinned_2027_rows_warn_general_surgery_and_lack_modifiers(
             pytest.skip("bundle carries no reviewed MODTAR binding")
         outcome = group_request(connection, manifest.dataset, request)
     assert isinstance(outcome, GroupingOutcome)
+    notice = grouping_answer(manifest, request, outcome)["tariff_notice"]
+    assert (
+        notice is None
+        if day.year == 2026
+        else str(notice).endswith(
+            " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
+        )
+    )
     assert {group for _, group in outcome.result.ranking} == {"H83", "H22", "H23"}
     assert {
         group

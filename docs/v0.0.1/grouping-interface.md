@@ -234,9 +234,11 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
   `unapplied_declared_modifiers` exposes declarations not applied to each group.
 - `tariff_notice` (#527): a Polish sentence for `tariff_status="unbound"`, `null`
   otherwise. It says that Minos has no modifiers for the service date and that the
-  points are base points only, and names the day up to which NFZ orders were
-  checked, since a newer order can also change points and scopes. The website shows
-  it under the points and copies it with the result; the CLI prints it.
+  points are base points only, and names the NFZ order in force for the date, since
+  a newer order can also change points and scopes. The number is read from the
+  `act_number` of the characteristics release that answered; when that has another
+  form, the two sentences about the order are left out. The website shows the notice
+  under the points and copies it with the result; the CLI prints it.
 - `groups[].warnings` (#527): a list, empty when there is nothing to say. The one
   code so far, `ward_scope_not_listed`, means that the group's catalog row on the
   service date lists the scope of none of the reported wards; `wards` names them
