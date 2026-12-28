@@ -3,10 +3,10 @@
 import hashlib
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO, cast
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -163,10 +163,11 @@ def test_a_build_refuses_a_struck_scope_and_leaves_no_bundle(tmp_path: Path) -> 
 def test_a_build_checks_every_attachment_it_parses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    checked: list[bytes] = []
+    checked: list[tuple[str, ...]] = []
 
-    def record(source: BinaryIO) -> None:
-        checked.append(source.read())
+    def record(archive_root: Path, _staging: Path, digests: Sequence[str]) -> None:
+        assert archive_root == tmp_path
+        checked.append(tuple(digests))
 
     def with_legacy_file(root: Path, document: int) -> list[dict[str, object]]:
         [act] = stage_product_catalogs(root, document)
@@ -195,11 +196,11 @@ def test_a_build_checks_every_attachment_it_parses(
         ]
 
     monkeypatch.setattr(grouping_interface, "stage_product_catalogs", with_legacy_file)
-    monkeypatch.setattr(workbook_deletions, "refuse_struck_text", record)
+    monkeypatch.setattr(workbook_deletions, "refuse_struck_attachments", record)
     bundle = grouping_bundle(tmp_path, products=True)
 
     pinned = read_artifact_manifest(bundle).dataset
-    pins = [
+    pins = (
         *(item.workbook.sha256 for item in pinned.catalogs),
         *(item.workbook.sha256 for item in pinned.characteristics),
         *(
@@ -208,7 +209,6 @@ def test_a_build_checks_every_attachment_it_parses(
             for item in act.files
             if item.parsed
         ),
-    ]
-    archive = tmp_path / "blobs" / "sha256"
+    )
     assert len(pins) == 4
-    assert checked[-len(pins) :] == [(archive / digest).read_bytes() for digest in pins]
+    assert checked[-1] == pins

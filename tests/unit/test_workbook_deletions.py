@@ -1,6 +1,8 @@
 """Text struck out as deleted never reaches a bundle (#536)."""
 
+import sys
 from io import BytesIO
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -10,8 +12,13 @@ from openpyxl.cell.text import InlineFont
 from openpyxl.styles import Font
 from openpyxl.worksheet.worksheet import Worksheet
 
-from minos.domain.reference import SourceError
-from minos.ingest.workbook_deletions import refuse_struck_text
+from minos.domain.reference import ReferenceError, SourceError
+from minos.ingest import workbook_deletions
+from minos.ingest.archive_source import archive_blob
+from minos.ingest.workbook_deletions import (
+    refuse_struck_attachments,
+    refuse_struck_text,
+)
 
 STRUCK = Font(strike=True)
 
@@ -100,3 +107,58 @@ def test_the_check_goes_on_past_the_reviewed_cell(
     source = _source("H7", 4, code="P35", also_struck=(sheet_name, coordinate))
     with pytest.raises(SourceError, match=f"cell {coordinate} of '{sheet_name}' is"):
         refuse_struck_text(source)
+
+
+def _archived(root: Path, *sources: BytesIO) -> list[str]:
+    (root / "blobs" / "sha256").mkdir(parents=True)
+    return [archive_blob(root, source.getvalue()) for source in sources]
+
+
+def test_the_child_checks_every_attachment_and_names_the_struck_cell(
+    tmp_path: Path,
+) -> None:
+    clean, struck = _archived(
+        tmp_path,
+        _source("E7", 2010, struck=False),
+        _source("E7", 2010, sheet_name="1ae - skreślone"),
+    )
+    refuse_struck_attachments(tmp_path, tmp_path, [clean])
+    with pytest.raises(SourceError, match="cell E7 of '1ae - skreślone' is struck"):
+        refuse_struck_attachments(tmp_path, tmp_path, [clean, struck])
+
+
+def test_an_attachment_changed_in_the_archive_is_refused(tmp_path: Path) -> None:
+    [digest] = _archived(tmp_path, _source("E7", 2010, struck=False))
+    blob = tmp_path / "blobs" / "sha256" / digest
+    blob.chmod(0o600)
+    _ = blob.write_bytes(_source("E7", 2011, struck=False).getvalue())
+    with pytest.raises(SourceError, match="checksum"):
+        refuse_struck_attachments(tmp_path, tmp_path, [digest])
+
+
+def _interpreter(root: Path, body: str) -> str:
+    script = root / "python"
+    _ = script.write_text(f"#!/bin/sh\n{body}\n")
+    script.chmod(0o700)
+    return str(script)
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [("kill -9 $$", "did not finish"), ("exec sleep 60", "timed out")],
+)
+def test_a_child_that_judged_nothing_is_no_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str, reason: str
+) -> None:
+    monkeypatch.setattr(sys, "executable", _interpreter(tmp_path, body))
+    monkeypatch.setattr(workbook_deletions, "_CHILD_TIMEOUT_S", 0.5)
+    with pytest.raises(ReferenceError, match=reason) as failure:
+        refuse_struck_attachments(tmp_path, tmp_path, ["0" * 64])
+    assert type(failure.value) is ReferenceError
+
+
+def test_a_build_without_attachments_starts_no_child(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "missing"))
+    refuse_struck_attachments(tmp_path, tmp_path, [])
