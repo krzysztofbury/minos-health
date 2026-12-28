@@ -397,9 +397,9 @@ Generations 100, 102 and 103 stay pinned as history. A catalog has one binding, 
 knowledge dates before 2026-11-02 are unbound in this bundle.
 
 A grouping request that still declares `manual-17-6a` keeps its result: where the
-bundle maps `M17` and not the old symbol, the declaration counts as `M17`. The answer
-lists the modifier as `M17`, does not list the old symbol as unapplied, and applies
-the coefficient once when both are declared. On a bundle bound to generation 103 the
+bundle maps `M17` to the group, the declaration counts as `M17`. The answer lists the
+modifier as `M17`, does not list the old symbol as unapplied, and applies the
+coefficient once when both are declared. On a bundle bound to generation 103 the
 old symbol works as before.
 
 The catalog and characteristics knowledge horizons moved to 2026-12-28. On that day
