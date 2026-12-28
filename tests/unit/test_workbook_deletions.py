@@ -23,6 +23,7 @@ def _source(
     struck: bool = True,
     code: str = "A01",
     sheet_name: str = "1a - katalog grup",
+    also_struck: tuple[str, str] | None = None,
 ) -> BytesIO:
     book = Workbook()
     sheet = cast(Worksheet, book.active)
@@ -32,6 +33,11 @@ def _source(
     sheet[coordinate] = cast(str, value)
     if struck:
         sheet[coordinate].font = STRUCK
+    if also_struck is not None:
+        name, cell = also_struck
+        other = sheet if name == sheet_name else book.create_sheet(name)
+        other[cell] = "skreślone"
+        other[cell].font = STRUCK
     output = BytesIO()
     book.save(output)
     return output
@@ -82,3 +88,15 @@ def test_only_the_reviewed_p35_financed_stay_may_stay_struck() -> None:
     ):
         with pytest.raises(SourceError, match="is struck"):
             refuse_struck_text(source)
+
+
+@pytest.mark.parametrize(
+    ("sheet_name", "coordinate"),
+    [("1a - katalog grup", "I7"), ("1ae - katalog grup", "B7")],
+)
+def test_the_check_goes_on_past_the_reviewed_cell(
+    sheet_name: str, coordinate: str
+) -> None:
+    source = _source("H7", 4, code="P35", also_struck=(sheet_name, coordinate))
+    with pytest.raises(SourceError, match=f"cell {coordinate} of '{sheet_name}' is"):
+        refuse_struck_text(source)

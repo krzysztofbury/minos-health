@@ -181,10 +181,10 @@ the after-102 release cannot be imported.
 
 NFZ marks deletions in a draft by striking the text through and leaves the cells
 in place. The readers see values, not formatting, so without a check a deleted
-scope, value or group would be imported as a valid one. After the last import the
-build opens every attachment it parsed (1a, 9 and the product catalogs) and
-refuses the first struck, non-blank text, whole cells and parts of a cell alike.
-The build then publishes no bundle.
+scope, value or group would be imported as a valid one. After the product catalog
+import the build opens every attachment it parsed (1a, 9 and the product
+catalogs) and refuses the first struck, non-blank text, whole cells and parts of
+a cell alike. The build then publishes no bundle.
 
 One struck cell is accepted: the financed stay of P35 (4 days), which is struck in
 all five pinned catalogs and was never removed. The exception names the worksheet,
