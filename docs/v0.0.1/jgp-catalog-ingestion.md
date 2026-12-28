@@ -190,9 +190,15 @@ The check loads whole workbooks, so it runs in one short-lived child process tha
 gives all its memory back (measured in
 [Host Processor](archive-processing.md#host-processor-141-phase-b3)). A child that was
 killed or ran longer than 30 minutes judged nothing: the build fails, and the host
-processor tries again instead of storing a refusal. Before any reader opens a workbook,
-the preflight refuses a merge or hyperlink range that is not a plain cell range or that
-reaches past the row or column limit, because the loader would fill it with cells.
+processor tries again instead of storing a refusal.
+
+Some parts of a workbook make the loader create cells that the sheet does not hold.
+Before any reader opens a workbook, the preflight looks at its worksheet parts under
+`xl/worksheets/` and refuses a merge or hyperlink range that is not a plain cell range
+or that reaches past the row or column limit, and a hyperlink with a child element,
+which the loader would read instead of the checked range. The struck-out text check also
+refuses an attachment with cell comments before it loads it. No pinned attachment has
+one.
 
 One struck cell is accepted: the financed stay of P35 (4 days), which is struck in
 all five pinned catalogs and was never removed. The exception names the worksheet,

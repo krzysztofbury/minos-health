@@ -4,6 +4,7 @@ import sys
 from io import BytesIO
 from pathlib import Path
 from typing import cast
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from openpyxl import Workbook
@@ -15,12 +16,20 @@ from openpyxl.worksheet.worksheet import Worksheet
 from minos.domain.reference import ReferenceError, SourceError
 from minos.ingest import workbook_deletions
 from minos.ingest.archive_source import archive_blob
+from minos.ingest.workbook_archive import preflight_workbook
 from minos.ingest.workbook_deletions import (
     refuse_struck_attachments,
     refuse_struck_text,
 )
 
 STRUCK = Font(strike=True)
+RELATIONSHIPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+COMMENTS = (
+    '<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    "<authors><author>a</author></authors><commentList>"
+    '<comment ref="B2" authorId="0"><text><t>n</t></text></comment>'
+    "</commentList></comments>"
+)
 
 
 def _source(
@@ -106,6 +115,38 @@ def test_the_check_goes_on_past_the_reviewed_cell(
 ) -> None:
     source = _source("H7", 4, code="P35", also_struck=(sheet_name, coordinate))
     with pytest.raises(SourceError, match=f"cell {coordinate} of '{sheet_name}' is"):
+        refuse_struck_text(source)
+
+
+def _with_comment(relationship: str) -> BytesIO:
+    plain, output = _source("E7", 2010, struck=False), BytesIO()
+    rels = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+        f'relationships">{relationship}</Relationships>'
+    )
+    with ZipFile(plain) as source, ZipFile(output, "w", ZIP_DEFLATED) as target:
+        for name in source.namelist():
+            target.writestr(name, source.read(name))
+        target.writestr("xl/worksheets/_rels/sheet1.xml.rels", rels)
+        target.writestr("xl/comments/comment1.xml", COMMENTS)
+    return output
+
+
+@pytest.mark.parametrize(
+    "relationship",
+    [
+        f'<Relationship Id="c" Type="{RELATIONSHIPS}/comments"'
+        + ' Target="/xl/comments/comment1.xml"/>',
+        '<Relationship Id="c" type="comments" Target="../comments/comment1.xml"/>',
+        '<Other Id="c" Type="x" Target="x">'
+        + f"<Type>{RELATIONSHIPS}/comments</Type>"
+        + "<Target>/xl/comments/comment1.xml</Target></Other>",
+    ],
+)
+def test_a_workbook_with_comments_is_refused(relationship: str) -> None:
+    source = _with_comment(relationship)
+    _ = preflight_workbook(source)
+    with pytest.raises(SourceError, match="carries comments"):
         refuse_struck_text(source)
 
 

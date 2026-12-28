@@ -143,6 +143,7 @@ class _XmlGuard:
         self.current_row: int | None = None
         self.current_column = 0
         self.merges: list[str] = []
+        self.in_link = False
         self.parser = expat.ParserCreate(namespace_separator="}")
         self.parser.StartElementHandler = self.start
         self.parser.EndElementHandler = self.end
@@ -199,6 +200,9 @@ class _XmlGuard:
         self.text.append(0)
 
     def _coordinate(self, name: str, attributes: dict[str, str]) -> None:
+        # Why: openpyxl lets a child element such as ref override the bounded attribute.
+        if self.in_link:
+            _fail("worksheet hyperlink has a child element")
         if name == "row":
             raw = attributes.get("r", "")
             if (
@@ -230,6 +234,7 @@ class _XmlGuard:
             self.merges.append(self._range(attributes.get("ref", "")))
         elif name == "hyperlink":
             _ = self._range(attributes.get("ref", ""))
+            self.in_link = True
 
     def _range(self, reference: str) -> str:
         """Refuse a merge or link range past the limits, which a reader would fill."""
@@ -244,8 +249,12 @@ class _XmlGuard:
         return reference
 
     def end(self, name: str) -> None:
-        if self.part.startswith("xl/worksheets/") and name.rsplit("}", 1)[-1] == "row":
-            self.current_row = None
+        if self.part.startswith("xl/worksheets/"):
+            element = name.rsplit("}", 1)[-1]
+            if element == "row":
+                self.current_row = None
+            elif element == "hyperlink":
+                self.in_link = False
         _ = self.text.pop()
 
     def characters(self, value: str) -> None:

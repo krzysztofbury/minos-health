@@ -25,15 +25,18 @@ def _with_cell(coordinate: str) -> BytesIO:
 
 
 def _with_range(kind: str, reference: str) -> BytesIO:
+    return _with_element(ELEMENTS[kind].format(reference))
+
+
+def _with_element(element: str) -> BytesIO:
     plain, output = BytesIO(), BytesIO()
     Workbook().save(plain)
     with ZipFile(plain) as source, ZipFile(output, "w", ZIP_DEFLATED) as target:
         for name in source.namelist():
             body = source.read(name)
             if name == SHEET:
-                element = ELEMENTS[kind].format(reference).encode()
                 assert body.count(b"</sheetData>") == 1
-                body = body.replace(b"</sheetData>", b"</sheetData>" + element)
+                body = body.replace(b"</sheetData>", b"</sheetData>" + element.encode())
             target.writestr(name, body)
     return output
 
@@ -53,6 +56,20 @@ def test_a_range_up_to_the_limits_is_accepted(kind: str, reference: str) -> None
 def test_a_range_past_the_limits_is_refused(kind: str, reference: str) -> None:
     with pytest.raises(SourceError, match="merge or link range"):
         _ = preflight_workbook(_with_range(kind, reference), limits=LIMITS)
+
+
+@pytest.mark.parametrize(
+    "child",
+    [
+        "<ref>A1:XFD1048576</ref>",
+        '<x:ref xmlns:x="urn:x">A1:XFD1048576</x:ref>',
+        "<location>A2</location>",
+    ],
+)
+def test_a_hyperlink_with_a_child_element_is_refused(child: str) -> None:
+    link = f'<hyperlinks><hyperlink ref="A1">{child}</hyperlink></hyperlinks>'
+    with pytest.raises(SourceError, match="hyperlink has a child element"):
+        _ = preflight_workbook(_with_element(link), limits=LIMITS)
 
 
 def test_a_cell_is_bounded_by_its_own_column() -> None:

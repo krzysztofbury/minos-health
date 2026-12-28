@@ -43,12 +43,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
   carries struck-out text (Refs #536). NFZ marks deletions that way in its drafts, and
   the readers would have imported the deleted values, scopes and groups as valid ones.
   All 36 attachments in use pass; the financed stay of P35, struck in every act since
-  101/2025, is the one reviewed exception. The database built from the current manifest
-  is unchanged. The check runs in a child process, so the host processor keeps the
-  memory it needs for its acceptance step. The catalog guide now lists the steps for
-  loading the next act.
-- Every workbook the data build reads is refused when a merged or linked cell range
-  reaches past the row or column limit (Refs #536). All workbooks in use pass.
+  101/2025, is the one reviewed exception. The same check refuses an attachment with cell
+  comments, which would make it create a cell for each place they refer to. The database
+  built from the current manifest is unchanged. The check runs in a child process, so the
+  host processor keeps the memory it needs for its acceptance step. The catalog guide now
+  lists the steps for loading the next act.
+- Every workbook the data build reads is refused when a merged or linked cell range in a
+  worksheet part under `xl/worksheets/` reaches past the row or column limit, or a
+  hyperlink there has a child element that would replace its range (Refs #536). All
+  workbooks in use pass.
 - A monthly JGP report is compared with the newest figures held for the same month a year
   earlier, and they may differ by 0.97 to 1.10 (Refs #365, owner's decision). Before, it
   was 0.97 to 1.03 against that month's own first report.

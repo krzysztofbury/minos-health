@@ -13,6 +13,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, cast
+from zipfile import ZipFile
 
 from minos.domain.reference import ReferenceError, SourceError
 from minos.ingest.archive_source import ArchivedBlob, verified_source
@@ -84,6 +85,7 @@ def refuse_struck_text(source: BinaryIO) -> None:
     """
     import openpyxl
 
+    _refuse_comments(source)
     # Why: the read-only loader drops the runs of inline strings, struck ones included.
     book = openpyxl.load_workbook(source, keep_links=False, rich_text=True)
     try:
@@ -104,6 +106,20 @@ def refuse_struck_text(source: BinaryIO) -> None:
                         )
     finally:
         book.close()
+
+
+def _refuse_comments(source: BinaryIO) -> None:
+    """Refuse comments: the full loader creates every cell that one refers to."""
+    from openpyxl.packaging.relationship import get_dependents
+    from openpyxl.xml.constants import COMMENTS_NS
+
+    # Why: openpyxl's own parser, as a child element can override a relationship attribute.
+    with ZipFile(source) as archive:
+        for name in archive.namelist():
+            if name.endswith(".rels") and any(
+                get_dependents(archive, name).find(COMMENTS_NS)
+            ):
+                raise SourceError("workbook carries comments, which are not accepted")
 
 
 def _struck_text(cell: Cell | MergedCell) -> str:
