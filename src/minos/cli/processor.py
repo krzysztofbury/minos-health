@@ -10,13 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from minos.domain.reference import ReferenceError
 from minos.ingest.archive_build import R2BlobReader, create_r2_client
-from minos.ingest.candidate_evaluation import CandidateReport
+from minos.ingest.candidate_evaluation import CandidateReport, LostSearch
 from minos.ingest.capacity import Resource
 from minos.ingest.object_storage import validate_r2_endpoint
 from minos.ingest.processor import (
-    BlobReader,
-    ProcessorError,
-    ProcessorPaths,
     Verdict,
     capacity_alerted,
     manual_capacity,
@@ -24,12 +21,12 @@ from minos.ingest.processor import (
     manual_icd11,
     manual_jgp,
     manual_ranks,
-    manual_statistics,
     mark_capacity_alerted,
-    mark_statistics_alerted,
     run_processor,
-    statistics_alerted,
 )
+from minos.ingest.processor_files import BlobReader, ProcessorError, ProcessorPaths
+from minos.ingest.processor_statistics import SYSTEM as STATISTICS
+from minos.ingest.processor_statistics import ReportOutcome, mark_told
 from minos.ingest.receipts import ReceiptClient, append_receipt
 from minos.ingest.watchers.uptime_kuma import (
     UptimeKumaClient,
@@ -85,35 +82,31 @@ def execute_processor(
         accepted=selected.accepted,
     )
     try:
-        verdicts = run_processor(paths, reader)
+        judged = run_processor(paths, reader)
         manual = manual_jgp(paths)
         icd11 = manual_icd11(paths)
         eli = manual_eli(paths)
         ranks = manual_ranks(paths)
-        report = manual_statistics(paths)
         capacity = manual_capacity(paths)
     except ProcessorError as error:
         return _report(targets, kuma_factory, failure=error.failure)
-    # One alert per report: reports arrive monthly and take days to pin, and a
-    # monitor held down all that time would hide a real failure (#283).
-    fresh = report is not None and report != statistics_alerted(paths)
     told = capacity_alerted(paths)
     outcome = _report(
         targets,
         kuma_factory,
-        verdicts=verdicts,
+        verdicts=judged.verdicts,
+        reports=judged.reports,
         manual=manual,
         icd11=icd11,
         eli=eli,
         ranks=ranks,
-        statistics=report.month if report is not None and fresh else None,
-        pending=report.month if report is not None and not fresh else None,
         capacity=tuple(str(item) for item in capacity if item.resource not in told),
         known_capacity=tuple(str(item) for item in capacity if item.resource in told),
     )
-    if report is not None and fresh and outcome == 0:
-        with contextlib.suppress(OSError):  # The next run tells the owner again.
-            mark_statistics_alerted(paths, report)
+    if outcome == 0:
+        # Why: an alert that could not be recorded is sent again by the next run.
+        with contextlib.suppress(ProcessorError):
+            mark_told(paths, judged.reports)
     near: frozenset[Resource] = frozenset(item.resource for item in capacity)
     if near != told and outcome == 0:
         with contextlib.suppress(OSError):
@@ -132,6 +125,13 @@ class Outcome(BaseModel):
         None
     )
     activation: dict[str, object] | None = None
+
+
+class _Activation(BaseModel):
+    """The one part of an activation record that the message repeats."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    lost_searches: Annotated[tuple[LostSearch, ...], Field(max_length=10)] = ()
 
 
 class _FinalizeArguments(BaseModel):
@@ -154,10 +154,10 @@ def execute_finalize(
         targets = UptimeKumaTargets.load(selected.uptime_kuma_targets)
         with selected.outcome.open("rb") as source:
             outcome = Outcome.model_validate_json(source.read(64 * 1024))
+        up, message, summary = _outcome_message(outcome)
     except ValidationError, UptimeKumaError, OSError:
         print(json.dumps({"version": 1, "failed": "config"}))
         return 1
-    up, message, summary = _outcome_message(outcome)
     if outcome.status == "activated":
         try:
             if outcome.activation is None:
@@ -172,6 +172,9 @@ def execute_finalize(
             summary["receipt"] = "failed"
     try:
         with kuma_factory(targets) as kuma:
+            if up and outcome.status == "activated":
+                # Why: Kuma notifies only on a change, so a success goes down first.
+                kuma.report(ACTIVATION_SOURCE, up=False, message=message)
             kuma.report(ACTIVATION_SOURCE, up=up, message=message)
     except UptimeKumaError:
         summary["report"] = "failed"
@@ -186,7 +189,13 @@ def _outcome_message(outcome: Outcome) -> tuple[bool, str, dict[str, object]]:
     if outcome.status == "idle" or outcome.release_id is None:
         return True, "idle", summary
     summary["release_id"] = outcome.release_id
-    return True, f"{outcome.status} {outcome.release_id}", summary
+    message = f"{outcome.status} {outcome.release_id}"
+    if outcome.activation is not None:
+        lost = _Activation.model_validate(outcome.activation).lost_searches
+        message += "".join(
+            f"; lost search {item.name} [{' '.join(item.groups)}]" for item in lost
+        )
+    return True, message, summary
 
 
 def _r2_client(endpoint: str) -> ReceiptClient:
@@ -208,8 +217,7 @@ def _report(
     icd11: str | None = None,
     eli: tuple[str, ...] = (),
     ranks: tuple[str, ...] = (),
-    statistics: str | None = None,
-    pending: str | None = None,
+    reports: tuple[ReportOutcome, ...] = (),
     capacity: tuple[str, ...] = (),
     known_capacity: tuple[str, ...] = (),
 ) -> int:
@@ -220,8 +228,7 @@ def _report(
         icd11,
         eli,
         ranks,
-        statistics,
-        pending,
+        reports,
         capacity,
         known_capacity,
     )
@@ -251,10 +258,8 @@ def _report(
             summary["manual_eli"] = list(eli)
         if ranks:
             summary["manual_ranks"] = list(ranks)
-        if statistics is not None:
-            summary["manual_statistics"] = statistics
-        if pending is not None:
-            summary["pending_statistics"] = pending
+        if reports:
+            summary["statistics"] = [_report_summary(item) for item in reports]
         if capacity:
             summary["manual_capacity"] = list(capacity)
         if known_capacity:
@@ -279,8 +284,7 @@ def _message(
     icd11: str | None,
     eli: tuple[str, ...] = (),
     ranks: tuple[str, ...] = (),
-    statistics: str | None = None,
-    pending: str | None = None,
+    reports: tuple[ReportOutcome, ...] = (),
     capacity: tuple[str, ...] = (),
     known_capacity: tuple[str, ...] = (),
 ) -> tuple[bool, str]:
@@ -297,8 +301,7 @@ def _message(
         and icd11 is None
         and not eli
         and not ranks
-        and statistics is None
-        and pending is None
+        and not reports
         and not capacity
         and not known_capacity
     ):
@@ -317,21 +320,17 @@ def _message(
     # A Dziennik Ustaw amendment of a grouping dictionary waits for review.
     parts += [f"manual eli {name}" for name in eli]
     parts += [f"manual ranks {release}" for release in ranks]
-    # A new NFZ monthly report waits for a reviewed release to pin it (#283).
-    if statistics is not None:
-        parts.append(f"manual statistics {statistics}")
-    # Already told once: it stays visible and does not hold the monitor down.
-    if pending is not None:
-        parts.append(f"pending statistics {pending}")
-    # Why: a new limit is recorded as told once pushed, so it must never be cut.
-    parts = [f"manual {item}" for item in capacity] + parts
+    parts += [_waiting(item) for item in reports if not item.fresh]
+    # Why: a new limit or report is recorded as told once pushed, so never cut it.
+    alerts = [item.alert for item in reports if item.fresh and item.alert is not None]
+    parts = [f"manual {item}" for item in capacity] + alerts + parts
     parts += [f"pending {item}" for item in known_capacity]
     up = (
         not manual
         and icd11 is None
         and not eli
         and not ranks
-        and statistics is None
+        and not alerts
         and not capacity
         and all(item.report.decision == "would_activate" for item in reported)
     )
@@ -346,3 +345,37 @@ def _activation(report: CandidateReport) -> str:
         f"would_activate {report.release_id} +{report.added_codes}"
         + f" -{report.removed_codes} ~{report.changed_preferred_descriptions}"
     )
+
+
+def _waiting(outcome: ReportOutcome) -> str:
+    """A report the owner need not act on now, or was already told about (#365)."""
+    if outcome.judged is not None and outcome.judged.decision == "would_activate":
+        return f"would_activate {outcome.judged.release_id}"
+    return f"pending statistics {outcome.month}"
+
+
+def _report_summary(outcome: ReportOutcome) -> dict[str, object]:
+    """The journal line; a fresh verdict adds each ratio and lost search once."""
+    alert = outcome.alert if outcome.fresh else None
+    summary: dict[str, object] = {
+        "system": STATISTICS,
+        "month": outcome.month,
+        "status": alert or _waiting(outcome),
+    }
+    if outcome.failed is not None:
+        summary["failed"] = outcome.failed
+    if outcome.judged is not None:
+        summary |= outcome.judged.model_dump(
+            mode="json",
+            include={
+                "decision",
+                "release_id",
+                "criterion",
+                "code",
+                "removed_month",
+                "measures",
+                "lost_searches",
+            },
+            exclude_none=True,
+        )
+    return summary

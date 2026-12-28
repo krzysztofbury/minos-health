@@ -650,7 +650,9 @@ publishes no checksum), and enter the archive create-once under the SHA-256 of w
 was received. The public projection then names that SHA-256 and the capture time as
 `capture`. Later runs download nothing and keep the time; a changed listing
 entry (address, resource, size or modification time) leads to a new download, and
-the same bytes keep their first capture time.
+the same bytes keep their first capture time. The SHA-256 proves what arrived through the
+project's own Worker, not where it came from: `dane.gov.pl` publishes no checksum to
+compare it with. The limits of the class bound row counts and totals, not single figures.
 
 A report that cannot be fetched or archived never fails the run, so the orders and
 notices of the same run are kept. The month stays without `capture`, the next run
@@ -663,13 +665,12 @@ that reads the listing, with or without a capture, an older watcher image does n
 at all, so RSK and BAW stop with NFZ: at startup it restores the NFZ public projection
 from that run and refuses the second report, and its cursor refuses `statistics_files`.
 
-A month past the live pins alerts the owner and
-waits for a reviewed release; nothing is pinned automatically yet. Refreshing the
-figures is therefore one monthly `deploy_validation`. `minos data
-candidate-jgp-statistics` already judges an archived report against the live
-bundle and writes its pin and extract
-([Shadow Monthly JGP Report](archive-processing.md#shadow-monthly-jgp-report-365-c1)),
-but nothing on the host runs it.
+The host processor judges a captured report the live bundle lacks against the owner's
+limits, writes its pin and extract and, once the owner lists the class
+`jgp-statistics` on the host, puts it live without a release
+([Host Processor](archive-processing.md#host-processor-141-phase-b3), step 8). Until then,
+and whenever a report breaks a limit, the owner is told and the figures wait for a
+reviewed release. `minos data candidate-jgp-statistics` makes the same judgment by hand.
 
 Since 2026-11-10 `dane.gov.pl` (`185.41.93.0/24`, Centralny Ośrodek
 Informatyki behind Imperva) answers only Polish addresses: a TCP probe from 40

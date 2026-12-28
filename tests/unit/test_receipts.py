@@ -118,7 +118,8 @@ def test_receipts_form_a_linked_chain_and_retries_are_idempotent(
         2,
         None,
     )
-    assert second[1] == [("up", "activated icd9-czs-5-90-gen-94-0a1b2c3d4e5f")]
+    message = "activated icd9-czs-5-90-gen-94-0a1b2c3d4e5f"
+    assert second[1] == [("down", message), ("up", message)]
 
 
 @pytest.mark.parametrize("damage", ["gap", "tampered_link"])
@@ -166,3 +167,27 @@ def test_outcomes_without_a_receipt_report_their_status(
     assert pushes == [push]
     assert code == (1 if push[0] == "down" else 0)
     assert bucket.objects == {}
+
+
+def test_a_monthly_activation_names_its_lost_searches(tmp_path: Path) -> None:
+    release = "jgp-statistics-2581-2025-09-2026-11-0a1b2c3d4e5f"
+    lost = [
+        {"name": "Operacja przepukliny w kresie białej", "groups": ["F72", "F73"]},
+        {"name": "Zabieg", "groups": ["PZF09"]},
+    ]
+    outcome = _activated("a" * 64) | {"release_id": release}
+    activation = cast(dict[str, object], outcome["activation"])
+    outcome["activation"] = activation | {"lost_searches": lost}
+    bucket = _Bucket()
+
+    code, pushes = _finalize(tmp_path, bucket, outcome)
+
+    message = (
+        f"activated {release}"
+        + "; lost search Operacja przepukliny w kresie białej [F72 F73]"
+        + "; lost search Zabieg [PZF09]"
+    )
+    assert (code, pushes) == (0, [("down", message), ("up", message)])
+    [receipt] = bucket.objects.values()
+    recorded = cast(dict[str, dict[str, object]], json.loads(receipt))["activation"]
+    assert recorded["lost_searches"] == lost
