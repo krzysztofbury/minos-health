@@ -622,13 +622,27 @@ try {
       await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H22", "Pierwsza", 200000, { ...plain, ...ward("Brak zakresu 1.") }), group("H23", "Druga", 100000, { ...plain, ...ward("Brak zakresu 2.") }), group("H83", "Trzecia", 90000, plain), group("H24", "Nierozstrzygnięta", 1, { ...plain, ...ward("Brak zakresu 3."), status: "undetermined" }), group("H25", "Niespełniona", 1, { ...plain, ...ward("Brak zakresu 4."), status: "invalid" })]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; window.reply.ranking.length = 3; true`);
       await set("#age", "58");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'H22' && !document.querySelector('.grouper-result.is-stale')");
-      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice')).map(node => [(node.closest('[data-group]') || { dataset: { group: 'lead' } }).dataset.group, node.textContent])"), [["lead", "Brak modyfikatorów."], ["lead", "Brak zakresu 1."], ["H22", "Brak zakresu 1."], ["H23", "Brak zakresu 2."], ["H24", "Brak zakresu 3."]], "each warning stands next to its group, none next to a group whose conditions fail");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice, #group-result .candidate-notice')).map(node => [(node.closest('[data-group]') || { dataset: { group: 'lead' } }).dataset.group, node.textContent, getComputedStyle(node).borderLeftWidth !== '0px' || getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)'])"), [["lead", "Brak modyfikatorów.", true], ["lead", "Brak zakresu 1.", true], ["H22", "Brak zakresu 1.", true], ["H23", "Brak zakresu 2.", true], ["H24", "Brak zakresu 3.", false]], "each warning stands next to its group, boxed only where the group qualifies, none where conditions fail");
       await evaluate("document.querySelector('.other-candidates').open = true");
       for (const [name, width, height] of WIDTHS) { await size(width, height); await fits(`with notices at ${width}`); await shot(`notices-${name}`); }
       assert.equal(await evaluate("document.getElementById('peek-text').textContent"), "H22 · 2\u00a0000\u00a0pkt, bazowe");
       await evaluate(`${copy}.click()`);
       await wait(`${said} === "Skopiowano"`);
       assert.match(await evaluate("navigator.clipboard.readText()"), /^Grupa JGP: H22 Pierwsza\nPunkty: 2 000 pkt, punkty bazowe\nBrak modyfikatorów\.\nBrak zakresu 1\.\nKatalog[^]*\nH23: Brak zakresu 2\.\n\nDlaczego/);
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("HK14", "Najdłuższy tekst paska", 1234567, plain)]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; true`);
+      await set("#age", "61");
+      await wait("document.querySelector('.result-lead .group-code').textContent === 'HK14' && !document.querySelector('.grouper-result.is-stale')");
+      for (const root of ["", "20px"]) {
+        await evaluate(`document.documentElement.style.fontSize = ${jsLiteral(root)}`);
+        for (const width of [320, 360, 375, 390]) {
+          await size(width, 640);
+          assert.deepEqual(await evaluate("(() => { const text = document.getElementById('peek-text'), bar = document.getElementById('result-peek'); return [bar.checkVisibility(), text.scrollWidth <= text.clientWidth, text.scrollHeight <= text.clientHeight, bar.offsetHeight <= parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom)]; })()"), [true, true, true, true], `the whole phone bar text shows and the bar stays within the scroll padding at ${width} ${root}`);
+          if (width === 320 || width === 390) assert.equal(await evaluate("innerWidth"), width, `the page is no wider than the screen at ${width} ${root}`);
+          await shot(`peek-${width}-${root || "16px"}`);
+        }
+      }
+      await evaluate("document.documentElement.style.fontSize = ''");
+      await size(1280, 800);
       await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H26", "Jedyna", 100000, { ...plain, ...ward("Brak zakresu 5.") })]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; true`);
       await set("#age", "60");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'H26' && !document.querySelector('.grouper-result.is-stale')");

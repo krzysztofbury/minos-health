@@ -246,8 +246,9 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
   because a ward code is not proof of the contract scope. Ward codes map to catalog
   scopes through the reviewed table in `minos.domain.wards`. A code outside the
   table gives no warning, and neither does a row without scope marks or with a
-  label the table does not know. The API warns on every candidate; the website
-  shows the warning next to valid and undetermined groups only.
+  label the table does not know, or a group with several catalog rows in force on
+  the service date. The API warns on every candidate; the website shows the warning
+  next to valid and undetermined groups only.
 - `not_evaluated` and `underivable`: explain groups outside candidate evaluation.
   `not_evaluated` has one entry per reason with its explanation and the
   governing catalog's groups keyed by catalog. Failure to hit a directional

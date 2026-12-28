@@ -841,7 +841,7 @@
         part.forEach(function (group) {
           var item = el("li", undefined, "candidate group-" + group.status); item.dataset.group = group.group;
           var line = el("p"); line.append(chip(group.group), el("span", " " + group.title));
-          item.append(line, el("p", firstReason(group), "group-help")); if (group.status !== "invalid") warn(item, warningTexts(group)); explain(item, group, false); plist2.append(item);
+          item.append(line, el("p", firstReason(group), "group-help")); if (group.status !== "invalid") warningTexts(group).forEach(function (text) { item.append(el("p", text, "candidate-notice")); }); explain(item, group, false); plist2.append(item);
         });
         others.append(plist2);
       });
