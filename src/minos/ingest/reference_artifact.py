@@ -15,6 +15,9 @@ from minos.domain.reference import ArtifactError, SourceError
 from minos.ingest.archive_source import verified_source as verified_source
 from minos.ingest.icd9 import parse_icd9_xml
 from minos.ingest.icd10 import ReferenceEvent, parse_icd10
+from minos.ingest.jgp_catalog_manifest import CatalogFile
+from minos.ingest.jgp_conditions_manifest import ConditionsFile
+from minos.ingest.product_catalogs_manifest import ProductCatalogFile
 from minos.ingest.reference_manifest import DatasetManifest, SourceManifest
 from minos.store.artifact import (
     ARTIFACT_MANIFEST_NAME,
@@ -196,6 +199,7 @@ def _build_database(
             import_product_catalogs(
                 connection, manifest.product_catalogs, archive_root, database.parent
             )
+        _refuse_struck_attachments(manifest, archive_root, database.parent)
         if manifest.jgp_statistics is not None:
             from minos.store.jgp_statistics import import_jgp_statistics
 
@@ -250,6 +254,22 @@ def _pack(connection: sqlite3.Connection, database: Path) -> None:
         if copy.execute("PRAGMA integrity_check").fetchone() != ("ok",):
             raise ArtifactError("packed reference database integrity check failed")
     os.replace(packed, database)
+
+
+def _refuse_struck_attachments(
+    manifest: DatasetManifest, archive_root: Path, staging: Path
+) -> None:
+    """Check every act attachment after its importer preflighted the same bytes."""
+    from minos.ingest.workbook_deletions import refuse_struck_text
+
+    pins: tuple[CatalogFile | ConditionsFile | ProductCatalogFile, ...] = (
+        *(item.workbook for item in manifest.catalogs),
+        *(item.workbook for item in manifest.characteristics),
+        *(pin for act in manifest.product_catalogs for pin in act.files if pin.parsed),
+    )
+    for pin in pins:
+        with verified_source(archive_root, pin, staging_directory=staging) as source:
+            refuse_struck_text(source)
 
 
 def _import_terminology(

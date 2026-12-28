@@ -29,6 +29,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The data build refuses an NFZ attachment (1a, 9 or a product catalog) that still
+  carries struck-out text (Refs #536). NFZ marks deletions that way in its drafts, and
+  the readers would have imported the deleted values, scopes and groups as valid ones.
+  All 36 attachments in use pass; the financed stay of P35, struck in every act since
+  101/2025, is the one reviewed exception. The database built from the current manifest
+  is unchanged. The catalog guide now lists the steps for loading the next act.
 - `scripts.copy_live_statistics` keeps a waiting replacement that was published on the
   same day as the live file but captured later (Refs #365).
 - Search no longer corrects an unfinished or valid word into another one (Refs #525).

@@ -177,6 +177,38 @@ date. Conversely, any row whose note carries a date limit ("od DD.MM.YYYY" or
 "ustawą z dnia 7 stycznia 1993 r" are not date limits. Without these overrides
 the after-102 release cannot be imported.
 
+### Struck-Out Text
+
+NFZ marks deletions in a draft by striking the text through and leaves the cells
+in place. The readers see values, not formatting, so without a check a deleted
+scope, value or group would be imported as a valid one. After the last import the
+build opens every attachment it parsed (1a, 9 and the product catalogs) and
+refuses the first struck, non-blank text, whole cells and parts of a cell alike.
+The build then publishes no bundle.
+
+One struck cell is accepted: the financed stay of P35 (4 days), which is struck in
+all five pinned catalogs and was never removed. The exception names the worksheet,
+group, column and value. Changing it, or adding another, is a source review.
+
+### Loading The Next Catalog
+
+A signed amendment needs manifest entries and no schema change while its layouts
+stay the same:
+
+1. Archive the consolidated text's attachments 1a, 9, 1b, 1c, 1d, 1ows, 1ts and 1w
+   from BAW, and pin their URLs, sizes and SHA-256.
+2. Add the catalog, characteristics and product releases. Each new catalog and
+   characteristics release supersedes the current one and starts on the first
+   service day of the amendment. Publication may be later than that day.
+3. Pin the counts the readers report, after comparing the files with the previous
+   release.
+4. Give every row whose note carries a date limit a reviewed `row_applicability`,
+   both the row that ends and the row that starts. Overrides belong to one release:
+   the ones of the superseded release keep answering for its own days.
+5. Move both knowledge horizons to the review date, with its evidence.
+6. Leave the modifiers unbound until a MODTAR of the release's first service year is
+   reviewed. A release that starts on 1 January can bind the MODTAR of that year.
+
 ### Modifiers
 
 Every release stores `modifier_binding = 'unbound'` (a schema CHECK) and every
