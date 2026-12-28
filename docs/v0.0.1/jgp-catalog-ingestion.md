@@ -186,6 +186,14 @@ import the build opens every attachment it parsed (1a, 9 and the product
 catalogs) and refuses the first struck, non-blank text, whole cells and parts of
 a cell alike. The build then publishes no bundle.
 
+The check loads whole workbooks, so it runs in one short-lived child process that
+gives all its memory back (measured in
+[Host Processor](archive-processing.md#host-processor-141-phase-b3)). A child that was
+killed or ran longer than 30 minutes judged nothing: the build fails, and the host
+processor tries again instead of storing a refusal. Before any reader opens a workbook,
+the preflight refuses a merge or hyperlink range that is not a plain cell range or that
+reaches past the row or column limit, because the loader would fill it with cells.
+
 One struck cell is accepted: the financed stay of P35 (4 days), which is struck in
 all five pinned catalogs and was never removed. The exception names the worksheet,
 group, column and value. Changing it, or adding another, is a source review.
