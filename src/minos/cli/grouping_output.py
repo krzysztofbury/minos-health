@@ -5,6 +5,7 @@ part of the public protocol. Returned facts belong only in the response.
 """
 
 from collections.abc import Container
+from datetime import date
 from typing import cast
 
 from minos.domain import jgp_conditions as c
@@ -15,6 +16,7 @@ from minos.domain.grouping_request import (
     ProductCatalogMissing,
     UnsupportedProductReport,
 )
+from minos.domain.wards import Ward
 from minos.store.artifact import ArtifactManifest, dataset_identity
 
 SCHEMA = "minos.grouping.v1"
@@ -232,6 +234,38 @@ LIMITATIONS = [
 ]
 
 
+def _tariff_notice(service_date: date, known_as_of: date | None) -> str:
+    """Why the answer has no final points, for a date without bound modifiers."""
+    checked = (
+        f" Zarządzenia NFZ sprawdzone do {known_as_of:%d.%m.%Y}."
+        + " Nowsze mogą zmienić punkty i zakresy."
+        if known_as_of is not None
+        else ""
+    )
+    return (
+        f"Minos nie ma modyfikatorów dla dnia {service_date:%d.%m.%Y}."
+        + " To tylko punkty bazowe, nie końcowe."
+        + checked
+    )
+
+
+def _group_warnings(unlisted: tuple[Ward, ...]) -> list[dict[str, object]]:
+    if not unlisted:
+        return []
+    named = ", ".join(f"{ward.specialty} {ward.name}" for ward in unlisted)
+    subject = "zakresu oddziału" if len(unlisted) == 1 else "zakresów oddziałów"
+    return [
+        {
+            "code": "ward_scope_not_listed",
+            "wards": [
+                {"specialty": ward.specialty, "name": ward.name} for ward in unlisted
+            ],
+            "message": f"Katalog NFZ nie podaje przy tej grupie {subject}: {named}."
+            + " Sprawdź umowę z NFZ.",
+        }
+    ]
+
+
 NOT_EVALUATED = {
     "no_directional_requirement": "Brak interpretowalnego wymagania kierunkowego.",
     "no_directional_match": "Brak dopasowania zachowanego lub nierozstrzygniętego faktu do list kierunkowych. Nie oceniano kwalifikacji.",
@@ -298,6 +332,7 @@ def grouping_answer(
         "reporting_month": request.reporting_month.isoformat(),
         "disclaimer": DISCLAIMER,
         "limitations": LIMITATIONS.copy(),
+        "tariff_notice": None,
         "choice": "provider",
         "groups": [],
         "ranking": [],
@@ -371,6 +406,7 @@ def grouping_answer(
                 "trace": [node_output(event) for event in evaluated.nodes],
                 "base_points": points_output(points),
                 "final_points": final_output(final) if final is not None else None,
+                "warnings": _group_warnings(result.unlisted_wards.get(key, ())),
                 "unapplied_declared_modifiers": sorted(
                     request.declared_modifiers
                     - {d.symbol for d in final.decisions if d.outcome == "applied"}
@@ -394,6 +430,11 @@ def grouping_answer(
     answer.update(
         groups=groups,
         tariff_status=tariff_status,
+        tariff_notice=None
+        if outcome.tariff_bound
+        else _tariff_notice(
+            request.service_date, manifest.dataset.catalog_knowledge_as_of
+        ),
         ranking=[{"catalog": p.catalog, "group": p.group} for p in finals]
         if tariff_status == "bound"
         else [{"catalog": catalog, "group": code} for catalog, code in result.ranking],
@@ -536,6 +577,8 @@ def grouping_answer(
 def human_output(answer: dict[str, object]) -> str:
     lines = [DISCLAIMER, f"Stan: {answer['status']}", f"Zestaw: {answer['dataset_id']}"]
     lines.extend(cast(list[str], answer.get("limitations", [])))
+    if answer.get("tariff_notice") is not None:
+        lines.append(str(answer["tariff_notice"]))
     preparation = cast(dict[str, object], answer.get("preparation", {}))
     for event in cast(list[dict[str, object]], preparation.get("trace", [])):
         lines.append(
@@ -545,6 +588,10 @@ def human_output(answer: dict[str, object]) -> str:
         base = cast(dict[str, object], group["base_points"])
         lines.append(
             f"{group['catalog']}/{group['group']} {group['title']}: {group['status']}; punkty bazowe (0.01): {base['total_hundredths']}"
+        )
+        lines.extend(
+            f"  Uwaga: {warning['message']}"
+            for warning in cast(list[dict[str, object]], group["warnings"])
         )
         lines.extend(cast(list[str], group["explanations"]))
         for node in cast(list[dict[str, object]], group["trace"]):

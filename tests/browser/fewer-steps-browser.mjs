@@ -618,6 +618,17 @@ try {
       await wait(`${said} === "Skopiowano"`);
       const sole = await evaluate("navigator.clipboard.readText()");
       assert.match(sole, /^Grupa JGP: F73 Inne operacje przepuklin\nPunkty: 3 000 pkt, punkty bazowe\nKatalog 1a, produkt 5\.51\.01\.0006072\nJedyna grupa, której obsługiwane warunki są spełnione\.\n\nDlaczego ta grupa:\n- spełniony: Jedna z alternatyw w źródle\n  - spełniony: Procedura z listy F73\n  - nierozstrzygnięty: Rozpoznanie z listy F73a \(Brak daty\.\)\nŚcieżka grupowania: Ścieżka zabiegowa\.\n\nDzień/);
+      const ward = text => ({ warnings: [{ code: "ward_scope_not_listed", wards: [], message: text }] }), plain = { final_points: null };
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H22", "Pierwsza", 200000, { ...plain, ...ward("Brak zakresu 1.") }), group("H23", "Druga", 100000, { ...plain, ...ward("Brak zakresu 2.") }), group("H83", "Trzecia", 90000, plain), group("H24", "Nierozstrzygnięta", 1, { ...plain, ...ward("Brak zakresu 3."), status: "undetermined" }), group("H25", "Niespełniona", 1, { ...plain, ...ward("Brak zakresu 4."), status: "invalid" })]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; window.reply.ranking.length = 3; true`);
+      await set("#age", "58");
+      await wait("document.querySelector('.result-lead .group-code').textContent === 'H22' && !document.querySelector('.grouper-result.is-stale')");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice')).map(node => [(node.closest('[data-group]') || { dataset: { group: 'lead' } }).dataset.group, node.textContent])"), [["lead", "Brak modyfikatorów."], ["lead", "Brak zakresu 1."], ["H22", "Brak zakresu 1."], ["H23", "Brak zakresu 2."], ["H24", "Brak zakresu 3."]], "each warning stands next to its group, none next to a group whose conditions fail");
+      await evaluate("document.querySelector('.other-candidates').open = true");
+      for (const [name, width, height] of WIDTHS) { await size(width, height); await fits(`with notices at ${width}`); await shot(`notices-${name}`); }
+      assert.equal(await evaluate("document.getElementById('peek-text').textContent"), "H22 · 2\u00a0000\u00a0pkt, bazowe");
+      await evaluate(`${copy}.click()`);
+      await wait(`${said} === "Skopiowano"`);
+      assert.match(await evaluate("navigator.clipboard.readText()"), /^Grupa JGP: H22 Pierwsza\nPunkty: 2 000 pkt, punkty bazowe\nBrak modyfikatorów\.\nBrak zakresu 1\.\nKatalog[^]*\nH23: Brak zakresu 2\.\n\nDlaczego/);
       await evaluate(`window.reply = ${JSON.stringify(answer([group("F74", "Bez warunków w źródle", 100000)]))}; true`);
       await set("#age", "57");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'F74' && !document.querySelector('.grouper-result.is-stale')");
@@ -628,6 +639,10 @@ try {
       await set("#age", "56");
       await wait("document.querySelector('.result-lead.is-empty')");
       assert.equal(await evaluate(copy), null, "no group, nothing to copy");
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H24", "Nierozstrzygnięta", 1, { ...plain, status: "undetermined" })]), ranking: [], tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; true`);
+      await set("#age", "59");
+      await wait("document.querySelector('.result-lead.is-empty') && document.querySelector('.other-candidates') && !document.querySelector('.grouper-result.is-stale')");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice')).map(node => node.textContent)"), ["Brak modyfikatorów."], "without a qualifying group the notice stays above the candidates");
       await send("Emulation.setFocusEmulationEnabled", { enabled: false });
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     },

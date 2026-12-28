@@ -5,7 +5,7 @@ from typing import cast
 import pytest
 
 from minos.domain.reference import ArtifactError
-from minos.domain.wards import WARDS, wards_of, wards_of_scope
+from minos.domain.wards import WARDS, wards_of, wards_of_scope, wards_unlisted
 from minos.ingest.jgp_catalog_layout import SCOPE_LABELS
 
 GASTRO = "gastroenterologia / gastroenterologia dla dzieci"
@@ -148,3 +148,42 @@ def test_every_ward_without_an_adult_pair_names_its_reviewed_code() -> None:
         "transplantologia-kliniczna": "4650",
         "urologia": "4640",
     }
+
+
+ORTHOPAEDICS = (
+    "ortopedia i traumat narz ruchu/ortopedia i traumat narz ruchu dla dzieci"
+)
+
+
+@pytest.mark.parametrize(
+    ("marks", "departments", "unlisted"),
+    [
+        ([(ORTHOPAEDICS, 1)], ["4500"], ["4500"]),
+        ([(ORTHOPAEDICS, 1), ("chirurgia ogólna", 1)], ["4500"], []),
+        ([(ORTHOPAEDICS, 1)], ["4581"], ["4581"]),
+        ([(ORTHOPAEDICS, 2)], ["4581"], []),
+        ([(ORTHOPAEDICS, 1)], ["4500", "4580"], []),
+        ([(ORTHOPAEDICS, 1)], ["4000", "4500", "4500"], ["4500", "4000"]),
+        ([(ORTHOPAEDICS, 1)], ["4900"], []),
+        ([(ORTHOPAEDICS, 1)], ["4900", "4500"], ["4500"]),
+        ([], ["4500"], []),
+        ([(ORTHOPAEDICS, 1), ("nowy zakres", 1)], ["4500"], []),
+    ],
+    ids=[
+        "scope-missing",
+        "scope-listed",
+        "children-ward-under-adult-marker",
+        "children-ward-under-children-marker",
+        "another-ward-listed",
+        "each-unlisted-ward-once",
+        "unmapped-ward",
+        "unmapped-ward-beside-an-unlisted-one",
+        "row-without-marks",
+        "label-the-table-does-not-know",
+    ],
+)
+def test_reported_wards_are_named_only_when_the_row_provably_lists_none(
+    marks: list[tuple[str, int]], departments: list[str], unlisted: list[str]
+) -> None:
+    named = [ward.specialty for ward in wards_unlisted(marks, departments)]
+    assert named == unlisted

@@ -232,6 +232,20 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
   points are never relabeled final. Possible/unknown modifiers and owner-approved
   tariff assumptions remain visible. Invalid groups are never ranked.
   `unapplied_declared_modifiers` exposes declarations not applied to each group.
+- `tariff_notice` (#527): a Polish sentence for `tariff_status="unbound"`, `null`
+  otherwise. It says that Minos has no modifiers for the service date and that the
+  points are base points only, and names the day up to which NFZ orders were
+  checked, since a newer order can also change points and scopes. The website shows
+  it under the points and copies it with the result; the CLI prints it.
+- `groups[].warnings` (#527): a list, empty when there is nothing to say. The one
+  code so far, `ward_scope_not_listed`, means that the group's catalog row on the
+  service date lists the scope of none of the reported wards; `wards` names them
+  and `message` is the Polish text. It never changes `status`, points or ranking,
+  because a ward code is not proof of the contract scope. Ward codes map to catalog
+  scopes through the reviewed table in `minos.domain.wards`. A code outside the
+  table gives no warning, and neither does a row without scope marks or with a
+  label the table does not know. The API warns on every candidate; the website
+  shows the warning next to valid and undetermined groups only.
 - `not_evaluated` and `underivable`: explain groups outside candidate evaluation.
   `not_evaluated` has one entry per reason with its explanation and the
   governing catalog's groups keyed by catalog. Failure to hit a directional

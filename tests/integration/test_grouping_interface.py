@@ -73,6 +73,72 @@ def test_http_and_installed_cli_share_versioned_trace(tmp_path: Path) -> None:
     assert not process.stderr
 
 
+def test_a_ward_outside_the_catalog_scopes_warns_and_changes_nothing_else(
+    tmp_path: Path,
+) -> None:
+    """Synthetic A01 is marked for chirurgia ogólna and neurochirurgia only."""
+
+    def answer(department: str) -> tuple[dict[str, object], object]:
+        body = grouping_body()
+        encounter = cast(dict[str, object], body["encounter"])
+        cast(list[dict[str, object]], encounter["stays"])[0]["department"] = department
+        found = cast(dict[str, object], client.post("/api/v1/group", json=body).json())
+        [group] = [
+            g
+            for g in cast(list[dict[str, object]], found["groups"])
+            if g["group"] == "A01"
+        ]
+        warnings = group.pop("warnings")
+        del found["preparation"]
+        return found, warnings
+
+    with TestClient(create_app(grouping_bundle(tmp_path))) as client:
+        surgery, listed = answer("4500")
+        interna, unlisted = answer("4000")
+        _, unmapped = answer("4900")
+    assert listed == unmapped == []
+    assert unlisted == [
+        {
+            "code": "ward_scope_not_listed",
+            "wards": [{"specialty": "4000", "name": "interna (choroby wewnętrzne)"}],
+            "message": "Katalog NFZ nie podaje przy tej grupie zakresu oddziału:"
+            + " 4000 interna (choroby wewnętrzne). Sprawdź umowę z NFZ.",
+        }
+    ]
+    assert interna == surgery
+
+
+def test_only_an_answer_without_bound_modifiers_says_they_are_missing(
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+
+    from minos.cli.grouping_output import grouping_answer, human_output
+    from minos.domain.grouping_request import GroupingOutcome
+    from minos.grouper.pipeline import group_request
+    from minos.ingest.grouping_request import parse_grouping_request
+    from minos.store.reference import open_reference_bundle
+
+    request = parse_grouping_request(json.dumps(grouping_body()).encode())
+    with open_reference_bundle(grouping_bundle(tmp_path)) as (connection, manifest):
+        outcome = group_request(connection, manifest.dataset, request)
+    assert isinstance(outcome, GroupingOutcome)
+    known = manifest.dataset.catalog_knowledge_as_of
+    assert known is not None
+    unbound = grouping_answer(manifest, request, outcome)
+    bound = grouping_answer(manifest, request, replace(outcome, tariff_bound=True))
+    notice = (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " To tylko punkty bazowe, nie końcowe."
+        + f" Zarządzenia NFZ sprawdzone do {known:%d.%m.%Y}."
+        + " Nowsze mogą zmienić punkty i zakresy."
+    )
+    assert (unbound["tariff_notice"], bound["tariff_notice"]) == (notice, None)
+    assert notice in human_output(unbound).splitlines()
+    assert "Minos nie ma modyfikatorów" not in human_output(bound)
+    assert "  Uwaga: Katalog NFZ nie podaje" in human_output(unbound)
+
+
 def test_http_reuses_release_static_inputs_without_changing_answers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
