@@ -486,6 +486,52 @@ def test_a_ci_run_of_another_commit_of_main_does_not_release_the_watcher(
     assert _plans(tmp_path) == []
 
 
+@pytest.mark.parametrize("command", ["stage", "activate"])
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("main", "revision is not on remote main"),
+        ("published", "watcher publication is not a successful reviewed main build"),
+        ("checked", "watcher main CI has not passed"),
+    ],
+)
+def test_a_planned_watcher_release_is_proven_again_before_the_host_changes(
+    repository: _Repository,
+    watcher: Tool,
+    command: str,
+    change: str,
+    message: str,
+) -> None:
+    revision, host = repository.main[1], _Host(repository.main[0])
+    watcher("plan", revision, host)
+    host.calls.clear()
+    other: dict[str, str] = {}
+    if change == "main":
+        _ = _git(
+            repository.upstream, "update-ref", "refs/heads/main", repository.main[0]
+        )
+    else:
+        other[change] = repository.main[3]
+
+    with pytest.raises(DeployError, match=message):
+        watcher(command, revision, host, **other)
+
+    assert host.calls == []
+
+
+def test_a_watcher_rollback_needs_no_new_proof(
+    repository: _Repository, watcher: Tool
+) -> None:
+    revision, host = repository.main[1], _Host(repository.main[0])
+    watcher("plan", revision, host)
+    host.calls.clear()
+    _ = _git(repository.upstream, "update-ref", "refs/heads/main", repository.main[0])
+
+    watcher("rollback", revision, host, published=repository.main[3])
+
+    assert host.calls == ["rollback"]
+
+
 def test_a_watcher_plan_names_its_revision(
     repository: _Repository,
     monkeypatch: pytest.MonkeyPatch,
