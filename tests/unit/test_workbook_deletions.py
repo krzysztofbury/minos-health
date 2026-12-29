@@ -143,9 +143,16 @@ def _with_comment(relationship: str) -> BytesIO:
         + "<Target>/xl/comments/comment1.xml</Target></Other>",
     ],
 )
-def test_a_workbook_with_comments_is_refused(relationship: str) -> None:
+def test_a_workbook_with_comments_is_refused_before_it_is_loaded(
+    relationship: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     source = _with_comment(relationship)
     _ = preflight_workbook(source)
+
+    def load_cells(_reader: object) -> None:
+        pytest.fail("openpyxl started loading a workbook with comments")
+
+    monkeypatch.setattr("openpyxl.reader.excel.ExcelReader.read", load_cells)
     with pytest.raises(SourceError, match="carries comments"):
         refuse_struck_text(source)
 
