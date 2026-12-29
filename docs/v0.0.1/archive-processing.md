@@ -644,6 +644,24 @@ real catalogs. The history check took 27 to 30 seconds with a 142 MiB peak RSS f
 this build and the one above alike, two runs each, side by side. Nothing was timed on
 the host.
 
+Struck-out text check evidence (#536, 2026-12-28, busy workstation, API images from the
+trees, 0.5 CPU and 512 MiB without swap, network off, sampled every 0.25 seconds, one run
+each). The judgments were a stand-in ICD-10 `016` with one changed title and the real
+October 2026 report against a live bundle that ended in September. With the check inside
+the processor's own process, the ICD-10 judgment entered acceptance holding 200 MiB,
+and the kernel killed the acceptance child at the limit; the run without the check that
+was paired with it held 157 MiB. Both runs were made before the processor judged monthly
+reports. The check therefore runs in a child process. Both judgments then end in
+`would_activate` with the database digests of the code without the check, and none was
+killed. The table was measured with the monthly report judgment in the processor:
+
+| Anonymous memory | ICD-10, no check | ICD-10, child | Report, no check | Report, child |
+| --- | ---: | ---: | ---: | ---: |
+| Builds, peak | 242 MiB | 382 MiB | 238 MiB | 382 MiB |
+| Held by the processor when acceptance starts | 156 MiB | 156 MiB | 156 MiB | 156 MiB |
+| Acceptance, peak | 477 MiB | 476 MiB | 470 MiB | 470 MiB |
+| Both builds together | 868 s | 938 s | 710 s | 787 s |
+
 First production runs (2026-10-21, after the c0e564b API release and
 `processor.yml`): the first stopped on Python 3.12 syntax in the runner (fixed
 in #206). The second reported `failed: fetch`: 17 of the 23 needed blobs were

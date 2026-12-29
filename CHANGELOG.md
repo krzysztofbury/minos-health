@@ -37,8 +37,33 @@ signed-release and deployment-acceptance gates remain #41/#27.
   capture, an older watcher does not start at all, and RSK and BAW stop with it. The API
   and edge cannot go back past this change from then on either.
 
+- The Gruper says when it has no modifiers for the service date (Refs #527), as for
+  every date from 2027-01-01: the points are base points only, and NFZ orders newer
+  than the one it names, the order in force for that date, may change points and
+  scopes. The website shows it under the points and in the copied result; the API and
+  MCP answers carry it as `tariff_notice`, `null` when modifiers are bound. When no
+  group qualifies, it leaves out the sentence about base points. On a phone the result
+  bar adds "bazowe" and wraps its text instead of cutting it.
+- The Gruper warns next to a group whose catalog row on the service date does not list
+  the scope of the reported ward (Refs #527), such as H22 for general surgery from
+  2027-01-01. It is only a warning: groups, points and order stay the same. API and MCP
+  answers carry it as `warnings` on each group.
+
 ### Changed
 
+- The data build refuses an NFZ attachment (1a, 9 or a product catalog) that still
+  carries struck-out text (Refs #536). NFZ marks deletions that way in its drafts, and
+  the readers would have imported the deleted values, scopes and groups as valid ones.
+  All 36 attachments in use pass; the financed stay of P35, struck in every act since
+  101/2025, is the one reviewed exception. The same check refuses an attachment with cell
+  comments, which would make it create a cell for each place they refer to. The database
+  built from the current manifest is unchanged. The check runs in a child process, so the
+  host processor keeps the memory it needs for its acceptance step. The catalog guide now
+  lists the steps for loading the next act.
+- Every workbook the data build reads is refused when a merged or linked cell range in a
+  worksheet part under `xl/worksheets/` reaches past the row or column limit, or a
+  hyperlink there has a child element that would replace its range (Refs #536). All
+  workbooks in use pass.
 - A monthly JGP report is compared with the newest figures held for the same month a year
   earlier, and they may differ by 0.97 to 1.10 (Refs #365, owner's decision). Before, it
   was 0.97 to 1.03 against that month's own first report.
@@ -517,6 +542,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
   listed only the entries that existed when the directory was opened (Refs #505). A
   capture there failed and was quarantined, and validation did not see a file added
   after that point.
+- The opinion box browser check no longer misses the role button in its forced-colors
+  step (Refs #524). It pressed while the box's `toggle` handler or the dictionary tree
+  could still move the page. The forced-colors and dark-theme steps now wait for the
+  tree, the open box, the handler's count and the end of the box's animations.
 - A monthly JGP report that declares an unknown encoding is refused as
   `report_rejected_by_parser` instead of ending in a traceback, and a report whose
   publication date lies after its capture is refused (Refs #365).

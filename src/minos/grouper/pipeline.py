@@ -42,6 +42,7 @@ from minos.domain.grouping_request import (
     UnsupportedProductReport,
 )
 from minos.domain.reference import QueryTimeoutError, SourceError
+from minos.domain.wards import wards_unlisted
 from minos.grouper.budget import checkpoint, evaluation_budget, seconds_left
 from minos.grouper.candidates import derive
 from minos.grouper.conditions import evaluate_group, facts_from
@@ -59,7 +60,11 @@ from minos.store.grouper_bundle import (
     load_bundle_algorithm,
     load_graph,
 )
-from minos.store.grouper_rules import group_rules, group_titles
+from minos.store.grouper_rules import (
+    group_rules,
+    group_scope_marks,
+    group_titles,
+)
 from minos.store.jgp_modifier_binding import (
     ModifierReference,
     load_modifier_reference,
@@ -257,8 +262,10 @@ def evaluate_candidates(
     )
     facts = facts_from(candidates.preparation, encounter.discharge_mode)
     rules: dict[tuple[str, str], GroupRules] = {}
+    marks: dict[tuple[str, str], tuple[tuple[str, int], ...]] = {}
     for graph in graphs:
         checkpoint()
+        rows: dict[str, int] = {}
         codes = [c.group for c in candidates.candidates if c.catalog == graph.catalog]
         for item in group_rules(
             connection,
@@ -268,11 +275,21 @@ def evaluate_candidates(
             codes,
         ):
             rules[(item.catalog, item.code)] = item
+            if item.source_row is not None:
+                rows[item.code] = item.source_row
+        found = group_scope_marks(
+            connection,
+            candidates.sources.catalog_release_id,
+            graph.catalog,
+            rows.values(),
+        )
+        marks.update({(graph.catalog, code): found[row] for code, row in rows.items()})
     stay = StayFacts(
         encounter.hospitalization_type,
         encounter.admitted_on == encounter.discharged_on,
         facts.days,
     )
+    departments = [reported.department for reported in encounter.stays]
     chosen = [rules[(c.catalog, c.group)] for c in candidates.candidates]
     evaluations = tuple(evaluate_group(item, facts) for item in chosen)
     points = tuple(base_points(item, stay) for item in chosen)
@@ -300,6 +317,9 @@ def evaluate_candidates(
             for item, evaluation in zip(chosen, evaluations, strict=True)
             for miss in near_misses(item, facts, evaluation)
         ),
+        unlisted_wards={
+            key: wards_unlisted(marked, departments) for key, marked in marks.items()
+        },
     )
 
 
