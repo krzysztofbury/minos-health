@@ -769,7 +769,7 @@ try {
           await shot(`narrow-result-${width}-${rootSize || "16px"}`);
           await evaluate("window.scrollTo(0, 0)");
           assert.equal(await evaluate(header), true, `the header controls stay on the screen at full touch size ${where}`);
-          if (!rootSize) assert.deepEqual(await evaluate("[document.querySelector('.menu-label').getBoundingClientRect().width > 1, document.querySelector('.brand-name').getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(document.querySelector('.brand-name')).lineHeight)]"), [width > 352, true], `the header looks as before at the default text size ${where}`);
+          if (!rootSize) assert.deepEqual(await evaluate("[document.querySelector('.menu-label').getBoundingClientRect().width > 1, document.querySelector('.brand-name').getBoundingClientRect().height < 1.5 * parseFloat(getComputedStyle(document.querySelector('.brand-name')).lineHeight)]"), [width > 352, true], `the header looks as before at the default text size ${where}`);
           await evaluate("document.querySelector('.menu summary').click()");
           assert.equal(await evaluate("(() => { const box = document.querySelector('.menu-nav').getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= document.documentElement.clientWidth; })()"), true, `the open menu stays on the screen ${where}`);
           await shot(`narrow-menu-${width}-${rootSize || "16px"}`);

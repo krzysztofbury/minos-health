@@ -53,9 +53,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 - A Gruper result with several valid groups no longer scrolls sideways on a narrow phone
   (Refs #542): the highest-value badge wraps and stays inside its border. With text at
-  20px the Gruper's header fits the phone too: where the header is short of room, the name
-  "Minos Health" wraps to two lines and the search button keeps its full size. Other pages
-  are still wider than a narrow phone at that text size.
+  20px the Gruper's header fits the phone too. The header change applies to every page
+  below 640px: where the header is short of room, the name "Minos Health" wraps to two
+  lines and the search button keeps its full size, so with text at 20px the name can take
+  two lines on the terms, sources and dictionaries pages as well. Pages other than the
+  Gruper are still wider than a narrow phone at that text size.
 - A release that waits for the owner no longer holds up merges to `main` (Refs #539).
   `deploy_validation` and `deploy_watcher` accept the newest commit of remote `main` or
   an older one, with the same publish and CI proof for that exact commit, and `plan`
