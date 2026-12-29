@@ -527,7 +527,11 @@
   }
   function setStale(on) {
     var said = head.querySelector(".result-copy [role=status]"); if (said) said.textContent = "";
-    result.classList.toggle("is-stale", on); peekBox.classList.toggle("is-stale", on); head.setAttribute("aria-busy", String(on)); answer.setAttribute("aria-busy", String(on));
+    result.classList.toggle("is-stale", on); paintBar(on); head.setAttribute("aria-busy", String(on)); answer.setAttribute("aria-busy", String(on));
+  }
+  function paintBar(stale) {
+    peekBox.classList.toggle("is-stale", stale);
+    if (painted === "result" || painted === "none") peek(resultPeek);
   }
   function say(text) { if (status.textContent !== text) status.textContent = text; }
   function peek(text) { if (peekText.textContent !== text) peekText.textContent = text; }
@@ -578,8 +582,9 @@
     timer = setTimeout(send, Math.max(0, dueAt - performance.now()));
   }
   function paintWaiting() {
-    if (painted === "result" || painted === "none") setStale(true);
-    else { painted = "pending"; answer.replaceChildren(); head.replaceChildren(el("p", "Czekam na koniec przerwy...", "result-pending")); peek("Czekam..."); }
+    if (painted === "result" || painted === "none") { setStale(true); peekBox.classList.remove("is-stale"); }
+    else { painted = "pending"; answer.replaceChildren(); head.replaceChildren(el("p", "Czekam na koniec przerwy...", "result-pending")); }
+    peek("Czekam...");
     say("Zbyt wiele zapytań z tej sieci naraz. Wynik pojawi się sam po krótkiej przerwie.");
   }
   function send() {
@@ -590,6 +595,7 @@
     var key = wantedKey, version = sequence;
     inflight = true; lastStart = performance.now();
     if (painted !== "result" && painted !== "none") { painted = "pending"; setStale(false); answer.replaceChildren(); head.replaceChildren(el("p", "Sprawdzam warunki grup...", "result-pending")); peek("Sprawdzam..."); }
+    else paintBar(true);
     say(painted === "pending" ? "" : "Przeliczam wynik po zmianie...");
     window.MinosRequest("/api/v1/group", { method: "POST", headers: { "Content-Type": "application/json" }, body: key, cache: "no-store", credentials: "omit" }, { retry: false }).then(function (data) {
       // Why: an answer that arrives for facts no longer on screen would show a result for another case.
@@ -601,7 +607,7 @@
       if (block) blockedUntil = performance.now() + block * 1000;
       if (version !== sequence) { if (block && wantedKey) paintWaiting(); return; }
       wantedKey = null; shownKey = null; painted = "error"; setStale(false); answer.replaceChildren();
-      var message = error.code === "invalid_request" ? "Serwer nie przyjął danych przypadku. Sprawdź daty, oddziały i kody." : block ? "Z tej sieci przyszło zbyt wiele zapytań naraz. Poczekaj " + block + " s i spróbuj ponownie." : error.code === "busy" ? "Gruper jest chwilowo zajęty. Spróbuj ponownie za kilka sekund." : "Nie udało się ocenić przypadku w limicie czasu. To nie oznacza braku grupy.";
+      var message = error.code === "invalid_request" ? "Serwer nie przyjął danych przypadku. Sprawdź daty, oddziały i kody." : block ? "Z tej sieci przyszło zbyt wiele zapytań naraz. Poczekaj " + block + "\u00a0s i spróbuj ponownie." : error.code === "busy" ? "Gruper jest chwilowo zajęty. Spróbuj ponownie za kilka sekund." : "Nie udało się ocenić przypadku w limicie czasu. To nie oznacza braku grupy.";
       var box = el("div", undefined, "result-error");
       button(box, "Spróbuj ponownie", "button", function () { head.focus(); refresh("again"); });
       head.replaceChildren(box); say(message); peek(block ? "Zbyt wiele zapytań" : error.code === "busy" ? "Gruper zajęty" : "Brak wyniku");
@@ -761,7 +767,7 @@
     row.append(said); return row;
   }
 
-  var finalStatus = "";
+  var finalStatus = "", resultPeek = "";
   function render(data) {
     setStale(false); answer.replaceChildren();
     if (data.status !== "evaluated") {
@@ -787,7 +793,7 @@
       if (navigator.clipboard) lead.append(copyRow(function () { return resultText(data, valid, note); }));
     } else lead.append(el("p", "Żadna grupa nie spełnia obsługiwanych warunków", "lead-none"), el("p", "Brak grupy w tej ocenie nie dowodzi braku możliwej grupy. Sprawdź kandydatów poniżej.", "lead-note"));
     head.replaceChildren(lead);
-    peek(top ? top.group + " · " + points(worth(top)) + (data.tariff_notice ? ", bazowe" : "") : "Brak grupy");
+    peek(resultPeek = top ? top.group + " · " + points(worth(top)) + (data.tariff_notice ? ", bazowe" : "") : "Brak grupy");
     finalStatus = status.textContent = n ? "Gotowe: " + n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " obsługiwane warunki." : "Gotowe: żadna grupa nie spełnia obsługiwanych warunków.";
     if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? "punktów z potwierdzonymi modyfikatorami." : "punktów bazowych."), "group-help"));
     if (!n && data.tariff_notice) warn(answer, [data.tariff_notice]);

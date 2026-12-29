@@ -423,17 +423,19 @@ try {
 
       const said = () => evaluate("document.getElementById('group-status').textContent");
       const answered = () => wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
-      for (const [header, seconds] of [[[{ name: "Retry-After", value: "5" }], 5], [[], 10]]) {
+      const bar = () => evaluate("[document.getElementById('peek-text').textContent, document.getElementById('result-peek').classList.contains('is-stale')]");
+      for (const [header, seconds] of [[[{ name: "Retry-After", value: "5" }], 5], [[{ name: "Retry-After", value: "12" }], 12], [[], 10]]) {
         limited = header;
         await set("#age", String(e.age_completed_years + 1));
         await wait("document.querySelector('#result-head .result-error .button') !== null");
         const refused = grouped.length, since = Date.now();
-        assert.equal(await said(), `Z tej sieci przyszło zbyt wiele zapytań naraz. Poczekaj ${seconds} s i spróbuj ponownie.`, "a person refused by the edge learns why and how long to wait");
+        assert.equal(await said(), `Z tej sieci przyszło zbyt wiele zapytań naraz. Poczekaj ${seconds}\u00a0s i spróbuj ponownie.`, "a person refused by the edge learns why and how long to wait");
         assert.equal(await evaluate(opinionLink), false, "a refusal shows no opinion link");
         await shot("grouping-limited-" + seconds, false);
         await click("#result-head .result-error .button");
         assert.equal(await evaluate("document.activeElement === document.getElementById('result-head')"), true);
         assert.ok((await said()).includes("Wynik pojawi się sam"), "a click during the block says the page is waiting: " + await said());
+        assert.deepEqual(await bar(), ["Czekam...", false]);
         await shot("grouping-waiting-" + seconds, false);
         while (Date.now() < since + seconds * 1000 - 1200) { await set("#age", String(e.age_completed_years + (grouped.length + Date.now()) % 2)); await pause(400); }
         assert.equal(grouped.length, refused, "neither a click nor an edit sends anything during the block");
@@ -448,15 +450,63 @@ try {
       for (let i = 0; i < 200 && !held; i++) await pause(50);
       assert.ok(held);
       let overtaken = held; held = null;
-      const asked = grouped.length;
+      const asked = grouped.length, old = (await bar())[0];
+      assert.ok(old.startsWith(expected + " · "), "the bar holds the old points before the refusal: " + old);
       await set("#age", String(e.age_completed_years + 2));
       await refuse(overtaken, [{ name: "Retry-After", value: "5" }]);
       await wait("document.getElementById('group-status').textContent.includes('Wynik pojawi się sam')");
       assert.equal(await evaluate("document.getElementById('group-result').classList.contains('is-stale') && document.querySelector('.result-lead') !== null"), true, "a refusal of an overtaken request keeps the old answer, marked stale");
+      assert.deepEqual(await bar(), ["Czekam...", false], "the phone bar says that the page waits, not the old points");
+      await set("#age", "");
+      assert.deepEqual(await bar(), [old, true], "the bar promises no result while the case is incomplete");
+      await set("#age", String(e.age_completed_years + 2));
+      assert.deepEqual(await bar(), ["Czekam...", false]);
       await pause(3500);
       assert.equal(grouped.length, asked, "a refusal of an overtaken request holds the next one too");
       await set("#age", String(e.age_completed_years));
       await wait("!document.getElementById('group-status').textContent.includes('Wynik pojawi się sam')");
+      assert.deepEqual(await bar(), [old, false], "unchanged facts give the bar its points back");
+      await answered();
+
+      hold = true;
+      await set("#age", String(e.age_completed_years + 1));
+      for (let i = 0; i < 200 && !held; i++) await pause(50);
+      assert.ok(held);
+      overtaken = held; held = null;
+      await set("#age", String(e.age_completed_years + 2));
+      await refuse(overtaken, [{ name: "Retry-After", value: "1" }]);
+      await wait("document.getElementById('group-status').textContent.includes('Wynik pojawi się sam')");
+      hold = true;
+      for (let i = 0; i < 200 && !held; i++) await pause(50);
+      assert.ok(held);
+      assert.deepEqual(await bar(), [old, true], "once the case is sent the bar stops saying that it waits");
+      await send("Fetch.continueRequest", { requestId: held }); held = null;
+      await wait(settled);
+
+      const holdAge = async added => {
+        hold = true;
+        await set("#age", String(e.age_completed_years + added));
+        for (let i = 0; i < 200 && !held; i++) await pause(50);
+        assert.ok(held);
+        const requestId = held; held = null;
+        return requestId;
+      };
+      const reply = (requestId, data) => send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(data)).toString("base64") });
+      await reply(await holdAge(1), { ...firstAnswer, groups: [], ranking: [], near_misses: [] });
+      await wait("document.querySelector('.lead-none') !== null");
+      overtaken = await holdAge(2);
+      await set("#age", String(e.age_completed_years + 3));
+      await refuse(overtaken, [{ name: "Retry-After", value: "1" }]);
+      await wait("document.getElementById('group-status').textContent.includes('Wynik pojawi się sam')");
+      await set("#age", String(e.age_completed_years + 1));
+      assert.deepEqual(await bar(), ["Brak grupy", false], "a result without a group gets its bar text back too");
+
+      await reply(await holdAge(2), { schema: firstAnswer.schema, status: "not_evaluated" });
+      await wait("document.querySelector('#result-head .group-notice') !== null");
+      await set("#age", String(e.age_completed_years + 3));
+      await set("#age", String(e.age_completed_years + 2));
+      assert.deepEqual(await bar(), ["Brak oceny", false], "a case without an assessment does not show earlier points");
+      await set("#age", String(e.age_completed_years));
       await answered();
 
       hold = true;
