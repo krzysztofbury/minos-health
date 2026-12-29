@@ -685,7 +685,9 @@ try {
       assert.equal(await evaluate("document.getElementById('peek-text').textContent"), "H22 · 2\u00a0000\u00a0pkt, bazowe");
       await evaluate(`${copy}.click()`);
       await wait(`${said} === "Skopiowano"`);
-      assert.match(await evaluate("navigator.clipboard.readText()"), /^Grupa JGP: H22 Pierwsza\nPunkty: 2 000 pkt, punkty bazowe\nBrak modyfikatorów\.\nBrak zakresu 1\.\nKatalog[^]*\nH23: Brak zakresu 2\.\n\nDlaczego/);
+      const noticed = await evaluate("navigator.clipboard.readText()");
+      assert.match(noticed, /^Grupa JGP: H22 Pierwsza\nPunkty: 2 000 pkt, punkty bazowe\nBrak modyfikatorów\.\nBrak zakresu 1\.\nKatalog[^]*\nH23: Brak zakresu 2\.\n\nDlaczego/);
+      assert.ok(!noticed.includes("Według zarządzenia NFZ"), "the tariff notice names the order, so the copy does not repeat it");
       await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("HK14", "Najdłuższy tekst paska", 1234567, plain)]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; true`);
       await set("#age", "61");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'HK14' && !document.querySelector('.grouper-result.is-stale')");

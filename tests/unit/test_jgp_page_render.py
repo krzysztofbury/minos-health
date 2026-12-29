@@ -66,6 +66,26 @@ def test_a_day_past_the_checked_acts_names_the_order_it_is_answered_from() -> No
     assert horizon_note({**ruleset, "order_number": None}) == ""
 
 
+@pytest.mark.parametrize(
+    ("act_number", "order_number", "named"),
+    [
+        ("46/2026/DSOZ", "102/2026", "46/2026/DSOZ po zmianach 102/2026"),
+        ("103/2026/DSOZ", "103/2026", "103/2026/DSOZ"),
+        ("46/2026/DSOZ", None, "46/2026/DSOZ"),
+    ],
+)
+def test_the_catalog_line_says_which_order_amended_its_base_act(
+    act_number: str, order_number: str | None, named: str
+) -> None:
+    ruleset = {**RULESET, "act_number": act_number, "order_number": order_number}
+    page = index_page(ruleset, [], [], None, CALENDAR)
+
+    assert (
+        f'<p class="jgp-note">Zarządzenie {named}, świadczenia od 01.07.2026.</p>'
+        in page
+    )
+
+
 def test_financed_days_have_their_own_unit() -> None:
     assert (days_pl(1), days_pl(21)) == (f"1{NBSP}dzień", f"21{NBSP}dni")
 
