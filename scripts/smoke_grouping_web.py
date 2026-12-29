@@ -230,7 +230,7 @@ def _smoke(
                 "5.52.01.0001363",
                 json.dumps(names),
             ],
-            timeout=120,
+            timeout=180,
             check=True,
             env=os.environ.copy(),
         )

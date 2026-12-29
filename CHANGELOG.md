@@ -66,6 +66,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
   release: run a release from a checkout of its revision, also for the newest commit.
   Remote `main` is only the ref named exactly `refs/heads/main`. Before, a branch such as
   `a/refs/heads/main`, which `git ls-remote` lists first, was taken for it.
+- The Gruper sends fewer requests, so more people behind one address, such as a hospital's,
+  can use it at once (Refs #553). A page starts a case at most every 2.2 s instead of 1.1 s:
+  two people fit Cloudflare's limit of 10 cases in 10 seconds per address. Four need a
+  higher limit, which is the owner's separate decision. When Cloudflare refuses the
+  address, the page says why and how many seconds to wait, and sends nothing until then.
+  `scripts/measure_api_load.py address` checks on the live site that four people at the
+  page's pace are answered and that a flood is refused.
 - Four people can group at once without being refused as `busy` (Refs #512). The API
   accepts six cases a second for everyone together instead of two, still after a burst
   of eight, and a case that finds both evaluation workers taken waits for one, up to

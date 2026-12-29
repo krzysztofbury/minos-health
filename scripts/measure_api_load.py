@@ -5,7 +5,9 @@ project at the production API limits, records startup time and cgroup memory,
 then drives browser-shaped and MCP requests at rising concurrency, and four
 people grouping at once beside four other users. `public`
 sends a small, capped mix to the live site and stops at the first server error
-or unreadable answer. Reports hold route kinds, statuses, timings and memory,
+or unreadable answer. `address` checks the edge's limit on cases from one
+address: four people at the page's pace, then a flood that stops at its first
+refusal. Reports hold route kinds, statuses, timings and memory,
 never queries, codes or bodies.
 """
 
@@ -39,8 +41,18 @@ PUBLIC_MCP_CALLS = 12
 LOCAL_PHASES = ((1, 60), (4, 240), (8, 240), (16, 240))
 PEOPLE = 4
 PEOPLE_SECONDS = 15.0
+# Why: faster than the page allows since #553, so local runs stay comparable with the ones that chose the API's limits (#512).
+PERSON_SPACING_S = 1.1
 # Why: the page starts a case at most this often (SPACING_MS in apps/web/grouper.js).
-PAGE_SPACING_S = 1.1
+PAGE_SPACING_S = 2.2
+# Why: long enough to fill the edge's 10 s window twice at the page's pace.
+ADDRESS_SECONDS = 22.0
+# Why: the edge counts for 10 s, so the people's cases must not count towards the flood.
+ADDRESS_PAUSE_S = 12.0
+FLOOD_LIMIT = 60
+FLOOD_WORKERS = 2
+# Why: five cases a second stay under the API's six, so a refusal comes from the edge.
+FLOOD_SPACING_S = 0.4
 DEADLINE_ANSWERS = frozenset({"query_timeout", "evaluation_timeout"})
 GROUPING_KINDS = frozenset({"group", "mcp_group_case"})
 SERVICE_DATE = "2026-10-02"
@@ -289,7 +301,7 @@ def phase(
 
 
 def people(base: str, steps: list[Step], *, seconds: float) -> Json:
-    """Four people grouping at the page's pace beside four users of the rest.
+    """Four people grouping without a pause beside four users of the rest.
 
     Each person alternates the site and MCP, so both meet the shared limit.
     """
@@ -302,12 +314,12 @@ def people(base: str, steps: list[Step], *, seconds: float) -> Json:
         own = cases if grouping else others
         samples: list[Sample] = []
         if grouping:
-            time.sleep(PAGE_SPACING_S * number / PEOPLE)
+            time.sleep(PERSON_SPACING_S * number / PEOPLE)
         while (sent := time.monotonic()) < began + seconds:
             step = own[(number * 3 + len(samples)) % len(own)]
             samples.append(send(base, step, f"203.0.113.{number + 1}"))
             if grouping:
-                time.sleep(max(0.0, sent + PAGE_SPACING_S - time.monotonic()))
+                time.sleep(max(0.0, sent + PERSON_SPACING_S - time.monotonic()))
         return samples
 
     with ThreadPoolExecutor(max_workers=2 * PEOPLE) as executor:
@@ -501,6 +513,58 @@ def public(base: str) -> Json:
     }
 
 
+def address(
+    base: str, *, seconds: float = ADDRESS_SECONDS, pause: float = ADDRESS_PAUSE_S
+) -> Json:
+    """Four people at the page's pace from one address, then a flood from it."""
+    if urlsplit(base).scheme != "https":
+        raise ValueError("public runs use the HTTPS site address")
+    case = Step("group", "/api/v1/group", GROUP_BODY)
+    stop = Event()
+    began = time.monotonic()
+
+    def person(number: int) -> list[Sample]:
+        samples: list[Sample] = []
+        _ = stop.wait(PAGE_SPACING_S * number / PEOPLE)
+        while not stop.is_set() and (sent := time.monotonic()) < began + seconds:
+            samples.append(send(base, case, ""))
+            if samples[-1].error is not None:
+                stop.set()
+            _ = stop.wait(max(0.0, sent + PAGE_SPACING_S - time.monotonic()))
+        return samples
+
+    def flood(_worker: int) -> list[Sample]:
+        samples: list[Sample] = []
+        while not stop.is_set() and len(samples) < FLOOD_LIMIT // FLOOD_WORKERS:
+            sent = time.monotonic()
+            samples.append(send(base, case, ""))
+            if samples[-1].error is not None:
+                stop.set()
+            _ = stop.wait(max(0.0, sent + FLOOD_SPACING_S - time.monotonic()))
+        return samples
+
+    with ThreadPoolExecutor(max_workers=PEOPLE) as executor:
+        paced = [item for rows in executor.map(person, range(PEOPLE)) for item in rows]
+    paced_seconds = round(time.monotonic() - began, 1)
+    time.sleep(pause)
+    stop.clear()
+    flooding = time.monotonic()
+    with ThreadPoolExecutor(max_workers=FLOOD_WORKERS) as executor:
+        flooded = [
+            item for rows in executor.map(flood, range(FLOOD_WORKERS)) for item in rows
+        ]
+    return {
+        "mode": "address",
+        "people": {"seconds": paced_seconds, "kinds": summarise(paced)},
+        "flood": {
+            "seconds": round(time.monotonic() - flooding, 1),
+            "kinds": summarise(flooded),
+        },
+        "people_answered": all(item.error is None for item in paced),
+        "flood_refused_by_edge": any(item.error == "http_429" for item in flooded),
+    }
+
+
 @final
 class Arguments(argparse.Namespace):
     command: str = ""
@@ -526,21 +590,22 @@ def main() -> None:
     command = commands.add_parser("public")
     _ = command.add_argument("--base", default=PUBLIC_BASE)
     _ = command.add_argument("--output", type=Path, required=True)
+    command = commands.add_parser("address")
+    _ = command.add_argument("--base", default=PUBLIC_BASE)
+    _ = command.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args(namespace=Arguments())
-    run: Callable[[], Json] = (
-        (
-            lambda: local(
-                arguments.bundle,
-                arguments.api_image,
-                arguments.edge_image,
-                arguments.output,
-                api_cpus=arguments.api_cpus,
-            )
-        )
-        if arguments.command == "local"
-        else (lambda: public(arguments.base))
-    )
-    report = run()
+    runs: dict[str, Callable[[], Json]] = {
+        "local": lambda: local(
+            arguments.bundle,
+            arguments.api_image,
+            arguments.edge_image,
+            arguments.output,
+            api_cpus=arguments.api_cpus,
+        ),
+        "public": lambda: public(arguments.base),
+        "address": lambda: address(arguments.base),
+    }
+    report = runs[arguments.command]()
     target = (
         arguments.output / "report.json"
         if arguments.command == "local"

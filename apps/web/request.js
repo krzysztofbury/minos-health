@@ -78,6 +78,8 @@
             }
             var error = new Error("lookup failed");
             error.code = code || (busy ? "busy" : response.status === 504 ? "query_timeout" : response.status === 408 ? "request_timeout" : response.status >= 500 ? "unavailable" : "invalid_request");
+            error.limited = response.status === 429 && !code;
+            error.retryAfter = retryAfter === null ? null : seconds;
             throw error;
           });
         });

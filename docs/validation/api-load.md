@@ -41,14 +41,21 @@ memory; never queries, codes or bodies.
 
 - `local` runs the API and edge images on a pinned bundle in a disposable
   Compose project at the production limits (API 1 CPU, 512 MiB, no swap; edge
-  0.5 CPU, 64 MiB), at concurrency 1, 4, 8 and 16. Then four people group for 15 s
-  at the page's pace, one case per 1.1 s each, in turn on the site and through MCP,
+  0.5 CPU, 64 MiB), at concurrency 1, 4, 8 and 16. Then four people group for 15 s,
+  one case per 1.1 s each (the page's pace until #553, kept so that runs compare), in turn on the site and through MCP,
   while four other users send everything else (#512). It sets `CF-Connecting-IP` per
   worker to emulate distinct agents, because the edge keys the MCP limit on it.
 - `public` sends 40 requests at concurrency 1, 120 at concurrency 4, then 12
   sequential MCP calls to `https://minoshealth.pl`, and stops at the first
   transport failure or 5xx other than the API's closed deadline answers. One client cannot exceed the edge's 60 per minute
   MCP limit, so MCP fan-out under load is a local measurement only.
+
+- `address` checks the edge's limit on cases from one address (#553): four people group
+  on `https://minoshealth.pl` at the page's pace, one case per 2.2 s each, for 22 s or
+  until the first refusal; after 12 s a flood of 5 cases a second, under the API's own 6,
+  stops at its first refusal or after 60 cases. The report says whether all the people's
+  cases were answered and whether the edge refused the flood. It takes most of the
+  Gruper's room for up to 12 s, so run it at a quiet time.
 
 Bundle copies for local runs are written with `O_DIRECT`, so the container,
 not the workstation, is charged for reading the database, as on the host.
@@ -405,6 +412,35 @@ The result rounds started the API at one CPU, waited for its warm-up and only th
 the share, to measure a warm API as visitors meet it. Other work ran on the workstation
 throughout (load 10 to 33 on 16 cores), which is why versions were always run side by side.
 Local evidence only; the released version is not measured yet.
+
+## One Address (#553)
+
+Measured on the live site on 2026-12-29, release and Cloudflare rule unchanged, all from
+one address with an artificial case:
+
+| Run | Result |
+| --- | --- |
+| 15 cases one after another, 4.6 s | all answered |
+| Up to 40 one after another | refused at the 21st, after 4.4 s |
+| `address`, four people at 2.2 s each | refused at the 21st, after about 11 s |
+| `address`, flood | 20 sent in 3.7 s, the last 2 refused |
+
+- The rule is documented as 10 cases in 10 seconds, but it refused later than the 11th
+  each time. Do not count on the difference.
+- A refusal is plain text (`error code: 1015`) with `Retry-After: 10`. Asked again after
+  5 s and 9 s it said 5 and 1, and a case after 10.5 s was answered, so asking during the
+  block did not extend it.
+- So the page's slower pace alone does not let four people work without a pause. The rule
+  has to allow at least 20; see the
+  [decision](../v0.0.1/decisions.md#several-people-behind-one-address-553-2026-12-29).
+
+After the owner changes the rule and the page is released:
+
+```sh
+uv run python -m scripts.measure_api_load address --output test-output/api-load-address.json
+```
+
+`people_answered` and `flood_refused_by_edge` must both be `true`.
 
 ## Host Run And Crawlers (#296)
 
