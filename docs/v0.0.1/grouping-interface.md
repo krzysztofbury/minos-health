@@ -277,12 +277,14 @@ checks are never mixed into the trace of the actual reported encounter.
 
 - JSON body limit: 256 KiB at both edge and API, with a two-second stream read
   timeout. Compressed request bodies are unsupported.
-- Two simultaneous grouping workers, process-wide token bucket of eight with
-  two tokens per second. A token is spent before the upload; a worker is taken
-  only after the complete body arrives. No per-user/IP state in the API, so one
-  client above two requests per second can exhaust the shared bucket. Owner
-  decision 2026-10-08: per-client limits belong to a Cloudflare per-IP rate-limit
-  rule for `POST /api/v1/group`, a separate edge change required before release. The four-lease reference pool
+- Two simultaneous grouping workers, a process-wide token bucket of eight with
+  six tokens per second, and at most 12 cases in progress, from the upload to the
+  answer (#512). A token and a place are taken before the upload; a worker is taken
+  only after the complete body arrives. The upload and the wait for a worker share
+  three seconds. No per-user/IP state in the API, so one client above six requests per
+  second can exhaust the shared bucket. Owner decision 2026-10-08: per-client
+  limits belong to a Cloudflare per-IP rate-limit rule for `POST /api/v1/group`, a
+  separate edge change required before release. The four-lease reference pool
   leaves capacity for search. Busy requests receive `429` and the shared browser
   request helper uses its existing bounded recovery.
 - Whole-evaluation budget: three seconds, 200,000 cooperative work checkpoints,

@@ -5,7 +5,8 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable, Generator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
 from typing import cast, final
 
@@ -29,43 +30,64 @@ from minos.ingest.grouping_request import (
 from minos.store.grouping_dictionaries import read_grouping_dictionaries
 
 MAX_GROUPING_RESPONSE_BYTES = 4 * 1024 * 1024
+GROUPINGS_PER_SECOND = 6.0
+GROUPING_BURST = 8.0
+MAX_GROUPINGS = 12
+GROUPING_WORKERS = 2
+UPLOAD_SECONDS = 2.0
+EVALUATION_START_SECONDS = 3.0
 
 
 @final
 class GroupingAdmission:
-    """Two workers and a process-wide token bucket; no IP or user state.
+    """Fixed limits for all visitors and agents together; no IP or user state.
 
-    A token is spent before the upload, bounding concurrent body readers to
-    about twelve (burst plus two seconds of refill). A worker is taken only
-    after the complete body arrives, so slow uploads cannot hold evaluation.
+    The token bucket bounds the CPU that groupings take from search; its rate is
+    measured in docs/validation/api-load.md. A place is taken before the upload,
+    which bounds concurrent body readers, and is held until the answer. A worker
+    is taken only after the complete body arrives, so slow uploads cannot hold
+    evaluation. The upload and the wait for a worker share three seconds; with
+    half a second for a lease and three of evaluation, a case ends before the
+    edge's seven. Used only on the event loop, so it needs no lock.
     """
 
     def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._tokens = 8.0
+        self._tokens = GROUPING_BURST
         self._at = time.monotonic()
-        self._active = 0
+        self._places = MAX_GROUPINGS
+        self._workers = asyncio.Semaphore(GROUPING_WORKERS)
 
-    def admit(self) -> bool:
-        with self._lock:
-            now = time.monotonic()
-            self._tokens = min(8.0, self._tokens + (now - self._at) * 2)
-            self._at = now
-            if self._tokens < 1:
-                return False
-            self._tokens -= 1
-            return True
+    @contextmanager
+    def place(self) -> Generator[bool]:
+        """Whether this case may upload its body; the place lasts the block."""
+        now = time.monotonic()
+        self._tokens = min(
+            GROUPING_BURST, self._tokens + (now - self._at) * GROUPINGS_PER_SECOND
+        )
+        self._at = now
+        if self._tokens < 1 or not self._places:
+            yield False
+            return
+        self._tokens -= 1
+        self._places -= 1
+        try:
+            yield True
+        finally:
+            self._places += 1
 
-    def acquire(self) -> bool:
-        with self._lock:
-            if self._active >= 2:
-                return False
-            self._active += 1
-            return True
-
-    def release(self) -> None:
-        with self._lock:
-            self._active -= 1
+    @asynccontextmanager
+    async def worker(self, deadline: float) -> AsyncGenerator[bool]:
+        """Whether a worker came free by `deadline`, the oldest case first."""
+        try:
+            async with asyncio.timeout_at(deadline):
+                _ = await self._workers.acquire()
+        except TimeoutError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            self._workers.release()
 
 
 def evaluate(
@@ -238,13 +260,18 @@ def register_grouping_routes(
             return failure(415, "json_required")
         if request.headers.get("content-encoding", "identity") != "identity":
             return failure(415, "content_encoding_unsupported")
-        if not admission.admit():
-            return failure(429, "busy")
+        with admission.place() as placed:
+            if not placed:
+                return failure(429, "busy")
+            return await answer(request)
+
+    async def answer(request: Request) -> Response:
         marks = {"admitted": time.monotonic()}
         request.state.grouping_marks = marks
+        deadline = asyncio.get_running_loop().time() + EVALUATION_START_SECONDS
         body = bytearray()
         try:
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(UPLOAD_SECONDS):
                 async for chunk in request.stream():
                     if len(body) + len(chunk) > MAX_GROUPING_REQUEST_BYTES:
                         return failure(413, "body_too_large")
@@ -252,18 +279,19 @@ def register_grouping_routes(
         except TimeoutError:
             return failure(408, "request_timeout")
         marks["uploaded"] = time.monotonic()
-        if not admission.acquire():
-            return failure(429, "busy")
         try:
-            # AnyIO's default threadpool wait retains ownership until the worker
-            # stops; a client abort must not start another unbounded CPU worker.
-            encoded = await run_in_threadpool(
-                evaluate,
-                cast(ReferencePool, app.state.pool),
-                bytes(body),
-                prepared,
-                marks,
-            )
+            async with admission.worker(deadline) as ready:
+                if not ready:
+                    return failure(429, "busy")
+                # AnyIO's default threadpool wait retains ownership until the worker
+                # stops; a client abort must not start another unbounded CPU worker.
+                encoded = await run_in_threadpool(
+                    evaluate,
+                    cast(ReferencePool, app.state.pool),
+                    bytes(body),
+                    prepared,
+                    marks,
+                )
             return Response(
                 encoded,
                 media_type="application/json",
@@ -283,8 +311,6 @@ def register_grouping_routes(
             return failure(422, "grouping_unavailable")
         except ReferenceError, OSError, ValueError:
             return failure(503, "unavailable")
-        finally:
-            admission.release()
 
     app.add_api_route("/api/v1/group", group, methods=["POST"])
     cached: list[bytes] = []

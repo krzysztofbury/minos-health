@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 import subprocess
 import sys
 import time
@@ -10,7 +11,8 @@ from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
+from types import SimpleNamespace
 from typing import cast
 
 import httpx
@@ -730,6 +732,7 @@ def test_grouping_admission_preserves_search_capacity_and_recovers(
 
     with TestClient(create_app(grouping_bundle(tmp_path))) as client:
         monkeypatch.setattr(grouping, "evaluate", held)
+        monkeypatch.setattr(grouping, "EVALUATION_START_SECONDS", 0.2)
         with ThreadPoolExecutor(max_workers=2) as executor:
             try:
                 first = executor.submit(
@@ -759,6 +762,270 @@ def test_grouping_admission_preserves_search_capacity_and_recovers(
             assert first.result().status_code == second.result().status_code == 200
         monkeypatch.setattr(grouping, "evaluate", original)
         assert client.post("/api/v1/group", json=grouping_body()).status_code == 200
+
+
+def test_four_people_and_agents_grouping_at_once_are_all_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from minos.http import grouping
+
+    release, lock = Event(), Lock()
+    original = grouping.evaluate
+    active: list[int] = [0]
+    seen: list[int] = []
+    both = Event()
+
+    def held(*arguments: object) -> bytes:
+        with lock:
+            active[0] += 1
+            seen.append(active[0])
+            if active[0] == 2:
+                both.set()
+        try:
+            assert release.wait(5)
+            return cast(Callable[..., bytes], original)(*arguments)
+        finally:
+            with lock:
+                active[0] -= 1
+
+    def site() -> bool:
+        return client.post("/api/v1/group", json=grouping_body()).status_code == 200
+
+    def agent() -> bool:
+        call = {"name": "group_case", "arguments": {"case": case}}
+        answer = client.post(
+            "/mcp",
+            headers={
+                "Accept": "application/json, text/event-stream",
+                "Host": "minoshealth.pl",
+            },
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call},
+        )
+        result = cast(dict[str, dict[str, object]], answer.json())["result"]
+        return result.get("isError") is not True
+
+    monkeypatch.setattr(grouping, "evaluate", held)
+    case = grouping_body()["encounter"]
+    with TestClient(create_app(grouping_bundle(tmp_path))) as client:
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            try:
+                calls = [executor.submit(call) for call in (site, agent, site, agent)]
+                assert both.wait(5)
+                # Why: the other two cases have to arrive while both workers are taken.
+                time.sleep(0.3)
+            finally:
+                release.set()
+            assert [call.result() for call in calls] == [True] * 4
+    assert len(seen) == 4 and max(seen) == 2
+
+
+def _fixed_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The grouping limits on a clock the test moves, with an instant answer."""
+    from minos.http import grouping
+
+    clock = [1000.0]
+
+    def instant(*_arguments: object) -> bytes:
+        return b"{}"
+
+    monkeypatch.setattr(grouping, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(grouping, "evaluate", instant)
+    return clock
+
+
+def test_groupings_are_limited_to_a_burst_of_eight_and_six_a_second(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = _fixed_clock(monkeypatch)
+    with TestClient(create_app(grouping_bundle(tmp_path))) as client:
+
+        def answered() -> int:
+            """Cases answered until the first refusal."""
+            for count in range(20):
+                response = client.post("/api/v1/group", json=grouping_body())
+                if response.status_code != 200:
+                    assert response.status_code == 429
+                    assert response.json()["error"]["code"] == "busy"
+                    return count
+            return 20
+
+        assert answered() == 8
+        clock[0] += 1
+        assert answered() == 6
+        clock[0] += 60
+        assert answered() == 8
+
+
+async def _uploads(
+    client: httpx.AsyncClient, count: int, resume: asyncio.Event
+) -> list[asyncio.Task[httpx.Response]]:
+    """`count` uploads the API is reading, held open until `resume`."""
+    body = json.dumps(grouping_body()).encode()
+    reading: list[int] = []
+
+    async def trickle() -> AsyncIterator[bytes]:
+        yield body[:1]
+        # Why: the API asks for more only once it has admitted the case.
+        reading.append(1)
+        _ = await resume.wait()
+        yield body[1:]
+
+    tasks = [
+        asyncio.create_task(
+            client.post(
+                "/api/v1/group",
+                content=trickle(),
+                headers={"Content-Type": "application/json"},
+            )
+        )
+        for _ in range(count)
+    ]
+    for _ in range(200):
+        if len(reading) == count:
+            break
+        await asyncio.sleep(0.01)
+    assert len(reading) == count
+    return tasks
+
+
+def test_twelve_open_uploads_are_the_most_and_leave_room_for_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = _fixed_clock(monkeypatch)
+    app = create_app(grouping_bundle(tmp_path))
+
+    async def scenario() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+        ):
+            resume = asyncio.Event()
+            open_uploads = await _uploads(client, 8, resume)
+            clock[0] += 1
+            open_uploads += await _uploads(client, 4, resume)
+            assert not any(task.done() for task in open_uploads)
+            # Why: two tokens are left, so only the places can refuse this one.
+            refused = await client.post("/api/v1/group", json=grouping_body())
+            assert refused.status_code == 429
+            search = await client.post(
+                "/api/v1/search",
+                json={
+                    "system": "icd10-pl",
+                    "release_id": "icd10-synthetic-v1",
+                    "query": "E11.0",
+                },
+            )
+            assert search.status_code == 200
+            resume.set()
+            answers = await asyncio.gather(*open_uploads)
+            assert [answer.status_code for answer in answers] == [200] * 12
+            clock[0] += 60
+            again = await client.post("/api/v1/group", json=grouping_body())
+            assert again.status_code == 200
+
+    asyncio.run(scenario())
+
+
+def test_an_abandoned_case_gives_its_place_and_its_turn_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from minos.http import grouping
+
+    clock = _fixed_clock(monkeypatch)
+    release = Event()
+
+    def held(*_arguments: object) -> bytes:
+        assert release.wait(5)
+        return b"{}"
+
+    monkeypatch.setattr(grouping, "evaluate", held)
+    app = create_app(grouping_bundle(tmp_path))
+
+    async def scenario() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+        ):
+            sent = asyncio.Event()
+            sent.set()
+            working = await _uploads(client, 2, sent)
+            # Why: eighteen cases leave, more than the places, so a lost place shows.
+            for _ in range(3):
+                clock[0] += 60
+                waiting = await _uploads(client, 6, sent)
+                await asyncio.sleep(0.05)
+                assert not any(task.done() for task in waiting)
+                for task in waiting:
+                    _ = task.cancel()
+                _ = await asyncio.gather(*waiting, return_exceptions=True)
+            clock[0] += 60
+            last = await _uploads(client, 2, sent)
+            release.set()
+            answers = await asyncio.gather(*working, *last)
+            assert [answer.status_code for answer in answers] == [200] * 4
+
+    asyncio.run(scenario())
+
+
+def test_a_slow_upload_shortens_the_wait_for_a_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from minos.http import grouping
+
+    release = Event()
+
+    def held(*_arguments: object) -> bytes:
+        assert release.wait(10)
+        return b"{}"
+
+    monkeypatch.setattr(grouping, "evaluate", held)
+    monkeypatch.setattr(grouping, "EVALUATION_START_SECONDS", 1.5)
+    app = create_app(grouping_bundle(tmp_path))
+
+    async def scenario() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+        ):
+            sent, resume = asyncio.Event(), asyncio.Event()
+            sent.set()
+            working = await _uploads(client, 2, sent)
+            [slow] = await _uploads(client, 1, resume)
+            await asyncio.sleep(1.4)
+            assert not slow.done()
+            resume.set()
+            # Why: 0.1 s of the 1.5 s is left; a wait counted from the upload would last 1.5 s.
+            done, _ = await asyncio.wait({slow}, timeout=1.0)
+            release.set()
+            assert done == {slow}
+            assert slow.result().status_code == 429
+            answers = await asyncio.gather(*working)
+            assert [answer.status_code for answer in answers] == [200] * 2
+
+    asyncio.run(scenario())
+
+
+def test_the_longest_grouping_answers_before_the_edge_gives_up() -> None:
+    from minos.grouper.budget import evaluation_budget, seconds_left
+    from minos.http.grouping import EVALUATION_START_SECONDS, UPLOAD_SECONDS
+    from minos.http.reference import LEASE_WAIT_SECONDS
+
+    edge = (
+        Path(__file__).resolve().parents[2] / "scripts/build_validation_edge.py"
+    ).read_text()
+    timeout = re.search(
+        r"location = /api/v1/group \{.*?proxy_read_timeout (\d+)s", edge, re.DOTALL
+    )
+    assert timeout is not None
+    with evaluation_budget():
+        evaluation = seconds_left()
+    assert evaluation is not None
+    longest = EVALUATION_START_SECONDS + LEASE_WAIT_SECONDS + round(evaluation, 1)
+    assert longest <= int(timeout[1]) - 0.5
+    assert UPLOAD_SECONDS < EVALUATION_START_SECONDS
 
 
 def test_slow_uploads_do_not_hold_evaluation_workers(tmp_path: Path) -> None:
