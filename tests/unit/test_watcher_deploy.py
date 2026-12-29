@@ -10,7 +10,7 @@ from typing import cast
 import pytest
 
 from scripts import deploy_watcher, validation_host, watcher_host
-from scripts.deploy_validation import DeployError, parse_host_answer
+from scripts.deploy_validation import HOST_PROGRAM, DeployError, parse_host_answer
 from tests.unit.test_validation_deploy import (
     NEW_REVISION,
     STALE_WATCHER,
@@ -72,6 +72,7 @@ def call(
     site: tuple[Path, Path, Path],
     command: str,
     params: dict[str, object] | None = None,
+    program: bytes | None = None,
 ) -> dict[str, object]:
     root, _, base = site
     payload = base64.urlsafe_b64encode(
@@ -79,7 +80,7 @@ def call(
     ).decode()
     result = subprocess.run(
         [sys.executable, "-", command, payload],
-        input=deploy_watcher.program(),
+        input=deploy_watcher.program() if program is None else program,
         capture_output=True,
         timeout=30,
         check=False,
@@ -110,6 +111,76 @@ def test_only_watcher_changes_and_explicit_rollback_preserves_original_bytes(
     calls = cast(list[list[str]], docker_state(staged)["calls"])
     ups = [args for args in calls if "up" in args]
     assert all(args[-1] == "watcher" and "--no-deps" in args for args in ups)
+
+
+@pytest.mark.parametrize(
+    ("label", "revision"), [("5" * 40, "5" * 40), ("", None), ("main", None)]
+)
+def test_the_live_watcher_revision_is_read_from_its_image(
+    staged: tuple[Path, Path, Path], label: str, revision: str | None
+) -> None:
+    root = staged[0]
+    state = docker_state(staged)
+    images = cast(dict[str, dict[str, object]], state["images"])
+    images["watcher"]["revision"] = label
+    images["stale-watcher"]["revision"] = NEW_REVISION
+    _ = (staged[2] / "docker-state.json").write_text(json.dumps(state))
+
+    facts = call(staged, "watcher-inspect", {"root": str(root)})
+
+    assert facts["live_watcher_revision"] == revision
+    assert facts["compose_sha256"] == validation_host.sha256_bytes(
+        (root / "compose.yaml").read_bytes()
+    )
+
+
+@pytest.mark.parametrize("live_is_newer", [False, True])
+def test_a_plan_reads_the_live_watcher_with_the_program_it_sends(
+    staged: tuple[Path, Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    live_is_newer: bool,
+) -> None:
+    older, newer = "5" * 40, "6" * 40
+    state = docker_state(staged)
+    images = cast(dict[str, dict[str, object]], state["images"])
+    images["watcher"]["revision"] = newer if live_is_newer else older
+    _ = (staged[2] / "docker-state.json").write_text(json.dumps(state))
+
+    class StagedHost:
+        def call(
+            self,
+            command: str,
+            params: dict[str, object],
+            *,
+            program: bytes | None = None,
+        ) -> dict[str, object]:
+            sent = HOST_PROGRAM.read_bytes() if program is None else program
+            return call(staged, command, {**params, "root": str(staged[0])}, sent)
+
+    def on_main(_revision: str) -> list[str]:
+        return [newer, NEW_REVISION, older]
+
+    def accepted(_plan: deploy_watcher.WatcherPlan) -> None:
+        return None
+
+    plan = tmp_path / "plan.json"
+    monkeypatch.setattr(deploy_watcher, "Host", StagedHost)
+    monkeypatch.setattr(deploy_watcher, "reviewed_source", on_main)
+    monkeypatch.setattr(deploy_watcher, "published", accepted)
+    planning = ("--revision", NEW_REVISION, "--image", STALE_WATCHER)
+    arguments = ["plan", "--plan", str(plan), *planning, "--publish-run", "1"]
+    monkeypatch.setattr(sys, "argv", ["deploy_watcher", *arguments])
+
+    if live_is_newer:
+        with pytest.raises(SystemExit):
+            deploy_watcher.main()
+        assert "older than the live one" in capsys.readouterr().out
+        assert not plan.exists()
+    else:
+        deploy_watcher.main()
+        assert plan.exists()
 
 
 def test_partial_watcher_replacement_restores_prior_image(
@@ -171,9 +242,7 @@ def test_unrelated_compose_and_changed_preserved_service_cannot_claim_recovery(
         _ = call(staged, "rollback")
 
 
-@pytest.mark.parametrize(
-    "changed", ["none", "dispatch", "main", "publication", "ci", "digest"]
-)
+@pytest.mark.parametrize("changed", ["none", "dispatch", "publication", "ci", "digest"])
 def test_release_gate_binds_successful_main_build_to_artifact(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str
 ) -> None:
@@ -186,10 +255,6 @@ def test_release_gate_binds_successful_main_build_to_artifact(
     monkeypatch.setenv("TMPDIR", str(tmp_path))
 
     def run(arguments: list[str]) -> str:
-        if arguments[:2] == ["git", "ls-remote"]:
-            return (
-                "3" * 40 if changed == "main" else NEW_REVISION
-            ) + "\trefs/heads/main"
         if arguments[:3] == ["gh", "run", "view"]:
             return json.dumps(
                 {
@@ -227,10 +292,10 @@ def test_release_gate_binds_successful_main_build_to_artifact(
 
     monkeypatch.setattr(deploy_watcher, "run", run)
     if changed in ("none", "dispatch"):
-        deploy_watcher.reviewed(plan)
+        deploy_watcher.published(plan)
     else:
         with pytest.raises(DeployError):
-            deploy_watcher.reviewed(plan)
+            deploy_watcher.published(plan)
     assert list(tmp_path.iterdir()) == []
 
 
@@ -730,7 +795,7 @@ class _RecordingHost:
     ) -> dict[str, object]:
         del program
         self.calls.append((command, params))
-        return {"compose_sha256": "a" * 64}
+        return {"compose_sha256": "a" * 64, "live_watcher_revision": None}
 
 
 def _operator(
@@ -739,8 +804,12 @@ def _operator(
     def accepted(_plan: deploy_watcher.WatcherPlan) -> None:
         return None
 
+    def on_main(revision: str) -> list[str]:
+        return [revision]
+
     monkeypatch.setattr(deploy_watcher, "Host", lambda: host)
-    monkeypatch.setattr(deploy_watcher, "reviewed", accepted)
+    monkeypatch.setattr(deploy_watcher, "reviewed_source", on_main)
+    monkeypatch.setattr(deploy_watcher, "published", accepted)
     monkeypatch.setattr(sys, "argv", ["deploy_watcher", *arguments])
     deploy_watcher.main()
 

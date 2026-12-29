@@ -1029,7 +1029,8 @@ default. This replaces the stepped builder.
   a retry that skipped the spacing let one busy answer cost two requests in
   one slot, about 16 in 10 s, enough for the edge to block a whole ward
   behind one address.
-  The bucket is unchanged; raising it needs host-capacity evidence.
+  The bucket stayed unchanged here for want of capacity evidence; #512 below
+  measured it and raised the refill to 6 per second.
 - **Name search in the builder.** Diagnoses and procedures use the #403 name
   search through the existing POST search API, show eight suggestions, hide
   ranges and a category whose subcodes are offered, and name any corrected
@@ -2286,6 +2287,34 @@ zmienić." under results. It replaces the two texts of #519 above.
 - **The Gruper's copied result names the order once.** With the notice about missing
   modifiers, which names the order and warns about newer ones, the note is left out.
 - The `knowledge_as_of` fields and the rules that use them are unchanged.
+
+### Grouping Limits For Four People At Once (#512, 2026-12-29)
+
+The owner asked that four people grouping at once get answers instead of `busy`.
+Two limits stood in the way: the refill of 2 cases a second, and a third case
+being refused at once whenever two were being evaluated.
+
+- **Six cases a second instead of two, still with a burst of 8.** Chosen from load
+  runs in [API load](../validation/api-load.md#grouping-limits-512), at CPU shares on
+  both sides of the host's. Four people at the page's pace send 3.6 a second. Four a
+  second still refused cases when four users kept going for longer than the burst;
+  eight answered no more than six at the host's speed. At a quarter of a workstation
+  core the API groups about 11 cases a second with no bucket, so six leave almost half
+  of the processor to search and pages.
+- **A case waits for a worker instead of being refused at once.** Its upload and the
+  wait share three seconds. When four people grouped beside four other users at a
+  quarter of a core, 8 of 55 cases were refused with no wait, 4 of 373 with a separate
+  one-second wait and none of 108 with this one. The worst case is 6.5 seconds either
+  way: three to start, half a second for a database lease and three of evaluation,
+  before the edge's seven-second read timeout. A test holds that sum.
+- **At most 12 cases in progress.** The bucket used to bound uploads only through its
+  rate, at about twelve; at the new rate slow uploads could take 20 of the 24
+  requests the API admits. The bound is now explicit and covers a case from its upload
+  to its answer, so 12 places stay for everything else.
+- **Two evaluations at a time stay.** More threads lowered the total in the owner's
+  assessment on the issue, and two of the four database leases stay free for search.
+- Still no per-visitor or address state. The Cloudflare rule of 10 cases in 10
+  seconds per address is separate and unchanged: people behind one address share it.
 
 ## Open Gates
 

@@ -7,7 +7,15 @@ from typing import cast, override
 import pytest
 
 from scripts import measure_api_load
-from scripts.measure_api_load import Step, mcp_steps, page_error, phase, workload
+from scripts.measure_api_load import (
+    GROUPING_KINDS,
+    Step,
+    mcp_steps,
+    page_error,
+    people,
+    phase,
+    workload,
+)
 
 RELEASES: dict[str, object] = {
     "dataset_id": "d",
@@ -90,6 +98,25 @@ def test_reports_closed_codes_and_no_request_content(base: str) -> None:
     report = json.dumps(result)
     for secret in ("zapalenie", "J18.9", "K40.9", "icd10-r", "198.51.100"):
         assert secret not in report
+
+
+def test_four_people_group_on_the_site_and_through_mcp_beside_others(
+    base: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(measure_api_load, "PAGE_SPACING_S", 0.2)
+
+    result = people(base, workload(RELEASES) + mcp_steps(), seconds=0.5)
+
+    measured = kinds(result)
+    site, agents = measured["group"], measured["mcp_group_case"]
+    # Why: in 0.5 s the pace leaves room for 3, 3, 2 and 2 cases, however fast the answers.
+    assert 4 <= cast(int, site["count"]) + cast(int, agents["count"]) <= 10
+    assert site["errors"] == {"busy": site["count"]}
+    assert agents["errors"] == {"BUSY": agents["count"]}
+    assert {"search", "concept", "jgp_group", "mcp_search_codes"} <= set(measured)
+    # Why: at that pace the other four would send at most 12, and nothing holds them back.
+    others = [item for kind, item in measured.items() if kind not in GROUPING_KINDS]
+    assert sum(cast(int, item["count"]) for item in others) > 12
 
 
 def test_a_public_phase_stops_at_the_first_server_error(base: str) -> None:

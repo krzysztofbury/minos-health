@@ -2,7 +2,8 @@
 
 `local` runs the release images on a pinned bundle in a disposable Compose
 project at the production API limits, records startup time and cgroup memory,
-then drives browser-shaped and MCP requests at rising concurrency. `public`
+then drives browser-shaped and MCP requests at rising concurrency, and four
+people grouping at once beside four other users. `public`
 sends a small, capped mix to the live site and stops at the first server error
 or unreadable answer. Reports hold route kinds, statuses, timings and memory,
 never queries, codes or bodies.
@@ -36,7 +37,12 @@ PUBLIC_BASE = "https://minoshealth.pl"
 PUBLIC_PHASES = ((1, 40), (4, 120))
 PUBLIC_MCP_CALLS = 12
 LOCAL_PHASES = ((1, 60), (4, 240), (8, 240), (16, 240))
+PEOPLE = 4
+PEOPLE_SECONDS = 15.0
+# Why: the page starts a case at most this often (SPACING_MS in apps/web/grouper.js).
+PAGE_SPACING_S = 1.1
 DEADLINE_ANSWERS = frozenset({"query_timeout", "evaluation_timeout"})
+GROUPING_KINDS = frozenset({"group", "mcp_group_case"})
 SERVICE_DATE = "2026-10-02"
 GROUP_BODY: Json = {
     "schema_version": 1,
@@ -282,6 +288,41 @@ def phase(
     }
 
 
+def people(base: str, steps: list[Step], *, seconds: float) -> Json:
+    """Four people grouping at the page's pace beside four users of the rest.
+
+    Each person alternates the site and MCP, so both meet the shared limit.
+    """
+    cases = [step for step in steps if step.kind in GROUPING_KINDS]
+    others = [step for step in steps if step.kind not in GROUPING_KINDS]
+    began = time.monotonic()
+
+    def user(number: int) -> list[Sample]:
+        grouping = number < PEOPLE
+        own = cases if grouping else others
+        samples: list[Sample] = []
+        if grouping:
+            time.sleep(PAGE_SPACING_S * number / PEOPLE)
+        while (sent := time.monotonic()) < began + seconds:
+            step = own[(number * 3 + len(samples)) % len(own)]
+            samples.append(send(base, step, f"203.0.113.{number + 1}"))
+            if grouping:
+                time.sleep(max(0.0, sent + PAGE_SPACING_S - time.monotonic()))
+        return samples
+
+    with ThreadPoolExecutor(max_workers=2 * PEOPLE) as executor:
+        samples = [
+            item for rows in executor.map(user, range(2 * PEOPLE)) for item in rows
+        ]
+    return {
+        "grouping_people": PEOPLE,
+        "other_users": PEOPLE,
+        "requests": len(samples),
+        "seconds": round(time.monotonic() - began, 1),
+        "kinds": summarise(samples),
+    }
+
+
 def cgroup(container: str) -> Json:
     script = (
         "import json;r=lambda f:open('/sys/fs/cgroup/'+f).read();"
@@ -404,6 +445,9 @@ def local(
             )
             measured["grouping_phases"], seen = grouping_phases(api, seen)
             phases.append(measured)
+        measured = people(base, steps, seconds=PEOPLE_SECONDS)
+        measured["grouping_phases"], seen = grouping_phases(api, seen)
+        phases.append(measured)
         ready = get_json(base, "/readyz")[0]
         return {
             "mode": "local",

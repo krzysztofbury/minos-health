@@ -168,6 +168,7 @@ def test_a_release_without_replace_month_is_judged_by_the_live_reports(
         return lambda *_arguments: result
 
     monkeypatch.setattr(deploy_validation, "WORK_ROOT", tmp_path / "work")
+    monkeypatch.setattr(deploy_validation, "reviewed_source", answer([revision]))
     monkeypatch.setattr(deploy_validation, "resolve_release", answer(release))
     monkeypatch.setattr(
         deploy_validation, "verify_bundle", answer((database, "0" * 64, None))

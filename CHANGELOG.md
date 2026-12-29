@@ -51,6 +51,24 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- A release that waits for the owner no longer holds up merges to `main` (Refs #539).
+  `deploy_validation` and `deploy_watcher` accept the newest commit of remote `main` or
+  an older one, with the same publish and CI proof for that exact commit, and `plan`
+  prints `commits_behind_main`. They refuse a commit that is not on remote `main`, a
+  revision older than the live one, and a checkout whose tool code is not that of the
+  release: run a release from a checkout of its revision, also for the newest commit.
+  Remote `main` is only the ref named exactly `refs/heads/main`. Before, a branch such as
+  `a/refs/heads/main`, which `git ls-remote` lists first, was taken for it.
+- Four people can group at once without being refused as `busy` (Refs #512). The API
+  accepts six cases a second for everyone together instead of two, still after a burst
+  of eight, and a case that finds both evaluation workers taken waits for one, up to
+  three seconds with its upload, instead of being refused at once. At most 12 cases are
+  in progress at a time, so slow uploads cannot take the API's room from search. The
+  numbers come from load runs at CPU shares on both sides of the host's
+  ([API load](docs/validation/api-load.md#grouping-limits-512)). Answers are unchanged.
+  The Cloudflare rule of 10 cases in 10 seconds per address is separate
+  and stays. `scripts/measure_api_load.py local` now also measures four people grouping
+  at the page's pace beside four other users.
 - The site names the NFZ order behind the JGP data instead of the day the orders were
   last reviewed (Refs #535): the footer says "JGP: zarządzenie 102/2026" and the note
   under JGP results and pages "Według zarządzenia NFZ 102/2026. Nowsze mogą to
