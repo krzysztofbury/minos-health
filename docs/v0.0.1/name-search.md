@@ -279,13 +279,25 @@ The same common beginning is the only way to an inflected word that Morfeusz can
 - Morfeusz does not know the typed word; one it knows is matched by its lemma;
 - the typed word is not unfinished. A word that begins a word of an ICD-9 or ICD-10
   release or a JGP catalog, but is itself no word of the bundle, counts as unfinished,
-  with or without Polish letters. ICD-11 completes no word here, since the home page
-  suggests no ICD-11 names: "hemoglobine" (hemoglobinę) begins only its "hemoglobinemia",
-  so it still leads with "Hemoglobina".
+  with or without Polish letters. ICD-11 completes no word here, although the home page
+  suggests ICD-11 names when ICD-11 is ticked (it is not by default): "hemoglobine"
+  (hemoglobinę) begins only its "hemoglobinemia", so it still leads with "Hemoglobina".
 
 It is labelled `prefix_tokens`. When the two words share a declension only once the source
 word is stripped of its Polish letters ("zatorowosci", "zatorowość"), it is
 `folded_tokens`, which the page ranks above partial matches and below `prefix_tokens`.
+
+With ICD-11 ticked, this has a cost. The beginning of a word only ICD-11 holds does not
+count as unfinished, so an ICD-10 or ICD-9 look-alike of the same declension keeps
+`prefix_tokens` and stands above the ICD-11 name: "antye" lists "Yersinia Przeciwciała
+IgG (anty-Yersinia IgG)" above "Antyestrogen". Each dictionary is labelled in its own
+request, without knowing which others are ticked, so this rule cannot keep both that
+order and the place of words such as "hemoglobine". The owner chose to keep the rule on
+2026-12-29. The review of #554 typed 3,186 hard cases with all four sources, service date
+2026-12-29: beginnings of ICD-11 words that no dictionary holds whole, that begin no
+ICD-9, ICD-10 or JGP word, that Morfeusz cannot read and that have a look-alike of one
+declension. A weak match stood above a name that begins as typed for 819 of them, against
+1,294 before this change and 0 when ICD-11 words completed typed ones too.
 
 A few cases typed without Polish letters still lose their place, because they also begin
 another word: "wrzodow" (wrzodów) begins "wrzodowa", "metionine" (metioninę) begins
@@ -294,8 +306,9 @@ another word: "wrzodow" (wrzodów) begins "wrzodowa", "metionine" (metioninę) b
 "prostate" is also "prostatę" typed without its Polish letter, a word the bundle holds, so
 "Masaż prostaty" keeps its place among the JGP procedures.
 
-`scripts/check_suggestion_order.py` takes the same word beginnings, asks for the page's
-four hits per dictionary and ranks them with the page's own `request.js` (it needs Node).
+`scripts/check_suggestion_order.py` takes the same word beginnings, asks ICD-10, ICD-9
+and JGP for the page's four hits each and ranks them with the page's own `request.js` (it
+needs Node). It does not ask ICD-11, so its counts say nothing about a ticked ICD-11.
 It exits 1 when a similar word stands above a name that begins as typed. It also types the
 genitive of every ICD-9 name of an operation ("wagotomii selektywnej"), as spelled and
 without Polish letters, to compare before and after:

@@ -120,12 +120,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
   "Prostatektomia". Such a similar word is labelled `partial_tokens` instead of
   `prefix_tokens` in the API, CLI and MCP, and comes last among the procedures of a JGP
   answer to one word. On the live bundle a similar word stood above such a name for 6,223
-  of 77,177 word beginnings before, and for none now. `scripts/check_suggestion_order.py`
-  repeats the count. An inflected word the Polish dictionary cannot read ("wagotomii",
-  "brachyterapii") is no similar word: it keeps its label and place. Typed without its
-  Polish letters ("zatorowosci") it is labelled `folded_tokens` and also stays above partial
-  matches, unless it then begins another word of ICD-9, ICD-10 or the JGP catalogs
-  ("wrzodow", "wrzodowa").
+  of 77,177 ICD-10, ICD-9 and JGP word beginnings before, and for none now.
+  `scripts/check_suggestion_order.py` repeats the count. An inflected word the Polish
+  dictionary cannot read ("wagotomii", "brachyterapii") is no similar word: it keeps its
+  label and place. Typed without its Polish letters ("zatorowosci") it is labelled
+  `folded_tokens` and also stays above partial matches, unless it then begins another word
+  of ICD-9, ICD-10 or the JGP catalogs ("wrzodow", "wrzodowa"). With ICD-11 ticked, a
+  look-alike of the same declension can still stand above an ICD-11 name that begins as
+  typed ("antye", "Antyestrogen").
 - Search no longer corrects an unfinished or valid word into another one (Refs #525).
   A word that is, or begins, a word of any dictionary or JGP catalog in the bundle is
   never corrected: "kolono" no longer becomes "kolano" in ICD-10. The website, API,

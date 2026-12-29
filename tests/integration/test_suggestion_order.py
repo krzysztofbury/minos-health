@@ -5,7 +5,9 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from fastapi.testclient import TestClient
 
+from minos.http.app import create_app
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.ingest.reference_manifest import SourceManifest
 from minos.store.bundle_cache import BundleCache
@@ -19,6 +21,7 @@ from scripts.check_suggestion_order import (
     check_genitives,
     genitives,
     misplaced,
+    ranked,
     suggest_all,
 )
 from tests.fixtures import icd11
@@ -170,13 +173,13 @@ def test_an_inflected_word_no_dictionary_knows_leads_a_similar_word(
     assert (alone.unfinished, unfinished.unfinished) == (False, True)
 
 
-@needs_node
-def test_a_word_only_icd11_completes_keeps_the_place_of_its_other_case(
-    ranked_bundle: Path, tmp_path: Path
-) -> None:
-    """ICD-10 holds only "kategoria"; no name holds the typed word itself."""
+def _with_icd11(bundle: Path, tmp_path: Path, second_title: str) -> Path:
+    """The bundle plus an ICD-11 release whose code 1A01 has the given title."""
     content = (
-        icd11.export().decode().replace("Druga syntetyczna", "Kategoriomiiowa").encode()
+        icd11.export()
+        .decode()
+        .replace("Druga syntetyczna choroba", second_title)
+        .encode()
     )
     digest, size = icd11.stage(tmp_path, content)
     added = SourceManifest.model_validate_json(
@@ -189,14 +192,25 @@ def test_a_word_only_icd11_completes_keeps_the_place_of_its_other_case(
             }
         )
     )
-    dataset = read_artifact_manifest(
-        _with_names(ranked_bundle, tmp_path, "Kategoriomia", "Synthetic parent")
-    ).dataset
-    bundle = tmp_path / "with-icd11"
+    dataset = read_artifact_manifest(bundle).dataset
+    output = tmp_path / "with-icd11"
     _ = build_reference_artifact(
         dataset.model_copy(update={"sources": (*dataset.sources, added)}),
         tmp_path,
-        bundle,
+        output,
+    )
+    return output
+
+
+@needs_node
+def test_a_word_only_icd11_completes_keeps_the_place_of_its_other_case(
+    ranked_bundle: Path, tmp_path: Path
+) -> None:
+    """ICD-10 holds only "kategoria"; no name holds the typed word itself."""
+    bundle = _with_icd11(
+        _with_names(ranked_bundle, tmp_path, "Kategoriomia", "Synthetic parent"),
+        tmp_path,
+        "Kategoriomiiowa choroba",
     )
     with open_reference_bundle(bundle) as (connection, _):
         known = known_words(connection, BundleCache())
@@ -208,6 +222,58 @@ def test_a_word_only_icd11_completes_keeps_the_place_of_its_other_case(
         ("A", "prefix_tokens"),
         ("M00", "partial_tokens"),
     ]
+
+
+def _suggested_with_icd11_ticked(bundle: Path, typed: str) -> list[Shown]:
+    """What the home page lists with all four sources ticked, in its box order."""
+    with TestClient(create_app(bundle)) as client:
+        offered = cast(
+            list[dict[str, str]], client.get("/api/v1/releases").json()["releases"]
+        )
+        releases: dict[str, str] = {}
+        for release in offered:
+            _ = releases.setdefault(release["system"], release["release_id"])
+        lists: list[list[dict[str, object]]] = []
+        for system in ("icd10-pl", "icd9-pl", "jgp", "icd11-pl"):
+            asked: dict[str, object] = {"system": system, "query": typed, "limit": 4}
+            if system != "jgp":
+                asked["release_id"] = releases[system]
+            answer = client.post("/api/v1/search", json=asked)
+            assert answer.status_code == 200
+            results = cast(list[dict[str, object]], answer.json()["results"])
+            lists.append([hit for hit in results if hit.get("code")])
+    (order,) = ranked([lists])
+    return [
+        Shown(
+            cast(str, hit["code"]),
+            cast(str, hit["match_type"]),
+            cast(str, hit["label"]),
+            cast(dict[str, str], hit.get("match") or {}).get("text", ""),
+        )
+        for hit in order
+    ]
+
+
+@needs_node
+def test_with_icd11_ticked_a_look_alike_stands_above_a_name_that_begins_as_typed(
+    ranked_bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The accepted cost (#529): only ICD-11 holds a word that begins "antye", and
+    ICD-9's "anty" differs from it by a noun ending, so it counts as inflected."""
+    monkeypatch.setattr("minos.http.app.today_in_poland", lambda: DAY)
+    bundle = _with_icd11(
+        _with_names(
+            ranked_bundle, tmp_path, "Przeciwciała anty-Yersinia", "Synthetic parent"
+        ),
+        tmp_path,
+        "Antyestrogen",
+    )
+    shown = _suggested_with_icd11_ticked(bundle, "antye")
+    assert _listed(tuple(shown)) == [
+        ("A", "prefix_tokens"),
+        ("1A01", "prefix_tokens"),
+    ]
+    assert [item.begins("antye") for item in shown] == [False, True]
 
 
 @pytest.fixture

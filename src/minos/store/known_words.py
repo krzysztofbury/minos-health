@@ -13,7 +13,7 @@ from minos.domain.search import fold_polish
 from minos.store.bundle_cache import BundleCache
 from minos.store.name_index import load_words
 
-# Why: the page suggests names of these and of JGP, so an ICD-11 word completes nothing (#529).
+# Why: ticked by default, as JGP is; ICD-11 completes nothing even when ticked (#529).
 SUGGESTED_SYSTEMS = ("icd10-pl", "icd9-pl")
 
 
@@ -40,7 +40,7 @@ class _Lines:
 
 @dataclass(frozen=True)
 class KnownWords:
-    """The words of the suggested names, and those only other dictionaries hold."""
+    """The words of names suggested by default, and those only other ones hold."""
 
     suggested: _Lines
     others: _Lines
@@ -59,7 +59,7 @@ class KnownWords:
         return self.suggested.begins(token) or self.others.begins(token)
 
     def unfinished(self, token: str) -> bool:
-        """The token begins a word of a suggested name and is no known word itself."""
+        """The token begins a word suggested by default and is no known word itself."""
         return self.suggested.begins(token) and not (
             self.suggested.holds(token) or self.others.holds(token)
         )
