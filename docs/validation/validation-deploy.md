@@ -271,11 +271,12 @@ and, for the watcher, its own successful CI run on `main`.
   of `main` can be released. `stage` and `activate` need no second comparison, because both
   refuse a live Compose file that changed since `plan`.
 - The tool sends its host scripts from the local checkout, so that code must be the code
-  of the release. `plan`, `stage` and `activate` refuse, before they contact the host, when
-  a tracked file in `scripts/`, `src/`, `database/`, `tests/browser/`, `pyproject.toml` or
-  `uv.lock` differs from the release revision, uncommitted edits included. This also holds
-  for the newest commit. Other files, such as documents, may differ. Run the release, with
-  its `verify`, from a checkout of its revision; plans in `test-output/` stay in place:
+  of the release. `plan`, `stage`, `activate` and `verify` refuse, before they contact the
+  host or the public site, when a tracked file in `scripts/`, `src/`, `database/`,
+  `tests/browser/`, `pyproject.toml` or `uv.lock` differs from the release revision,
+  uncommitted edits included. This also holds for the newest commit. Other files, such as
+  documents, may differ. Run the whole release from a checkout of its revision; plans in
+  `test-output/` stay in place:
 
   ```sh
   git switch --detach <revision>
@@ -320,7 +321,7 @@ owner's word.
 | `plan` | revision is on remote `main` and not older than the live one; the local tool is that revision's; prints `commits_behind_main` (#539); publish run is a successful `workflow_dispatch` of that commit on `main`; artifact matches; bundle opens and its database matches its manifest; for rank bundles samples a ranked code of the ICD-9 release in force that Polish day, the release its page shows, and refuses a bundle whose release in force has no rank list (#408); records the live Compose SHA-256; warns when the release would leave less free disk than the data processor needs (#498); writes `test-output/validation-deploy/<revision>/plan.json` | none |
 | `stage` | the local tool is the release revision's; live Compose unchanged since `plan`; deterministic archive upload (skipped if the bundle is installed); checksum; atomic install as root `0755`/`0444`; `deployment.json`; rollback copy; identity swap that asserts all previous identities; pulls both digests and requires `linux/amd64` plus the source revision label | new files only |
 | `activate` | the local tool is the release revision's; Compose unchanged since `plan`; at least 300 MiB plus the API memory limit available; operational snapshot; installs the staged file; starts the new API colour beside the live one, then edge, under one 300-second real-health deadline, then retires the old colour under a separate 60-second bound; on failure restores the rollback file with one separately bounded attempt; requires unchanged watcher, tunnel and Kuma container IDs and restart counts and healthy validation services; rerunning on an active release reports `already_active` | live Compose |
-| `verify` | public `/readyz` serves the planned dataset identity; for rank bundles the sampled code's page shows the expected rank and, with `--chromium`, the desktop and mobile rank acceptance runs; writes `activation-receipt.json` on the host (with the host's own activation time) and locally | receipt only |
+| `verify` | the local tool is the release revision's; public `/readyz` serves the planned dataset identity; for rank bundles the sampled code's page shows the expected rank and, with `--chromium`, the desktop and mobile rank acceptance runs; writes `activation-receipt.json` on the host (with the host's own activation time) and locally | receipt only |
 | `rollback --revision <sha>` | accepts only that candidate or its exact retained prior Compose; restores both validation services; requires healthy API/edge, expected running images and unchanged operational services; checks public readiness and homepage before reporting complete rollback | live Compose |
 | `prune [--keep n] [--apply]` | lists, or with `--apply` removes, unreferenced images, bundles and staged archives | deletes only with `--apply` |
 

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -49,8 +50,11 @@ class _Repository(NamedTuple):
 
 @final
 class _Host:
-    def __init__(self, live: str | None) -> None:
+    """``live`` runs in the service the tool releases, ``other`` in the other one."""
+
+    def __init__(self, live: str | None, *, other: str | None = None) -> None:
         self.live = live
+        self.other = other
         self.calls: list[str] = []
 
     def call(
@@ -58,11 +62,14 @@ class _Host:
     ) -> dict[str, object]:
         del program
         self.calls.append(command)
+        api, watcher = self.live, self.other
+        if command == "watcher-inspect":
+            api, watcher = watcher, api
         return {
             "compose_sha256": "a" * 64,
             "live": PREVIOUS,
-            "live_revision": self.live,
-            "live_watcher_revision": self.live,
+            "live_revision": api,
+            "live_watcher_revision": watcher,
             "live_sources": [],
             "live_statistics": None,
             "available_mib": 900,
@@ -152,6 +159,10 @@ def github(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Non
 type Tool = Callable[..., None]
 
 
+def _public_request(_url: str) -> tuple[int, bytes]:
+    raise DeployError("public checks started")
+
+
 @pytest.fixture
 def validation(
     tmp_path: Path,
@@ -177,6 +188,7 @@ def validation(
     ):
         monkeypatch.setattr(deploy_validation, name, answer(result))
     monkeypatch.setattr(deploy_validation, "bundle_archive", archived)
+    monkeypatch.setattr(deploy_validation, "get", _public_request)
 
     def tool(
         command: str, revision: str, host: _Host, *, published: str | None = None
@@ -340,6 +352,19 @@ def test_a_revision_not_provably_newer_than_the_live_one_is_refused(
     assert _plans(tmp_path) == []
 
 
+def test_only_the_live_revision_of_the_released_service_is_compared(
+    repository: _Repository, tool: Tool, tmp_path: Path
+) -> None:
+    older, revision, newer, _ = repository.main
+
+    with pytest.raises(DeployError, match="older than the live one"):
+        tool("plan", revision, _Host(newer, other=older))
+    assert _plans(tmp_path) == []
+
+    tool("plan", revision, _Host(older, other=newer))
+    assert len(_plans(tmp_path)) == 1
+
+
 @pytest.mark.parametrize("live", [None, "unmerged", "same"])
 def test_the_newest_commit_of_main_needs_no_known_live_revision(
     repository: _Repository, tool: Tool, tmp_path: Path, live: str | None
@@ -380,6 +405,45 @@ def test_host_scripts_from_another_revision_are_never_sent(
 
     with pytest.raises(DeployError, match=r"from a checkout of .*: scripts/host\.py$"):
         tool(command, revision, host)
+
+    assert host.calls == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "src/minos/store/bundle.py",
+        "database/reference/sqlite/schema.sql",
+        "tests/browser/check.py",
+        "pyproject.toml",
+        "uv.lock",
+    ],
+)
+def test_every_file_the_release_reads_or_runs_is_the_revisions_own(
+    repository: _Repository, tool: Tool, name: str
+) -> None:
+    host = _Host(repository.main[0])
+    _ = _commit(repository.checkout, name, "other")
+
+    with pytest.raises(DeployError, match=f"from a checkout of .*: {re.escape(name)}$"):
+        tool("plan", repository.main[1], host)
+
+    assert host.calls == []
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_verify_needs_the_checkout_of_its_release(
+    repository: _Repository, validation: Tool, same: bool
+) -> None:
+    revision, host = repository.main[1], _Host(repository.main[0])
+    validation("plan", revision, host)
+    host.calls.clear()
+    if not same:
+        _ = _commit(repository.checkout, "scripts/host.py", "three")
+
+    expected = "public checks started" if same else "from a checkout of"
+    with pytest.raises(DeployError, match=expected):
+        validation("verify", revision, host)
 
     assert host.calls == []
 

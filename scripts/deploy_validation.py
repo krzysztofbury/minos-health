@@ -743,6 +743,7 @@ def verify_code_read(base: str) -> str:
 
 
 def verify(value: Plan, chromium: Path | None, base: str) -> dict[str, object]:
+    require_same_checkout(value.deployment.source_revision)
     status, body = get(base + "/readyz")
     ready = cast(dict[str, object], json.loads(body)) if status == 200 else {}
     if ready.get("status") != "ready" or ready.get("dataset_id") != value.dataset_id:

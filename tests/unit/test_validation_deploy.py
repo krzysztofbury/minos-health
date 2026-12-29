@@ -30,6 +30,7 @@ from scripts.deploy_validation import (
     parse_host_answer,
 )
 from scripts.processor_host import MIN_FREE_BYTES, ValidationActivator
+from scripts.render_validation_compose import Deployment
 from scripts.validation_host import HostError, swap_identities
 from tests.fixtures.fake_docker import service_config
 
@@ -2004,10 +2005,14 @@ def test_plan_samples_the_rank_on_todays_icd9_page_and_verify_needs_it_shown(
     def stubbed(_base: str) -> str:
         return "stubbed"
 
-    for name in ("verify_home", "verify_mcp", "verify_code_read"):
+    for name in (
+        *("verify_home", "verify_mcp", "verify_code_read"),
+        "require_same_checkout",
+    ):
         monkeypatch.setattr(deploy_validation, name, stubbed)
     for ranked, bundle in bundles.items():
         plan = Plan.model_construct(
+            deployment=Deployment.model_construct(source_revision=NEW_REVISION),
             dataset_id=deploy_validation.verify_bundle(bundle, eve)[1],
             rank_sample=("00.00001", 0),
             jgp_sample=None,
