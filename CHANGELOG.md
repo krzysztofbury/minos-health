@@ -37,6 +37,18 @@ signed-release and deployment-acceptance gates remain #41/#27.
   capture, an older watcher does not start at all, and RSK and BAW stop with it. The API
   and edge cannot go back past this change from then on either.
 
+- The Gruper says when it has no modifiers for the service date (Refs #527), as for
+  every date from 2027-01-01: the points are base points only, and NFZ orders newer
+  than the one it names, the order in force for that date, may change points and
+  scopes. The website shows it under the points and in the copied result; the API and
+  MCP answers carry it as `tariff_notice`, `null` when modifiers are bound. When no
+  group qualifies, it leaves out the sentence about base points. On a phone the result
+  bar adds "bazowe" and wraps its text instead of cutting it.
+- The Gruper warns next to a group whose catalog row on the service date does not list
+  the scope of the reported ward (Refs #527), such as H22 for general surgery from
+  2027-01-01. It is only a warning: groups, points and order stay the same. API and MCP
+  answers carry it as `warnings` on each group.
+
 ### Changed
 
 - A monthly JGP report is compared with the newest figures held for the same month a year
