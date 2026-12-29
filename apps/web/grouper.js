@@ -676,10 +676,13 @@
     box.append(el("p", "Punkty bazowe: " + points(base.total_hundredths) + ". " + base.explanation + (group.catalog_row ? " Katalog " + group.catalog + ", wiersz " + group.catalog_row + "." : ""), "group-help"));
     parent.append(box);
   }
+  var FORMER_SYMBOLS = { M17: "manual-17-6a" };
   /* Legal supplements carry an internal symbol; coders know them by paragraph. */
   function modifierName(m) {
-    var section = /section\s+(\d+)\((\w+)\)/.exec(m.source_citation || "");
-    return m.symbol.indexOf("manual-") === 0 && section ? "dopłata z § " + section[1] + " ust. " + section[2] : "modyfikator " + m.symbol;
+    var citation = m.source_citation || "", section = /section\s+(\d+)\((\w+)\)/.exec(citation);
+    if (m.symbol.indexOf("manual-") === 0 && section) return "dopłata z § " + section[1] + " ust. " + section[2];
+    var paragraph = m.symbol === "M17" && /§\s*(\d+)\s+ust\.?\s+(\w+)/.exec(citation);
+    return "modyfikator " + m.symbol + (paragraph ? " (§\u00a0" + paragraph[1] + " ust.\u00a0" + paragraph[2] + ")" : "");
   }
   function modifierBox(parent, group) {
     var list = group.final_points ? group.final_points.modifiers.filter(function (m) { return m.outcome === "possible" || m.outcome === "applied"; }) : [];
@@ -692,7 +695,7 @@
       input.addEventListener("input", function (event) { event.stopPropagation(); });
       input.addEventListener("change", function (event) {
         event.stopPropagation();
-        declared = declared.filter(function (s) { return s !== m.symbol; }); if (input.checked) declared.push(m.symbol);
+        declared = declared.filter(function (s) { return s !== m.symbol && s !== FORMER_SYMBOLS[m.symbol]; }); if (input.checked) declared.push(m.symbol);
         declared.sort(); focusSymbol = m.symbol; refresh(0);
       });
       var text = el("span"); text.append(el("span", "Potwierdzam warunki: " + modifierName(m), "modifier-name"), el("span", m.outcome === "applied" ? "zastosowano" : "wartość +" + points(m.would_add_hundredths), "group-help"));

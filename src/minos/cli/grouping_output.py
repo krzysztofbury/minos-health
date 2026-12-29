@@ -18,6 +18,7 @@ from minos.domain.grouping_request import (
 )
 from minos.domain.jgp_ruleset import order_number
 from minos.domain.wards import Ward
+from minos.grouper.tariff import unapplied_declarations
 from minos.store.artifact import ArtifactManifest, dataset_identity
 
 SCHEMA = "minos.grouping.v1"
@@ -420,12 +421,9 @@ def grouping_answer(
                 "base_points": points_output(points),
                 "final_points": final_output(final) if final is not None else None,
                 "warnings": _group_warnings(result.unlisted_wards.get(key, ())),
-                "unapplied_declared_modifiers": sorted(
-                    request.declared_modifiers
-                    - {d.symbol for d in final.decisions if d.outcome == "applied"}
-                )
-                if final is not None
-                else sorted(request.declared_modifiers),
+                "unapplied_declared_modifiers": unapplied_declarations(
+                    request.declared_modifiers, final
+                ),
             }
         )
     preparation = result.candidates.preparation
