@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from minos.domain.grouper_rules import BasePoints, FinalPoints
-from minos.grouper.tariff import final_group_points
+from minos.grouper.tariff import final_group_points, unapplied_declarations
 
 OCTOBER = date(2026, 10, 2)
 
@@ -86,6 +86,9 @@ def test_clause_age_conditions_are_checked_from_the_encounter(
 ) -> None:
     result = points([mapping(symbol, "1.2")], {symbol}, years=years)
     assert result.decisions[0].outcome == outcome
+    assert unapplied_declarations(frozenset({symbol}), result) == (
+        [] if outcome == "applied" else [symbol]
+    )
     assert result.total_hundredths == (480000 if outcome == "applied" else 400000)
 
 
@@ -103,6 +106,33 @@ def test_unmapped_declaration_is_noted_and_never_applied() -> None:
     result = points([mapping("M5", "1.1")], {"M14"})
     assert result.total_hundredths == 400000
     assert "declared M14 is not mapped to G01 on this date" in result.notes
+
+
+@pytest.mark.parametrize(
+    ("declared", "mapped", "applied", "noted"),
+    [
+        ({"manual-17-6a"}, "M17", ["M17"], []),
+        ({"manual-17-6a", "M17"}, "M17", ["M17"], []),
+        ({"manual-17-6a"}, "manual-17-6a", ["manual-17-6a"], []),
+        ({"M17"}, "manual-17-6a", [], ["M17"]),
+        ({"manual-17-6a"}, "M5", [], ["manual-17-6a"]),
+    ],
+)
+def test_the_former_bilateral_hernia_symbol_counts_as_its_published_one_once(
+    declared: set[str], mapped: str, applied: list[str], noted: list[str]
+) -> None:
+    result = points([mapping(mapped, "1.4")], declared, amount=406700)
+    assert [d.symbol for d in result.decisions if d.outcome == "applied"] == applied
+    assert result.total_hundredths == (569380 if applied else 406700)
+    assert list(result.notes) == [
+        f"declared {symbol} is not mapped to G01 on this date" for symbol in noted
+    ]
+    assert unapplied_declarations(frozenset(declared), result) == noted
+
+
+def test_without_a_binding_every_declaration_stays_unapplied() -> None:
+    declared = frozenset({"manual-17-6a", "M17"})
+    assert unapplied_declarations(declared, None) == ["M17", "manual-17-6a"]
 
 
 def test_food_ratio_and_known_risks_are_visible_notes() -> None:

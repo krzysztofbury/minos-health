@@ -367,8 +367,8 @@ def test_real_pinned_death_discharge_path_follows_the_label_grammar(
 
 @pytest.mark.jgp_live
 def test_real_pinned_final_points_apply_declared_modifiers_only() -> None:
-    """Owner rules 2026-10-07 with MODTAR generation 102 bound. Hand-checked:
-    F72 4067.00 x 1.4 (section 17(6a), declared) = 5693.80; PZF09 3598.00 x
+    """Owner rules 2026-10-07 with MODTAR generation 104 bound. Hand-checked:
+    F72 4067.00 x 1.4 (M17, section 17(6a), declared) = 5693.80; PZF09 3598.00 x
     1.2 (17.10, age 2, declared) = 4317.60; 17.11 (ages 3-8) is rejected and
     17.18 stays possible (+691.39 on F72)."""
     day = date(2026, 10, 2)
@@ -394,7 +394,7 @@ def test_real_pinned_final_points_apply_declared_modifiers_only() -> None:
             reporting_month=day.replace(day=1),
         )
         answers = final_points(
-            connection, manifest.dataset, result, frozenset({"17.10", "manual-17-6a"})
+            connection, manifest.dataset, result, frozenset({"17.10", "M17"})
         )
     by_group = {item.group: item for item in answers}
     assert [item.group for item in answers] == ["F72", "PZF09"]
@@ -406,27 +406,27 @@ def test_real_pinned_final_points_apply_declared_modifiers_only() -> None:
     assert (gain.outcome, gain.would_add_hundredths) == ("possible", 69139)
 
 
+@pytest.mark.parametrize("symbol", ["M17", "manual-17-6a"])
 @pytest.mark.parametrize(
-    ("day", "total", "applied"),
-    [(date(2026, 9, 30), 406700, False), (date(2026, 10, 1), 569380, True)],
+    ("day", "total", "outcomes"),
+    [
+        (date(2026, 9, 30), 406700, []),
+        (date(2026, 10, 1), 569380, ["applied"]),
+        (date(2026, 12, 14), 569380, ["applied"]),
+    ],
 )
 @pytest.mark.jgp_live
-def test_real_pinned_final_points_across_the_october_supplement_boundary(
-    day: date, total: int, applied: bool
+def test_real_pinned_bilateral_hernia_modifier_comes_from_the_dictionary_once(
+    day: date, total: int, outcomes: list[str], symbol: str
 ) -> None:
-    """Section 17(6a) starts on 2026-10-01 (102/2026 section 4(4)). F72
-    standard value 4067.00; with the declared bilateral supplement x 1.4 =
-    5693.80 from October only."""
-    admitted = day - timedelta(days=5)
-    adult = Encounter(
-        admitted,
-        day,
-        "hospitalization",
-        Diagnosis("K40.2", hospitalization_level=True),
-        (WardStay("surgery", "4500", admitted, day),),
-        procedures=(Procedure("53.03", admitted + timedelta(days=1), "surgery"),),
-        birth_date=date(1975, 3, 3),
-        product_reporting="complete",
+    """MODTAR 104 gives M17 (1.4) to F72 for months 10-12 (section 17(6a), from
+    2026-10-01 by 102/2026 section 4(4)). F72 standard value 4067.00 x 1.4 =
+    5693.80. The symbol used before generation 104 keeps that result (#537)."""
+    adult = replace(_hernia(day), product_reporting="complete")
+    adult = replace(
+        adult,
+        admitted_on=day - timedelta(days=5),
+        stays=(replace(adult.stays[0], admitted_on=day - timedelta(days=5)),),
     )
     with open_reference_bundle(_real_bundle()) as (connection, manifest):
         if not manifest.dataset.modifier_bindings:
@@ -439,12 +439,14 @@ def test_real_pinned_final_points_across_the_october_supplement_boundary(
             reporting_month=day.replace(day=1),
         )
         answers = final_points(
-            connection, manifest.dataset, result, frozenset({"manual-17-6a"})
+            connection, manifest.dataset, result, frozenset({symbol})
         )
     f72 = next(item for item in answers if item.group == "F72")
     assert f72.total_hundredths == total
-    symbols = {d.symbol for d in f72.decisions if d.outcome == "applied"}
-    assert ("manual-17-6a" in symbols) is applied
+    bilateral = [d for d in f72.decisions if "17 ust 6a" in d.source_citation]
+    assert [d.outcome for d in bilateral] == outcomes
+    assert {(d.symbol, d.provenance) for d in bilateral} <= {("M17", "MODTAR")}
+    assert not any(d.symbol == "manual-17-6a" for d in f72.decisions)
 
 
 @pytest.mark.parametrize(

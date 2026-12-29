@@ -51,6 +51,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The Gruper takes modifiers from NFZ's newest table, MODTAR generation 104 of
+  2026-11-02 (Refs #537). The rule for bilateral hernia (section 17(6a), 1.4 for F72
+  and F73 from 2026-10-01) now comes from that table as `M17` and replaces the
+  supplement `manual-17-6a`. Points do not change, and a request that declares the old
+  symbol keeps its result. NFZ orders are checked up to 2026-12-28. The Gruper names
+  M17 with its paragraph, § 17 ust. 6a, and unticking it also removes the old symbol,
+  so a page left open across the data release can take the surcharge off.
 - The data build refuses an NFZ attachment (1a, 9 or a product catalog) that still
   carries struck-out text (Refs #536). NFZ marks deletions that way in its drafts, and
   the readers would have imported the deleted values, scopes and groups as valid ones.

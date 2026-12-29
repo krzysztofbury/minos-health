@@ -73,6 +73,62 @@ try {
   await send("Network.setBlockedURLs", { urls: ["*plausible.io*"] });
   await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
 
+  const modifierCase = async released => {
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    const nfz = " zarządzenia w sprawie określenia warunków zawierania i realizacji umów w rodzaju leczenie szpitalne oraz leczenie szpitalne - świadczenia wysokospecjalistyczne";
+    const other = { symbol: "17.18", source_citation: "§ 17 ust. 17" + nfz, would_add_hundredths: 69139 };
+    const bundles = [
+      [other, { symbol: "manual-17-6a", source_citation: "46/2026/DSOZ, section 17(6a)", would_add_hundredths: 162680 }],
+      [other, { symbol: "M17", source_citation: "§ 17 ust 6a" + nfz, would_add_hundredths: 162680 }],
+    ];
+    const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+      const real = window.fetch, json = value => new Response(JSON.stringify(value)), bundles = ${JSON.stringify(bundles)};
+      window.released = ${released}; window.sent = [];
+      window.fetch = async (address, options) => {
+        if (address === "/api/v1/grouping/dictionaries") return json({ specialties: { entries: [] }, discharge_modes: { entries: [] }, wards: [] });
+        if (address === "/api/v1/group") {
+          const declared = JSON.parse(options.body).declared_modifiers;
+          window.sent.push(declared);
+          const modifiers = bundles[Number(window.released)].map(item => ({ ...item, outcome: declared.includes(item.symbol) || item.symbol === "M17" && declared.includes("manual-17-6a") ? "applied" : "possible" }));
+          const total = modifiers.reduce((sum, item) => sum + (item.outcome === "applied" ? item.would_add_hundredths : 0), 406700);
+          const value = hundredths => ({ total_hundredths: hundredths, base_hundredths: hundredths, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa." });
+          const group = { catalog: "1a", group: "F72", title: "Operacje przepuklin", status: "valid", conditions: "met", catalog_row: 208, product_code: "5.51.01.0006072", base_points: value(406700), final_points: { total_hundredths: total, notes: [], modifiers }, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] };
+          return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-14", groups: [group], ranking: [{ catalog: "1a", group: "F72" }], near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 3 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-12-28" }, dataset_id: "x", database_sha256: "x" });
+        }
+        if (address !== "/api/v1/releases") return real(address, options);
+        return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
+      };
+    })()` });
+    const current = "document.querySelector('.result-lead') && !document.querySelector('.grouper-result.is-stale')";
+    const input = symbol => `document.querySelector(${jsLiteral(`input[data-symbol="${symbol}"]`)})`;
+    const set = (selector, text) => evaluate(`(() => { const field = document.querySelector(${jsLiteral(selector)}); field.value = ${jsLiteral(text)}; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    const tick = async (symbol, checked) => {
+      await evaluate(`${input(symbol)}.click()`);
+      await wait(`${current} && ${input(symbol)}.checked === ${checked}`);
+    };
+    return {
+      set, tick, input, current,
+      fill: async () => {
+        await open("/gruper");
+        await wait("!document.getElementById('group-fields').disabled");
+        for (const [selector, text] of [["#admitted", "12.12.2026"], ["#discharged", "14.12.2026"], ["#age", "51"], ["#wards input[role=combobox]", "4500"], ["#principal input", "K40.9"]]) await set(selector, text);
+        await wait(current);
+      },
+      boxes: () => evaluate("[...document.querySelectorAll('.modifier')].map(label => [label.querySelector('input').checked, label.querySelector('.modifier-name').textContent, label.querySelector('.group-help').textContent].map(part => String(part).replace(/\\u00a0/g, ' ')))"),
+      lead: () => evaluate("document.querySelector('.lead-points strong').textContent.replace(/\\u00a0/g, ' ')"),
+      sent: () => evaluate("window.sent[window.sent.length - 1]"),
+      copied: async () => {
+        await evaluate("navigator.clipboard.writeText('before').then(() => document.querySelector('#result-head .result-copy button').click())");
+        await wait("document.querySelector('#result-head .result-copy [role=status]').textContent === 'Skopiowano'");
+        return evaluate("navigator.clipboard.readText()");
+      },
+      done: async () => {
+        await send("Emulation.setFocusEmulationEnabled", { enabled: false });
+        await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+      },
+    };
+  };
+
   const checks = {
     async "empty results"() {
       const asked = "bbbqqq " + "pseudohipoparatyreoidyzm".repeat(4);
@@ -668,6 +724,48 @@ try {
       assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice')).map(node => node.textContent)"), ["Brak modyfikatorów."], "without a qualifying group the notice stays above the candidates");
       await send("Emulation.setFocusEmulationEnabled", { enabled: false });
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    },
+    async "modifier paragraph"() {
+      const page = await modifierCase(true);
+      for (const [name, width, height] of WIDTHS) {
+        await size(width, height);
+        await page.fill();
+        assert.deepEqual((await page.boxes()).map(box => box[1]), ["Potwierdzam warunki: modyfikator 17.18", "Potwierdzam warunki: modyfikator M17 (§ 17 ust. 6a)"], `M17 alone names its paragraph at ${width}`);
+        await page.tick("17.18", true);
+        await page.tick("M17", true);
+        assert.match(await page.copied(), /^Zastosowano: modyfikator 17\.18, modyfikator M17 \(§ 17 ust\. 6a\)$/m, `the copied result names the paragraph at ${width}`);
+        await fits(`with the named paragraph at ${width}`);
+        await evaluate(`${page.input("M17")}.scrollIntoView({ block: "center" })`);
+        await shot(`modifier-paragraph-${name}`);
+      }
+      await page.done();
+    },
+    async "former modifier symbol"() {
+      const page = await modifierCase(false);
+      for (const [name, width, height] of WIDTHS) {
+        await size(width, height);
+        await page.fill();
+        assert.equal((await page.boxes())[1][1], "Potwierdzam warunki: dopłata z § 17 ust. 6a", `the live bundle keeps its label at ${width}`);
+        await page.tick("manual-17-6a", true);
+        assert.deepEqual(await page.sent(), ["manual-17-6a"]);
+        await evaluate("window.released = true");
+        await page.set("#age", "52");
+        await wait(`${page.current} && ${page.input("M17")}?.checked`);
+        await page.tick("17.18", true);
+        await page.tick("17.18", false);
+        assert.deepEqual(await page.sent(), ["manual-17-6a"], `unticking another modifier keeps the former symbol at ${width}`);
+        assert.equal(await page.lead(), "5 693,80 pkt");
+        await page.tick("M17", false);
+        assert.equal(await page.lead(), "4 067 pkt", `unticking M17 takes the surcharge away at ${width}`);
+        assert.deepEqual(await page.sent(), []);
+        assert.deepEqual((await page.boxes())[1], ["false", "Potwierdzam warunki: modyfikator M17 (§ 17 ust. 6a)", "wartość +1 626,80 pkt"]);
+        assert.doesNotMatch(await page.copied(), /Zastosowano/, `the copied result drops M17 at ${width}`);
+        await evaluate(`${page.input("M17")}.scrollIntoView({ block: "center" })`);
+        await shot(`modifier-unticked-${name}`);
+        await page.tick("M17", true);
+        assert.deepEqual(await page.sent(), ["M17"]);
+      }
+      await page.done();
     },
   };
 
