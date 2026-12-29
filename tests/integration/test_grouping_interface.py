@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
-from threading import Event, Lock
+from threading import Event, Lock, Semaphore
 from types import SimpleNamespace
 from typing import cast
 
@@ -923,6 +923,52 @@ def test_twelve_open_uploads_are_the_most_and_leave_room_for_search(
             clock[0] += 60
             again = await client.post("/api/v1/group", json=grouping_body())
             assert again.status_code == 200
+
+    asyncio.run(scenario())
+
+
+def test_a_case_keeps_its_place_after_its_upload_until_it_is_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from minos.http import grouping
+
+    clock = _fixed_clock(monkeypatch)
+    release, evaluating = Event(), Semaphore(0)
+
+    def held(*_arguments: object) -> bytes:
+        evaluating.release()
+        assert release.wait(10)
+        return b"{}"
+
+    monkeypatch.setattr(grouping, "evaluate", held)
+    # Why: no waiting case may time out and free a place while the test looks.
+    monkeypatch.setattr(grouping, "EVALUATION_START_SECONDS", 10.0)
+    app = create_app(grouping_bundle(tmp_path))
+
+    async def scenario() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+        ):
+            sent = asyncio.Event()
+            sent.set()
+            uploaded = await _uploads(client, 8, sent)
+            clock[0] += 1
+            uploaded += await _uploads(client, 4, sent)
+            # Why: an evaluation starts only after its body has arrived.
+            for _ in range(2):
+                assert await asyncio.to_thread(evaluating.acquire, timeout=5)
+            # Why: two tokens are left, so only the places can refuse this one.
+            extra = asyncio.create_task(
+                client.post("/api/v1/group", json=grouping_body())
+            )
+            done, _ = await asyncio.wait({extra}, timeout=1.0)
+            release.set()
+            assert done == {extra}
+            assert extra.result().status_code == 429
+            answers = await asyncio.gather(*uploaded)
+            assert [answer.status_code for answer in answers] == [200] * 12
 
     asyncio.run(scenario())
 

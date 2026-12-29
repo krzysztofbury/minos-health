@@ -383,7 +383,8 @@ in every cell, p95 in ms of the served requests of both rounds:
 | 0.50 | 4 people grouping, 4 others | 24 of 54, 0 of 54 | 24 of 56, 0 of 56 | 284, 313 | 339, 441 | 179, 195 | 201, 202 | 187, 213 |
 
 - At four users, and with four people grouping, nothing was refused at either share; before,
-  up to 44% were. Every p95 up to four users is inside its objective. With four people
+  up to 44% of the cases were, site and MCP together (48 of 110, four people grouping at
+  0.50 CPU). Every p95 up to four users is inside its objective. With four people
   grouping at 0.25 CPU, search, code and JGP pages took about 90 to 120 ms longer, because
   the API now answers the cases it used to refuse.
 - At sixteen users and 0.25 CPU overload is still refused as `busy`, 16 of 68 cases. No 5xx,
