@@ -131,8 +131,11 @@ uv run python -m scripts.deploy_watcher activate --plan test-output/issue-92/wat
 uv run python -m scripts.deploy_watcher rollback --plan test-output/issue-92/watcher-plan.json
 ```
 
-Plan/stage/activate check remote main, successful CI, successful watcher publication
-and the exact digest in its `watcher-release` artifact. Staging pulls and checks
+Plan/stage/activate check that the revision is on remote main, its own successful CI
+and watcher publication, and the exact digest in its `watcher-release` artifact. The
+revision may be older than the newest commit of main, but not older than the live
+watcher, and the local tool must be that revision's code
+([rules](validation-deploy.md#releasing-an-older-commit-of-main-539)). Staging pulls and checks
 the image revision/platform, copies SQLite with the installed candidate CLI,
 runs paused preflight, and restores NFZ in isolated private storage. One-shot
 containers have bounded execution/output, and stop before scratch removal.

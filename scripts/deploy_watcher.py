@@ -9,7 +9,14 @@ from typing import ClassVar, Literal, cast, final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from scripts.deploy_validation import ROOT, DeployError, Host, run
+from scripts.deploy_validation import (
+    ROOT,
+    DeployError,
+    Host,
+    require_not_older,
+    reviewed_source,
+    run,
+)
 from scripts.watcher_host import DANE_GOV, RSK, Route
 
 
@@ -87,15 +94,13 @@ setattr(package, 'validation_host', common)
 exec(compile({common!r}, 'validation_host.py', 'exec'), common.__dict__)
 watcher = types.ModuleType('scripts.watcher_host')
 exec(compile({watcher!r}, 'watcher_host.py', 'exec'), watcher.__dict__)
+common.READ_ONLY = {{**common.READ_ONLY, 'watcher-inspect': watcher.inspect}}
 common.MUTATING = {{'stage': watcher.stage, 'activate': watcher.activate, 'rollback': watcher.rollback}}
 sys.exit(common.main(sys.argv))
 """.encode()
 
 
-def reviewed(plan: WatcherPlan) -> None:
-    head = run(["git", "ls-remote", "origin", "refs/heads/main"]).split()[0]
-    if head != plan.revision:
-        raise DeployError("watcher revision is not current remote main")
+def published(plan: WatcherPlan) -> None:
     publication = cast(
         dict[str, object],
         json.loads(
@@ -235,7 +240,10 @@ def main() -> None:
     try:
         host = Host()
         if command == "plan":
-            facts = host.call("inspect", {})
+            if arguments.revision is None:
+                raise DeployError("plan needs --revision")
+            history = reviewed_source(arguments.revision)
+            facts = host.call("watcher-inspect", {}, program=program())
             storage = None
             flags = (
                 arguments.storage_bucket,
@@ -271,15 +279,29 @@ def main() -> None:
                     ),
                 }
             )
-            reviewed(plan)
+            published(plan)
+            require_not_older(
+                history,
+                plan.revision,
+                cast(str | None, facts["live_watcher_revision"]),
+            )
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             with path.open("x") as target:
                 _ = target.write(plan.model_dump_json(indent=2) + "\n")
-            print(json.dumps({"event": "watcher_planned", "revision": plan.revision}))
+            print(
+                json.dumps(
+                    {
+                        "event": "watcher_planned",
+                        "revision": plan.revision,
+                        "commits_behind_main": history.index(plan.revision),
+                    }
+                )
+            )
             return
         plan = WatcherPlan.model_validate_json(path.read_bytes())
         if command != "rollback":
-            reviewed(plan)
+            _ = reviewed_source(plan.revision)
+            published(plan)
         if command == "stage" and plan.storage is not None:
             upload_credentials(host, plan, arguments.storage_credentials)
         if command == "stage":
