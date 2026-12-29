@@ -728,6 +728,64 @@ try {
       await send("Emulation.setFocusEmulationEnabled", { enabled: false });
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     },
+    async "narrow screen"() {
+      const group = (code, points) => ({ catalog: "1a", group: code, title: "Operacje przepuklin jamy brzusznej z wszczepem, w tym wewnątrzbrzuszne i rewizyjne", status: "valid", conditions: "met", catalog_row: 208, product_code: "5.51.01.0006072", base_points: { total_hundredths: points, base_hundredths: points, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa." }, final_points: null, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] });
+      const groups = [group("F72", 406700), group("F73", 300000), group("F83", 100000)];
+      const answer = { schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: groups.map(({ catalog, group }) => ({ catalog, group })), near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-10-13", order_number: "102/2026" }, dataset_id: "x", database_sha256: "x" };
+      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+        const real = window.fetch, json = value => new Response(JSON.stringify(value));
+        window.fetch = async (address, options) => {
+          if (address === "/api/v1/grouping/dictionaries") return json({ specialties: { entries: [] }, discharge_modes: { entries: [] }, wards: [] });
+          if (address === "/api/v1/group") return json(${JSON.stringify(answer)});
+          if (address !== "/api/v1/releases") return real(address, options);
+          return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
+        };
+      })()` });
+      const root = value => evaluate(`document.documentElement.style.fontSize = ${jsLiteral(value)}`);
+      // Why: phone emulation widens innerWidth with the content, so fits() cannot see a page wider than the screen.
+      const pageWidth = () => evaluate("[innerWidth, document.documentElement.scrollWidth]");
+      const header = "['.brand', '.find-toggle', '.menu-toggle'].map(name => document.querySelector(name)).every(node => { const box = node.getBoundingClientRect(); return box.width >= 43.5 && box.left >= 0 && box.right <= document.documentElement.clientWidth; })";
+      // Why: a clipping ancestor leaves every box in place, so only a hit test shows the cut; scrollIntoView would scroll it back into view.
+      const uncut = `(node => {
+        window.scrollBy(0, node.getBoundingClientRect().top - innerHeight / 2);
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return [...range.getClientRects()].every(line => [line.left + 1, line.right - 1].every(x => [line.top + 1, line.bottom - 1].every(y => node.contains(document.elementFromPoint(x, y)))));
+      })`;
+      // Why: a pill's round ends cut through the text once it wraps, so every line's corners must lie inside the border.
+      const badgeHolds = `(() => {
+        const badge = document.querySelector(".verdict-group .badge"), box = badge.getBoundingClientRect(), range = document.createRange(), radius = Math.min(parseFloat(getComputedStyle(badge).borderTopLeftRadius), box.width / 2, box.height / 2);
+        range.selectNodeContents(badge);
+        const inside = (x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && Math.hypot(Math.max(box.left + radius - x, x - box.right + radius, 0), Math.max(box.top + radius - y, y - box.bottom + radius, 0)) <= radius;
+        return badge.checkVisibility() && badge.textContent === "Najwyższa wartość wśród spełniających grup" && [...range.getClientRects()].every(line => inside(line.left, line.top) && inside(line.right, line.top) && inside(line.left, line.bottom) && inside(line.right, line.bottom));
+      })()`;
+      for (const width of [320, 360, 375, 390]) {
+        for (const rootSize of ["", "20px"]) {
+          const where = `at ${width} ${rootSize || "16px"}`;
+          await size(width, 800);
+          await open("/gruper");
+          await wait("!document.getElementById('group-fields').disabled");
+          await root(rootSize);
+          for (const [selector, text] of [["#admitted", "01.12.2026"], ["#discharged", "05.12.2026"], ["#age", "54"], ["#wards input[role=combobox]", "4500"], ["#principal input", "K40.9"]]) {
+            await evaluate(`(() => { const input = document.querySelector(${jsLiteral(selector)}); input.value = ${jsLiteral(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+          }
+          await wait("document.querySelectorAll('.verdict-group').length === 3 && !document.querySelector('.grouper-result.is-stale')");
+          assert.deepEqual(await pageWidth(), [width, width], `a result with three valid groups is no wider than the screen ${where}`);
+          assert.equal(await evaluate(badgeHolds), true, `the whole badge text stays inside its border ${where}`);
+          assert.equal(await evaluate(`${uncut}(document.querySelector(".verdict-group .badge"))`), true, `the whole badge text shows ${where}`);
+          await evaluate("document.querySelector('.verdict-group').scrollIntoView({ block: 'center' })");
+          await shot(`narrow-result-${width}-${rootSize || "16px"}`);
+          await evaluate("window.scrollTo(0, 0)");
+          assert.equal(await evaluate(header), true, `the header controls stay on the screen at full touch size ${where}`);
+          assert.equal(await evaluate(`[...document.querySelectorAll(".brand-name, .menu-label")].filter(node => node.getBoundingClientRect().width > 1).every(${uncut})`), true, `the header words show whole ${where}`);
+          if (!rootSize) assert.deepEqual(await evaluate("[document.querySelector('.menu-label').getBoundingClientRect().width > 1, document.querySelector('.brand-name').getBoundingClientRect().height < 1.5 * parseFloat(getComputedStyle(document.querySelector('.brand-name')).lineHeight)]"), [width > 352, true], `the header looks as before at the default text size ${where}`);
+          await evaluate("document.querySelector('.menu summary').click()");
+          assert.equal(await evaluate("(() => { const box = document.querySelector('.menu-nav').getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= document.documentElement.clientWidth; })()"), true, `the open menu stays on the screen ${where}`);
+          await shot(`narrow-menu-${width}-${rootSize || "16px"}`);
+        }
+      }
+      await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    },
     async "modifier paragraph"() {
       const page = await modifierCase(true);
       for (const [name, width, height] of WIDTHS) {
