@@ -45,6 +45,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   prints `commits_behind_main`. They refuse a commit that is not on remote `main`, a
   revision older than the live one, and a checkout whose tool code is not that of the
   release: run a release from a checkout of its revision, also for the newest commit.
+  Remote `main` is only the ref named exactly `refs/heads/main`. Before, a branch such as
+  `a/refs/heads/main`, which `git ls-remote` lists first, was taken for it.
 - A monthly JGP report is compared with the newest figures held for the same month a year
   earlier, and they may differ by 0.97 to 1.10 (Refs #365, owner's decision). Before, it
   was 0.97 to 1.03 against that month's own first report.

@@ -338,15 +338,14 @@ def reviewed_source(revision: str) -> list[str]:
     """The history of remote main, once ``revision`` is on it and is the tool's own.
 
     Newest first, and only commits that were once the newest of main."""
-    remote = run(
-        ["git", "ls-remote", "origin", "refs/heads/main"], directory=ROOT
-    ).split()
-    if not remote:
+    listed = run(["git", "ls-remote", "origin", "refs/heads/main"], directory=ROOT)
+    # Why: branch names can end like main's and hold Unicode breaks, never a tab or newline.
+    refs = (line.partition("\t") for line in listed.split("\n"))
+    head = next((sha for sha, _, name in refs if name == "refs/heads/main"), None)
+    if head is None:
         raise DeployError("remote main is not readable")
     _ = run(["git", "fetch", "--quiet", "origin", "refs/heads/main"], directory=ROOT)
-    history = run(
-        ["git", "rev-list", "--first-parent", remote[0]], directory=ROOT
-    ).split()
+    history = run(["git", "rev-list", "--first-parent", head], directory=ROOT).split()
     if revision not in history:
         raise DeployError("revision is not on remote main")
     require_same_checkout(revision)

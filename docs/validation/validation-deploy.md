@@ -259,9 +259,11 @@ A release that waits for the owner does not hold up merges. `deploy_validation` 
 proof for that exact commit: its own successful publish run, its own release artifact
 and, for the watcher, its own successful CI run on `main`.
 
-- `main` is read from the remote on every check. Only a commit that was once the newest
-  of `main` counts, so a branch commit, an unmerged pull request head, a commit inside a
-  merged branch and an unknown commit are refused with `revision is not on remote main`.
+- `main` is read from the remote on every check, from the ref named exactly
+  `refs/heads/main`: a branch such as `a/refs/heads/main` is not taken for it. Only a
+  commit that was once the newest of `main` counts, so a branch commit, an unmerged pull
+  request head, a commit inside a merged branch and an unknown commit are refused with
+  `revision is not on remote main`.
 - `plan` prints `commits_behind_main`, how many merges the release leaves out. Name it in
   the approval request; `git log --first-parent --oneline <revision>..origin/main` lists
   them. The count is that of the moment of `plan`.

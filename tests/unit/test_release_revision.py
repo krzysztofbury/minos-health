@@ -96,6 +96,9 @@ def _commit(directory: Path, name: str, content: str) -> str:
 @pytest.fixture
 def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Repository:
     """A checkout of the second of four commits, fetched before the last two."""
+    # Why: a commit hook in a linked worktree sets these, and Git would use the real repository.
+    for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"):
+        monkeypatch.delenv(name, raising=False)
     for name in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{name}_NAME", "Fixture")
         monkeypatch.setenv(f"GIT_{name}_EMAIL", "fixture@example.invalid")
@@ -325,6 +328,60 @@ def test_an_unreadable_remote_main_stops_the_release(
 
     with pytest.raises(DeployError, match="remote main is not readable"):
         tool("plan", repository.main[1], _Host(repository.main[0]))
+
+
+_DECOY = "a/refs/heads/main"
+# Why: Python's whitespace splitting reads a line `<commit> refs/heads/main` in this name.
+_FORGED_LINE = "a\u2028{}\u00a0refs/heads/main\u2028b/refs/heads/main"
+
+
+def _decoy_main(repository: _Repository, commit: str, branch: str = _DECOY) -> None:
+    """A branch that ``git ls-remote origin refs/heads/main`` lists before ``main``."""
+    _ = _git(repository.checkout, "fetch", "--quiet", "origin")
+    ref = f"refs/heads/{branch}"
+    _ = _git(repository.checkout, "push", "--quiet", "origin", f"{commit}:{ref}")
+    listed = _git(repository.checkout, "ls-remote", "origin", "refs/heads/main")
+    assert listed.split("\n")[0] == f"{commit}\t{ref}"
+
+
+@pytest.mark.parametrize("branch", [_DECOY, _FORGED_LINE], ids=["suffix", "forged"])
+def test_a_branch_named_like_main_does_not_put_its_commit_on_main(
+    repository: _Repository, tool: Tool, tmp_path: Path, branch: str
+) -> None:
+    unmerged = repository.unmerged
+    _decoy_main(repository, unmerged, branch.format(unmerged))
+    host = _Host(repository.main[0])
+
+    with pytest.raises(DeployError, match="is not on remote main"):
+        tool("plan", repository.unmerged, host)
+
+    assert host.calls == []
+    assert _plans(tmp_path) == []
+
+
+def test_a_branch_named_like_main_does_not_allow_a_revision_older_than_live(
+    repository: _Repository, tool: Tool, tmp_path: Path
+) -> None:
+    revision, live = repository.main[1], repository.main[2]
+    _decoy_main(repository, revision)
+
+    with pytest.raises(DeployError, match="older than the live one; use rollback"):
+        tool("plan", revision, _Host(live))
+
+    assert _plans(tmp_path) == []
+
+
+def test_a_branch_named_like_main_does_not_stand_in_for_a_missing_main(
+    repository: _Repository, tool: Tool, tmp_path: Path
+) -> None:
+    revision = repository.main[1]
+    _decoy_main(repository, revision)
+    _ = _git(repository.upstream, "branch", "--move", "main", "renamed")
+
+    with pytest.raises(DeployError, match="remote main is not readable"):
+        tool("plan", revision, _Host(repository.main[0]))
+
+    assert _plans(tmp_path) == []
 
 
 @pytest.mark.parametrize(
