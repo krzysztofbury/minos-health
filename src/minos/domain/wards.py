@@ -357,6 +357,32 @@ WARDS: tuple[Ward, ...] = tuple(
 )
 
 
+_LABELS = frozenset(label for ward in WARDS for label, _ in ward.scopes)
+
+
+def wards_unlisted(
+    marks: Iterable[tuple[str, int]], departments: Iterable[str]
+) -> tuple[Ward, ...]:
+    """The reported wards, when a catalog row's scope marks list none of them.
+
+    Empty when the row lists at least one reported ward, when no reported code
+    names a ward of the table, and when the marks cannot answer: a row without
+    marks, or a label the table has not reviewed.
+    """
+    reported = set(departments)
+    wards = tuple(ward for ward in WARDS if ward.specialty in reported)
+    marked = tuple(marks)
+    if not marked or any(label not in _LABELS for label, _ in marked):
+        return ()
+    listed = any(
+        scope == label and marker in markers
+        for ward in wards
+        for scope, markers in ward.scopes
+        for label, marker in marked
+    )
+    return () if listed else wards
+
+
 def wards_of_scope(label: str) -> tuple[str, ...]:
     """The wards that settle under a scope label, whatever the marker."""
     return tuple(

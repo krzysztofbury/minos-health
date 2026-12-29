@@ -73,6 +73,198 @@ def test_http_and_installed_cli_share_versioned_trace(tmp_path: Path) -> None:
     assert not process.stderr
 
 
+def test_a_ward_outside_the_catalog_scopes_warns_and_changes_nothing_else(
+    tmp_path: Path,
+) -> None:
+    """Synthetic A01 is marked for chirurgia ogólna and neurochirurgia only."""
+
+    def answer(department: str) -> tuple[dict[str, object], object]:
+        body = grouping_body()
+        encounter = cast(dict[str, object], body["encounter"])
+        cast(list[dict[str, object]], encounter["stays"])[0]["department"] = department
+        found = cast(dict[str, object], client.post("/api/v1/group", json=body).json())
+        [group] = [
+            g
+            for g in cast(list[dict[str, object]], found["groups"])
+            if g["group"] == "A01"
+        ]
+        warnings = group.pop("warnings")
+        del found["preparation"]
+        return found, warnings
+
+    with TestClient(create_app(grouping_bundle(tmp_path))) as client:
+        surgery, listed = answer("4500")
+        interna, unlisted = answer("4000")
+        _, unmapped = answer("4900")
+    assert listed == unmapped == []
+    assert unlisted == [
+        {
+            "code": "ward_scope_not_listed",
+            "wards": [{"specialty": "4000", "name": "interna (choroby wewnętrzne)"}],
+            "message": "Katalog NFZ nie podaje przy tej grupie zakresu oddziału:"
+            + " 4000 interna (choroby wewnętrzne). Sprawdź umowę z NFZ.",
+        }
+    ]
+    assert interna == surgery
+
+
+def test_only_an_answer_without_bound_modifiers_says_they_are_missing(
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+
+    from minos.cli.grouping_output import grouping_answer, human_output
+    from minos.domain.grouping_request import GroupingOutcome
+    from minos.grouper.pipeline import group_request
+    from minos.ingest.grouping_request import parse_grouping_request
+    from minos.store.reference import open_reference_bundle
+
+    request = parse_grouping_request(json.dumps(grouping_body()).encode())
+    with open_reference_bundle(grouping_bundle(tmp_path)) as (connection, manifest):
+        outcome = group_request(connection, manifest.dataset, request)
+    assert isinstance(outcome, GroupingOutcome)
+    unbound = grouping_answer(manifest, request, outcome)
+    bound = grouping_answer(manifest, request, replace(outcome, tariff_bound=True))
+    notice = (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " To tylko punkty bazowe, nie końcowe."
+        + " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
+    )
+    assert (unbound["tariff_notice"], bound["tariff_notice"]) == (notice, None)
+    assert notice in human_output(unbound).splitlines()
+    assert "Minos nie ma modyfikatorów" not in human_output(bound)
+    assert "  Uwaga: Katalog NFZ nie podaje" in human_output(unbound)
+
+
+@pytest.mark.parametrize(
+    ("procedures", "candidates"),
+    [(True, {"A01": "invalid"}), (False, {})],
+    ids=["every candidate fails", "no candidate"],
+)
+def test_without_a_qualifying_group_the_notice_names_no_base_points(
+    tmp_path: Path, procedures: bool, candidates: dict[str, str]
+) -> None:
+    body = grouping_body()
+    encounter = cast(dict[str, object], body["encounter"])
+    cast(dict[str, object], encounter["principal_diagnosis"])["code"] = "A00"
+    if not procedures:
+        encounter["procedures"] = []
+    bundle = grouping_bundle(tmp_path)
+    with TestClient(create_app(bundle)) as client:
+        response = client.post("/api/v1/group", json=body)
+    answer = cast(dict[str, object], response.json())
+    printed = subprocess.run(
+        [str(Path(sys.executable).with_name("minos")), "group", "--data", str(bundle)],
+        input=json.dumps(body),
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=True,
+    ).stdout.splitlines()
+    notice = (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
+    )
+    groups = cast(list[dict[str, object]], answer["groups"])
+    assert {g["group"]: g["status"] for g in groups} == candidates
+    assert answer["ranking"] == []
+    assert answer["tariff_notice"] == notice
+    assert notice in printed
+
+
+def test_undetermined_candidates_alone_get_a_notice_without_base_points(
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+
+    from minos.cli.grouping_output import grouping_answer
+    from minos.domain.grouping_request import GroupingOutcome
+    from minos.grouper.pipeline import group_request
+    from minos.ingest.grouping_request import parse_grouping_request
+    from minos.store.reference import open_reference_bundle
+
+    body = grouping_body()
+    encounter = cast(dict[str, object], body["encounter"])
+    cast(dict[str, object], encounter["principal_diagnosis"])["code"] = "A00"
+    request = parse_grouping_request(json.dumps(body).encode())
+    with open_reference_bundle(grouping_bundle(tmp_path)) as (connection, manifest):
+        outcome = group_request(connection, manifest.dataset, request)
+    assert isinstance(outcome, GroupingOutcome)
+    undetermined = replace(
+        outcome.result,
+        evaluations=tuple(
+            replace(evaluation, status="undetermined")
+            for evaluation in outcome.result.evaluations
+        ),
+    )
+    answer = grouping_answer(manifest, request, replace(outcome, result=undetermined))
+    groups = cast(list[dict[str, object]], answer["groups"])
+    assert {g["group"]: g["status"] for g in groups} == {"A01": "undetermined"}
+    assert answer["ranking"] == []
+    assert answer["tariff_notice"] == (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
+    )
+
+
+def test_the_missing_modifiers_notice_names_the_order_governing_the_date(
+    tmp_path: Path,
+) -> None:
+    from minos.cli.grouping_output import grouping_answer
+    from minos.domain.grouping_request import GroupingOutcome
+    from minos.grouper.pipeline import group_request
+    from minos.ingest.grouping_request import parse_grouping_request
+    from minos.store.reference import open_reference_bundle
+
+    request = parse_grouping_request(json.dumps(grouping_body()).encode())
+    with open_reference_bundle(grouping_bundle(tmp_path)) as (connection, manifest):
+        outcome = group_request(connection, manifest.dataset, request)
+    assert isinstance(outcome, GroupingOutcome)
+    used = outcome.result.candidates.sources.characteristics_release_id
+    [governing] = [
+        item for item in manifest.dataset.characteristics if item.release_id == used
+    ]
+    other = governing.model_copy(
+        update={"release_id": "conditions-other", "act_number": "5/2025/DSOZ"}
+    )
+    consolidated = "46/2026/DSOZ (tekst po zmianach {}/DSOZ)"
+    expected = {
+        "46/2026/DSOZ": "46/2026",
+        consolidated.format("74/2026"): "74/2026",
+        consolidated.format("102/2026"): "102/2026",
+        "46/2026/DSOZ (tekst jednolity)": None,
+        consolidated.format("74/2026/DSOZ, 102/2026"): None,
+        None: None,
+    }
+    named: dict[str | None, str] = {}
+    for act_number in expected:
+        releases = (
+            (other,)
+            if act_number is None
+            else (
+                other,
+                governing.model_copy(update={"act_number": act_number}),
+                other.model_copy(update={"release_id": "conditions-later"}),
+            )
+        )
+        dataset = manifest.dataset.model_copy(update={"characteristics": releases})
+        answer = grouping_answer(
+            manifest.model_copy(update={"dataset": dataset}), request, outcome
+        )
+        named[act_number] = str(answer["tariff_notice"])
+    base = (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " To tylko punkty bazowe, nie końcowe."
+    )
+    assert named == {
+        act_number: base
+        if order is None
+        else f"{base} Według zarządzenia NFZ {order}."
+        + " Nowsze mogą zmienić punkty i zakresy."
+        for act_number, order in expected.items()
+    }
+
+
 def test_http_reuses_release_static_inputs_without_changing_answers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

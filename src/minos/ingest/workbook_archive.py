@@ -62,6 +62,17 @@ def _fail(reason: str) -> NoReturn:
     raise SourceError("workbook " + reason)
 
 
+def _position(coordinate: str) -> tuple[int, int] | None:
+    """The 1-based row and column of a cell such as ``AB12``."""
+    match = re.fullmatch(r"([A-Z]{1,3})([1-9][0-9]{0,4})", coordinate)
+    if match is None:
+        return None
+    column = 0
+    for character in match[1]:
+        column = column * 26 + ord(character) - ord("A") + 1
+    return int(match[2]), column
+
+
 def _central_directory(source: BinaryIO, limits: WorkbookLimits) -> int:
     """Bound central records before ZipFile allocates its per-entry objects."""
     size = source.seek(0, 2)
@@ -132,6 +143,7 @@ class _XmlGuard:
         self.current_row: int | None = None
         self.current_column = 0
         self.merges: list[str] = []
+        self.in_link = False
         self.parser = expat.ParserCreate(namespace_separator="}")
         self.parser.StartElementHandler = self.start
         self.parser.EndElementHandler = self.end
@@ -188,6 +200,9 @@ class _XmlGuard:
         self.text.append(0)
 
     def _coordinate(self, name: str, attributes: dict[str, str]) -> None:
+        # Why: openpyxl lets a child element such as ref override the bounded attribute.
+        if self.in_link:
+            _fail("worksheet hyperlink has a child element")
         if name == "row":
             raw = attributes.get("r", "")
             if (
@@ -201,17 +216,13 @@ class _XmlGuard:
             self.current_column = 0
             self.rows = int(raw)
         elif name == "c":
-            match = re.fullmatch(
-                r"([A-Z]{1,3})([1-9][0-9]{0,4})", attributes.get("r", "")
-            )
-            if match is None:
+            position = _position(attributes.get("r", ""))
+            if position is None:
                 _fail("worksheet cell coordinate is invalid")
-            column = 0
-            for character in match[1]:
-                column = column * 26 + ord(character) - ord("A") + 1
-            if column > self.limits.max_columns or int(match[2]) > self.limits.max_rows:
+            row, column = position
+            if column > self.limits.max_columns or row > self.limits.max_rows:
                 _fail("worksheet cell coordinate exceeds limit")
-            if self.current_row != int(match[2]) or column <= self.current_column:
+            if self.current_row != row or column <= self.current_column:
                 _fail(
                     "worksheet cells are duplicated, out of order or outside their row"
                 )
@@ -220,11 +231,30 @@ class _XmlGuard:
         elif name == "mergeCell":
             if len(self.merges) >= 128:
                 _fail("worksheet merge count exceeds limit")
-            self.merges.append(attributes.get("ref", ""))
+            self.merges.append(self._range(attributes.get("ref", "")))
+        elif name == "hyperlink":
+            _ = self._range(attributes.get("ref", ""))
+            self.in_link = True
+
+    def _range(self, reference: str) -> str:
+        """Refuse a merge or link range past the limits, which a reader would fill."""
+        for corner in reference.split(":", 1):
+            position = _position(corner)
+            if (
+                position is None
+                or position[0] > self.limits.max_rows
+                or position[1] > self.limits.max_columns
+            ):
+                _fail("worksheet merge or link range exceeds limit or is invalid")
+        return reference
 
     def end(self, name: str) -> None:
-        if self.part.startswith("xl/worksheets/") and name.rsplit("}", 1)[-1] == "row":
-            self.current_row = None
+        if self.part.startswith("xl/worksheets/"):
+            element = name.rsplit("}", 1)[-1]
+            if element == "row":
+                self.current_row = None
+            elif element == "hyperlink":
+                self.in_link = False
         _ = self.text.pop()
 
     def characters(self, value: str) -> None:

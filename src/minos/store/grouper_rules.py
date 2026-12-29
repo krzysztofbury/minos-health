@@ -1,10 +1,12 @@
 """Executable rule inputs for chosen groups: nodes, roots and catalog rows."""
 
+import json
 import sqlite3
 from collections.abc import Iterable
 from datetime import date
 from typing import cast
 
+from minos.domain.grouper_candidates import Catalog
 from minos.domain.grouper_rules import GroupRules, SelectorCodes
 from minos.domain.jgp_conditions_validation import selector_ids
 from minos.domain.reference import QueryLimitError
@@ -102,3 +104,40 @@ def group_rules(
             )
         )
     return tuple(result)
+
+
+def group_scope_marks(
+    connection: sqlite3.Connection,
+    catalog_release_id: str,
+    catalog: Catalog,
+    source_rows: Iterable[int],
+) -> dict[int, tuple[tuple[str, int], ...]]:
+    """The "Zakresy świadczeń" labels and markers of each asked catalog row."""
+    wanted = sorted(set(source_rows))
+    if len(wanted) > MAX_GOVERNING_GROUPS:
+        raise QueryLimitError("grouping catalog exceeds limit")
+    with query_budget(connection):
+        labels = dict(
+            cast(
+                list[tuple[int, str]],
+                connection.execute(
+                    """SELECT position, label FROM catalog_scope
+                    WHERE release_id=? AND catalog=?""",
+                    (catalog_release_id, catalog),
+                ).fetchall(),
+            )
+        )
+        rows = cast(
+            list[tuple[int, int, int]],
+            connection.execute(
+                """SELECT source_row, position, marker FROM group_scope
+                WHERE release_id=? AND catalog=?
+                  AND source_row IN (SELECT value FROM json_each(?))
+                ORDER BY source_row, position""",
+                (catalog_release_id, catalog, json.dumps(wanted)),
+            ).fetchall(),
+        )
+    marks: dict[int, list[tuple[str, int]]] = {row: [] for row in wanted}
+    for source_row, position, marker in rows:
+        marks[source_row].append((labels[position], marker))
+    return {row: tuple(found) for row, found in marks.items()}
