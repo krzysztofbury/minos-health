@@ -581,10 +581,15 @@ These owner assumptions replace the answers and unblock #35:
   generation 103 (published 2026-10-09) replaced it under the same rule, from
   knowledge date 2026-10-09: it equals 102 plus four records adding PZA04 and
   PZF13 to 17.10 and 17.11 for months 7-12, which settles that #129 difference
-  for July-December. January-June stays as published (without them).
+  for July-December. January-June stays as published (without them). On
+  2026-12-28 (#537) generation 104 (published 2026-11-02) replaced it under the
+  same rule, from knowledge date 2026-11-02: it equals 103 plus `M17` for F72 and
+  F73, months 10-12.
 - Section 17(6a) (simultaneous bilateral inguinal hernia, F72/F73, 1.4, from
   2026-10-01) is missing from MODTAR but undisputed. It is a separately
-  attributed legal supplement that the caller must declare.
+  attributed legal supplement that the caller must declare. Generation 104
+  publishes it as `M17`, so the supplement ended with that binding (#537). The
+  caller still declares it, and the former symbol `manual-17-6a` counts as `M17`.
 - Modifier eligibility facts that the encounter does not carry (contract
   scope, provider tiers, DiLO, KOC, bilateral operations) are declared by the
   caller. A mapped but undeclared modifier is reported as possible, with the

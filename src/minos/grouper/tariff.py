@@ -16,6 +16,7 @@ from minos.domain.grouper_rules import (
     ModifierDecision,
     ModifierOutcome,
 )
+from minos.domain.jgp_modifiers import current_symbol
 
 # Patient conditions stated by the clause itself (46/2026 section 17).
 AGE_BOUNDS: dict[str, tuple[int, int]] = {
@@ -73,6 +74,17 @@ def _decide(
     return decision("possible", "not_declared", gain)
 
 
+def unapplied_declarations(
+    declared: frozenset[str], final: FinalPoints | None
+) -> list[str]:
+    applied = (
+        {d.symbol for d in final.decisions if d.outcome == "applied"}
+        if final is not None
+        else set[str]()
+    )
+    return sorted(s for s in declared if current_symbol(s, applied) not in applied)
+
+
 def final_group_points(
     catalog: Catalog,
     group: str,
@@ -90,8 +102,9 @@ def final_group_points(
             catalog, group, base, (), None, (*notes, "base points undetermined")
         )
     amount = base.total_hundredths or 0
+    mapped = {str(m["symbol"]) for m in mappings}
+    declared = frozenset(current_symbol(symbol, mapped) for symbol in declared)
     decisions = [_decide(m, declared, years, amount) for m in mappings]
-    mapped = {d.symbol for d in decisions}
     for symbol in sorted(declared - mapped):
         notes.append(f"declared {symbol} is not mapped to {group} on this date")
     applied = [d for d in decisions if d.outcome == "applied"]

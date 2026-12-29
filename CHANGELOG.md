@@ -59,6 +59,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
   release: run a release from a checkout of its revision, also for the newest commit.
   Remote `main` is only the ref named exactly `refs/heads/main`. Before, a branch such as
   `a/refs/heads/main`, which `git ls-remote` lists first, was taken for it.
+- The Gruper takes modifiers from NFZ's newest table, MODTAR generation 104 of
+  2026-11-02 (Refs #537). The rule for bilateral hernia (section 17(6a), 1.4 for F72
+  and F73 from 2026-10-01) now comes from that table as `M17` and replaces the
+  supplement `manual-17-6a`. Points do not change, and a request that declares the old
+  symbol keeps its result. NFZ orders are checked up to 2026-12-28. The Gruper names
+  M17 with its paragraph, § 17 ust. 6a, and unticking it also removes the old symbol,
+  so a page left open across the data release can take the surcharge off.
 - The data build refuses an NFZ attachment (1a, 9 or a product catalog) that still
   carries struck-out text (Refs #536). NFZ marks deletions that way in its drafts, and
   the readers would have imported the deleted values, scopes and groups as valid ones.
@@ -546,6 +553,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The private RSK capture and its validation work on btrfs, where the directory check
+  listed only the entries that existed when the directory was opened (Refs #505). A
+  capture there failed and was quarantined, and validation did not see a file added
+  after that point.
 - The opinion box browser check no longer misses the role button in its forced-colors
   step (Refs #524). It pressed while the box's `toggle` handler or the dictionary tree
   could still move the page. The forced-colors and dark-theme steps now wait for the

@@ -73,10 +73,11 @@ of 2026-10-07 (`decisions.md`):
 
 - Without a reviewed MODTAR binding for the service date it raises
   `ModifierBindingUnbound`; base points are never returned as final points.
-  The reviewed conditions selector binds generation 102 to every 2026 catalog
+  The reviewed conditions selector binds generation 104 to every 2026 catalog
   (see [MODTAR ingest](jgp-modifiers-ingest.md)).
 - Only modifiers mapped to the group on the service date are considered: MODTAR
-  rows as published and the section 17(6a) supplement from 2026-10-01.
+  rows as published, among them `M17` for section 17(6a) from 2026-10-01. The
+  former symbol `manual-17-6a` counts as `M17` (#537).
 - A modifier applies only when the caller declares its symbol (provider facts
   such as contract scope, tiers, DiLO, KOC, or encounter facts such as a
   bilateral operation). Clause age conditions are checked from the encounter:
@@ -112,11 +113,11 @@ attachment 9 labels (46/2026 after 102):
 - Ranking: for a 2-day child hernia, F72 (column K, 3959.00 points) ranks
   above PZF09 (no 2-day column, standard 3598.00 points, labelled
   `short_stay_column_blank`); an unbound bundle refuses final points.
-- Final points: for a 2-year-old's 5-day hernia stay with 17.10 and the 17(6a)
-  supplement declared, F72 is 4067.00 x 1.4 = 5693.80 and PZF09 is
+- Final points: for a 2-year-old's 5-day hernia stay with 17.10 and `M17`
+  (section 17(6a)) declared, F72 is 4067.00 x 1.4 = 5693.80 and PZF09 is
   3598.00 x 1.2 = 4317.60; 17.11 is rejected on age and 17.18 stays possible
   (+691.39 on F72).
-- Modifier boundary: an adult F72 hernia with 17(6a) declared is 4067.00 on
+- Modifier boundary: an adult F72 hernia with `M17` declared is 4067.00 on
   2026-09-30 and 5693.80 on 2026-10-01.
 
 Base-point rules have their own unit tests; seven of eight deliberate

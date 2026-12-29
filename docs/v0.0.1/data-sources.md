@@ -782,7 +782,8 @@ retain the last good release and produce an actionable Telegram alert.
   classification events are identical; only the namespace, the root `version`
   attribute (7 to 13) and the export `link` differ. The deployed pin stays;
   re-pinning would rename the release without a content change.
-- MODTAR: generation 103 is pinned and bound (see `jgp-modifiers-ingest.md`).
+- MODTAR: generation 103 is pinned and bound (see `jgp-modifiers-ingest.md`);
+  generation 104 replaced it on 2026-12-28 (#537).
 - Monitoring coverage: the public BAW projection lists parent documents and
   selected files, not the 30 pinned product-catalog attachments. Their
   freshness follows from the parent document and attachment metadata, which

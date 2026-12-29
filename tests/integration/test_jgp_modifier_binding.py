@@ -22,20 +22,29 @@ from minos.store.jgp_modifier_binding import (
 )
 from minos.store.jgp_ruleset import resolve_ruleset
 from minos.store.reference import open_reference_bundle, read_artifact_manifest
+from scripts.build_modtar_overlay import overlay
 from tests.integration.test_jgp_catalog_reference import catalog_manifest
 from tests.integration.test_jgp_modifiers_reference import stage_modifiers
 from tests.unit.test_jgp_modifiers import XML, overlay_for_source
 
 
-def binding_dataset(root: Path, *, conflict: bool = False) -> DatasetManifest:
+def binding_dataset(
+    root: Path, *, conflict: bool = False, published: bool = False
+) -> DatasetManifest:
+    """`published` names the October clause M17 in the dictionary, as generation
+    104 does, and carries no supplement."""
     base = catalog_manifest(root)
-    modifier = stage_modifiers(root, XML.replace(b"A02", b"PZD02"))
+    clause = "M17" if published else "M6a"
+    modifier = stage_modifiers(
+        root, XML.replace(b"A02", b"PZD02").replace(b"M6a", clause.encode())
+    )
     overlay = overlay_for_source()
     rows = tuple(
         replace(
             row,
             mapping=(
-                *row.mapping[:6],
+                clause if row.mapping[0] == "M6a" else row.mapping[0],
+                *row.mapping[1:6],
                 "PZD02" if row.mapping[6] == "A02" else row.mapping[6],
             ),
         )
@@ -47,7 +56,9 @@ def binding_dataset(root: Path, *, conflict: bool = False) -> DatasetManifest:
         overlay,
         catalog_release_ids=(base.catalogs[0].release_id,),
         rows=rows,
-        supplements=(
+        supplements=()
+        if published
+        else (
             LegalProvision(
                 "manual-17-6a",
                 "Synthetic section 17(6a)",
@@ -159,6 +170,16 @@ def test_offline_modifier_reference_keeps_october_manual_clause_separate(
                 _ = reviewed_group_modifiers(
                     connection, manifest, ruleset, "A01", conflicting
                 )
+
+
+def test_overlay_script_checks_a_published_clause_against_the_supplement(
+    tmp_path: Path,
+) -> None:
+    manifest = binding_dataset(tmp_path, published=True)
+    bundle = tmp_path / "bundle"
+    _ = build_reference_artifact(manifest, tmp_path, bundle)
+    with pytest.raises(SourceError, match=r"published section 17\(6a\) differs"):
+        _ = overlay(manifest.modifiers[0], tmp_path, bundle)
 
 
 def test_modifier_cli_uses_real_offline_binding_path(

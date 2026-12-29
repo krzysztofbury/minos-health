@@ -754,6 +754,8 @@ def _capture_digest_directory(
 
 def _verify_directory_names(directory_descriptor: int, expected: set[str]) -> None:
     seen: set[str] = set()
+    # Why: btrfs lists only the entries that existed at this descriptor's open or seek.
+    _ = os.lseek(directory_descriptor, 0, os.SEEK_SET)
     with os.scandir(directory_descriptor) as entries:
         for visit_count, entry in enumerate(entries, start=1):
             if visit_count > MAX_CAPTURE_ENTRIES:
