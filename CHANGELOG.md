@@ -513,6 +513,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The opinion box browser check no longer misses the role button in its forced-colors
+  step (Refs #524). It pressed while the box's `toggle` handler or the dictionary tree
+  could still move the page. The forced-colors and dark-theme steps now wait for the
+  tree, the open box, the handler's count and the end of the box's animations.
 - A monthly JGP report that declares an unknown encoding is refused as
   `report_rejected_by_parser` instead of ending in a traceback, and a report whose
   publication date lies after its capture is refused (Refs #365).
