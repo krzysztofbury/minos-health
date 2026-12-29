@@ -16,6 +16,7 @@ from minos.domain.jgp_ruleset import (
     KnowledgeBeyondBundle,
     ReleaseWindow,
     SectionNotOnDate,
+    catalog_order_number,
     resolve_release,
 )
 from minos.domain.reference import ArtifactError
@@ -114,15 +115,24 @@ def _release_provenance(
 ) -> dict[str, object]:
     with query_budget(connection):
         release = cast(
-            tuple[str, int, str, str, str, str, str, str | None, str, str, str] | None,
+            tuple[str, int, str, str, str, str, str, str | None, str, str, str, int]
+            | None,
             connection.execute(
                 """SELECT act_number, baw_document_id, act_date, published_on,
                     service_from, service_evidence, modifier_binding, supersedes,
                     workbook_sha256, recorded_at,
-                    json_extract(manifest_json, '$.document_url')
+                    json_extract(manifest_json, '$.document_url'), automatic_type
                 FROM catalog_release WHERE id = ?""",
                 (release_id,),
             ).fetchone(),
+        )
+        conditions = cast(
+            list[tuple[str]],
+            connection.execute(
+                """SELECT json_extract(manifest_json, '$.act_number')
+                FROM characteristics_release WHERE catalog_release_id = ?""",
+                (release_id,),
+            ).fetchall(),
         )
     if release is None or release[6] != "unbound":
         raise ArtifactError("resolved catalog release is inconsistent")
@@ -132,6 +142,11 @@ def _release_provenance(
     return {
         "release_id": release_id,
         "act_number": release[0],
+        "order_number": catalog_order_number(
+            release[0],
+            consolidated=release[11] == 3,
+            conditions_acts=[act for (act,) in conditions],
+        ),
         "baw_document_id": release[1],
         "act_date": release[2],
         "published_on": release[3],

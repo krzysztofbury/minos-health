@@ -6,8 +6,11 @@ uncovered date is `NoRulesetForDate` and an unresolved overlap is
 `AmbiguousRuleset`.
 """
 
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Final
 
 from minos.domain.reference import ReferenceError
 
@@ -41,6 +44,29 @@ class TimeZoneUnavailable(ReferenceError):
 
 
 MAX_RELEASES = 64
+_ORDER_NAME: Final = re.compile(
+    r"(\d+/20\d\d)/DSOZ(?: \(tekst po zmianach (\d+/20\d\d)/DSOZ\))?"
+)
+
+
+def order_number(act_number: str) -> str | None:
+    """The order an act number names, its latest amendment when it records one."""
+    named = _ORDER_NAME.fullmatch(act_number)
+    return (named[2] or named[1]) if named else None
+
+
+def catalog_order_number(
+    act_number: str, *, consolidated: bool, conditions_acts: Sequence[str]
+) -> str | None:
+    """The order behind a catalog release, None when the bundle does not record it.
+
+    A consolidated catalog keeps the base act's number, so only the characteristics
+    of the same text (`conditions_acts`) name the order that amended it.
+    """
+    if conditions_acts:
+        named = {order_number(act) for act in conditions_acts}
+        return named.pop() if len(named) == 1 else None
+    return None if consolidated else order_number(act_number)
 
 
 def today_in_poland() -> date:

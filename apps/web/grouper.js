@@ -737,7 +737,7 @@
     lines = lines.concat("", "Dlaczego ta grupa:", reasonLines(top));
     if (routingNote(top)) lines.push(routingNote(top));
     lines.push("", "Dzień świadczenia: " + pl(data.service_date));
-    if (data.sources.catalog_knowledge_as_of) lines.push("Zarządzenia NFZ sprawdzone do " + pl(data.sources.catalog_knowledge_as_of));
+    if (data.sources.order_number && !data.tariff_notice) lines.push("Według zarządzenia NFZ " + data.sources.order_number + ". Nowsze mogą to zmienić.");
     return lines.concat(data.disclaimer, "minoshealth.pl/gruper").join("\n").replace(/\u00a0/g, " ");
   }
   function copyRow(text) {

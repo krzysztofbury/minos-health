@@ -51,6 +51,17 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The site names the NFZ order behind the JGP data instead of the day the orders were
+  last reviewed (Refs #535): the footer says "JGP: zarządzenie 102/2026" and the note
+  under JGP results and pages "Według zarządzenia NFZ 102/2026. Nowsze mogą to
+  zmienić.", with the same note in the Gruper's copied result unless the notice about
+  missing modifiers there already names the order. On JGP catalog pages the line about
+  the catalog's base act now says which order amended it: "Zarządzenie 46/2026/DSOZ po
+  zmianach 102/2026, świadczenia od 01.07.2026." The number comes from the bundle; when
+  the bundle does not record it, these additions are left out. API and MCP gain
+  `order_number` (additive) in the JGP `ruleset`, in `sources` of a grouping answer
+  and in `grouping` of `/api/v1/releases`; the `knowledge_as_of` fields and their
+  rules are unchanged.
 - The Gruper takes modifiers from NFZ's newest table, MODTAR generation 104 of
   2026-11-02 (Refs #537). The rule for bilateral hernia (section 17(6a), 1.4 for F72
   and F73 from 2026-10-01) now comes from that table as `M17` and replaces the

@@ -36,7 +36,7 @@ from minos.domain.search import (
 )
 from minos.grouper.pipeline import PreparedSources
 from minos.http.concepts import CONCEPT_ROUTE, register_concept_routes
-from minos.http.data_versions import with_data_versions
+from minos.http.data_versions import order_on, with_data_versions
 from minos.http.grouping import (
     WARMUP_LOGGER,
     grouping_phases,
@@ -843,6 +843,7 @@ def create_app(
                 "characteristics_knowledge_as_of": str(
                     pool.manifest.dataset.characteristics_knowledge_as_of
                 ),
+                "order_number": order_on(dataset, today) if today else None,
                 "service_windows": [
                     {
                         "from": str(item.valid_from),

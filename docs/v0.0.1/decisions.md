@@ -2260,6 +2260,29 @@ The class starts unlisted on the host, so nothing goes live before the owner add
   the group row remains present are not refused, because NFZ's August 2026 report
   omitted July figures on 226 retained group rows while total July stays rose.
 
+### The NFZ Order Instead Of The Review Date (#535, 2026-12-27)
+
+The owner's choice on the issue. "Zarządzenia NFZ sprawdzone do {data}" read
+as data two months old, although the order in force was the one Minos used. The site
+now names that order, as it names the version of ICD-10 and ICD-9: "JGP: zarządzenie
+102/2026" in the footer, and "Według zarządzenia NFZ 102/2026. Nowsze mogą to
+zmienić." under results. It replaces the two texts of #519 above.
+
+- **The number comes from the bundle, not from the catalog's act number.** A
+  consolidated catalog keeps the base act's number, so the amendment is read from the
+  characteristics release of the same text. An original act names itself.
+- **An unrecorded order is left out, not guessed.** A consolidated catalog with no
+  characteristics naming its amendment has no `order_number`, and the footer and
+  note say nothing about JGP.
+- **The catalog page says how its two numbers relate.** When the order differs from
+  the catalog's act number, the line under the points reads "Zarządzenie 46/2026/DSOZ
+  po zmianach 102/2026, świadczenia od 01.07.2026.", so the note below it does not read
+  as a second, conflicting order. An original act and an unrecorded order keep the line
+  without the addition.
+- **The Gruper's copied result names the order once.** With the notice about missing
+  modifiers, which names the order and warns about newer ones, the note is left out.
+- The `knowledge_as_of` fields and the rules that use them are unchanged.
+
 ## Open Gates
 
 - Trademark counsel review of Minos; fallback decision if negative.
