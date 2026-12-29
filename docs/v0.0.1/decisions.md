@@ -2257,7 +2257,7 @@ The class starts unlisted on the host, so nothing goes live before the owner add
 
 ### The NFZ Order Instead Of The Review Date (#535, 2026-12-27)
 
-The owner's choice (answer A to Q405). "Zarządzenia NFZ sprawdzone do {data}" read
+The owner's choice on the issue. "Zarządzenia NFZ sprawdzone do {data}" read
 as data two months old, although the order in force was the one Minos used. The site
 now names that order, as it names the version of ICD-10 and ICD-9: "JGP: zarządzenie
 102/2026" in the footer, and "Według zarządzenia NFZ 102/2026. Nowsze mogą to
