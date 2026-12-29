@@ -80,6 +80,13 @@ try {
   const focused = () => evaluate("document.activeElement.textContent.trim()");
   const events = () => evaluate(`(window.plausible.q || []).map(call => window.plausible.o.transformRequest({ n: call[0], u: location.href, d: "minoshealth.pl", r: document.referrer || null, ...(call[1]?.interactive === false ? { i: false } : {}) })).filter(Boolean).map(sent => sent.n + " " + new URL(sent.u).pathname + (sent.i === false ? "" : " counts against bounces"))`);
   const isOpen = () => evaluate("document.getElementById('opinion').open");
+  // Why: the dictionary tree and the toggle handler both arrive late and move what the next press aims at (#524).
+  const openByClick = async () => {
+    await wait("document.querySelector('#tree > li')");
+    await click("#opinion > summary");
+    await wait("document.getElementById('opinion').open && (window.plausible.q || []).length === 1");
+    await settled();
+  };
 
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
   await send("Network.setBlockedURLs", { urls: [TRACKER] });
@@ -211,14 +218,14 @@ try {
   await size(390, 844);
   await send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
   await open("/slowniki/icd-10");
-  await click("#opinion > summary");
+  await openByClick();
   await click("#opinion-roles button");
   await wait("document.querySelector('#opinion-roles button').getAttribute('aria-pressed') === 'true'");
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#opinion-roles button')).map(node => getComputedStyle(node).outlineStyle)"), ["solid", "none", "none", "none", "none"], "forced colors mark the chosen role");
   await shot("forced-colors");
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await open("/slowniki/icd-10");
-  await click("#opinion > summary");
+  await openByClick();
   await evaluate("document.getElementById('opinion').scrollIntoView()");
   await shot("phone-dark");
   await size(1440, 1000);
