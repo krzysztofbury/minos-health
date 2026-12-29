@@ -3,8 +3,8 @@
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
   var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8, TIP_GAP_PX = 8, TIP_GRACE_MS = 150;
-  // Why: typing settles before a request, requests start at most once per 1.1 s and nothing retries between them, under the edge's 10 per 10 s per-client rule.
-  var SETTLE_MS = 500, SPACING_MS = 1100, COPIED_MS = 3000;
+  // Why: Cloudflare counts a whole hospital behind one address together, so a person sends at most 5 cases in 10 s, and a refused page sends nothing until the block of 10 s ends.
+  var SETTLE_MS = 500, SPACING_MS = 2200, BLOCK_S = 10, COPIED_MS = 3000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
   var result = document.getElementById("group-result"), head = document.getElementById("result-head");
   var siteHeader = document.querySelector(".site-header");
@@ -12,7 +12,7 @@
   var answer = document.getElementById("group-answer"), status = document.getElementById("group-status");
   var releases = {}, nextId = 0, touched = new WeakSet();
   var wards = [], secondary = [], procedures = [], products = [], principal = null, declared = [];
-  var shownKey = null, wantedKey = null, dueAt = 0, timer = 0, inflight = false, lastStart = -Infinity, sequence = 0, painted = "needs", focusSymbol = "";
+  var shownKey = null, wantedKey = null, dueAt = 0, timer = 0, inflight = false, lastStart = -Infinity, blockedUntil = -Infinity, sequence = 0, painted = "needs", focusSymbol = "";
   var MARK = { met: "✓", not_met: "✗", undetermined: "?" };
   var SPOKEN = { met: "spełniony: ", not_met: "niespełniony: ", undetermined: "nierozstrzygnięty: " };
   var CMP = { lt: "<", le: "≤", gt: ">", ge: "≥" };
@@ -572,14 +572,20 @@
     var key = JSON.stringify(payload());
     if (key === shownKey && delay !== "again") { sequence++; wantedKey = null; setStale(false); say(finalStatus); return; }
     if (key !== wantedKey) { sequence++; wantedKey = key; }
-    if (painted === "result" || painted === "none") { setStale(true); say("Przeliczam wynik po zmianie..."); }
+    if (blockedUntil > performance.now()) paintWaiting();
+    else if (painted === "result" || painted === "none") { setStale(true); say("Przeliczam wynik po zmianie..."); }
     dueAt = performance.now() + (delay === "again" ? 0 : delay);
     timer = setTimeout(send, Math.max(0, dueAt - performance.now()));
+  }
+  function paintWaiting() {
+    if (painted === "result" || painted === "none") setStale(true);
+    else { painted = "pending"; answer.replaceChildren(); head.replaceChildren(el("p", "Czekam na koniec przerwy...", "result-pending")); peek("Czekam..."); }
+    say("Zbyt wiele zapytań z tej sieci naraz. Wynik pojawi się sam po krótkiej przerwie.");
   }
   function send() {
     timer = 0;
     if (!wantedKey || inflight) return;
-    var wait = Math.max(dueAt, lastStart + SPACING_MS) - performance.now();
+    var wait = Math.max(dueAt, lastStart + SPACING_MS, blockedUntil) - performance.now();
     if (wait > 0) { timer = setTimeout(send, wait); return; }
     var key = wantedKey, version = sequence;
     inflight = true; lastStart = performance.now();
@@ -591,12 +597,14 @@
       if (data.schema !== "minos.grouping.v1") throw new Error("schema");
       wantedKey = null; shownKey = key; render(data);
     }).catch(function (error) {
-      if (version !== sequence) return;
+      var block = error.limited ? Math.ceil(error.retryAfter === null ? BLOCK_S : error.retryAfter) : 0;
+      if (block) blockedUntil = performance.now() + block * 1000;
+      if (version !== sequence) { if (block && wantedKey) paintWaiting(); return; }
       wantedKey = null; shownKey = null; painted = "error"; setStale(false); answer.replaceChildren();
-      var message = error.code === "invalid_request" ? "Serwer nie przyjął danych przypadku. Sprawdź daty, oddziały i kody." : error.code === "busy" ? "Gruper jest chwilowo zajęty. Spróbuj ponownie za kilka sekund." : "Nie udało się ocenić przypadku w limicie czasu. To nie oznacza braku grupy.";
+      var message = error.code === "invalid_request" ? "Serwer nie przyjął danych przypadku. Sprawdź daty, oddziały i kody." : block ? "Z tej sieci przyszło zbyt wiele zapytań naraz. Poczekaj " + block + " s i spróbuj ponownie." : error.code === "busy" ? "Gruper jest chwilowo zajęty. Spróbuj ponownie za kilka sekund." : "Nie udało się ocenić przypadku w limicie czasu. To nie oznacza braku grupy.";
       var box = el("div", undefined, "result-error");
       button(box, "Spróbuj ponownie", "button", function () { head.focus(); refresh("again"); });
-      head.replaceChildren(box); say(message); peek(error.code === "busy" ? "Gruper zajęty" : "Brak wyniku");
+      head.replaceChildren(box); say(message); peek(block ? "Zbyt wiele zapytań" : error.code === "busy" ? "Gruper zajęty" : "Brak wyniku");
     }).finally(function () { inflight = false; if (wantedKey) send(); });
   }
   function paintReport() {

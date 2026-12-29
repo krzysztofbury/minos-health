@@ -1024,8 +1024,8 @@ default. This replaces the stepped builder.
   storage, the URL, the fragment, analytics or logs.
 - **The result follows the facts.** A complete case is evaluated without a
   click after typing settles for 500 ms; requests start at most once per
-  1.1 s, one in flight, so a person stays under the edge's per-client rule of
-  10 requests in 10 s. An edit marks the painted answer stale instead of
+  1.1 s (2.2 s since #553 below), one in flight, so a person stays under the edge's
+  per-client rule of 10 requests in 10 s. An edit marks the painted answer stale instead of
   clearing it, and an answer for facts no longer on screen is discarded. The
   result head keeps a reserved height, and the browser check measures no
   layout shift while it updates. The cost is more requests against the
@@ -2321,7 +2321,30 @@ being refused at once whenever two were being evaluated.
 - **Two evaluations at a time stay.** More threads lowered the total in the owner's
   assessment on the issue, and two of the four database leases stay free for search.
 - Still no per-visitor or address state. The Cloudflare rule of 10 cases in 10
-  seconds per address is separate and unchanged: people behind one address share it.
+  seconds per address is separate and unchanged: people behind one address share it
+  (#553 below).
+
+### Several People Behind One Address (#553, 2026-12-29)
+
+A hospital often reaches the internet from one address, so everyone there shares one
+Cloudflare limit. Once it is reached, Cloudflare refuses every case from the address
+until a 10 s block ends.
+
+- **The page starts a case at most every 2.2 s instead of 1.1 s.** One person sends at
+  most 5 in 10 s, so two people fit the current limit of 10 and four need 20. The first
+  change after a pause is as quick as before; only a change made within 2.2 s of the last
+  request waits longer, by at most 1.1 s. To fit four people in 10 the page would have to
+  wait 4.4 s, too long for a result that follows the form.
+- **A refused page waits for the block to end.** It used to send every edit into the
+  block. Now it names the reason and the wait, sends nothing before that, and then sends
+  one request if the person clicked or changed something. Requests during a block were
+  seen not to extend it, so the wait is the one Cloudflare names in `Retry-After`.
+- **The Cloudflare number is the owner's separate decision; 30 cases in 10 s is
+  recommended.** Four people need 20, and Cloudflare counts loosely, so 20 would leave no
+  room. 30 is half of the 60 the API accepts in 10 s, so one address cannot take it all.
+  At 40, a flood would leave a third. Until the number changes, four people who all keep
+  changing cases are still refused.
+- No address or visitor state, no address logs, and no change to grouping answers.
 
 ## Open Gates
 
