@@ -163,9 +163,14 @@ Production health, without credentials:
 Releases ([validation deployment guide](docs/validation/validation-deploy.md)):
 
 - `scripts/deploy_validation.py` releases the API, edge and reference bundle.
-  Inputs: the reviewed remote-`main` revision, its successful publish run ID and
-  the local bundle; `plan` records the image digests, the bundle database
-  SHA-256 and the live Compose SHA-256 in
+  Inputs: a reviewed revision on remote `main`, its successful publish run ID and
+  the local bundle. The revision may be older than the newest commit of `main`, so
+  merges go on while a release waits (#539), but not older than the live one; name
+  `commits_behind_main` from `plan` in the approval request. Run the release from a
+  checkout of that revision: other tool code is refused. `deploy_watcher` follows
+  the same rules, `deploy_tunnel` and `deploy_kuma` need the newest commit.
+  `plan` records the image digests, the bundle database SHA-256 and the live
+  Compose SHA-256 in
   `test-output/validation-deploy/<revision>/plan.json`. `stage`, `activate` and
   `verify` follow (`deploy` runs all four). Activation starts the other API
   colour beside the live one, then retires the old colour; `rollback` restores

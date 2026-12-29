@@ -2,9 +2,10 @@
 
 Run as `uv run python -m scripts.deploy_validation <command>` from the repository
 root; see docs/validation/validation-deploy.md. Local steps resolve exact identities
-from reviewed `main`, the publish run artifact and a verified bundle; host steps
-run `scripts/validation_host.py` over the pinned SSH configuration. No step
-accepts a tag, a moved revision or a changed live Compose file.
+from a reviewed commit of remote `main`, its publish run artifact and a verified
+bundle; host steps run `scripts/validation_host.py` over the pinned SSH
+configuration. No step accepts a tag, a commit that is not on remote `main`, tool
+code from another revision or a changed live Compose file.
 """
 
 import argparse
@@ -44,6 +45,14 @@ HOST_VARS = ROOT / "infra/ansible/inventory/host_vars/minos-production.yml"
 KNOWN_HOSTS = ROOT / "infra/ansible/known_hosts"
 SSH_KEY = Path.home() / ".ssh" / "minos_mikrus_ed25519"
 WORK_ROOT = ROOT / "test-output" / "validation-deploy"
+TOOL_PATHS = (
+    "scripts",
+    "src",
+    "database",
+    "tests/browser",
+    "pyproject.toml",
+    "uv.lock",
+)
 # Every event of a command run is appended here in full; long events print as
 # a summary naming this log, so the output never needs a pipe (#272).
 event_log: Path | None = None
@@ -153,12 +162,14 @@ def run(
     timeout_s: int = 120,
     stdin: bytes | None = None,
     environment: dict[str, str] | None = None,
+    directory: Path | None = None,
 ) -> str:
     try:
         completed = subprocess.run(
             arguments,
             input=stdin,
             env=environment,
+            cwd=directory,
             capture_output=True,
             timeout=timeout_s,
             check=False,
@@ -323,10 +334,56 @@ def jgp_sample(bundle: Path) -> tuple[str, str, str] | None:
     return horizon.isoformat(), row[0], cast(str, ruleset["release_id"])
 
 
+def reviewed_source(revision: str) -> list[str]:
+    """The history of remote main, once ``revision`` is on it and is the tool's own.
+
+    Newest first, and only commits that were once the newest of main."""
+    remote = run(
+        ["git", "ls-remote", "origin", "refs/heads/main"], directory=ROOT
+    ).split()
+    if not remote:
+        raise DeployError("remote main is not readable")
+    _ = run(["git", "fetch", "--quiet", "origin", "refs/heads/main"], directory=ROOT)
+    history = run(
+        ["git", "rev-list", "--first-parent", remote[0]], directory=ROOT
+    ).split()
+    if revision not in history:
+        raise DeployError("revision is not on remote main")
+    require_same_checkout(revision)
+    return history
+
+
+def require_same_checkout(revision: str) -> None:
+    """The local tool and the host scripts it sends were reviewed with the release."""
+    changed = run(
+        ["git", "diff", "--name-only", revision, "--", *TOOL_PATHS], directory=ROOT
+    ).splitlines()
+    if changed:
+        more = f" and {len(changed) - 5} more" if len(changed) > 5 else ""
+        raise DeployError(
+            f"the local tool is not the one reviewed with the release; run it from a checkout of {revision}: "
+            + ", ".join(changed[:5])
+            + more
+        )
+
+
+def require_not_older(history: list[str], revision: str, live: str | None) -> None:
+    """Going back is the job of ``rollback``; the newest commit is never older."""
+    behind = history.index(revision)
+    if behind == 0:
+        return
+    if live not in history:
+        raise DeployError(
+            "main has moved on and the live revision is not known to be older; "
+            + "release the newest commit of main"
+        )
+    if history.index(live) < behind:
+        raise DeployError(
+            "revision is older than the live one; use rollback to go back"
+        )
+
+
 def resolve_release(revision: str, run_id: int) -> Release:
-    remote = run(["git", "ls-remote", "origin", "refs/heads/main"]).split()
-    if not remote or remote[0] != revision:
-        raise DeployError("revision is not the current remote main")
     view = cast(
         dict[str, object],
         json.loads(
@@ -456,6 +513,7 @@ def plan_path(revision: str) -> Path:
 
 
 def plan(arguments: Arguments) -> Plan:
+    history = reviewed_source(arguments.revision)
     release = resolve_release(arguments.revision, arguments.run_id)
     bundle = arguments.bundle.resolve()
     database, dataset_id, sample = verify_bundle(bundle)
@@ -463,6 +521,8 @@ def plan(arguments: Arguments) -> Plan:
     live = cast(dict[str, str], state["live"])
     if live["api_image"] == release.api_image and live["database_sha256"] == database:
         raise DeployError("this release and bundle are already live")
+    live_revision = cast(str | None, state["live_revision"])
+    require_not_older(history, release.source_revision, live_revision)
     require_live_sources(bundle, cast(list[str] | None, state.get("live_sources")))
     require_live_reports(bundle, live_statistics(state), arguments.replace_month)
     group_sample = jgp_sample(bundle)
@@ -489,7 +549,7 @@ def plan(arguments: Arguments) -> Plan:
             api_image=live["api_image"],
             edge_image=live["edge_image"],
             database_sha256=live["database_sha256"],
-            source_revision=cast(str | None, state["live_revision"]),
+            source_revision=live_revision,
         ),
         compose_sha256=cast(str, state["compose_sha256"]),
         run_id=release.run_id,
@@ -510,6 +570,7 @@ def plan(arguments: Arguments) -> Plan:
         new_bundle=live["database_sha256"] != database,
     )
     report("planned", {"plan": str(path), "previous": result.previous.model_dump(),
+                       "commits_behind_main": history.index(release.source_revision),
                        "available_mib": state["available_mib"],
                        "free_bytes": state["free_bytes"],
                        "free_bytes_after_release": remaining})  # fmt: skip
@@ -538,6 +599,7 @@ def host_params(value: Plan) -> dict[str, object]:
 
 
 def stage(value: Plan) -> None:
+    require_same_checkout(value.deployment.source_revision)
     host = Host()
     prepared = host.call("prepare", host_params(value))
     with tempfile.TemporaryDirectory(prefix="minos-bundle-") as directory:
@@ -552,6 +614,7 @@ def stage(value: Plan) -> None:
 
 
 def activate(value: Plan) -> dict[str, object]:
+    require_same_checkout(value.deployment.source_revision)
     result = Host().call("activate", host_params(value))
     report("activated", result)
     return result

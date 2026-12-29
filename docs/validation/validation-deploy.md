@@ -42,7 +42,7 @@ cutover rolled back because the old update path had retained `20s` despite a
 
 | Input | Source | Check |
 | --- | --- | --- |
-| Source revision | reviewed `main` commit | `git ls-remote origin refs/heads/main` |
+| Source revision | reviewed `main` commit, the newest or an older one | on remote `main`, read with `git ls-remote origin refs/heads/main`; not older than the live revision ([Releasing An Older Commit](#releasing-an-older-commit-of-main-539)) |
 | API and edge digests | manual `reference-validation.yml` dispatch on that commit | job verifies `linux/amd64` and the `org.opencontainers.image.revision` label |
 | Reference bundle | `minos data build` from a reviewed source manifest and the private archive | database SHA-256 in the bundle manifest; deterministic rebuild |
 | Previous identities | live `/opt/minos/compose.yaml` on the host | must equal the last activation record |
@@ -87,8 +87,9 @@ archive.
 Run from the repository root with the materialized inventory described in
 `infra/ansible/README.md`. Each step stops on the first failure.
 
-1. **Preflight.** Confirm that remote `main` is the reviewed revision and that
-   the publish run for that revision succeeded. Read the host state without
+1. **Preflight.** Confirm that the reviewed revision is on remote `main`, that
+   it is not older than the live revision, and that the publish run for that
+   exact revision succeeded. Read the host state without
    changing it: service health, available memory (at least 300 MiB), free
    disk, and the current `reference-api` and `edge` images and bundle path.
 2. **Build the bundle** locally into a new directory and record its database
@@ -223,7 +224,7 @@ the Docker socket.
 
    ```sh
    uv run python -m scripts.deploy_validation deploy \
-     --revision <main sha> --run-id <publish run id> \
+     --revision <released sha> --run-id <publish run id> \
      --bundle /path/to/new/bundle --chromium /usr/bin/chromium
    ```
 
@@ -250,6 +251,38 @@ cleanup. Below the data processor's 4 GiB minimum (`MIN_FREE_BYTES` in
 first, or the automatic data updates stop until the disk is cleaned.
 `available_mib` in these events is the host's available memory
 (`MemAvailable`), not disk; free disk is `free_bytes` in `inspected`.
+
+### Releasing An Older Commit Of Main (#539)
+
+A release that waits for the owner does not hold up merges. `deploy_validation` and
+`deploy_watcher` accept the newest commit of `main` or an older one, with the same
+proof for that exact commit: its own successful publish run, its own release artifact
+and, for the watcher, its own successful CI run on `main`.
+
+- `main` is read from the remote on every check. Only a commit that was once the newest
+  of `main` counts, so a branch commit, an unmerged pull request head, a commit inside a
+  merged branch and an unknown commit are refused with `revision is not on remote main`.
+- `plan` prints `commits_behind_main`, how many merges the release leaves out. Name it in
+  the approval request; `git log --first-parent --oneline <revision>..origin/main` lists
+  them. The count is that of the moment of `plan`.
+- `plan` refuses a revision older than the live one; going back is `rollback`. It compares
+  with the live API revision here and with the revision label of the live watcher image in
+  `deploy_watcher`. When that revision is unknown or not on `main`, only the newest commit
+  of `main` can be released. `stage` and `activate` need no second comparison, because both
+  refuse a live Compose file that changed since `plan`.
+- The tool sends its host scripts from the local checkout, so that code must be the code
+  of the release. `plan`, `stage` and `activate` refuse, before they contact the host, when
+  a tracked file in `scripts/`, `src/`, `database/`, `tests/browser/`, `pyproject.toml` or
+  `uv.lock` differs from the release revision, uncommitted edits included. This also holds
+  for the newest commit. Other files, such as documents, may differ. Run the release, with
+  its `verify`, from a checkout of its revision; plans in `test-output/` stay in place:
+
+  ```sh
+  git switch --detach <revision>
+  ```
+
+`rollback` checks none of this, as before. `deploy_tunnel` and `deploy_kuma` still need the
+newest commit of `main`, because they compare a pin with the file there.
 
 ### Release That Reads Only Schema 14 (#497)
 
@@ -284,9 +317,9 @@ owner's word.
 | Command | Checks and effect | Host change |
 | --- | --- | --- |
 | `inspect` | live identities, live revision, Compose SHA-256, memory, disk, container health | none |
-| `plan` | revision is remote `main`; publish run is a successful `workflow_dispatch` of that commit on `main`; artifact matches; bundle opens and its database matches its manifest; for rank bundles samples a ranked code of the ICD-9 release in force that Polish day, the release its page shows, and refuses a bundle whose release in force has no rank list (#408); records the live Compose SHA-256; warns when the release would leave less free disk than the data processor needs (#498); writes `test-output/validation-deploy/<revision>/plan.json` | none |
-| `stage` | live Compose unchanged since `plan`; deterministic archive upload (skipped if the bundle is installed); checksum; atomic install as root `0755`/`0444`; `deployment.json`; rollback copy; identity swap that asserts all previous identities; pulls both digests and requires `linux/amd64` plus the source revision label | new files only |
-| `activate` | Compose unchanged since `plan`; at least 300 MiB plus the API memory limit available; operational snapshot; installs the staged file; starts the new API colour beside the live one, then edge, under one 300-second real-health deadline, then retires the old colour under a separate 60-second bound; on failure restores the rollback file with one separately bounded attempt; requires unchanged watcher, tunnel and Kuma container IDs and restart counts and healthy validation services; rerunning on an active release reports `already_active` | live Compose |
+| `plan` | revision is on remote `main` and not older than the live one; the local tool is that revision's; prints `commits_behind_main` (#539); publish run is a successful `workflow_dispatch` of that commit on `main`; artifact matches; bundle opens and its database matches its manifest; for rank bundles samples a ranked code of the ICD-9 release in force that Polish day, the release its page shows, and refuses a bundle whose release in force has no rank list (#408); records the live Compose SHA-256; warns when the release would leave less free disk than the data processor needs (#498); writes `test-output/validation-deploy/<revision>/plan.json` | none |
+| `stage` | the local tool is the release revision's; live Compose unchanged since `plan`; deterministic archive upload (skipped if the bundle is installed); checksum; atomic install as root `0755`/`0444`; `deployment.json`; rollback copy; identity swap that asserts all previous identities; pulls both digests and requires `linux/amd64` plus the source revision label | new files only |
+| `activate` | the local tool is the release revision's; Compose unchanged since `plan`; at least 300 MiB plus the API memory limit available; operational snapshot; installs the staged file; starts the new API colour beside the live one, then edge, under one 300-second real-health deadline, then retires the old colour under a separate 60-second bound; on failure restores the rollback file with one separately bounded attempt; requires unchanged watcher, tunnel and Kuma container IDs and restart counts and healthy validation services; rerunning on an active release reports `already_active` | live Compose |
 | `verify` | public `/readyz` serves the planned dataset identity; for rank bundles the sampled code's page shows the expected rank and, with `--chromium`, the desktop and mobile rank acceptance runs; writes `activation-receipt.json` on the host (with the host's own activation time) and locally | receipt only |
 | `rollback --revision <sha>` | accepts only that candidate or its exact retained prior Compose; restores both validation services; requires healthy API/edge, expected running images and unchanged operational services; checks public readiness and homepage before reporting complete rollback | live Compose |
 | `prune [--keep n] [--apply]` | lists, or with `--apply` removes, unreferenced images, bundles and staged archives | deletes only with `--apply` |

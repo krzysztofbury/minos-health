@@ -112,6 +112,27 @@ def test_only_watcher_changes_and_explicit_rollback_preserves_original_bytes(
     assert all(args[-1] == "watcher" and "--no-deps" in args for args in ups)
 
 
+@pytest.mark.parametrize(
+    ("label", "revision"), [("5" * 40, "5" * 40), ("", None), ("main", None)]
+)
+def test_the_live_watcher_revision_is_read_from_its_image(
+    staged: tuple[Path, Path, Path], label: str, revision: str | None
+) -> None:
+    root = staged[0]
+    state = docker_state(staged)
+    images = cast(dict[str, dict[str, object]], state["images"])
+    images["watcher"]["revision"] = label
+    images["stale-watcher"]["revision"] = NEW_REVISION
+    _ = (staged[2] / "docker-state.json").write_text(json.dumps(state))
+
+    facts = call(staged, "watcher-inspect", {"root": str(root)})
+
+    assert facts["live_watcher_revision"] == revision
+    assert facts["compose_sha256"] == validation_host.sha256_bytes(
+        (root / "compose.yaml").read_bytes()
+    )
+
+
 def test_partial_watcher_replacement_restores_prior_image(
     staged: tuple[Path, Path, Path],
 ) -> None:
@@ -171,9 +192,7 @@ def test_unrelated_compose_and_changed_preserved_service_cannot_claim_recovery(
         _ = call(staged, "rollback")
 
 
-@pytest.mark.parametrize(
-    "changed", ["none", "dispatch", "main", "publication", "ci", "digest"]
-)
+@pytest.mark.parametrize("changed", ["none", "dispatch", "publication", "ci", "digest"])
 def test_release_gate_binds_successful_main_build_to_artifact(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str
 ) -> None:
@@ -186,10 +205,6 @@ def test_release_gate_binds_successful_main_build_to_artifact(
     monkeypatch.setenv("TMPDIR", str(tmp_path))
 
     def run(arguments: list[str]) -> str:
-        if arguments[:2] == ["git", "ls-remote"]:
-            return (
-                "3" * 40 if changed == "main" else NEW_REVISION
-            ) + "\trefs/heads/main"
         if arguments[:3] == ["gh", "run", "view"]:
             return json.dumps(
                 {
@@ -227,10 +242,10 @@ def test_release_gate_binds_successful_main_build_to_artifact(
 
     monkeypatch.setattr(deploy_watcher, "run", run)
     if changed in ("none", "dispatch"):
-        deploy_watcher.reviewed(plan)
+        deploy_watcher.published(plan)
     else:
         with pytest.raises(DeployError):
-            deploy_watcher.reviewed(plan)
+            deploy_watcher.published(plan)
     assert list(tmp_path.iterdir()) == []
 
 
@@ -730,7 +745,7 @@ class _RecordingHost:
     ) -> dict[str, object]:
         del program
         self.calls.append((command, params))
-        return {"compose_sha256": "a" * 64}
+        return {"compose_sha256": "a" * 64, "live_watcher_revision": None}
 
 
 def _operator(
@@ -739,8 +754,12 @@ def _operator(
     def accepted(_plan: deploy_watcher.WatcherPlan) -> None:
         return None
 
+    def on_main(revision: str) -> list[str]:
+        return [revision]
+
     monkeypatch.setattr(deploy_watcher, "Host", lambda: host)
-    monkeypatch.setattr(deploy_watcher, "reviewed", accepted)
+    monkeypatch.setattr(deploy_watcher, "reviewed_source", on_main)
+    monkeypatch.setattr(deploy_watcher, "published", accepted)
     monkeypatch.setattr(sys, "argv", ["deploy_watcher", *arguments])
     deploy_watcher.main()
 

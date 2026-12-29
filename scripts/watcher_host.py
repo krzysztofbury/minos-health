@@ -76,6 +76,25 @@ def service(document: dict[str, object]) -> dict[str, object]:
     return cast(dict[str, dict[str, object]], document["services"])["watcher"]
 
 
+def inspect(layout: host.Layout, params: dict[str, object]) -> dict[str, object]:
+    """The shared read-only facts, with the revision the live watcher was built from."""
+    facts = host.inspect(layout, params)
+    _, current = host.load_compose(layout.compose)
+    label = host.run(
+        [
+            "docker",
+            "image",
+            "inspect",
+            "--format",
+            '{{index .Config.Labels "org.opencontainers.image.revision"}}',
+            cast(str, service(current)["image"]),
+        ],
+        host.DOCKER_TIMEOUT_S,
+    ).strip()
+    known = REVISION.fullmatch(label) is not None
+    return {**facts, "live_watcher_revision": label if known else None}
+
+
 def storage(params: dict[str, object]) -> dict[str, str] | None:
     value = params.get("storage")
     if value is None:

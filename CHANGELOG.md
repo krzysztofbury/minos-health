@@ -39,6 +39,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- A release that waits for the owner no longer holds up merges to `main` (Refs #539).
+  `deploy_validation` and `deploy_watcher` accept the newest commit of remote `main` or
+  an older one, with the same publish and CI proof for that exact commit, and `plan`
+  prints `commits_behind_main`. They refuse a commit that is not on remote `main`, a
+  revision older than the live one, and a checkout whose tool code is not that of the
+  release: run a release from a checkout of its revision, also for the newest commit.
 - A monthly JGP report is compared with the newest figures held for the same month a year
   earlier, and they may differ by 0.97 to 1.10 (Refs #365, owner's decision). Before, it
   was 0.97 to 1.03 against that month's own first report.
