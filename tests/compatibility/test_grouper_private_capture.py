@@ -9,6 +9,7 @@ from typing import cast
 
 import pytest
 
+from minos.cli.grouping_output import grouping_answer
 from minos.domain.encounter import (
     Diagnosis,
     Encounter,
@@ -17,8 +18,14 @@ from minos.domain.encounter import (
     WardStay,
 )
 from minos.domain.grouper_rules import ModifierBindingUnbound
+from minos.domain.grouping_request import GroupingOutcome, GroupingRequest
 from minos.domain.jgp_ruleset import NoRulesetForDate
-from minos.grouper.pipeline import derive_candidates, evaluate_candidates, final_points
+from minos.grouper.pipeline import (
+    derive_candidates,
+    evaluate_candidates,
+    final_points,
+    group_request,
+)
 from minos.grouper.registry import EngineBinding, EngineRegistry
 from minos.ingest.grouper_algorithm import load_algorithm
 from minos.ingest.komunikat_manifest import KomunikatManifest
@@ -438,3 +445,53 @@ def test_real_pinned_final_points_across_the_october_supplement_boundary(
     assert f72.total_hundredths == total
     symbols = {d.symbol for d in f72.decisions if d.outcome == "applied"}
     assert ("manual-17-6a" in symbols) is applied
+
+
+@pytest.mark.parametrize(
+    ("day", "department", "warned"),
+    [
+        (date(2026, 12, 16), "4500", set[str]()),
+        (date(2027, 1, 6), "4580", set[str]()),
+        (date(2027, 1, 6), "4500", {"H22", "H23"}),
+    ],
+)
+@pytest.mark.jgp_live
+def test_real_pinned_2027_rows_warn_general_surgery_and_lack_modifiers(
+    day: date, department: str, warned: set[str]
+) -> None:
+    """102/2026 section 4(5): from 2027-01-01 rows H22 and H23 drop the scope
+    "chirurgia ogólna", H83 keeps it. The bound MODTAR covers 2026 only."""
+    admitted = day - timedelta(days=2)
+    case = Encounter(
+        admitted,
+        day,
+        "planned",
+        Diagnosis("M11.2", hospitalization_level=True),
+        (WardStay("ward", department, admitted, day),),
+        procedures=tuple(
+            Procedure(code, admitted, "ward") for code in ("83.391", "80.26")
+        ),
+        age_completed_years=40,
+        product_reporting="complete",
+    )
+    request = GroupingRequest(case, day, day.replace(day=1), frozenset())
+    with open_reference_bundle(_real_bundle()) as (connection, manifest):
+        if not manifest.dataset.modifier_bindings:
+            pytest.skip("bundle carries no reviewed MODTAR binding")
+        outcome = group_request(connection, manifest.dataset, request)
+    assert isinstance(outcome, GroupingOutcome)
+    notice = grouping_answer(manifest, request, outcome)["tariff_notice"]
+    assert (
+        notice is None
+        if day.year == 2026
+        else str(notice).endswith(
+            " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
+        )
+    )
+    assert {group for _, group in outcome.result.ranking} == {"H83", "H22", "H23"}
+    assert {
+        group
+        for catalog, group in outcome.result.ranking
+        if outcome.result.unlisted_wards[(catalog, group)]
+    } == warned
+    assert outcome.tariff_bound is (day.year == 2026)
