@@ -12,6 +12,7 @@ from minos.domain.jgp_ruleset import (
     NoRulesetForDate,
     ReleaseWindow,
     RowWindow,
+    catalog_order_number,
     resolve_release,
 )
 from minos.domain.reference import SourceError
@@ -234,3 +235,36 @@ def test_a_repealing_act_governs_only_from_its_own_start() -> None:
     assert governing(date(2026, 5, 1)) == "46-original"
     with pytest.raises(NoRulesetForDate):
         _ = governing(date(2025, 12, 31))
+
+
+AMENDED = "46/2026/DSOZ (tekst po zmianach {}/DSOZ)"
+
+
+@pytest.mark.parametrize(
+    ("act_number", "consolidated", "conditions", "order"),
+    [
+        ("46/2026/DSOZ", True, [AMENDED.format("102/2026")], "102/2026"),
+        ("46/2026/DSOZ", False, ["46/2026/DSOZ"], "46/2026"),
+        ("101/2025/DSOZ", False, [], "101/2025"),
+        # Why: nothing records which order amended this consolidated text.
+        ("101/2025/DSOZ", True, [], None),
+        ("46/2026/DSOZ", True, ["46/2026/DSOZ (tekst jednolity)"], None),
+        ("46/2026/DSOZ", True, [AMENDED.format("102/2026")] * 2, "102/2026"),
+        (
+            "46/2026/DSOZ",
+            True,
+            [AMENDED.format("74/2026"), AMENDED.format("102/2026")],
+            None,
+        ),
+        ("46/2026", False, [], None),
+    ],
+)
+def test_a_catalog_is_named_after_the_latest_order_the_bundle_records(
+    act_number: str, consolidated: bool, conditions: list[str], order: str | None
+) -> None:
+    assert (
+        catalog_order_number(
+            act_number, consolidated=consolidated, conditions_acts=conditions
+        )
+        == order
+    )

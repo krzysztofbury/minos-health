@@ -237,6 +237,7 @@ def test_the_missing_modifiers_notice_names_the_order_governing_the_date(
         None: None,
     }
     named: dict[str | None, str] = {}
+    sourced: dict[str | None, object] = {}
     for act_number in expected:
         releases = (
             (other,)
@@ -252,6 +253,8 @@ def test_the_missing_modifiers_notice_names_the_order_governing_the_date(
             manifest.model_copy(update={"dataset": dataset}), request, outcome
         )
         named[act_number] = str(answer["tariff_notice"])
+        sourced[act_number] = cast(dict[str, object], answer["sources"])["order_number"]
+    assert sourced == expected
     base = (
         "Minos nie ma modyfikatorów dla dnia 05.10.2026."
         + " To tylko punkty bazowe, nie końcowe."
