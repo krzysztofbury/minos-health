@@ -297,6 +297,10 @@ try {
     const leadBase = leadGroup.base_points, short = leadBase.reason === "short_stay_value" && Number.isInteger(leadBase.standard_hundredths) && leadBase.standard_hundredths !== leadBase.total_hundredths;
     const leadText = await evaluate("[document.querySelector('.lead-points strong').textContent, document.querySelector('.lead-basis').textContent]");
     assert.equal(leadText[0], pkt((leadGroup.final_points || leadBase).total_hundredths), "the lead points read like the search: spaced thousands, no empty fraction");
+    const leadNotices = await evaluate("Array.from(document.querySelectorAll('.result-lead .group-notice')).map(node => node.textContent)");
+    assert.deepEqual(leadNotices, [...(firstAnswer.tariff_status === "unbound" ? [firstAnswer.tariff_notice] : []), ...leadGroup.warnings.map(item => item.message)], "missing modifiers and an unlisted ward stand next to the points");
+    assert.equal(firstAnswer.tariff_status === "unbound", /^Minos nie ma modyfikatorów dla dnia /.test(leadNotices[0] || ""), "only an answer without bound modifiers says so");
+    assert.equal((await evaluate("document.getElementById('peek-text').textContent")).endsWith(", bazowe"), firstAnswer.tariff_status === "unbound");
     assert.equal(leadText[1].includes("krótki pobyt") && leadText[1].endsWith("pełna wartość " + pkt(leadBase.standard_hundredths ?? 0)), short, "a short stay names itself and the group's full value: " + leadText[1]);
     if (await evaluate("document.querySelectorAll('.verdict-group').length === 1")) assert.equal(await evaluate("document.querySelector('.verdict-group .group-code, .verdict-group .verdict-points')"), null, "a sole group is not repeated under the lead");
     assert.ok(await evaluate(`document.querySelector('.verdict-group[data-group="${expected}"] .explain').open`));

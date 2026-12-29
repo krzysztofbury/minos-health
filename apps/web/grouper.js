@@ -718,14 +718,19 @@
       return "  ".repeat(depth) + "- " + SPOKEN[verdict] + rule.querySelector(".rule-text").textContent + (detail ? " (" + detail.textContent + ")" : "");
     });
   }
+  function warningTexts(group) { return (group.warnings || []).map(function (warning) { return warning.message; }); }
+  function warn(parent, texts) { texts.forEach(function (text) { parent.append(el("p", text, "group-notice")); }); }
   function worth(group) { return (group.final_points || group.base_points).total_hundredths; }
   function resultText(data, valid, note) {
     var top = valid[0], applied = top.final_points ? top.final_points.modifiers.filter(function (m) { return m.outcome === "applied"; }) : [];
     var lines = ["Grupa JGP: " + top.group + " " + top.title,
       "Punkty: " + points(worth(top)) + ", " + basis(top) + (worth(top) !== top.base_points.total_hundredths ? "; bazowe " + points(top.base_points.total_hundredths) : "")];
+    if (data.tariff_notice) lines.push(data.tariff_notice);
+    lines = lines.concat(warningTexts(top));
     if (applied.length) lines.push("Zastosowano: " + applied.map(modifierName).join(", "));
     lines = lines.concat(top.final_points ? top.final_points.notes : [], "Katalog " + top.catalog + (top.product_code ? ", produkt " + top.product_code : ""), note);
     if (valid.length > 1) lines.push("Inne możliwe grupy: " + valid.slice(1).map(function (group) { return group.group + " " + group.title + " (" + points(worth(group)) + ")"; }).join("; "));
+    valid.slice(1).forEach(function (group) { warningTexts(group).forEach(function (text) { lines.push(group.group + ": " + text); }); });
     lines = lines.concat("", "Dlaczego ta grupa:", reasonLines(top));
     if (routingNote(top)) lines.push(routingNote(top));
     lines.push("", "Dzień świadczenia: " + pl(data.service_date));
@@ -763,13 +768,18 @@
       var note = n > 1 ? "Najwyższa wartość z " + n + " spełniających grup; wybór należy do świadczeniodawcy." : "Jedyna grupa, której obsługiwane warunki są spełnione.";
       var amount = el("p", undefined, "lead-points"); amount.append(el("strong", points(worth(top))), el("span", basis(top), "lead-basis"));
       var name = el("p", undefined, "lead-group"); name.append(el("span", top.group, "group-code"), el("span", top.title, "lead-title"));
-      lead.append(amount, name, el("p", note, "lead-note"));
+      lead.append(amount);
+      if (data.tariff_notice) warn(lead, [data.tariff_notice]);
+      lead.append(name);
+      warn(lead, warningTexts(top));
+      lead.append(el("p", note, "lead-note"));
       if (navigator.clipboard) lead.append(copyRow(function () { return resultText(data, valid, note); }));
     } else lead.append(el("p", "Żadna grupa nie spełnia obsługiwanych warunków", "lead-none"), el("p", "Brak grupy w tej ocenie nie dowodzi braku możliwej grupy. Sprawdź kandydatów poniżej.", "lead-note"));
     head.replaceChildren(lead);
-    peek(top ? top.group + " · " + points(worth(top)) : "Brak grupy");
+    peek(top ? top.group + " · " + points(worth(top)) + (data.tariff_notice ? ", bazowe" : "") : "Brak grupy");
     finalStatus = status.textContent = n ? "Gotowe: " + n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " obsługiwane warunki." : "Gotowe: żadna grupa nie spełnia obsługiwanych warunków.";
-    if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? "punktów z potwierdzonymi modyfikatorami." : "punktów bazowych; brak powiązania taryfy dla tej daty."), "group-help"));
+    if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? "punktów z potwierdzonymi modyfikatorami." : "punktów bazowych."), "group-help"));
+    if (!n && data.tariff_notice) warn(answer, [data.tariff_notice]);
     if (data.preparation.products.length) {
       var reported = el("section", undefined, "product-effects"), plist = el("ul");
       reported.append(el("h3", "Produkty w raporcie"));
@@ -803,6 +813,7 @@
       }
       card.append(top2);
       if (index === 0 && n > 1) card.append(el("p", "Najwyższa wartość wśród spełniających grup", "badge"));
+      if (n > 1) warn(card, warningTexts(group));
       if (group.final_points) group.final_points.notes.forEach(function (note) { card.append(el("p", note, "group-help")); });
       modifierBox(card, group);
       explain(card, group, index === 0);
@@ -830,7 +841,7 @@
         part.forEach(function (group) {
           var item = el("li", undefined, "candidate group-" + group.status); item.dataset.group = group.group;
           var line = el("p"); line.append(chip(group.group), el("span", " " + group.title));
-          item.append(line, el("p", firstReason(group), "group-help")); explain(item, group, false); plist2.append(item);
+          item.append(line, el("p", firstReason(group), "group-help")); if (group.status !== "invalid") warningTexts(group).forEach(function (text) { item.append(el("p", text, "candidate-notice")); }); explain(item, group, false); plist2.append(item);
         });
         others.append(plist2);
       });

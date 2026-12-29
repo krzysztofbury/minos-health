@@ -642,6 +642,7 @@ _SUMMARY_KEYS: Final = (
     "ranking",
     "choice",
     "tariff_status",
+    "tariff_notice",
     "preparation",
     "underivable",
     "limitations",
@@ -658,6 +659,7 @@ _GROUP_KEYS: Final = (
     "explanations",
     "base_points",
     "final_points",
+    "warnings",
     "unapplied_declared_modifiers",
 )
 

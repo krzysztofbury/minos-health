@@ -19,7 +19,8 @@ A catalog release has at most one binding, and the binding's MODTAR year must
 equal the catalog's first service year. A catalog still in force in the next
 calendar year therefore stays unbound for that year. This fails safe; binding a
 second MODTAR year needs a key of catalog and MODTAR release before any such
-catalog is reviewed.
+catalog is reviewed. For such a date the Gruper answers with base points and a
+`tariff_notice` that says the modifiers are missing (#527).
 
 The bundle stores the complete overlay and its independently reconstructed date
 windows. Build-time and open-time checks reconcile every dictionary mapping,
