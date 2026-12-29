@@ -99,6 +99,10 @@ day resolve to the latest: the later validity instant, then source creation,
 then fetch time, then release identity (owner decision 2026-10-25, #235). Search,
 the dictionary pages, MCP and the grouper use that one rule.
 
+`grouping.order_number` in the same answer is the NFZ order behind the JGP
+catalog in force today, such as `102/2026`, or `null` when the bundle does not
+record one (#535). See [JGP catalog base points](#jgp-catalog-base-points).
+
 Search returns `api: 1` plus the shared CLI v1 envelope: selected release and
 dataset identities, database/source checksums, search/morphology versions,
 labelled match evidence, exact source attributes, complete ancestor context,
@@ -219,6 +223,13 @@ This replaces the issue's paginated `?section=` list.
 `ruleset.service_date_after_knowledge` is true when the service date is after
 `knowledge_as_of`: the answer is what the bundle knows, and a later act it has
 not reviewed may apply.
+
+`ruleset.order_number` is the NFZ order the governing release's data comes from,
+the one the site names (#535). `act_number` is the act whose text the release
+holds, so a consolidated text keeps the base act's number (`46/2026/DSOZ`) while
+`order_number` names the amendment its attachment 9 records (`102/2026`). An
+original act names itself. It is `null` for a consolidated text whose amending
+order the bundle does not record, and the site then leaves the order out.
 
 Every value is a catalog base point without modifiers:
 `points_kind: catalog_base_points_without_modifiers` and `points_label:

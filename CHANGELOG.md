@@ -51,6 +51,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The site names the NFZ order behind the JGP data instead of the day the orders were
+  last reviewed (Refs #535): the footer says "JGP: zarządzenie 102/2026" and the note
+  under JGP results and pages "Według zarządzenia NFZ 102/2026. Nowsze mogą to
+  zmienić.", with the same note in the Gruper's copied result. The number comes from
+  the bundle; when the bundle does not record it, the text is left out. API and MCP
+  gain `order_number` (additive) in the JGP `ruleset`, in `sources` of a grouping
+  answer and in `grouping` of `/api/v1/releases`; the `knowledge_as_of` fields and
+  their rules are unchanged.
 - The data build refuses an NFZ attachment (1a, 9 or a product catalog) that still
   carries struck-out text (Refs #536). NFZ marks deletions that way in its drafts, and
   the readers would have imported the deleted values, scopes and groups as valid ones.

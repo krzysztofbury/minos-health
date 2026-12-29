@@ -515,7 +515,7 @@ try {
           rule(5, "discharge_mode", "not_met", { parameters: { allowed_reported_codes: [9] }, observed: { discharge_mode: null } }),
         ],
       });
-      const answer = groups => ({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: groups.map(({ catalog, group }) => ({ catalog, group })), near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-10-13" }, dataset_id: "x", database_sha256: "x" });
+      const answer = groups => ({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: groups.map(({ catalog, group }) => ({ catalog, group })), near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-10-13", order_number: "102/2026" }, dataset_id: "x", database_sha256: "x" });
       const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
         const real = window.fetch, json = value => new Response(JSON.stringify(value));
         window.asked = []; window.reply = ${JSON.stringify(answer([first, group("F73", "Inne operacje przepuklin", 300000)]))};
@@ -571,7 +571,7 @@ try {
         "    - niespełniony: Tryb wypisu 9 (w przypadku: brak danych)",
         "",
         "Dzień świadczenia: 05.12.2026",
-        "Zarządzenia NFZ sprawdzone do 13.10.2026",
+        "Według zarządzenia NFZ 102/2026. Nowsze mogą to zmienić.",
         "Wynik referencyjny, nie decyzja NFZ.",
         "minoshealth.pl/gruper",
       ].join("\n");
@@ -611,12 +611,13 @@ try {
         await wait("!document.querySelector('.grouper-result.is-stale')");
         assert.equal(await evaluate(said), "", "the refusal goes when the result is current again");
       }
-      await evaluate(`window.reply = ${JSON.stringify(answer([group("F73", "Inne operacje przepuklin", 300000, { roots: [1, 2], routing_trace: { reason: "routing_allowed" }, explanations: ["Ścieżka zabiegowa."], final_points: null, trace: [rule(1, "procedure_presence", "met", { selector: { list_labels: ["F73"] } }), rule(2, "diagnosis_presence", "undetermined", { selector: { list_labels: ["F73a"] }, explanation: "Brak daty." })] })]))}; true`);
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("F73", "Inne operacje przepuklin", 300000, { roots: [1, 2], routing_trace: { reason: "routing_allowed" }, explanations: ["Ścieżka zabiegowa."], final_points: null, trace: [rule(1, "procedure_presence", "met", { selector: { list_labels: ["F73"] } }), rule(2, "diagnosis_presence", "undetermined", { selector: { list_labels: ["F73a"] }, explanation: "Brak daty." })] })]), sources: { catalog_knowledge_as_of: "2026-10-13", order_number: null } })}; true`);
       await set("#age", "55");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'F73' && !document.querySelector('.grouper-result.is-stale')");
       await evaluate(`${copy}.click()`);
       await wait(`${said} === "Skopiowano"`);
       const sole = await evaluate("navigator.clipboard.readText()");
+      assert.ok(!sole.includes("zarządzeni"), "an answer that names no order copies no note about one");
       assert.match(sole, /^Grupa JGP: F73 Inne operacje przepuklin\nPunkty: 3 000 pkt, punkty bazowe\nKatalog 1a, produkt 5\.51\.01\.0006072\nJedyna grupa, której obsługiwane warunki są spełnione\.\n\nDlaczego ta grupa:\n- spełniony: Jedna z alternatyw w źródle\n  - spełniony: Procedura z listy F73\n  - nierozstrzygnięty: Rozpoznanie z listy F73a \(Brak daty\.\)\nŚcieżka grupowania: Ścieżka zabiegowa\.\n\nDzień/);
       const ward = text => ({ warnings: [{ code: "ward_scope_not_listed", wards: [], message: text }] }), plain = { final_points: null };
       await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H22", "Pierwsza", 200000, { ...plain, ...ward("Brak zakresu 1.") }), group("H23", "Druga", 100000, { ...plain, ...ward("Brak zakresu 2.") }), group("H83", "Trzecia", 90000, plain), group("H24", "Nierozstrzygnięta", 1, { ...plain, ...ward("Brak zakresu 3."), status: "undetermined" }), group("H25", "Niespełniona", 1, { ...plain, ...ward("Brak zakresu 4."), status: "invalid" })]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; window.reply.ranking.length = 3; true`);

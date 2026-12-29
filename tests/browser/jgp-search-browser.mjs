@@ -90,6 +90,10 @@ try {
     assert.ok(await evaluate('document.querySelector(".result-meta").textContent.includes("1a") && document.querySelector(".result-meta").textContent.includes("DSOZ")'));
     assert.equal(await evaluate('document.querySelector(".result-group-foot a").getAttribute("href")'), `/jgp/${day}`);
     assert.equal(await evaluate('Boolean(document.querySelector("input[type=date], select[name=catalog], select[name=scope]"))'), false);
+    const footNotes = await evaluate('Array.from(document.querySelectorAll(".result-group-foot .group-message"), node => node.textContent)');
+    assert.ok(footNotes.includes("Według zarządzenia NFZ 102/2026. Nowsze mogą to zmienić."), JSON.stringify(footNotes));
+    assert.match(await evaluate('document.querySelector("#data-versions").textContent'), /JGP: zarządzenie\s102\/2026$/);
+    assert.equal(await evaluate('document.body.textContent.includes("sprawdzone do")'), false);
     await fitsViewport(width, "Home viewport");
     const image = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
     await writeFile(path.join(output, `jgp-search-${name}.png`), Buffer.from(image.data, "base64"));
@@ -117,6 +121,15 @@ try {
       const reverseImage = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
       await writeFile(path.join(output, `jgp-search-reverse-${name}.png`), Buffer.from(reverseImage.data, "base64"));
     }
+  }
+  for (const change of ["order_number = null", "service_date_after_knowledge = false"]) {
+    const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { const real = window.fetch; window.fetch = async (address, options) => { const answer = await real(address, options); if (address !== "/api/v1/search") return answer; const body = await answer.json(); body.ruleset.${change}; return new Response(JSON.stringify(body), answer); }; })()` });
+    await send("Page.navigate", { url: "about:blank" });
+    await wait('location.href === "about:blank" && !document.querySelector("#query")');
+    await send("Page.navigate", { url: new URL("/#q=H21", url).href });
+    await wait('document.querySelector("#group-jgp")?.textContent.includes("stan na")');
+    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".result-group-foot .group-message"), node => node.textContent).filter(text => text.includes("zarządzeni"))'), [], `no note when ${change}`);
+    await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
   }
   assert.deepEqual(errors, []);
   const queries = requests.filter(request => request.url.endsWith("/api/v1/search"));

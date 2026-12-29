@@ -190,10 +190,11 @@ def modifiers_note(ruleset: dict[str, object]) -> str:
 
 
 def horizon_note(ruleset: dict[str, object]) -> str:
-    """Say when a later day is answered from sources checked before it."""
-    if not ruleset.get("service_date_after_knowledge"):
+    """Name the order that answers a day past the review of NFZ's acts."""
+    note = horizon_text(ruleset["order_number"])
+    if not note or not ruleset.get("service_date_after_knowledge"):
         return ""
-    return f'<p class="jgp-note">{horizon_text(ruleset["knowledge_as_of"])}</p>'
+    return f'<p class="jgp-note">{note}</p>'
 
 
 def _head(crumbs: list[str]) -> str:

@@ -4,7 +4,6 @@ Do not use dataclass reflection here: new internal fields are not automatically
 part of the public protocol. Returned facts belong only in the response.
 """
 
-import re
 from collections.abc import Container
 from datetime import date
 from typing import cast
@@ -17,6 +16,7 @@ from minos.domain.grouping_request import (
     ProductCatalogMissing,
     UnsupportedProductReport,
 )
+from minos.domain.jgp_ruleset import order_number
 from minos.domain.wards import Ward
 from minos.store.artifact import ArtifactManifest, dataset_identity
 
@@ -235,17 +235,11 @@ LIMITATIONS = [
 ]
 
 
-_ORDER_NAME = re.compile(
-    r"(\d+/20\d\d)/DSOZ(?: \(tekst po zmianach (\d+/20\d\d)/DSOZ\))?"
-)
-
-
 def _order_in_force(manifest: ArtifactManifest, release_id: str) -> str | None:
     """The order whose text the characteristics release holds, if its name says."""
     for release in manifest.dataset.characteristics:
         if release.release_id == release_id:
-            named = _ORDER_NAME.fullmatch(release.act_number)
-            return (named[2] or named[1]) if named else None
+            return order_number(release.act_number)
     return None
 
 
@@ -446,15 +440,14 @@ def grouping_answer(
         (catalog, group) for catalog, group, _reason in result.candidates.underivable
     }
     not_matched_keys = set(result.candidates.not_matched)
+    order = _order_in_force(manifest, source.characteristics_release_id)
     answer.update(
         groups=groups,
         tariff_status=tariff_status,
         tariff_notice=None
         if outcome.tariff_bound
         else _tariff_notice(
-            request.service_date,
-            _order_in_force(manifest, source.characteristics_release_id),
-            qualified=bool(result.ranking),
+            request.service_date, order, qualified=bool(result.ranking)
         ),
         ranking=[{"catalog": p.catalog, "group": p.group} for p in finals]
         if tariff_status == "bound"
@@ -478,6 +471,7 @@ def grouping_answer(
             "algorithm_sha256": preparation.sources.algorithm_sha256,
             "ranks_sha256": preparation.sources.ranks_sha256,
             "specialties_sha256": preparation.sources.specialties_sha256,
+            "order_number": order,
             "catalog_knowledge_as_of": str(manifest.dataset.catalog_knowledge_as_of),
             "characteristics_knowledge_as_of": str(
                 manifest.dataset.characteristics_knowledge_as_of

@@ -205,6 +205,20 @@ def test_service_dates_after_the_knowledge_horizon_are_flagged(
     assert current["service_date_after_knowledge"] is False
 
 
+def test_a_catalog_without_characteristics_names_only_an_original_act(
+    client: TestClient,
+) -> None:
+    """The consolidation keeps the base act's number, so its order is unrecorded."""
+    orders = [
+        cast(Json, get(client, f"/api/v1/jgp/{day}/groups/A01")[1]["ruleset"])[
+            "order_number"
+        ]
+        for day in ("2026-05-10", "2026-07-10")
+    ]
+
+    assert orders == ["46/2026", None]
+
+
 def test_unsuperseded_overlap_is_a_conflict(tmp_path: Path) -> None:
     rival = original_release(
         tmp_path,

@@ -202,7 +202,10 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
   `product_catalog_unavailable`.
 - `dataset_id`, `database_sha256`, `sources`: immutable composite and component
   identities, engine and algorithm versions, source knowledge dates and tariff
-  binding identities. `sources.product_catalogs` names the release, BAW document
+  binding identities. `sources.order_number` (#535) is the NFZ order of the
+  characteristics that answered, such as `102/2026`, or `null` when their act
+  number does not name one; `tariff_notice` and the website's copied result name
+  it. `sources.product_catalogs` names the release, BAW document
   and file checksums (with `parsed=false` for a pinned legacy file whose codes
   stay unknown) of the act whose catalogs bound the preparation, or is `null`
   when the binding is unbound. A source/date mismatch fails without fallback.
