@@ -779,7 +779,8 @@ them. See [name-search.md](name-search.md).
   a word that only shares a long beginning with the typed one is labelled
   `partial_tokens` instead of `prefix_tokens`, so suggestions list it after every name
   that begins as typed. Another case of a finished word the Polish dictionary cannot
-  read ("wagotomii", "wagotomia") keeps `prefix_tokens` ([rule](name-search.md#similar-words-after-real-beginnings)).
+  read ("wagotomii", "wagotomia") keeps `prefix_tokens`, or is `folded_tokens` when typed
+  without its Polish letters ([rule](name-search.md#similar-words-after-real-beginnings)).
 - **NFZ settlement statistics may order groups.** Groups reached through lists or
   names rank commonly settled groups first. Statistics never decide which
   groups a name reaches.

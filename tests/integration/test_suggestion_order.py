@@ -166,15 +166,59 @@ def test_an_inflected_word_no_dictionary_knows_leads_a_similar_word(
     assert (alone.unfinished, unfinished.unfinished) == (False, True)
 
 
+@pytest.fixture
+def polish_letters_bundle(ranked_bundle: Path, tmp_path: Path) -> Path:
+    """ICD-10 holds only "kategoria"; the ICD-9 names have Polish letters at the end."""
+    return _with_names(
+        ranked_bundle,
+        tmp_path,
+        "Skopotomia kategoriąca",
+        "Synthetic kategorość po skopotomii",
+    )
+
+
+@needs_node
+def test_an_inflected_word_typed_without_polish_letters_leads_a_similar_word(
+    polish_letters_bundle: Path,
+) -> None:
+    (noun, adjective, phrase) = suggest_all(
+        polish_letters_bundle,
+        DAY,
+        ("kategorosci", "kategoriacej", "skopotomii kategoriacej"),
+    )
+    for found, code in ((noun, "AA"), (adjective, "A"), (phrase, "A")):
+        assert _listed(found.suggestions)[:2] == [
+            (code, "folded_tokens"),
+            ("M00", "partial_tokens"),
+        ]
+
+
 @needs_node
 def test_a_genitive_counts_when_it_leads_to_the_name_it_asks_for(
     inflected_bundle: Path,
 ) -> None:
+    nothing = {"typed": 0, "first_holds_every_word": 0, "one_of_three_does": 0}
     assert check_genitives(inflected_bundle, DAY) == {
-        "typed": 2,
+        "as_spelled": {
+            "typed": 2,
+            "first_holds_every_word": 1,
+            "one_of_three_does": 2,
+            "first_does_not": ["skopotomii kategoriej"],
+        },
+        "without_polish_letters": {**nothing, "first_does_not": []},
+    }
+
+
+@needs_node
+def test_a_genitive_is_also_counted_without_its_polish_letters(
+    polish_letters_bundle: Path,
+) -> None:
+    counted = check_genitives(polish_letters_bundle, DAY)
+    assert counted["without_polish_letters"] == {
+        "typed": 1,
         "first_holds_every_word": 1,
-        "one_of_three_does": 2,
-        "first_does_not": ["skopotomii kategoriej"],
+        "one_of_three_does": 1,
+        "first_does_not": [],
     }
 
 
@@ -237,6 +281,9 @@ def test_another_case_of_a_finished_word_is_not_misplaced() -> None:
     assert misplaced("wagotomii", (other, begins), unfinished=False) is None
     assert misplaced("wagotomii", (other, begins), unfinished=True) == other
     assert misplaced("wagotomii", (SIMILAR, begins), unfinished=False) == SIMILAR
+    bare = Shown("I74", "prefix_tokens", "Zatorowość", "")
+    typed_so = Shown("G06.0", "prefix_tokens", "Ropień", "Stan po zatorowosci")
+    assert misplaced("zatorowosci", (bare, typed_so), unfinished=False) is None
     child = Shown("44.01", "prefix_tokens", "Pnia", "Pnia", "Wagotomia")
     assert misplaced("wagotomii", (child, begins), unfinished=False) is None
 

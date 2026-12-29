@@ -16,7 +16,7 @@ from typing import Literal, Self, final
 from rapidfuzz.distance import Levenshtein
 from rapidfuzz.process import extract
 
-from minos.domain.inflection import same_declension
+from minos.domain.inflection import same_bare_declension, same_declension
 from minos.domain.reference import ArtifactError, QueryLimitError
 from minos.domain.search import Correction, fold_polish, text_tokens
 from minos.store.name_vocabulary import vocabulary
@@ -46,22 +46,26 @@ type TermKind = Literal[
     "form",
     "folded",
     "inflected",
+    "bare_inflected",
     "stem",
     "inner",
     "expanded",
     "corrected",
 ]
 type _Adder = Callable[[int, float, TermKind], None]
+# Why: none of these reads the typed word for certain, so it may still be a misspelling.
+_GUESSES = frozenset(("inflected", "bare_inflected", "stem", "inner"))
 # Why: a weaker kind explains a hit less directly; a hit reports its weakest.
 _STRENGTH: dict[str, int] = {
     "exact": 0,
     "form": 1,
     "folded": 2,
     "inflected": 3,
-    "stem": 4,
-    "inner": 5,
-    "expanded": 6,
-    "corrected": 7,
+    "bare_inflected": 4,
+    "stem": 5,
+    "inner": 6,
+    "expanded": 7,
+    "corrected": 8,
 }
 
 
@@ -556,7 +560,7 @@ class WordIndex:
         if (
             fixed
             or literal_word(token)
-            or any(term.kind not in ("inflected", "stem", "inner") for term in terms)
+            or any(term.kind not in _GUESSES for term in terms)
         ):
             return terms, None
         used = self._misspelling(token, check)
@@ -608,6 +612,8 @@ class WordIndex:
         def similar(word: str) -> TermKind:
             if inflectable and same_declension(token, word):
                 return "inflected"
+            if inflectable and same_bare_declension(token, word):
+                return "bare_inflected"
             return "stem"
 
         # Why: Polish genitive plurals drop the ending (żyła, żył; rana, ran).

@@ -259,9 +259,21 @@ def ending(token: str, *, inflectable: bool = True) -> Slot:
         ("wagotomia", (ending("wagotomii"),), "inflected"),
         ("wagotomia", (ending("wagotomii", inflectable=False),), "stem"),
         ("endograft", (ending("endograftem"),), "inflected"),
+        ("zatorowość", (ending("zatorowosci"),), "bare_inflected"),
+        ("zatorowość", (ending("zatorowosci", inflectable=False),), "stem"),
         ("koloru", (ending("kolono"),), "stem"),
         ("wagotomia koloru", (ending("wagotomii"), ending("kolono")), "stem"),
         ("wagotomia żółć", (ending("wagotomii"), ending("zolc")), "inflected"),
+        (
+            "wagotomia zatorowość",
+            (ending("wagotomii"), ending("zatorowosci")),
+            "bare_inflected",
+        ),
+        (
+            "koloru zatorowość",
+            (ending("kolono"), ending("zatorowosci")),
+            "stem",
+        ),
     ],
 )
 def test_another_case_of_a_word_is_told_from_a_similar_word(
@@ -270,3 +282,13 @@ def test_another_case_of_a_word_is_told_from_a_similar_word(
     index = WordIndex.build([(name, 1.0)], {})
     result = index.rank_slots(slots, tuple(slot.token for slot in slots), limit=10)
     assert [hit.kind for hit in result.hits] == [kind]
+
+
+@pytest.mark.parametrize(
+    ("name", "token"),
+    [("alloprzeszczep", "alloprzeszczepy"), ("alloprzeszczepy", "alloprzeszczepow")],
+)
+def test_another_case_of_a_word_may_still_be_corrected(name: str, token: str) -> None:
+    slot = Slot(token, ((token, (token,), 1.0),), True, True)
+    result = WordIndex.build([(name, 1.0)], {}).rank_slots((slot,), (token,), limit=10)
+    assert result.corrections == (Correction(token, name),)

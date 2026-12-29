@@ -118,7 +118,7 @@ def match_type(hit: Ranked, tokens: int) -> MatchType:
         return "partial_tokens"
     if hit.kind == "inner":
         return "substring"
-    if hit.kind == "folded":
+    if hit.kind in ("folded", "bare_inflected"):
         return "folded_tokens"
     if hit.kind == "form":
         return "morphology_tokens"

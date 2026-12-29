@@ -6,8 +6,8 @@ needs Node. Exit 1 when a name reached only by a similar word stands above a nam
 with a word that begins as typed, among the suggestions or the procedures of the
 JGP answer (#529). Another case of a finished word ("wagotomii", "wagotomia") is
 no similar word. The report also counts how often the genitive of an ICD-9 name
-("wagotomii selektywnej") leads to a name with all its words; compare that count
-before and after a change. Run it after a change to match types or to the ranking of
+("wagotomii selektywnej") leads to a name with all its words, as spelled and typed
+without its Polish letters; compare those counts before and after a change. Run it after a change to match types or to the ranking of
 suggestions. The full count needs a licensed bundle.
 """
 
@@ -28,7 +28,7 @@ from multiprocessing import get_context
 from pathlib import Path
 from typing import cast, final
 
-from minos.domain.inflection import same_declension
+from minos.domain.inflection import same_bare_declension, same_declension
 from minos.domain.morphology import PolishMorphology
 from minos.domain.search import (
     SearchInputError,
@@ -75,7 +75,7 @@ class Shown:
 
     def inflects(self, typed: str) -> bool:
         return any(
-            same_declension(typed, word)
+            same_declension(typed, word) or same_bare_declension(typed, word)
             for word in _words(self.label, self.matched, self.above)
         )
 
@@ -245,7 +245,21 @@ def operation_names(bundle: Path, day: date) -> list[str]:
 
 
 def check_genitives(bundle: Path, day: date) -> dict[str, object]:
-    asked = genitives(operation_names(bundle, day))
+    spelled = genitives(operation_names(bundle, day))
+    bare = {
+        fold_polish(typed): stems
+        for typed, stems in spelled.items()
+        if fold_polish(typed) != typed
+    }
+    return {
+        "as_spelled": _led(bundle, day, spelled),
+        "without_polish_letters": _led(bundle, day, bare),
+    }
+
+
+def _led(
+    bundle: Path, day: date, asked: dict[str, tuple[str, ...]]
+) -> dict[str, object]:
     answers = suggest_all(bundle, day, asked)
     lost = [
         item.typed

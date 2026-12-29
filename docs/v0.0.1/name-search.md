@@ -272,7 +272,7 @@ within a dictionary answer is unchanged. For a query of one word, the `procedure
 JGP answer list the similar words last; the scores behind groups and points do not change.
 
 The same common beginning is the only way to an inflected word that Morfeusz cannot read
-("wagotomii", "brachyterapii"). Such a match keeps `prefix_tokens` when all of these hold:
+("wagotomii", "brachyterapii"). Such a match keeps its place when all of these hold:
 
 - both words are one stem of four letters or more with endings of one Polish declension
   (`minos.domain.inflection`): "wagotomii" and "wagotomia", not "kolono" and "koloru";
@@ -280,40 +280,50 @@ The same common beginning is the only way to an inflected word that Morfeusz can
 - the typed word is not unfinished. A word that begins a word of the bundle but is none
   itself, with or without Polish letters, counts as unfinished.
 
+It is labelled `prefix_tokens`. When the two words share a declension only once the source
+word is stripped of its Polish letters ("zatorowosci", "zatorowość"), it is
+`folded_tokens`, which the page ranks above partial matches and below `prefix_tokens`.
+
+A few cases typed without Polish letters still lose their place, because they also begin
+another word: "wrzodow" (wrzodów) begins "wrzodowa", "hemoglobine" (hemoglobinę) begins
+"hemoglobinemia". Typed with the Polish letter they keep it.
+
 "prostate" is also "prostatę" typed without its Polish letter, a word the bundle holds, so
 "Masaż prostaty" keeps its place among the JGP procedures.
 
 `scripts/check_suggestion_order.py` takes the same word beginnings, asks for the page's
 four hits per dictionary and ranks them with the page's own `request.js` (it needs Node).
 It exits 1 when a similar word stands above a name that begins as typed. It also types the
-genitive of every ICD-9 name of an operation ("wagotomii selektywnej"), to compare before
-and after:
+genitive of every ICD-9 name of an operation ("wagotomii selektywnej"), as spelled and
+without Polish letters, to compare before and after:
 
 ```sh
 uv run python -m scripts.check_suggestion_order BUNDLE --date DAY --workers 5
 ```
 
-On the live bundle, service date 2026-12-29 (77,177 typed forms, about eight minutes with
-eight processes on a busy workstation):
+On the live bundle, service date 2026-12-29 (77,177 typed forms, about four minutes with
+12 processes on a 16-core workstation):
 
 | Typed forms | Before | After |
 | --- | --- | --- |
-| First suggestion does not begin as typed | 5,442 | 804 |
-| of them, another suggestion does | 5,131 | 496 |
+| First suggestion does not begin as typed | 5,442 | 882 |
+| of them, another suggestion does | 5,131 | 573 |
 | A similar word above a name that begins as typed | 6,223 | 0 |
 | The same among the procedures of the JGP answer | 1,668 | 0 |
 
-The 496 lead with another form of the typed word, not with a similar word: 257 matched
+The 573 lead with another form of the typed word, not with a similar word: 334 matched
 without Polish letters, 51 through a shared lemma ("adopcja" finds "adopcję") and 188
 through a case ending ("tracheostomie" finds "tracheostomii"). "Before" counts every word
 reached by a common beginning as similar, inflected or not.
 
-| Genitives of ICD-9 operation names (613) | Before | After |
+| Genitives of ICD-9 operation names | Before | After |
 | --- | --- | --- |
-| First suggestion holds every word | 462 | 468 |
-| One of the first three does | 489 | 490 |
+| As spelled (613): first suggestion holds every word | 462 | 468 |
+| As spelled: one of the first three does | 489 | 490 |
+| Without Polish letters (142 differ): first suggestion holds every word | 70 | 70 |
+| Without Polish letters: one of the first three does | 82 | 82 |
 
-No genitive that led to its name before stopped doing so. The script builds the forms by
+No genitive that led to its name before stopped doing so, typed either way. The script builds the forms by
 rule, so some read awkwardly ("artroskopii rękej").
 
 #### Reporting
