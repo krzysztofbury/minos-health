@@ -124,7 +124,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   repeats the count. An inflected word the Polish dictionary cannot read ("wagotomii",
   "brachyterapii") is no similar word: it keeps its label and place. Typed without its
   Polish letters ("zatorowosci") it is labelled `folded_tokens` and also stays above partial
-  matches, unless it then begins another word ("wrzodow", "wrzodowa").
+  matches, unless it then begins another word of ICD-9, ICD-10 or the JGP catalogs
+  ("wrzodow", "wrzodowa").
 - Search no longer corrects an unfinished or valid word into another one (Refs #525).
   A word that is, or begins, a word of any dictionary or JGP catalog in the bundle is
   never corrected: "kolono" no longer becomes "kolano" in ICD-10. The website, API,

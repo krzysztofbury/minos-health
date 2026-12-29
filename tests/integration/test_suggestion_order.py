@@ -7,7 +7,10 @@ from typing import cast
 import pytest
 
 from minos.ingest.reference_artifact import build_reference_artifact
-from minos.store.reference import read_artifact_manifest
+from minos.ingest.reference_manifest import SourceManifest
+from minos.store.bundle_cache import BundleCache
+from minos.store.known_words import known_words
+from minos.store.reference import open_reference_bundle, read_artifact_manifest
 from scripts import check_suggestion_order
 from scripts.check_suggestion_order import (
     Answer,
@@ -18,6 +21,7 @@ from scripts.check_suggestion_order import (
     misplaced,
     suggest_all,
 )
+from tests.fixtures import icd11
 from tests.fixtures.icd9_xml import XML
 from tests.fixtures.icd9_xml import source_manifest as icd9_manifest
 from tests.integration.test_name_search import DAY
@@ -164,6 +168,46 @@ def test_an_inflected_word_no_dictionary_knows_leads_a_similar_word(
         ("M00", "partial_tokens"),
     ]
     assert (alone.unfinished, unfinished.unfinished) == (False, True)
+
+
+@needs_node
+def test_a_word_only_icd11_completes_keeps_the_place_of_its_other_case(
+    ranked_bundle: Path, tmp_path: Path
+) -> None:
+    """ICD-10 holds only "kategoria"; no name holds the typed word itself."""
+    content = (
+        icd11.export().decode().replace("Druga syntetyczna", "Kategoriomiiowa").encode()
+    )
+    digest, size = icd11.stage(tmp_path, content)
+    added = SourceManifest.model_validate_json(
+        json.dumps(
+            {
+                **icd11.source(tmp_path),
+                "release_id": f"icd11-rsk-{icd11.RELEASE}-{digest[:12]}",
+                "sha256": digest,
+                "size_bytes": size,
+            }
+        )
+    )
+    dataset = read_artifact_manifest(
+        _with_names(ranked_bundle, tmp_path, "Kategoriomia", "Synthetic parent")
+    ).dataset
+    bundle = tmp_path / "with-icd11"
+    _ = build_reference_artifact(
+        dataset.model_copy(update={"sources": (*dataset.sources, added)}),
+        tmp_path,
+        bundle,
+    )
+    with open_reference_bundle(bundle) as (connection, _):
+        known = known_words(connection, BundleCache())
+    assert known.begins("kategoriomii")
+    for completed_by_icd9_icd10_or_jgp in ("kategoriomi", "etykiet", "artroskopow"):
+        assert known.unfinished(completed_by_icd9_icd10_or_jgp)
+    (found,) = suggest_all(bundle, DAY, ("kategoriomii",))
+    assert _listed(found.suggestions) == [
+        ("A", "prefix_tokens"),
+        ("M00", "partial_tokens"),
+    ]
 
 
 @pytest.fixture

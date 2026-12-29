@@ -7,8 +7,9 @@ with a word that begins as typed, among the suggestions or the procedures of the
 JGP answer (#529). Another case of a finished word ("wagotomii", "wagotomia") is
 no similar word. The report also counts how often the genitive of an ICD-9 name
 ("wagotomii selektywnej") leads to a name with all its words, as spelled and typed
-without its Polish letters; compare those counts before and after a change. Run it after a change to match types or to the ranking of
-suggestions. The full count needs a licensed bundle.
+without its Polish letters; compare those counts before and after a change. Run it
+after a change to match types or to the ranking of suggestions. The full count needs
+a licensed bundle.
 """
 
 import argparse

@@ -94,6 +94,34 @@ def test_a_word_is_unfinished_when_it_only_begins_a_known_one(
 
 
 @pytest.mark.parametrize(
+    ("token", "begins", "unfinished"),
+    [
+        ("hemoglobine", True, False),
+        ("hemoglobinemia", True, False),
+        ("hemoglob", True, True),
+        ("hemoglobinuria", True, False),
+        ("hemoglobinur", True, True),
+        ("glicerolow", True, True),
+    ],
+)
+def test_a_word_only_another_dictionary_holds_completes_no_typed_one(
+    token: str, begins: bool, unfinished: bool
+) -> None:
+    known = KnownWords.of(
+        ("hemoglobina", "hemoglobinuria", "glicerolowa"),
+        ("hemoglobina", "hemoglobinemia", "glicerol"),
+    )
+    assert (known.begins(token), known.unfinished(token)) == (begins, unfinished)
+
+
+def test_a_whole_word_of_another_dictionary_is_finished() -> None:
+    known = KnownWords.of(("glicerolowa", "wrzodowa"), ("glicerol", "wrzodów"))
+    assert not known.unfinished("glicerol")
+    assert not known.unfinished("wrzodow")
+    assert known.unfinished("glicero")
+
+
+@pytest.mark.parametrize(
     ("token", "expected"),
     [
         ("wagotomii", True),

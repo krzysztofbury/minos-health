@@ -277,16 +277,19 @@ The same common beginning is the only way to an inflected word that Morfeusz can
 - both words are one stem of four letters or more with endings of one Polish declension
   (`minos.domain.inflection`): "wagotomii" and "wagotomia", not "kolono" and "koloru";
 - Morfeusz does not know the typed word; one it knows is matched by its lemma;
-- the typed word is not unfinished. A word that begins a word of the bundle but is none
-  itself, with or without Polish letters, counts as unfinished.
+- the typed word is not unfinished. A word that begins a word of an ICD-9 or ICD-10
+  release or a JGP catalog, but is itself no word of the bundle, counts as unfinished,
+  with or without Polish letters. ICD-11 completes no word here, since the home page
+  suggests no ICD-11 names: "hemoglobine" (hemoglobinę) begins only its "hemoglobinemia",
+  so it still leads with "Hemoglobina".
 
 It is labelled `prefix_tokens`. When the two words share a declension only once the source
 word is stripped of its Polish letters ("zatorowosci", "zatorowość"), it is
 `folded_tokens`, which the page ranks above partial matches and below `prefix_tokens`.
 
 A few cases typed without Polish letters still lose their place, because they also begin
-another word: "wrzodow" (wrzodów) begins "wrzodowa", "hemoglobine" (hemoglobinę) begins
-"hemoglobinemia". Typed with the Polish letter they keep it.
+another word: "wrzodow" (wrzodów) begins "wrzodowa", "metionine" (metioninę) begins
+"metioninemia". Typed with the Polish letter they keep it.
 
 "prostate" is also "prostatę" typed without its Polish letter, a word the bundle holds, so
 "Masaż prostaty" keeps its place among the JGP procedures.
