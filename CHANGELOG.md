@@ -545,6 +545,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The private RSK capture and its validation work on btrfs, where the directory check
+  listed only the entries that existed when the directory was opened (Refs #505). A
+  capture there failed and was quarantined, and validation did not see a file added
+  after that point.
 - The opinion box browser check no longer misses the role button in its forced-colors
   step (Refs #524). It pressed while the box's `toggle` handler or the dictionary tree
   could still move the page. The forced-colors and dark-theme steps now wait for the

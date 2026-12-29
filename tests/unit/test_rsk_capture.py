@@ -2,7 +2,8 @@ import hashlib
 import json
 import os
 import stat
-from contextlib import AbstractContextManager
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, nullcontext
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from inspect import signature
@@ -75,6 +76,43 @@ def _response(body: bytes, media_type: str) -> httpx.Response:
         stream=httpx.ByteStream(body),
         headers={"Content-Type": media_type, "Content-Length": str(len(body))},
     )
+
+
+# Why: btrfs hides entries created after a descriptor's open or last seek; CI does not.
+def _list_like_btrfs(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_open, real_lseek, real_scandir = os.open, os.lseek, os.scandir
+    visible: dict[int, set[str]] = {}
+
+    def remember(descriptor: int) -> None:
+        with real_scandir(descriptor) as entries:
+            visible[descriptor] = {entry.name for entry in entries}
+
+    def open_and_remember(
+        path: str | Path, flags: int, mode: int = 0o777, *, dir_fd: int | None = None
+    ) -> int:
+        descriptor = real_open(path, flags, mode, dir_fd=dir_fd)
+        if flags & os.O_DIRECTORY:
+            remember(descriptor)
+        return descriptor
+
+    def seek_and_remember(descriptor: int, position: int, how: int) -> int:
+        result = real_lseek(descriptor, position, how)
+        if descriptor in visible:
+            remember(descriptor)
+        return result
+
+    def scan_remembered(
+        target: int | str | Path,
+    ) -> AbstractContextManager[Iterator[os.DirEntry[str]]]:
+        if not isinstance(target, int):
+            return real_scandir(target)
+        with real_scandir(target) as entries:
+            listed = [entry for entry in entries if entry.name in visible[target]]
+        return nullcontext(iter(listed))
+
+    monkeypatch.setattr(os, "open", open_and_remember)
+    monkeypatch.setattr(os, "lseek", seek_and_remember)
+    monkeypatch.setattr(os, "scandir", scan_remembered)
 
 
 def _capture_transport(
@@ -508,6 +546,41 @@ def test_validator_rejects_capture_outside_fixed_root(
     with pytest.raises(RskCaptureError, match="outside"):
         _ = validate_private_capture(outside)
     assert not capture_base.exists()
+
+
+@pytest.mark.parametrize("listing", ["native", "btrfs"])
+def test_capture_validates_on_either_directory_listing(
+    capture_base: Path, monkeypatch: pytest.MonkeyPatch, listing: str
+) -> None:
+    if listing == "btrfs":
+        _list_like_btrfs(monkeypatch)
+    assert validate_private_capture(_capture(capture_base)).status == "complete"
+
+
+@pytest.mark.parametrize("listing", ["native", "btrfs"])
+@pytest.mark.parametrize("added", ["before_validation", "during_validation"])
+def test_validator_rejects_an_unexpected_file(
+    capture_base: Path, monkeypatch: pytest.MonkeyPatch, added: str, listing: str
+) -> None:
+    capture_root = _capture(capture_base)
+    if listing == "btrfs":
+        _list_like_btrfs(monkeypatch)
+    unexpected = capture_root / "unexpected"
+    if added == "before_validation":
+        unexpected.touch(mode=0o600)
+    else:
+        read = capture_module._read_capture_file  # pyright: ignore[reportPrivateUsage]
+
+        def add_after_read(
+            root_descriptor: int, name: str, maximum_bytes: int
+        ) -> bytes:
+            content = read(root_descriptor, name, maximum_bytes)
+            unexpected.touch(mode=0o600)
+            return content
+
+        monkeypatch.setattr(capture_module, "_read_capture_file", add_after_read)
+    with pytest.raises(RskCaptureError, match="unknown entry"):
+        _ = validate_private_capture(capture_root)
 
 
 def test_public_index_is_deterministic_and_has_stable_digest() -> None:
