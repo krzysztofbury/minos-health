@@ -745,6 +745,13 @@ try {
       // Why: phone emulation widens innerWidth with the content, so fits() cannot see a page wider than the screen.
       const pageWidth = () => evaluate("[innerWidth, document.documentElement.scrollWidth]");
       const header = "['.brand', '.find-toggle', '.menu-toggle'].map(name => document.querySelector(name)).every(node => { const box = node.getBoundingClientRect(); return box.width >= 43.5 && box.left >= 0 && box.right <= document.documentElement.clientWidth; })";
+      // Why: a clipping ancestor leaves every box in place, so only a hit test shows the cut; scrollIntoView would scroll it back into view.
+      const uncut = `(node => {
+        window.scrollBy(0, node.getBoundingClientRect().top - innerHeight / 2);
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return [...range.getClientRects()].every(line => [line.left + 1, line.right - 1].every(x => [line.top + 1, line.bottom - 1].every(y => node.contains(document.elementFromPoint(x, y)))));
+      })`;
       // Why: a pill's round ends cut through the text once it wraps, so every line's corners must lie inside the border.
       const badgeHolds = `(() => {
         const badge = document.querySelector(".verdict-group .badge"), box = badge.getBoundingClientRect(), range = document.createRange(), radius = Math.min(parseFloat(getComputedStyle(badge).borderTopLeftRadius), box.width / 2, box.height / 2);
@@ -765,10 +772,12 @@ try {
           await wait("document.querySelectorAll('.verdict-group').length === 3 && !document.querySelector('.grouper-result.is-stale')");
           assert.deepEqual(await pageWidth(), [width, width], `a result with three valid groups is no wider than the screen ${where}`);
           assert.equal(await evaluate(badgeHolds), true, `the whole badge text stays inside its border ${where}`);
+          assert.equal(await evaluate(`${uncut}(document.querySelector(".verdict-group .badge"))`), true, `the whole badge text shows ${where}`);
           await evaluate("document.querySelector('.verdict-group').scrollIntoView({ block: 'center' })");
           await shot(`narrow-result-${width}-${rootSize || "16px"}`);
           await evaluate("window.scrollTo(0, 0)");
           assert.equal(await evaluate(header), true, `the header controls stay on the screen at full touch size ${where}`);
+          assert.equal(await evaluate(`[...document.querySelectorAll(".brand-name, .menu-label")].filter(node => node.getBoundingClientRect().width > 1).every(${uncut})`), true, `the header words show whole ${where}`);
           if (!rootSize) assert.deepEqual(await evaluate("[document.querySelector('.menu-label').getBoundingClientRect().width > 1, document.querySelector('.brand-name').getBoundingClientRect().height < 1.5 * parseFloat(getComputedStyle(document.querySelector('.brand-name')).lineHeight)]"), [width > 352, true], `the header looks as before at the default text size ${where}`);
           await evaluate("document.querySelector('.menu summary').click()");
           assert.equal(await evaluate("(() => { const box = document.querySelector('.menu-nav').getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= document.documentElement.clientWidth; })()"), true, `the open menu stays on the screen ${where}`);
