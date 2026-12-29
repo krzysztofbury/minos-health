@@ -513,6 +513,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The private RSK capture and its validation work on btrfs, where the directory check
+  listed only the entries that existed when the directory was opened (Refs #505). A
+  capture there failed and was quarantined, and validation did not see a file added
+  after that point.
 - A monthly JGP report that declares an unknown encoding is refused as
   `report_rejected_by_parser` instead of ending in a traceback, and a report whose
   publication date lies after its capture is refused (Refs #365).
