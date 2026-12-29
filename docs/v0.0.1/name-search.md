@@ -271,26 +271,50 @@ Polish letters are dropped ("obejmuja", "obejmująca") is `folded_tokens`. The o
 within a dictionary answer is unchanged. For a query of one word, the `procedures` of a
 JGP answer list the similar words last; the scores behind groups and points do not change.
 
+The same common beginning is the only way to an inflected word that Morfeusz cannot read
+("wagotomii", "brachyterapii"). Such a match keeps `prefix_tokens` when all of these hold:
+
+- both words are one stem of four letters or more with endings of one Polish declension
+  (`minos.domain.inflection`): "wagotomii" and "wagotomia", not "kolono" and "koloru";
+- Morfeusz does not know the typed word; one it knows is matched by its lemma;
+- the typed word is not unfinished. A word that begins a word of the bundle but is none
+  itself, with or without Polish letters, counts as unfinished.
+
+"prostate" is also "prostatę" typed without its Polish letter, a word the bundle holds, so
+"Masaż prostaty" keeps its place among the JGP procedures.
+
 `scripts/check_suggestion_order.py` takes the same word beginnings, asks for the page's
 four hits per dictionary and ranks them with the page's own `request.js` (it needs Node).
-It exits 1 when a similar word stands above a name that begins as typed:
+It exits 1 when a similar word stands above a name that begins as typed. It also types the
+genitive of every ICD-9 name of an operation ("wagotomii selektywnej"), to compare before
+and after:
 
 ```sh
 uv run python -m scripts.check_suggestion_order BUNDLE --date DAY --workers 5
 ```
 
-On the live bundle, service date 2026-12-29 (77,177 typed forms, about ten minutes with
-seven processes on a busy workstation):
+On the live bundle, service date 2026-12-29 (77,177 typed forms, about eight minutes with
+eight processes on a busy workstation):
 
 | Typed forms | Before | After |
 | --- | --- | --- |
-| First suggestion does not begin as typed | 5,442 | 617 |
-| of them, another suggestion does | 5,131 | 309 |
+| First suggestion does not begin as typed | 5,442 | 804 |
+| of them, another suggestion does | 5,131 | 496 |
 | A similar word above a name that begins as typed | 6,223 | 0 |
 | The same among the procedures of the JGP answer | 1,668 | 0 |
 
-The 309 lead with another form of the typed word, not with a similar word: 258 matched
-without Polish letters and 51 through a shared lemma ("adopcja" finds "adopcję").
+The 496 lead with another form of the typed word, not with a similar word: 257 matched
+without Polish letters, 51 through a shared lemma ("adopcja" finds "adopcję") and 188
+through a case ending ("tracheostomie" finds "tracheostomii"). "Before" counts every word
+reached by a common beginning as similar, inflected or not.
+
+| Genitives of ICD-9 operation names (613) | Before | After |
+| --- | --- | --- |
+| First suggestion holds every word | 462 | 468 |
+| One of the first three does | 489 | 490 |
+
+No genitive that led to its name before stopped doing so. The script builds the forms by
+rule, so some read awkwardly ("artroskopii rękej").
 
 #### Reporting
 

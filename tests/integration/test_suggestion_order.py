@@ -9,7 +9,15 @@ import pytest
 from minos.ingest.reference_artifact import build_reference_artifact
 from minos.store.reference import read_artifact_manifest
 from scripts import check_suggestion_order
-from scripts.check_suggestion_order import Answer, Shown, check, misplaced, suggest_all
+from scripts.check_suggestion_order import (
+    Answer,
+    Shown,
+    check,
+    check_genitives,
+    genitives,
+    misplaced,
+    suggest_all,
+)
 from tests.fixtures.icd9_xml import XML
 from tests.fixtures.icd9_xml import source_manifest as icd9_manifest
 from tests.integration.test_name_search import DAY
@@ -127,6 +135,58 @@ def test_an_inflected_word_still_finds_its_code(similar_bundle: Path) -> None:
     ]
 
 
+@pytest.fixture
+def inflected_bundle(ranked_bundle: Path, tmp_path: Path) -> Path:
+    """ICD-10 holds only "kategoria"; each ICD-9 name is spelled by the other in
+    the genitive, which the Polish dictionary cannot read."""
+    return _with_names(
+        ranked_bundle,
+        tmp_path,
+        "Kategoriomia po skopotomii",
+        "Skopotomia kategoria po kategoriomii",
+    )
+
+
+@needs_node
+def test_an_inflected_word_no_dictionary_knows_leads_a_similar_word(
+    inflected_bundle: Path,
+) -> None:
+    (alone, phrase, unfinished) = suggest_all(
+        inflected_bundle, DAY, ("kategoriomii", "skopotomii kategorii", "kategoriomi")
+    )
+    assert _listed(alone.suggestions) == [
+        ("AA", "prefix_tokens"),
+        ("A", "prefix_tokens"),
+        ("M00", "partial_tokens"),
+    ]
+    assert _listed(phrase.suggestions)[:2] == [
+        ("AA", "prefix_tokens"),
+        ("M00", "partial_tokens"),
+    ]
+    assert (alone.unfinished, unfinished.unfinished) == (False, True)
+
+
+@needs_node
+def test_a_genitive_counts_when_it_leads_to_the_name_it_asks_for(
+    inflected_bundle: Path,
+) -> None:
+    assert check_genitives(inflected_bundle, DAY) == {
+        "typed": 2,
+        "first_holds_every_word": 1,
+        "one_of_three_does": 2,
+        "first_does_not": ["skopotomii kategoriej"],
+    }
+
+
+def test_a_genitive_is_built_from_an_operation_and_the_word_after_it() -> None:
+    names = ("Wagotomia selektywna", "Skopia", "Skopia oka", "Badanie moczu", "")
+    assert genitives(names) == {
+        "wagotomii": ("wagotomi",),
+        "wagotomii selektywnej": ("wagotomi", "selektywn"),
+        "skopii": ("skopi",),
+    }
+
+
 @needs_node
 def test_no_beginning_of_a_word_suggests_a_similar_word_first(
     similar_bundle: Path,
@@ -171,6 +231,16 @@ def test_a_name_holding_the_word_typed_without_polish_letters_is_not_misplaced()
     assert misplaced("zoladk", (SIMILAR, begins)) == SIMILAR
 
 
+def test_another_case_of_a_finished_word_is_not_misplaced() -> None:
+    other = Shown("44.0", "prefix_tokens", "Wagotomia", "")
+    begins = Shown("K91.1", "prefix_tokens", "Zespoły", "Stan po wagotomii")
+    assert misplaced("wagotomii", (other, begins), unfinished=False) is None
+    assert misplaced("wagotomii", (other, begins), unfinished=True) == other
+    assert misplaced("wagotomii", (SIMILAR, begins), unfinished=False) == SIMILAR
+    child = Shown("44.01", "prefix_tokens", "Pnia", "Pnia", "Wagotomia")
+    assert misplaced("wagotomii", (child, begins), unfinished=False) is None
+
+
 @pytest.mark.parametrize("name", ["suggestions", "procedures", None])
 def test_the_check_counts_and_fails_on_a_misplaced_hit(
     ranked_bundle: Path,
@@ -190,7 +260,11 @@ def test_the_check_counts_and_fails_on_a_misplaced_hit(
             Answer("kolorektal", (SIMILAR,), ()),
         ]
 
+    def no_names(*_arguments: object) -> dict[str, object]:
+        return {}
+
     monkeypatch.setattr(check_suggestion_order, "suggest_all", answers)
+    monkeypatch.setattr(check_suggestion_order, "check_genitives", no_names)
     monkeypatch.setattr(sys, "argv", ["check", str(ranked_bundle), "--workers", "1"])
     with pytest.raises(SystemExit) as ended:
         check_suggestion_order.main()

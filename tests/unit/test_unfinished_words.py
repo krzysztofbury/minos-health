@@ -73,6 +73,44 @@ def test_a_known_beginning_needs_its_typed_polish_letters(
     assert KnownWords.of(("żołądkowy", "rana")).begins(token) is expected
 
 
+@pytest.mark.parametrize(
+    ("token", "expected"),
+    [
+        ("prostat", True),
+        ("żołądkow", True),
+        ("zoladkow", True),
+        ("prostatektomia", False),
+        ("prosta", False),
+        ("żołądkowy", False),
+        ("zoladkowy", False),
+        ("wagotomii", False),
+    ],
+)
+def test_a_word_is_unfinished_when_it_only_begins_a_known_one(
+    token: str, expected: bool
+) -> None:
+    known = KnownWords.of(("prosta", "prostatektomia", "żołądkowy"))
+    assert known.unfinished(token) is expected
+
+
+@pytest.mark.parametrize(
+    ("token", "expected"),
+    [
+        ("wagotomii", True),
+        ("cholecystostomii", True),
+        ("wagotomi", False),
+        ("kategoriach", False),
+    ],
+)
+def test_only_a_finished_word_morfeusz_cannot_read_is_compared_by_its_ending(
+    token: str, expected: bool
+) -> None:
+    index = WordIndex.build([("badanie", 1.0)], {})
+    known = KnownWords.of(("wagotomia", "kategoria"))
+    slot = name_query((token,), PolishMorphology(), (index,), known).slots[0]
+    assert (slot.token, slot.inflectable) == (token, expected)
+
+
 @given(st.sets(WORDS, max_size=8), WORDS)
 def test_a_token_begins_a_known_word_exactly_when_one_starts_with_it(
     words: set[str], token: str

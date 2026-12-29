@@ -103,7 +103,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   `prefix_tokens` in the API, CLI and MCP, and comes last among the procedures of a JGP
   answer to one word. On the live bundle a similar word stood above such a name for 6,223
   of 77,177 word beginnings before, and for none now. `scripts/check_suggestion_order.py`
-  repeats the count.
+  repeats the count. An inflected word the Polish dictionary cannot read ("wagotomii",
+  "brachyterapii") is no similar word: it keeps its label and place.
 - Search no longer corrects an unfinished or valid word into another one (Refs #525).
   A word that is, or begins, a word of any dictionary or JGP catalog in the bundle is
   never corrected: "kolono" no longer becomes "kolano" in ICD-10. The website, API,

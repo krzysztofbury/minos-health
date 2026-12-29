@@ -16,14 +16,14 @@ from minos.store.name_index import load_words
 
 @dataclass(frozen=True)
 class KnownWords:
-    """Words as spelled and without Polish letters, each after a line break."""
+    """Words as spelled and without Polish letters, each between line breaks."""
 
     spelled: str
     bare: str
 
     @classmethod
     def of(cls, words: Iterable[str]) -> Self:
-        spelled = "".join(f"\n{word}" for word in sorted(set(words)))
+        spelled = "".join(f"\n{word}" for word in sorted(set(words))) + "\n"
         return cls(spelled, fold_polish(spelled))
 
     def begins(self, token: str) -> bool:
@@ -34,6 +34,13 @@ class KnownWords:
         """
         start = f"\n{token}"
         return start in self.spelled or start in self.bare
+
+    def unfinished(self, token: str) -> bool:
+        """The token is the beginning of a known word but not one itself."""
+        whole = f"\n{token}\n"
+        return (
+            self.begins(token) and whole not in self.spelled and whole not in self.bare
+        )
 
 
 def known_words(connection: sqlite3.Connection, cache: BundleCache) -> KnownWords:

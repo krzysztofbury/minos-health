@@ -4,12 +4,16 @@ Types each beginning that `scripts.check_word_beginnings` types, takes four hits
 from ICD-10, ICD-9 and JGP and ranks them with the page's own `request.js`, which
 needs Node. Exit 1 when a name reached only by a similar word stands above a name
 with a word that begins as typed, among the suggestions or the procedures of the
-JGP answer (#529). Run it after a change to match types or to the ranking of
+JGP answer (#529). Another case of a finished word ("wagotomii", "wagotomia") is
+no similar word. The report also counts how often the genitive of an ICD-9 name
+("wagotomii selektywnej") leads to a name with all its words; compare that count
+before and after a change. Run it after a change to match types or to the ranking of
 suggestions. The full count needs a licensed bundle.
 """
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +28,7 @@ from multiprocessing import get_context
 from pathlib import Path
 from typing import cast, final
 
+from minos.domain.inflection import same_declension
 from minos.domain.morphology import PolishMorphology
 from minos.domain.search import (
     SearchInputError,
@@ -34,6 +39,7 @@ from minos.domain.search import (
 )
 from minos.store.bundle_cache import BundleCache
 from minos.store.jgp_search import build_group_index
+from minos.store.known_words import known_words
 from minos.store.name_search import answer_name, prepare
 from minos.store.reference import open_reference_bundle
 from minos.store.search import search_reference
@@ -46,6 +52,7 @@ BATCH = 500
 # Why: prefix_tokens is here too, so the check also fails on code that gives it to a similar word.
 WEAK = frozenset(("prefix_tokens", "partial_tokens"))
 PAGE_SCRIPT = Path(__file__).resolve().parents[1] / "apps/web/request.js"
+OPERATION = re.compile(r"(tomia|skopia|grafia|terapia|plastyka)$")
 _RANK = """
 const window = {};
 require("node:vm").runInNewContext(
@@ -66,6 +73,16 @@ class Shown:
     def begins(self, typed: str) -> bool:
         return any(starts(word, typed) for word in _words(self.label, self.matched))
 
+    def inflects(self, typed: str) -> bool:
+        return any(
+            same_declension(typed, word)
+            for word in _words(self.label, self.matched, self.above)
+        )
+
+    def names(self, stems: Iterable[str]) -> bool:
+        words = _words(self.label, self.matched)
+        return all(any(word.startswith(stem) for word in words) for stem in stems)
+
     def holds(self, typed: str) -> bool:
         return any(
             typed in word or typed in fold_polish(word)
@@ -82,10 +99,33 @@ class Answer:
     typed: str
     suggestions: tuple[Shown, ...]
     procedures: tuple[Shown, ...]
+    unfinished: bool = True
 
 
-def misplaced(typed: str, items: Sequence[Shown]) -> Shown | None:
-    """The first name reached only by a similar word above one beginning as typed."""
+def genitives(names: Iterable[str]) -> dict[str, tuple[str, ...]]:
+    """The genitive of an operation's name, alone and with the word after it, and
+    the stems a name has to hold to be the one asked for."""
+    found: dict[str, tuple[str, ...]] = {}
+    for name in names:
+        words = text_tokens(name.lower())
+        if not words or OPERATION.search(words[0]) is None:
+            continue
+        operation = f"{words[0][:-1]}i"
+        found[operation] = (words[0][:-1],)
+        if len(words) > 1 and len(words[1]) >= 4:
+            second = words[1]
+            case = f"{second[:-1]}ej" if second.endswith("a") else second
+            found[f"{operation} {case}"] = (words[0][:-1], second[:-1])
+    return found
+
+
+def misplaced(
+    typed: str, items: Sequence[Shown], *, unfinished: bool = True
+) -> Shown | None:
+    """The first name reached only by a similar word above one beginning as typed.
+
+    Another case of the typed word is a similar word only while it is unfinished.
+    """
     begun = [item.begins(typed) for item in items]
     return next(
         (
@@ -93,6 +133,7 @@ def misplaced(typed: str, items: Sequence[Shown]) -> Shown | None:
             for position, item in enumerate(items)
             if item.match_type in WEAK
             and not item.holds(typed)
+            and (unfinished or not item.inflects(typed))
             and any(begun[position:])
         ),
         None,
@@ -129,6 +170,7 @@ def suggest_all(bundle: Path, day: date, typed: Iterable[str]) -> list[Answer]:
     words: list[str] = []
     lists: list[list[list[dict[str, object]]]] = []
     procedures: list[tuple[Shown, ...]] = []
+    unfinished: list[bool] = []
     analyzer = PolishMorphology()
     cache = BundleCache()
     with open_reference_bundle(bundle) as (connection, _manifest):
@@ -137,6 +179,7 @@ def suggest_all(bundle: Path, day: date, typed: Iterable[str]) -> list[Answer]:
             raise ValueError("no JGP lists are in force on that day")
         groups = build_group_index(connection, analyzer)
         prepare(connection, cache)
+        known = known_words(connection, cache)
         for text in typed:
             try:
                 query = prepare_query(text)
@@ -175,14 +218,51 @@ def suggest_all(bundle: Path, day: date, typed: Iterable[str]) -> list[Answer]:
             )
             rows = cast(dict[str, object], answer["procedures"])["results"]
             words.append(text)
+            unfinished.append(known.unfinished(text.lower()))
             lists.append(sources)
             procedures.append(
                 tuple(_shown(row) for row in cast(list[dict[str, object]], rows))
             )
     return [
-        Answer(text, tuple(_shown(item) for item in order[:SHOWN]), rows)
-        for text, order, rows in zip(words, ranked(lists), procedures, strict=True)
+        Answer(text, tuple(_shown(item) for item in order[:SHOWN]), rows, part)
+        for text, order, rows, part in zip(
+            words, ranked(lists), procedures, unfinished, strict=True
+        )
     ]
+
+
+def operation_names(bundle: Path, day: date) -> list[str]:
+    with open_reference_bundle(bundle) as (connection, _manifest):
+        conditions = conditions_on(connection, day, BundleCache())
+        if conditions is None:
+            raise ValueError("no JGP lists are in force on that day")
+        rows = connection.execute(
+            """SELECT DISTINCT normalized_text FROM search_document
+            WHERE source_release_id=? AND language='pl' ORDER BY normalized_text""",
+            (conditions.icd9_release_id,),
+        )
+        return [name for (name,) in cast(Iterable[tuple[str]], rows)]
+
+
+def check_genitives(bundle: Path, day: date) -> dict[str, object]:
+    asked = genitives(operation_names(bundle, day))
+    answers = suggest_all(bundle, day, asked)
+    lost = [
+        item.typed
+        for item in answers
+        if not any(shown.names(asked[item.typed]) for shown in item.suggestions[:1])
+    ]
+    absent = [
+        item.typed
+        for item in answers
+        if not any(shown.names(asked[item.typed]) for shown in item.suggestions[:3])
+    ]
+    return {
+        "typed": len(answers),
+        "first_holds_every_word": len(answers) - len(lost),
+        "one_of_three_does": len(answers) - len(absent),
+        "first_does_not": lost,
+    }
 
 
 def check(bundle: Path, day: date, workers: int = 1) -> dict[str, object]:
@@ -208,14 +288,15 @@ def check(bundle: Path, day: date, workers: int = 1) -> dict[str, object]:
         if any(shown.begins(item.typed) for shown in item.suggestions)
     ]
     lists = {
-        "suggestions": [(item.typed, item.suggestions) for item in answers],
-        "procedures": [(item.typed, item.procedures) for item in answers],
+        "suggestions": [(item, item.suggestions) for item in answers],
+        "procedures": [(item, item.procedures) for item in answers],
     }
     wrong = {
         name: [
-            [text, weak.code, weak.label]
-            for text, items in listed
-            if (weak := misplaced(text, items)) is not None
+            [item.typed, weak.code, weak.label]
+            for item, shown in listed
+            if (weak := misplaced(item.typed, shown, unfinished=item.unfinished))
+            is not None
         ]
         for name, listed in lists.items()
     }
@@ -232,6 +313,7 @@ def check(bundle: Path, day: date, workers: int = 1) -> dict[str, object]:
         ),
         "misplaced": {name: len(items) for name, items in wrong.items()},
         "misplaced_items": wrong,
+        "genitives": check_genitives(bundle, day),
     }
 
 
