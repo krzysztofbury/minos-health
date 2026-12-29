@@ -56,6 +56,7 @@ class Candidate:
     score: float
     matched: int
     match_type: MatchType
+    similar_word_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -113,7 +114,7 @@ def match_type(hit: Ranked, tokens: int) -> MatchType:
         return "corrected_tokens"
     if hit.kind == "expanded":
         return "expanded_tokens"
-    if hit.matched < tokens:
+    if hit.matched < tokens or hit.kind == "stem":
         return "partial_tokens"
     if hit.kind == "inner":
         return "substring"
@@ -427,6 +428,7 @@ def rank_query(
                     hit.score,
                     hit.matched,
                     match_type(hit, ranking.tokens),
+                    len(query.typed) == 1 and hit.kind == "stem",
                 )
             )
         if len(found) >= limit:

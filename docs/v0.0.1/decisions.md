@@ -775,7 +775,10 @@ them. See [name-search.md](name-search.md).
   searches it as "kolano". The rule always applies, not only while typing, so the
   website, API, CLI, MCP and the mobile apps can share it. The owner accepted the
   cost: a finished misspelling that happens to begin a known word is not corrected
-  either ([counts](name-search.md#beginnings-of-known-words)).
+  either ([counts](name-search.md#beginnings-of-known-words)). Amended 2026-12-29 (#529):
+  a word that only shares a long beginning with the typed one is labelled
+  `partial_tokens` instead of `prefix_tokens`, so suggestions list it after every name
+  that begins as typed ([rule](name-search.md#similar-words-after-real-beginnings)).
 - **NFZ settlement statistics may order groups.** Groups reached through lists or
   names rank commonly settled groups first. Statistics never decide which
   groups a name reaches.

@@ -232,7 +232,8 @@ in any of them (#525). A typed Polish letter must match; a word typed without an
 compared with the words stripped of theirs. The words come from the stored indexes,
 older releases and ICD-11 included, and are read once per bundle. The rule only
 stops corrections: approximate matches of word forms stay, so ICD-10 still lists
-"prosta" names for "prostate", labelled as partial or prefix matches.
+"prosta" names for "prostate", labelled as partial matches
+([below](#similar-words-after-real-beginnings)).
 
 `scripts/check_word_beginnings.py` searches every beginning, from four letters up
 to the whole word, of every ICD-9, ICD-10 and JGP name word in all three, and
@@ -258,6 +259,38 @@ after; 19 of the 46 lost ones had been corrected to the word meant, for example
 
 `tests/evaluation/unfinished-words-v1.json` records synthetic names and the
 correction each typed word gets, for any engine that shares the rule.
+
+#### Similar Words After Real Beginnings
+
+A source word that only shares a long beginning with the typed one ("koloru" for
+"kolono") is a guess at an inflected form. It used to carry `prefix_tokens`, the label
+of a name with a word that begins as typed, so the home page could not tell them apart
+and listed ICD-10 first. Such a match is now `partial_tokens` (#529), which the page
+ranks below exact, prefix, inflected and folded matches. A word that begins as typed once
+Polish letters are dropped ("obejmuja", "obejmująca") is `folded_tokens`. The order
+within a dictionary answer is unchanged. For a query of one word, the `procedures` of a
+JGP answer list the similar words last; the scores behind groups and points do not change.
+
+`scripts/check_suggestion_order.py` takes the same word beginnings, asks for the page's
+four hits per dictionary and ranks them with the page's own `request.js` (it needs Node).
+It exits 1 when a similar word stands above a name that begins as typed:
+
+```sh
+uv run python -m scripts.check_suggestion_order BUNDLE --date DAY --workers 5
+```
+
+On the live bundle, service date 2026-12-29 (77,177 typed forms, about ten minutes with
+seven processes on a busy workstation):
+
+| Typed forms | Before | After |
+| --- | --- | --- |
+| First suggestion does not begin as typed | 5,442 | 617 |
+| of them, another suggestion does | 5,131 | 309 |
+| A similar word above a name that begins as typed | 6,223 | 0 |
+| The same among the procedures of the JGP answer | 1,668 | 0 |
+
+The 309 lead with another form of the typed word, not with a similar word: 258 matched
+without Polish letters and 51 through a shared lemma ("adopcja" finds "adopcję").
 
 #### Reporting
 
@@ -293,7 +326,8 @@ A subcategory title that shares no word with its parent and whose code extends
 the parent's code is ranked together with the parent's title: E10.9 "Bez
 powikłań" is ranked as "Cukrzyca insulinozależna bez powikłań".
 
-Match types are labelled: `partial_tokens` (some words), `corrected_tokens`
+Match types are labelled: `partial_tokens` (some words, or a word only by a long
+common beginning), `corrected_tokens`
 (a reported correction), `expanded_tokens` (a reported expansion),
 `substring`, `folded_tokens`, `morphology_tokens`, `prefix_tokens`, and for
 JGP groups `procedure_list` (reached through a ranked procedure's list).

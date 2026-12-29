@@ -1,0 +1,205 @@
+import json
+import shutil
+import sys
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from minos.ingest.reference_artifact import build_reference_artifact
+from minos.store.reference import read_artifact_manifest
+from scripts import check_suggestion_order
+from scripts.check_suggestion_order import Answer, Shown, check, misplaced, suggest_all
+from tests.fixtures.icd9_xml import XML
+from tests.fixtures.icd9_xml import source_manifest as icd9_manifest
+from tests.integration.test_name_search import DAY
+from tests.integration.test_search_jgp import ranked_bundle
+
+__all__ = ["ranked_bundle"]
+needs_node = pytest.mark.skipif(
+    shutil.which("node") is None, reason="Node ranks suggestions as the page does"
+)
+
+
+def _with_names(ranked_bundle: Path, tmp_path: Path, first: str, second: str) -> Path:
+    """The bundle with other names for the ICD-9 codes A and AA."""
+    content = XML.replace(b"Synthetic chapter", first.encode()).replace(
+        b"Synthetic parent", second.encode()
+    )
+    icd9 = icd9_manifest(content)
+    _ = (tmp_path / "blobs/sha256" / icd9.sha256).write_bytes(content)
+    dataset = read_artifact_manifest(ranked_bundle).dataset
+    sources = tuple(
+        icd9 if source.release_id == icd9.release_id else source
+        for source in dataset.sources
+    )
+    bundle = tmp_path / "similar"
+    _ = build_reference_artifact(
+        dataset.model_copy(update={"sources": sources}), tmp_path, bundle
+    )
+    return bundle
+
+
+@pytest.fixture
+def similar_bundle(ranked_bundle: Path, tmp_path: Path) -> Path:
+    """ICD-10 holds only "kategoria"; ICD-9 has it as a short name beside a long
+    one with "kategorizacja", so the similar word scores higher there."""
+    return _with_names(
+        ranked_bundle,
+        tmp_path,
+        "Kategoria",
+        "Synthetic kategorizacja in a longer name",
+    )
+
+
+def _listed(items: tuple[Shown, ...]) -> list[tuple[str, str]]:
+    return [(item.code, item.match_type) for item in items]
+
+
+@needs_node
+def test_a_name_that_begins_as_typed_leads_a_similar_word_of_an_earlier_source(
+    similar_bundle: Path,
+) -> None:
+    (unfinished, bare) = suggest_all(similar_bundle, DAY, ("kategoriz", "KATEGORIZ"))
+    assert _listed(unfinished.suggestions) == [
+        ("AA", "prefix_tokens"),
+        ("M00", "partial_tokens"),
+        ("A", "partial_tokens"),
+    ]
+    assert bare.suggestions == unfinished.suggestions
+
+
+@needs_node
+def test_a_procedure_that_begins_as_typed_is_listed_above_a_similar_word(
+    similar_bundle: Path,
+) -> None:
+    (one, several) = suggest_all(
+        similar_bundle, DAY, ("kategoriz", "kategoriz numeric")
+    )
+    assert _listed(one.procedures) == [
+        ("AA", "morphology_tokens"),
+        ("A", "partial_tokens"),
+    ]
+    assert [item.code for item in several.procedures] == ["A", "00.00001", "AA"]
+
+
+@needs_node
+def test_a_beginning_typed_without_polish_letters_is_no_similar_word(
+    ranked_bundle: Path, tmp_path: Path
+) -> None:
+    bundle = _with_names(
+        ranked_bundle,
+        tmp_path,
+        "Synthetic obejmująca in a longer name",
+        "Obejmujnik",
+    )
+    (bare, spelled) = suggest_all(bundle, DAY, ("obejmuja", "obejmują"))
+    assert _listed(bare.procedures) == [
+        ("A", "folded_tokens"),
+        ("AA", "partial_tokens"),
+    ]
+    assert _listed(spelled.procedures) == [
+        ("A", "morphology_tokens"),
+        ("AA", "partial_tokens"),
+    ]
+
+
+@needs_node
+def test_a_similar_word_stays_last_when_the_typed_word_splits_into_pieces(
+    ranked_bundle: Path, tmp_path: Path
+) -> None:
+    bundle = _with_names(
+        ranked_bundle, tmp_path, "Mielogram", "Synthetic mielografia in a longer name"
+    )
+    (found,) = suggest_all(bundle, DAY, ("mielografi",))
+    assert _listed(found.procedures) == [
+        ("AA", "partial_tokens"),
+        ("A", "partial_tokens"),
+    ]
+
+
+@needs_node
+def test_an_inflected_word_still_finds_its_code(similar_bundle: Path) -> None:
+    (found,) = suggest_all(similar_bundle, DAY, ("kategoriach",))
+    assert _listed(found.suggestions) == [
+        ("M00", "morphology_tokens"),
+        ("A", "morphology_tokens"),
+    ]
+
+
+@needs_node
+def test_no_beginning_of_a_word_suggests_a_similar_word_first(
+    similar_bundle: Path,
+) -> None:
+    report = check(similar_bundle, DAY)
+    assert report["misplaced"] == {"suggestions": 0, "procedures": 0}
+
+
+BEGINS = Shown("45.23", "prefix_tokens", "Kolonoskopia", "")
+SIMILAR = Shown("L67", "partial_tokens", "Zaburzenia koloru", "")
+
+
+@pytest.mark.parametrize(
+    ("items", "expected"),
+    [
+        ((SIMILAR, BEGINS), SIMILAR),
+        ((BEGINS, SIMILAR), None),
+        ((SIMILAR,), None),
+        ((BEGINS, SIMILAR, BEGINS), SIMILAR),
+        ((Shown("L67", "prefix_tokens", "Zaburzenia koloru", ""), BEGINS), "L67"),
+        ((Shown("K34", "morphology_tokens", "Okrężnica", ""), BEGINS), None),
+        ((Shown("Z01", "partial_tokens", "Badanie", "kolonoskopia"), BEGINS), None),
+        ((Shown("Z01", "partial_tokens", "Fiberokolonoskopia", ""), BEGINS), None),
+        ((Shown("Z01", "partial_tokens", "Inne", "", "Kolonoskopia"), BEGINS), None),
+        ((SIMILAR, Shown("Z01", "partial_tokens", "Inne", "", "Kolonoskopia")), None),
+        ((), None),
+    ],
+)
+def test_only_a_weak_hit_above_a_name_that_begins_as_typed_is_misplaced(
+    items: tuple[Shown, ...], expected: Shown | str | None
+) -> None:
+    found = misplaced("kolono", items)
+    assert (found.code if isinstance(expected, str) and found else found) == expected
+
+
+def test_a_name_holding_the_word_typed_without_polish_letters_is_not_misplaced() -> (
+    None
+):
+    inner = Shown("A", "partial_tokens", "Zabieg przedżołądkowy", "")
+    begins = Shown("B", "folded_tokens", "Żołądkowy", "")
+    assert misplaced("zoladk", (inner, begins)) is None
+    assert misplaced("zoladk", (SIMILAR, begins)) == SIMILAR
+
+
+@pytest.mark.parametrize("name", ["suggestions", "procedures", None])
+def test_the_check_counts_and_fails_on_a_misplaced_hit(
+    ranked_bundle: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str | None,
+) -> None:
+    def answers(*_arguments: object) -> list[Answer]:
+        wrong, right = (SIMILAR, BEGINS), (BEGINS, SIMILAR)
+        return [
+            Answer(
+                "kolono",
+                wrong if name == "suggestions" else right,
+                wrong if name == "procedures" else right,
+            ),
+            Answer("kolor", (), ()),
+            Answer("kolorektal", (SIMILAR,), ()),
+        ]
+
+    monkeypatch.setattr(check_suggestion_order, "suggest_all", answers)
+    monkeypatch.setattr(sys, "argv", ["check", str(ranked_bundle), "--workers", "1"])
+    with pytest.raises(SystemExit) as ended:
+        check_suggestion_order.main()
+    report = cast(dict[str, object], json.loads(capsys.readouterr().out))
+    assert ended.value.code == (0 if name is None else 1)
+    assert report["misplaced"] == {
+        kind: int(kind == name) for kind in ("suggestions", "procedures")
+    }
+    first = name == "suggestions"
+    assert report["first_does_not_begin_as_typed"] == 1 + first
+    assert report["while_another_suggestion_does"] == int(first)
+    assert report["by_match_type"] == ({"partial_tokens": 1} if first else {})

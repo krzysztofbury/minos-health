@@ -97,6 +97,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
   place of `manual_statistics` and `pending_statistics` (Refs #365).
 - `scripts.copy_live_statistics` keeps a waiting replacement that was published on the
   same day as the live file but captured later (Refs #365).
+- Suggestions list a name that begins as typed above a merely similar word (Refs #529).
+  "kolono" now leads with "Kolonoskopia" instead of "koloru" in ICD-10, "prostate" with
+  "Prostatektomia". Such a similar word is labelled `partial_tokens` instead of
+  `prefix_tokens` in the API, CLI and MCP, and comes last among the procedures of a JGP
+  answer to one word. On the live bundle a similar word stood above such a name for 6,223
+  of 77,177 word beginnings before, and for none now. `scripts/check_suggestion_order.py`
+  repeats the count.
 - Search no longer corrects an unfinished or valid word into another one (Refs #525).
   A word that is, or begins, a word of any dictionary or JGP catalog in the bundle is
   never corrected: "kolono" no longer becomes "kolano" in ICD-10. The website, API,

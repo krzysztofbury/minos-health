@@ -603,7 +603,8 @@ class WordIndex:
                 continue
             similarity = _LEMMA * shared / max(len(token), len(word))
             if similarity >= _STEM_FLOOR:
-                add(position, similarity, "stem")
+                begins = fold_polish(word).startswith(token)
+                add(position, similarity, "folded" if begins else "stem")
 
     def _inner(self, token: str, add: _Adder, check: _Checker) -> None:
         if len(token) < 5:
