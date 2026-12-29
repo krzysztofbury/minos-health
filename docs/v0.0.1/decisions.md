@@ -775,7 +775,18 @@ them. See [name-search.md](name-search.md).
   searches it as "kolano". The rule always applies, not only while typing, so the
   website, API, CLI, MCP and the mobile apps can share it. The owner accepted the
   cost: a finished misspelling that happens to begin a known word is not corrected
-  either ([counts](name-search.md#beginnings-of-known-words)).
+  either ([counts](name-search.md#beginnings-of-known-words)). Amended 2026-12-29 (#529):
+  a word that only shares a long beginning with the typed one is labelled
+  `partial_tokens` instead of `prefix_tokens`, so suggestions list it after every name
+  that begins as typed. Another case of a finished word the Polish dictionary cannot
+  read ("wagotomii", "wagotomia") keeps `prefix_tokens`, or is `folded_tokens` when typed
+  without its Polish letters ([rule](name-search.md#similar-words-after-real-beginnings)).
+  The owner accepted the limit of this on 2026-12-29: ICD-11 words complete no typed word
+  here, although the page suggests ICD-11 names when ICD-11 is ticked. With it ticked, an
+  ICD-10 or ICD-9 look-alike of the same declension can stand above an ICD-11 name that
+  begins as typed ("antye", "Antyestrogen"). Letting ICD-11 words complete typed ones
+  prevents that, but then "hemoglobine" no longer leads with "Hemoglobina" with the
+  default sources.
 - **NFZ settlement statistics may order groups.** Groups reached through lists or
   names rank commonly settled groups first. Statistics never decide which
   groups a name reaches.

@@ -56,6 +56,7 @@ class Candidate:
     score: float
     matched: int
     match_type: MatchType
+    similar_word_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -113,11 +114,11 @@ def match_type(hit: Ranked, tokens: int) -> MatchType:
         return "corrected_tokens"
     if hit.kind == "expanded":
         return "expanded_tokens"
-    if hit.matched < tokens:
+    if hit.matched < tokens or hit.kind == "stem":
         return "partial_tokens"
     if hit.kind == "inner":
         return "substring"
-    if hit.kind == "folded":
+    if hit.kind in ("folded", "bare_inflected"):
         return "folded_tokens"
     if hit.kind == "form":
         return "morphology_tokens"
@@ -311,8 +312,13 @@ def name_query(
     the typed words too, so a source that spells the term the same way is
     still reached. A word is read as a misspelling only when the Polish
     dictionary, every index and the pinned vocabulary all fail to read it and
-    no word in `known` starts with it.
+    no word in `known` starts with it. One the Polish dictionary cannot read and
+    that is no unfinished word is compared by its case ending instead.
     """
+
+    def inflectable(token: str) -> bool:
+        return not analyzer.known(token) and not known.unfinished(token)
+
     words = vocabulary()
     typed = tuple(tokens)
     variants = dict(zip(typed, word_variants(typed, analyzer), strict=True))
@@ -351,7 +357,14 @@ def name_query(
                     or any(index.knows(token, variants[token]) for index in indexes)
                     or known.begins(token)
                 )
-                slots.append(Slot(token, ((token, variants[token], 1.0),), correctable))
+                slots.append(
+                    Slot(
+                        token,
+                        ((token, variants[token], 1.0),),
+                        correctable,
+                        inflectable(token),
+                    )
+                )
             position += 1
             continue
         typed_words = set(typed)
@@ -382,7 +395,14 @@ def name_query(
                     *((word, variants[word], 1.0) for word in meaning.typed),
                     *alternatives,
                 )
-            slots.append(Slot(meaning.typed[0], alternatives, False))
+            slots.append(
+                Slot(
+                    meaning.typed[0],
+                    alternatives,
+                    False,
+                    inflectable(meaning.typed[0]),
+                )
+            )
         expansions.append(
             Correction(
                 " ".join(meaning.typed),
@@ -427,6 +447,7 @@ def rank_query(
                     hit.score,
                     hit.matched,
                     match_type(hit, ranking.tokens),
+                    len(query.typed) == 1 and hit.kind == "stem",
                 )
             )
         if len(found) >= limit:

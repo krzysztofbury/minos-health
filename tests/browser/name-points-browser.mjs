@@ -273,6 +273,9 @@ try {
   assert.ok(expansions.length && firstExpansion > 0, "the name's ICD-10 answer holds related-word hits, and none leads");
   assert.ok(byName.slice(firstExpansion).every(item => item.system === "ICD-10" && expansions.includes(item.code)), "related-word hits follow every direct match");
   assert.match((await suggested("USG"))[0].label, /^USG\b/, "a title starting with the typed word leads a match inside another wording");
+  for (const [text, begins] of [["kolono", /^Kolonoskopia/], ["prostate", /^Prostatektomia/]]) {
+    assert.match((await suggested(text))[0].label, begins, "a name that begins as typed leads a similar word: " + text);
+  }
   const byCode = await suggested("I1");
   const systems = byCode.map(item => item.system);
   assert.equal(byCode[0].code, "I10", "the first code under I1 leads");
