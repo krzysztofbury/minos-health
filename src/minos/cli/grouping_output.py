@@ -31,6 +31,11 @@ NEAR_MISS_NOTICE = (
     "Sprawdź zgodność podanego faktu z dokumentacją. Zmiana tego faktu mogłaby zmienić "
     "kwalifikację według obsługiwanych reguł; to nie zalecenie zmiany opieki lub kodowania."
 )
+MISSING_CODE_NOTICE = (
+    "Dodaj kod tylko wtedy, gdy procedurę wykonano albo rozpoznanie ustalono i jest to w "
+    "dokumentacji. Kody są w kolejności numerów, nie według punktów."
+)
+MISSING_CODES_SHOWN = 10
 
 REASONS = {
     "exact_binding": "Wybrano dokładne powiązanie wersji silnika i źródeł.",
@@ -351,6 +356,8 @@ def grouping_answer(
         "groups": [],
         "ranking": [],
         "near_misses": [],
+        "missing_codes": [],
+        "missing_codes_total": 0,
         "near_miss_coverage": "single_reported_age_duration_or_discharge_fact_in_derived_candidates",
     }
     if isinstance(outcome, UnsupportedProductReport):
@@ -583,8 +590,48 @@ def grouping_answer(
             }
             for m in result.near_misses
         ],
+        missing_codes=[
+            {
+                "catalog": m.catalog,
+                "group": m.group,
+                "kind": m.kind,
+                "nodes": list(m.nodes),
+                "lists": list(m.lists),
+                "codes": [
+                    {
+                        "code": code,
+                        "title": outcome.missing_code_titles.get(m.kind, {}).get(code),
+                    }
+                    for code in m.codes
+                ],
+                "explanation": MISSING_CODE_NOTICE,
+            }
+            for m in result.missing_codes
+        ],
+        missing_codes_total=result.missing_codes_total,
     )
     return answer
+
+
+def _missing_line(item: dict[str, object]) -> str:
+    needed = (
+        "jednej procedury"
+        if item["kind"] == "procedure"
+        else "jednego rozpoznania współistniejącego"
+    )
+    named = " lub ".join(cast(list[str], item["lists"]))
+    codes = cast(list[dict[str, str | None]], item["codes"])
+    shown = "; ".join(
+        " ".join(filter(None, (code["code"], code["title"])))
+        for code in codes[:MISSING_CODES_SHOWN]
+    )
+    more = len(codes) - MISSING_CODES_SHOWN
+    return (
+        f"{item['group']}: brakuje {needed}"
+        + (f" z listy {named}" if named else "")
+        + f": {shown}"
+        + (f"; i {more} innych" if more > 0 else "")
+    )
 
 
 def human_output(answer: dict[str, object]) -> str:
@@ -623,4 +670,8 @@ def human_output(answer: dict[str, object]) -> str:
                 )
     for miss in cast(list[dict[str, object]], answer.get("near_misses", [])):
         lines.append(f"{miss['group']} #{miss['node']}: {NEAR_MISS_NOTICE}")
+    missing = cast(list[dict[str, object]], answer.get("missing_codes", []))
+    lines.extend(_missing_line(item) for item in missing)
+    if missing:
+        lines.append(MISSING_CODE_NOTICE)
     return "\n".join(lines)

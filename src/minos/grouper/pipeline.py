@@ -46,6 +46,7 @@ from minos.domain.wards import wards_unlisted
 from minos.grouper.budget import checkpoint, evaluation_budget, seconds_left
 from minos.grouper.candidates import derive
 from minos.grouper.conditions import evaluate_group, facts_from
+from minos.grouper.missing_codes import stay_missing_codes
 from minos.grouper.near_misses import near_misses
 from minos.grouper.points import base_points
 from minos.grouper.registry import EngineBinding, EngineRegistry
@@ -61,6 +62,7 @@ from minos.store.grouper_bundle import (
     load_graph,
 )
 from minos.store.grouper_rules import (
+    code_titles,
     group_rules,
     group_scope_marks,
     group_titles,
@@ -257,6 +259,7 @@ def evaluate_candidates(
     prepared: PreparedSources | None = None,
 ) -> GroupingResult:
     """Candidates, approved-subset verdicts, base points and the valid ranking."""
+    prepared = prepared if prepared is not None else PreparedSources()
     candidates, graphs = _prepare(
         connection, dataset_id, encounter, service_date, reporting_month, prepared
     )
@@ -293,6 +296,13 @@ def evaluate_candidates(
     chosen = [rules[(c.catalog, c.group)] for c in candidates.candidates]
     evaluations = tuple(evaluate_group(item, facts) for item in chosen)
     points = tuple(base_points(item, stay) for item in chosen)
+    missing, missing_total = stay_missing_codes(
+        candidates.candidates,
+        chosen,
+        evaluations,
+        facts,
+        {row.code: row.rank for row in prepared.algorithm(connection).ranks},
+    )
     valid = [
         (evaluation, amount.total_hundredths)
         for evaluation, amount in zip(evaluations, points, strict=True)
@@ -317,6 +327,8 @@ def evaluate_candidates(
             for item, evaluation in zip(chosen, evaluations, strict=True)
             for miss in near_misses(item, facts, evaluation)
         ),
+        missing_codes=missing,
+        missing_codes_total=missing_total,
         unlisted_wards={
             key: wards_unlisted(marked, departments) for key, marked in marks.items()
         },
@@ -438,4 +450,21 @@ def group_request(
             if preparation.product_release_id is not None
             else {}
         )
-    return GroupingOutcome(result, finals, bound, titles, names)
+        sources = result.candidates.sources
+        missing_titles = {
+            kind: code_titles(
+                connection,
+                release_id,
+                {
+                    code
+                    for m in result.missing_codes
+                    if m.kind == kind
+                    for code in m.codes
+                },
+            )
+            for kind, release_id in (
+                ("procedure", sources.icd9_release_id),
+                ("diagnosis", sources.icd10_release_id),
+            )
+        }
+    return GroupingOutcome(result, finals, bound, titles, names, missing_titles)

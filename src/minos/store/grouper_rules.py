@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from datetime import date
 from typing import cast
 
@@ -35,6 +35,31 @@ def group_titles(
     if len(rows) > MAX_GOVERNING_GROUPS:
         raise QueryLimitError("grouping catalog exceeds limit")
     return {(catalog, code): (name, product) for catalog, code, name, product in rows}
+
+
+def code_titles(
+    connection: sqlite3.Connection, release_id: str, codes: Collection[str]
+) -> dict[str, str]:
+    """Official Polish titles of dictionary codes, for explanations only."""
+    if not codes:
+        return {}
+    with query_budget(connection):
+        return dict(
+            cast(
+                list[tuple[str, str]],
+                connection.execute(
+                    """SELECT concept.lookup_code, description.source_text
+                    FROM concept JOIN concept_description AS description
+                      ON description.source_release_id=concept.source_release_id
+                     AND description.node_ordinal=concept.node_ordinal
+                     AND description.language='pl'
+                     AND description.description_type='preferred'
+                    WHERE concept.source_release_id=?
+                      AND concept.lookup_code IN (SELECT value FROM json_each(?))""",
+                    (release_id, json.dumps(sorted(codes))),
+                ).fetchall(),
+            )
+        )
 
 
 def group_rules(

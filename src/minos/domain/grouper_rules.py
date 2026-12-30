@@ -140,6 +140,9 @@ class GroupingResult:
     ranking: tuple[tuple[Catalog, str], ...]
     scope: Literal["base_points_without_modifiers"] = "base_points_without_modifiers"
     near_misses: tuple[NearMiss, ...] = ()
+    missing_codes: tuple[MissingCodes, ...] = ()
+    # Why: only the first few are kept, so a reader can say that there are more.
+    missing_codes_total: int = 0
     # Why: a ward code is no proof of the contract scope, so these only warn.
     unlisted_wards: Mapping[tuple[str, str], tuple[Ward, ...]] = field(
         default_factory=dict[tuple[str, str], tuple[Ward, ...]]
@@ -172,6 +175,27 @@ class NearMiss:
     group: str
     node: int
     fact: Literal["completed_years", "duration_days", "discharge_mode"]
+
+
+type CodeKind = Literal["procedure", "diagnosis"]
+
+
+@dataclass(frozen=True, repr=False)
+class MissingCodes:
+    """Codes of which any single one would change the group to valid.
+
+    Proven like `NearMiss`. They are in code order, never by points, and only a
+    performed and documented one may be added.
+    """
+
+    catalog: Catalog
+    group: str
+    kind: CodeKind
+    # Why: several unmet requirements here are alternatives, any one of them is enough.
+    nodes: tuple[int, ...]
+    # Why: empty when the source names bare codes instead of a list.
+    lists: tuple[str, ...]
+    codes: tuple[str, ...]
 
 
 type ModifierOutcome = Literal["applied", "possible", "rejected", "undetermined"]

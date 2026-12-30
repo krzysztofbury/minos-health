@@ -786,6 +786,93 @@ try {
       }
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     },
+    async "missing code"() {
+      const value = { total_hundredths: 1123400, base_hundredths: 1123400, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa." };
+      const group = (code, status) => ({ catalog: "1a", group: code, title: "Endoprotezoplastyka pierwotna całkowita biodra", status, conditions: status === "valid" ? "met" : "not_met", catalog_row: 208, product_code: null, base_points: value, final_points: null, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] });
+      const hint = (code, kind, lists, codes) => ({ catalog: "1a", group: code, kind, nodes: [1], lists, codes, explanation: "Dodaj kod tylko z dokumentacji." });
+      const fixation = [1, 2, 3, 4, 5].map(digit => ({ code: `00.78${digit}`, title: `Operacje stawu biodrowego, mocowanie ${digit}` }));
+      const many = Array.from({ length: 11 }, (_, at) => ({ code: `E11.${at}`, title: at === 10 ? null : `Cukrzyca z powikłaniem ${at}` }));
+      const hints = [hint("H13", "procedure", ["H1", "H2"], fixation), hint("H88", "diagnosis", [], many), hint("H99", "procedure", ["H9"], many.slice(0, 10))];
+      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+        const real = window.fetch, json = value => new Response(JSON.stringify(value));
+        window.bodies = [];
+        window.fetch = async (address, options) => {
+          if (address === "/api/v1/grouping/dictionaries") return json({ specialties: { entries: [] }, discharge_modes: { entries: [] }, wards: [] });
+          if (address === "/api/v1/group") {
+            const stay = JSON.parse(options.body).encounter, whole = stay.procedures.some(item => item.code === "00.781");
+            window.bodies.push(stay);
+            const groups = [${JSON.stringify(group("H13", "valid"))}, ${JSON.stringify(group("H88", "invalid"))}];
+            if (!whole) groups[0].status = "invalid";
+            return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: whole ? [{ catalog: "1a", group: "H13" }] : [], near_misses: [], missing_codes: ${JSON.stringify(hints)}.slice(whole ? 1 : 0), missing_codes_total: whole ? 2 : 5, not_evaluated: [], limitations: [], preparation: { products: [], procedures: stay.procedures, secondary_diagnoses: stay.secondary_diagnoses, trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny.", sources: {}, dataset_id: "x", database_sha256: "x" });
+          }
+          if (address !== "/api/v1/releases") return real(address, options);
+          return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
+        };
+      })()` });
+      const current = "document.querySelector('.result-lead') && !document.querySelector('.grouper-result.is-stale')";
+      const set = (selector, text) => evaluate(`(() => { const field = document.querySelector(${jsLiteral(selector)}); field.value = ${jsLiteral(text)}; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+      const codes = where => evaluate(`[...document.querySelectorAll(${jsLiteral(where + " input[role=combobox]")})].map(input => input.value)`);
+      const sent = count => wait(`window.bodies.length === ${count} && ${current}`);
+      const first = "document.querySelector('.missing-code')";
+      for (const [name, width, height] of [WIDTHS[0], WIDTHS[2]]) {
+        await size(width, height);
+        await open("/gruper");
+        await wait("!document.getElementById('group-fields').disabled");
+        for (const [selector, text] of [["#principal input", "M16.1"], ["#procedures input[role=combobox]", "81.512"], ["#admitted", "01.12.2026"], ["#discharged", "05.12.2026"], ["#age", "65"], ["#wards input[role=combobox]", "4580"]]) await set(selector, text);
+        await sent(1);
+        assert.deepEqual(await evaluate("[...document.querySelectorAll('.missing-groups > li')].map(item => [item.dataset.group, item.querySelector('p:nth-of-type(2)').textContent, item.querySelectorAll('.missing-code').length, item.querySelectorAll('input[role=combobox]').length])"), [
+          ["H13", "Potrzebna jest jeszcze jedna procedura z listy H1 lub H2.", 5, 0],
+          ["H88", "Potrzebne jest jeszcze jedno rozpoznanie współistniejące.", 0, 1],
+          ["H99", "Potrzebna jest jeszcze jedna procedura z listy H9.", 10, 0],
+        ], "ten codes are listed and eleven are searched");
+        assert.deepEqual(await evaluate(`[...document.querySelectorAll('.missing-groups > li:first-child .missing-code')].map(item => [item.querySelector('.code-chip').textContent, item.querySelector('.missing-title').textContent])`), fixation.map(item => [item.code, item.title]));
+        const text = await evaluate("document.querySelector('.missing-box').textContent");
+        assert.doesNotMatch(text, /pkt/, "a hint names no points");
+        assert.match(text, /Takich grup jest 5, pokazujemy 3\./, "more groups than hints are counted");
+        assert.equal(await evaluate("[...document.querySelectorAll('.missing-code')].every(item => { const box = item.getBoundingClientRect(); return box.height >= 44 && box.right <= document.documentElement.clientWidth; })"), true, `every code is a full touch target on the screen at ${width}`);
+        assert.equal(await evaluate("[...document.querySelectorAll('.missing-code')].every(item => item.querySelector('.missing-title').getBoundingClientRect().top >= item.querySelector('.code-chip').getBoundingClientRect().bottom)"), true, `a code's name has a line of its own at ${width}`);
+        await fits(`with missing codes at ${width}`);
+        await evaluate("document.querySelector('.missing-box').scrollIntoView()");
+        await shot(`missing-code-${name}`);
+
+        await evaluate(`(() => { ${first}.click(); [...document.querySelectorAll("#procedures .link-button")].at(-1).click(); })()`);
+        await set("#age", "66");
+        await evaluate(`${first}.click()`);
+        assert.deepEqual(await codes("#procedures"), ["81.512"], "a hint for earlier facts adds nothing");
+        await sent(2);
+        assert.match(await evaluate("document.getElementById('group-status').textContent"), /^Gotowe: /, "a code taken back at once is not said to be added");
+        await evaluate("document.getElementById('add-procedure').click()");
+        await set("#procedures .code-row:last-child .date-pl", "02.12.2026");
+        await wait(current);
+        await evaluate(`(() => { const add = ${first}; add.click(); add.click(); })()`);
+        assert.deepEqual(await codes("#procedures"), ["81.512", "", "00.781"], "one press adds the code once, and never takes over a date typed for something else");
+        assert.equal(await evaluate("document.activeElement.id"), "result-head", "focus moves to the result");
+        await sent(3);
+        assert.deepEqual(await evaluate("window.bodies[2].procedures.map(item => [item.code, 'performed_on' in item])"), [["81.512", false], ["00.781", false]]);
+        assert.match(await evaluate("document.getElementById('group-status').textContent"), /^Dodano 00\.781\. Gotowe: 1 grupa spełnia/);
+        assert.equal(await evaluate("document.querySelector('.missing-box').textContent.includes('Takich grup jest')"), false);
+
+        await evaluate("document.getElementById('add-secondary').click()");
+        const search = ".missing-box input[role=combobox]";
+        await evaluate(`document.querySelector(${jsLiteral(search)}).focus()`);
+        await send("Input.insertText", { text: "powikłaniem cukrz" });
+        await wait("document.querySelectorAll('.missing-box [role=option]').length === 8");
+        assert.equal(await evaluate("(() => { const list = document.querySelector('.missing-box .suggestions').getBoundingClientRect(); return list.height >= 132 && list.top >= document.querySelector('.site-header').getBoundingClientRect().bottom && list.bottom <= innerHeight; })()"), true, `the search opens at least three rows on the screen at ${width}`);
+        assert.match(await evaluate("document.querySelector('.missing-box .field-hint').textContent"), /^Pokazuję 8 z 10 pasujących\./);
+        await evaluate(`document.querySelector(${jsLiteral(search)}).select()`);
+        await send("Input.insertText", { text: "e11 10" });
+        await wait("document.querySelectorAll('.missing-box [role=option]').length === 1");
+        await key("ArrowDown"); await key("Enter");
+        assert.deepEqual(await codes("#secondary"), ["E11.10"], "an empty row takes the code");
+        await sent(4);
+        assert.deepEqual(await evaluate("window.bodies[3].secondary_diagnoses.map(item => item.code)"), ["E11.10"]);
+        assert.match(await evaluate("document.getElementById('group-status').textContent"), /^Dodano E11\.10\. /);
+        await set("#age", "67");
+        await sent(5);
+        assert.match(await evaluate("document.getElementById('group-status').textContent"), /^Gotowe: /, "a later result does not repeat what was added");
+      }
+      await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    },
     async "modifier paragraph"() {
       const page = await modifierCase(true);
       for (const [name, width, height] of WIDTHS) {

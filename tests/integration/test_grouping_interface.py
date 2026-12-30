@@ -75,6 +75,68 @@ def test_http_and_installed_cli_share_versioned_trace(tmp_path: Path) -> None:
     assert not process.stderr
 
 
+def test_one_missing_list_names_its_codes_and_adding_one_completes_the_group(
+    tmp_path: Path,
+) -> None:
+    from minos.cli.grouping_output import MISSING_CODE_NOTICE, human_output
+
+    body = grouping_body()
+    encounter = cast(dict[str, object], body["encounter"])
+    reported = encounter["procedures"]
+    encounter["procedures"] = []
+    with TestClient(create_app(grouping_bundle(tmp_path))) as client:
+        answer = cast(dict[str, object], client.post("/api/v1/group", json=body).json())
+        encounter["procedures"] = reported
+        complete = cast(
+            dict[str, object], client.post("/api/v1/group", json=body).json()
+        )
+    [hint] = cast(list[dict[str, object]], answer["missing_codes"])
+    assert answer["missing_codes_total"] == 1
+    assert hint == {
+        "catalog": "1a",
+        "group": "A01",
+        "kind": "procedure",
+        "nodes": hint["nodes"],
+        "lists": ["A01"],
+        "codes": [{"code": "100.01", "title": None}],
+        "explanation": MISSING_CODE_NOTICE,
+    }
+    [group] = [
+        g
+        for g in cast(list[dict[str, object]], answer["groups"])
+        if g["group"] == "A01"
+    ]
+    assert hint["nodes"] == [
+        event["node"]
+        for event in cast(list[dict[str, object]], group["trace"])
+        if event["kind"] == "procedure_presence"
+    ]
+    assert human_output(answer).splitlines()[-2:] == [
+        "A01: brakuje jednej procedury z listy A01: 100.01",
+        MISSING_CODE_NOTICE,
+    ]
+    assert (complete["missing_codes"], complete["missing_codes_total"]) == ([], 0)
+
+
+def test_code_titles_come_from_the_asked_dictionary_and_leave_out_unknown_codes(
+    tmp_path: Path,
+) -> None:
+    from minos.store.grouper_rules import code_titles
+    from minos.store.reference import open_reference_bundle
+
+    with open_reference_bundle(grouping_bundle(tmp_path)) as (connection, _):
+        [(release,)] = cast(
+            list[tuple[str]],
+            connection.execute(
+                "SELECT source_release_id FROM concept WHERE lookup_code='E11.0'"
+            ).fetchall(),
+        )
+        found = code_titles(connection, release, {"E11.0", "X99.9"})
+        assert code_titles(connection, "icd9-czs-synthetic-v1", {"E11.0"}) == {}
+        assert code_titles(connection, release, set()) == {}
+    assert found == {"E11.0": "Wariant zerowy"}
+
+
 def test_a_ward_outside_the_catalog_scopes_warns_and_changes_nothing_else(
     tmp_path: Path,
 ) -> None:

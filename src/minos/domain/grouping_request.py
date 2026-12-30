@@ -42,3 +42,7 @@ class GroupingOutcome:
     product_names: Mapping[str, tuple[str, str]] = field(
         default_factory=dict[str, tuple[str, str]]
     )
+    # Why: a code the dictionary in force lacks has no title here and is shown alone.
+    missing_code_titles: Mapping[str, Mapping[str, str]] = field(
+        default_factory=dict[str, Mapping[str, str]]
+    )

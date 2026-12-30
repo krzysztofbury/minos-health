@@ -2370,6 +2370,27 @@ reader stopped at the second list name, so H13 stayed undetermined.
   names joined by a comma, "i" or "oraz"; and a choice naming a list that the
   attachment does not contain (F47 in F43E, F43F and PZF08).
 
+### Say Which One Code Is Missing (#566, 2026-12-30)
+
+The owner asked for a hint when one procedure or diagnosis list is all that a group lacks,
+without pushing a higher-paid code. This goes beyond the near misses of 2026-10-08, which
+never name a code; those stay as they were.
+
+- **Every offered code is proven, none is chosen.** A code is offered only when adding it
+  alone makes the whole group valid. Codes are in code order, the hint shows no points, and
+  nothing is filled in until the user presses a code.
+- **Only groups of the reported operation, first three in catalog order.** For M16.1 with
+  81.512, 18 groups lack one list, but 16 of them match the diagnosis alone and do not list
+  the operation; H13 and H14 remain. In 220 generated stays with an operation,
+  214 had three hints or fewer.
+- **Without an operation, the groups of the diagnosis, and none when more than three
+  match.** Generic lists put a common diagnosis in 15 to 40 groups that lack one code, such
+  as nerve disorders for osteoarthritis, and any three of them would be arbitrary.
+- **No hint for a principal diagnosis**, because a stay already has one and the hint would
+  ask to replace it.
+- **A hint also shows beside a group that already qualifies.** Hiding it there would keep
+  silent about a documented procedure that was left out.
+
 ## Open Gates
 
 - Trademark counsel review of Minos; fallback decision if negative.

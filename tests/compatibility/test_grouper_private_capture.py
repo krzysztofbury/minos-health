@@ -401,6 +401,11 @@ def test_real_pinned_hip_replacement_takes_its_second_procedure_from_h1_or_h2(
         )
         finals = final_points(connection, manifest.dataset, result, frozenset())
     assert [(item.group, item.total_hundredths) for item in finals] == ranking
+    hinted = {item.group: (item.lists, item.codes) for item in result.missing_codes}
+    fixation = tuple(f"00.78{digit}" for digit in range(1, 6))
+    assert hinted.get("H13") == (
+        None if "00.781" in codes else (("H1", "H2"), fixation)
+    )
 
 
 @pytest.mark.jgp_live
