@@ -2442,6 +2442,44 @@ reader stopped at the second list name, so H13 stayed undetermined.
   names joined by a comma, "i" or "oraz"; and a choice naming a list that the
   attachment does not contain (F47 in F43E, F43F and PZF08).
 
+### Say Which One Code Is Missing (#566, 2026-12-30)
+
+The owner asked for a hint when one procedure or diagnosis list is all that a group lacks,
+without pushing a higher-paid code. This goes beyond the near misses of 2026-10-08, which
+never name a code; those stay as they were.
+
+- **Every offered code is proven, none is chosen.** A code is offered only when adding it
+  makes the whole group valid, with no other code. Codes are in code order, the hint shows
+  no points, and nothing is filled in until the user presses a code.
+- **A code may still need a ward or a date, and then the answer says so.** Beside an
+  excluded ward, such as intensive care, or a type W product on some days, an added
+  procedure stays unresolved until its ward or date is reported. The hint stays, because
+  such wards are common in operation stays, and `needs` names what to report; the page says
+  it after "Dodaj". It is proven for at least one ward or day of the stay, not for each.
+  A procedure that no ward and no day would let count is not offered.
+- **Only groups of the reported operation, first three in catalog order.** For M16.1 with
+  81.512, 18 groups lack one list, but 16 of them match the diagnosis alone and do not list
+  the operation; H13 and H14 remain. In 220 generated stays with an operation,
+  214 had three hints or fewer. The limit and `missing_codes_total` count groups: a group
+  that a procedure or a secondary diagnosis would each complete is one group with two
+  hints, and the page shows them together and says that either is enough.
+- **Without an operation, the groups of the diagnosis, and none when more than three
+  match.** Generic lists put a common diagnosis in 15 to 40 groups that lack one code, such
+  as nerve disorders for osteoarthritis, and any three of them would be arbitrary.
+- **No hint for a principal diagnosis**, because a stay already has one and the hint would
+  ask to replace it.
+- **A hint also shows beside a group that already qualifies.** Hiding it there would keep
+  silent about a documented procedure that was left out.
+- **Over MCP, a long list is left out rather than the whole trace.** A list of thousands of
+  codes, such as the general diagnosis list, would take `group_case` with `detail="trace"`
+  over its 256 KiB limit. Only then are codes left out, the longest list first, with their
+  number given instead; the bound, the API answer and the page are unchanged. Cutting a list
+  short was rejected, as a part of it would look like a choice made for the user.
+- **A hint names its lists only when they hold every code it offers.** When one of the unmet
+  requirements writes out bare codes (B31: 08.34 beside list B31) or uses a list the source
+  does not name, the hint names no list at all. Naming the others would claim those codes.
+  The owner decided this on 2026-12-30.
+
 ## Open Gates
 
 - Trademark counsel review of Minos; fallback decision if negative.

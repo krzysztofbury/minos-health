@@ -15,6 +15,7 @@ from minos.domain.jgp_conditions_validation import (
 )
 from minos.domain.reference import ArtifactError, SourceError
 from minos.grouper.conditions import Facts, evaluate_group
+from minos.grouper.missing_codes import UNNAMED_LIST
 from minos.ingest.jgp_condition_phrases import interpret_sheet
 from minos.ingest.jgp_conditions import parse_conditions_workbook
 from minos.ingest.jgp_conditions_codec import decode_condition, encode
@@ -907,7 +908,7 @@ def test_public_reader_gives_an_unnamed_below_list_a_physical_identity() -> None
         for item in primary.lists
         if item.system == "icd10-pl" and item.context == "A01"
     )
-    assert diagnosis.label == "poniższa lista"
+    assert diagnosis.label == UNNAMED_LIST
     assert diagnosis.naming_rows == (5,)
     assert all(n.status == "proposed" for n in primary.conditions)
 

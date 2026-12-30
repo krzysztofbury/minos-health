@@ -8,6 +8,7 @@ remain undetermined; unknown facts never become met or not met.
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Literal
 
 from minos.domain import jgp_conditions as c
@@ -141,6 +142,9 @@ class GroupingResult:
     stay: StayFacts
     scope: Literal["base_points_without_modifiers"] = "base_points_without_modifiers"
     near_misses: tuple[NearMiss, ...] = ()
+    missing_codes: tuple[MissingCodes, ...] = ()
+    # Why: counts groups, not hints; only the first few are kept, so a reader can say that there are more.
+    missing_codes_total: int = 0
     # Why: a ward code is no proof of the contract scope, so these only warn.
     unlisted_wards: Mapping[tuple[str, str], tuple[Ward, ...]] = field(
         default_factory=dict[tuple[str, str], tuple[Ward, ...]]
@@ -173,6 +177,38 @@ class NearMiss:
     group: str
     node: int
     fact: Literal["completed_years", "duration_days", "discharge_mode"]
+
+
+type CodeKind = Literal["procedure", "diagnosis"]
+type Needed = Literal["ward", "date"]
+
+
+@dataclass(frozen=True, repr=False)
+class ProcedurePlace:
+    """Where one more procedure of this stay would count, and what to report first."""
+
+    performed_on: date | None = None
+    needs: tuple[Needed, ...] = ()
+
+
+@dataclass(frozen=True, repr=False)
+class MissingCodes:
+    """Codes of which any single one would change the group to valid.
+
+    Proven like `NearMiss`. They are in code order, never by points, and only a
+    performed and documented one may be added.
+    """
+
+    catalog: Catalog
+    group: str
+    kind: CodeKind
+    # Why: several unmet requirements here are alternatives, any one of them is enough.
+    nodes: tuple[int, ...]
+    # Why: empty when any of the unmet requirements names bare codes or an unnamed list.
+    lists: tuple[str, ...]
+    codes: tuple[str, ...]
+    # Why: an excluded ward or a type W product leaves the code unresolved until these are reported with it.
+    needs: tuple[Needed, ...] = ()
 
 
 type ModifierOutcome = Literal["applied", "possible", "rejected", "undetermined"]

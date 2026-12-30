@@ -175,8 +175,18 @@ says that the modifier does not combine with the ticked one, or, when the ticked
 modifiers already give no total, that its value is not established ("wartość
 nieustalona"). The result lists qualifying groups first,
 then a plain-language condition checklist in catalog vernacular (list labels,
-`< 18 r.ż.`), documentation checks, other candidates with their first failing or
+`< 18 r.ż.`), a missing code, documentation checks, other candidates with their first failing or
 unresolved condition, and technical details.
+
+When one procedure or secondary diagnosis is all that a group lacks, "Brakuje jednego
+kodu" names the group and the source lists (#566): for M16.1 with 81.512, H13 needs a
+procedure from list H1 or H2, 00.781 to 00.785 with their names. Up to ten codes are
+listed, each a button; a longer list is a search within that list, by parts of the name or
+code. One press puts the code in the stay as an ordinary row, without a date (an empty row
+is used first), focus moves to the result, which is counted again, and the status names the
+code added. When the added procedure does not count yet, the status also asks for what is
+missing: "Podaj też oddział wykonania tej procedury." A hint whose facts are no longer on
+screen adds nothing. The section shows no points, and codes are always in code order.
 
 "Kopiuj wynik" under the leading group copies that result as plain text (#519): group
 code and name, points and what they include, applied modifiers and notes, the catalog
@@ -276,6 +286,29 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
   invalid group to valid. It gives the affected
   fact and rule, never a proposed replacement value or code. This is not an
   exhaustive enumeration of possible coding changes; `near_miss_coverage` says so.
+- `missing_codes` (#566): the hints of at most three groups. A group that a procedure or a
+  diagnosis would each complete has two, one after the other, and either is enough. Each
+  has the group, `kind` (`procedure` or `diagnosis`, always a secondary one), `lists`
+  (source labels, alternatives; empty when any of the unmet requirements writes out bare
+  codes, as B31 does, or uses a list the source does not name, as A56 does, since naming
+  the other lists would claim those codes), the unmet trace `nodes` and `codes` in code order with
+  their Polish `title` (`null` when the dictionary in force lacks the code). `needs` lists
+  what has to be reported with an added procedure before it counts: `ward`, `date`, both or
+  nothing. With one ward the procedure belongs to it. A code is listed only when adding it,
+  with those facts for at least one ward or day of the stay, makes the whole group valid on
+  reevaluation, routing included; a procedure that no ward or day of the stay would let
+  count (all wards excluded, type W products on every day) is not. So a group that lacks
+  two parts gives no hint, and neither does an undetermined one. A principal diagnosis is
+  never offered: a stay has one already, so that would replace a fact. Only groups that
+  list a reported procedure count; `missing_codes_total` counts the groups with a hint,
+  also those beyond the three shown. Without such a procedure, the groups of the reported
+  diagnosis count, but more than three of them give no hint. A stay with more than 50
+  reported procedures gets none, so that a hint never uses up the evaluation limit. MCP
+  `group_case` returns the hints only with `detail="trace"`. Where they would take that
+  result over 256 KiB, the codes of a hint are left out, the longest list first: `codes`
+  is empty and `codes_omitted` gives their number, beside the group, `kind` and `lists`.
+  If even that does not fit, `missing_codes` is empty and `missing_codes_total` still
+  counts the groups. A trace that is too large without any hint is still `LIMIT` (#573).
 - `disclaimer` and `limitations`: assessment scope and completeness framing.
 
 The domain events are frozen Python data classes, independent of transport and
@@ -331,6 +364,7 @@ log privacy across valid/invalid/exception paths, parser rejection, resource
 refusal, search capacity during grouping and recovery after errors.
 `tests/unit/test_grouper_trace.py` owns condition-branch completeness, source/fact
 references, stable ordering and whole-group near-miss sensitivity.
+`tests/unit/test_grouper_missing_codes.py` owns which codes a hint offers.
 
 `scripts/smoke_grouping_web.py OUTPUT` runs synthetic source fixtures through the
 actual bounded API and nginx images, tests body/query/method refusals, concurrent
