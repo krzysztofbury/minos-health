@@ -358,7 +358,10 @@ def _list_links(answer: Json) -> str:
     names = {"icd9-pl": "procedury", "icd10-pl": "rozpoznania"}
     links = [
         f'<li><a href="/jgp/{_e(day)}/listy/{_e(catalog)}/{_e(item["id"])}/1">'
-        + _e(f"{names.get(cast(str, item['system']), item['system'])} {item['label']}")
+        + _e(
+            f"{names.get(cast(str, item['system']), item['system'])} "
+            + f"{item['label'] or '(lista źródłowa)'}"
+        )
         + "</a>"
         + f' <span class="jgp-rows">{cast(int, item["occurrences"])} poz.</span></li>'
         for item in cast(list[Json], answer["lists"])

@@ -271,7 +271,7 @@ def test_no_page_or_answer_prints_the_label_of_a_list_the_source_leaves_unnamed(
         page = client.get("/jgp/2026-07-01/A01").text
         members = client.get(f"/jgp/2026-07-01/listy/1a/{unnamed}/1").text
     href = f'href="/jgp/2026-07-01/listy/1a/{unnamed}/1"'
-    assert f"<a {href}>rozpoznania</a>" in page
+    assert f"<a {href}>rozpoznania (lista źródłowa)</a>" in page
     assert f"<a {href}>lista źródłowa (3 pozycje źródłowe)</a>" in page
     assert ">procedury A01</a>" in page
     assert "<h1>Lista źródłowa - katalog 1a</h1>" in members
