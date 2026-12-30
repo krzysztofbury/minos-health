@@ -20,9 +20,9 @@ def _cut(answer: Json, limit: int) -> Json | None:
     return shorter_grouping(answer, lambda shorter: _size(shorter) <= limit)
 
 
-def _group(code: str, status: str, nodes: int = 3) -> Json:
+def _group(code: str, status: str, nodes: int = 3, catalog: str = "1a") -> Json:
     return {
-        "catalog": "1a",
+        "catalog": catalog,
         "group": code,
         "status": status,
         "trace": [{"node": node, "explanation": "x" * 40} for node in range(nodes)],
@@ -44,7 +44,7 @@ def _answer(groups: list[Json], hints: list[Json] | None = None) -> Json:
     return {
         "groups": groups,
         "ranking": [
-            {"catalog": "1a", "group": group["group"]}
+            {"catalog": group["catalog"], "group": group["group"]}
             for group in groups
             if group["status"] == "valid"
         ],
@@ -56,6 +56,13 @@ def _answer(groups: list[Json], hints: list[Json] | None = None) -> Json:
 
 def _by_code(answer: Json) -> dict[str, Json]:
     return {str(g["group"]): g for g in cast(list[Json], answer["groups"])}
+
+
+def _by_key(answer: Json) -> dict[tuple[str, str], Json]:
+    return {
+        (str(g["catalog"]), str(g["group"])): g
+        for g in cast(list[Json], answer["groups"])
+    }
 
 
 def test_one_byte_over_takes_only_the_largest_part_of_a_failed_group() -> None:
@@ -95,22 +102,41 @@ def test_a_list_longer_than_any_trace_goes_first() -> None:
     assert all("trace_omitted" not in group for group in _by_code(shorter).values())
 
 
-def test_whole_groups_are_named_and_those_pointed_at_stay() -> None:
+def test_whole_groups_are_named_by_catalog_and_those_pointed_at_stay() -> None:
     answer = _answer(
-        [_group(f"G{n}", "invalid") for n in range(40)]
-        + [_group("HINTED", "invalid"), _group("NEAR", "invalid")]
+        [_group(f"G{n}", "invalid", catalog=("1a", "1ae")[n % 2]) for n in range(40)]
+        + [_group("HINTED", "invalid"), _group("HINTED", "invalid", catalog="1ae")]
+        + [_group("NEAR", "invalid"), _group("NEAR", "invalid", catalog="1ae")]
         + [_group("WON", "valid")],
         [_hint("HINTED", 3)],
     )
-    answer["near_misses"] = [{"catalog": "1a", "group": "NEAR"}]
+    answer["near_misses"] = [{"catalog": "1ae", "group": "NEAR"}]
 
     shorter = _cut(answer, 3000)
 
     assert shorter is not None
     assert_every_cut_is_named(shorter, answer)
-    assert {"HINTED", "NEAR", "WON"} <= set(_by_code(shorter))
-    named = cast(dict[str, list[str]], shorter["groups_omitted_codes"])["1a"]
-    assert shorter["groups_omitted"] == len(named) > 0
+    kept = _by_key(shorter)
+    assert {("1a", "HINTED"), ("1ae", "NEAR"), ("1a", "WON")} <= set(kept)
+    named = cast(dict[str, list[str]], shorter["groups_omitted_codes"])
+    assert "HINTED" in named["1ae"]
+    assert "NEAR" in named["1a"]
+    assert shorter["groups_omitted"] == sum(map(len, named.values()))
+    assert kept[("1a", "WON")]["trace"]
+
+
+@pytest.mark.parametrize("name", ["secondary_diagnoses", "products", "stays"])
+def test_a_long_preparation_list_goes_before_any_group(name: str) -> None:
+    answer = _answer([_group("FAILED", "invalid"), _group("WON", "valid")])
+    rows = [{"code": f"{n:05}", "outcome": "o" * 40} for n in range(100)]
+    cast(Json, answer["preparation"])[name] = rows
+
+    shorter = _cut(answer, _size(answer) - _size(rows) // 2)
+
+    assert shorter is not None
+    assert cast(Json, shorter["preparation"])[f"{name}_omitted"] == 100
+    assert "groups_omitted" not in shorter
+    assert_every_cut_is_named(shorter, answer)
     assert _by_code(shorter)["WON"]["trace"]
 
 
@@ -213,21 +239,22 @@ def test_only_a_list_of_more_than_ten_codes_goes_with_the_failed_groups(
 
 
 def test_qualifying_groups_follow_the_ranking_and_its_first_ten_stay() -> None:
-    answer = _answer([_group(f"G{n:02}", "valid") for n in range(25)])
-    # Why: the ranking, not the order of the groups, says which count most.
-    ranked = [f"G{n:02}" for n in (*range(12, 25), *range(12))]
-    answer["ranking"] = [{"catalog": "1a", "group": code} for code in ranked]
+    keys = [(catalog, f"G{n:02}") for catalog in ("1a", "1ae") for n in range(13)]
+    answer = _answer([_group(code, "valid", catalog=catalog) for catalog, code in keys])
+    # Why: the ranking, not the group order, says which count most; two catalogs share codes.
+    ranked = [*keys[13:], *keys[:13]]
+    answer["ranking"] = [{"catalog": c, "group": code} for c, code in ranked]
     seen_without_rows = False
     for limit in range(_size(answer) - 1, 0, -97):
         if (shorter := _cut(answer, limit)) is None:
             break
-        kept = _by_code(shorter)
-        traced = [code for code in ranked if code in kept and kept[code]["trace"]]
+        kept = _by_key(shorter)
+        traced = [key for key in ranked if key in kept and kept[key]["trace"]]
         assert traced == ranked[: len(traced)]
-        rows = [code for code in ranked if code in kept]
+        rows = [key for key in ranked if key in kept]
         assert rows == ranked[: len(rows)]
         assert len(rows) >= 10
-        if len(rows) < 25:
+        if len(rows) < len(ranked):
             seen_without_rows = True
             assert len(traced) <= 10
             assert_every_cut_is_named(shorter, answer)

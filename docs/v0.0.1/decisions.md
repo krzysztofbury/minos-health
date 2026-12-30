@@ -2444,7 +2444,8 @@ never name a code; those stay as they were.
   1. code lists of hints longer than ten codes, and the node trace, routing trace, base points
      and warnings of invalid groups;
   2. the same parts of undetermined groups;
-  3. the preparation lists, which repeat the input;
+  3. the preparation lists: the Gruper's reasons about the stay, its wards, and its diagnoses,
+     procedures and products with what the Gruper made of them;
   4. invalid groups as a whole;
   5. those four parts of groups that have a hint or are a near miss;
   6. undetermined groups as a whole;
@@ -2453,11 +2454,14 @@ never name a code; those stay as they were.
   8. node and routing traces of the ten highest-ranked groups, the lowest-ranked first;
   9. short code lists, then the hints.
 
-  The ten highest-ranked groups and groups with a hint or a near miss are never left out, and
-  a group that stays keeps its final points. Each part left out is counted and whole groups are named by code. The bound, the
-  API answer and the page are unchanged. Rejected: a higher limit, which an agent pays for in
-  context; dropping every trace at once, which takes away what was asked for; and cutting a
-  list short, as a part of it would look like a choice made for the user.
+  The ten highest-ranked groups are never left out, and with `detail="trace"` neither are
+  groups with a hint or a near miss. `summary` shows neither hints nor near misses, so there
+  they are left out like any other group. A group that stays keeps its final points. Each part
+  left out is counted and whole groups are named by code. `omitted_note` names tools for a
+  group and its code lists, not for the preparation lists, which `/api/v1/group` answers
+  whole. The bound, the API answer and the page are unchanged. Rejected: a higher limit, which
+  an agent pays for in context; dropping every trace at once, which takes away what was asked
+  for; and cutting a list short, as a part of it would look like a choice made for the user.
 - **A hint names its lists only when they hold every code it offers.** When one of the unmet
   requirements writes out bare codes (B31: 08.34 beside list B31) or uses a list the source
   does not name, the hint names no list at all. Naming the others would claim those codes.

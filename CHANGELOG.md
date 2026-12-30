@@ -361,11 +361,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - Over MCP, `group_case` no longer answers `LIMIT` because a grouping is larger than 256 KiB
   (Refs #573), such as M16.1 with 81.512 or E10.6 alone with `detail="trace"`, or a stay with
   a hundred diagnoses in either detail. It leaves parts out instead, only as many as needed:
-  first the long parts of groups that did not qualify, then the echoed input, and only then
-  whole groups and the trace of groups that decide. The ten highest-ranked groups and groups
-  with a hint or a near miss are never left out. Each part is counted as `<name>_omitted`,
-  groups left out are named by code in `groups_omitted_codes`, and `omitted_note` says where
-  to read them. The limit, `/api/v1/group` and the page are unchanged.
+  first the long parts of groups that did not qualify, then the preparation lists with their
+  reasons and outcomes, and only then whole groups and the trace of groups that decide. The
+  ten highest-ranked groups are never left out, and with `detail="trace"` neither are groups
+  with a hint or a near miss; `summary` shows neither of the two. Each part is counted as
+  `<name>_omitted`, groups left out are named by code in `groups_omitted_codes`, and
+  `omitted_note` says where to read a group and its code lists. The limit, `/api/v1/group`
+  and the page are unchanged.
 
 ### Added
 
