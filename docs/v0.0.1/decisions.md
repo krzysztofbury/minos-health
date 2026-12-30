@@ -614,7 +614,8 @@ These owner assumptions replace the answers and unblock #35:
   alternatives (OR binds tighter than AND). D45 therefore reads: principal
   from D45 AND secondary from D3 AND procedure from D45 AND age over 17 AND
   (stay over 7 days OR discharge mode 9). Labels that still do not parse under
-  this rule stay undetermined.
+  this rule stay undetermined. A choice between named lists for one code ("z listy
+  dodatkowej H1 lub H2") is one requirement over both lists (#564, below).
 
 ### Several Coefficients On One Stay (2026-12-30)
 
@@ -2387,6 +2388,25 @@ until a 10 s block ends.
   day, four people at the page's pace were all answered and a flood was refused
   ([API load](../validation/api-load.md#one-address-553)).
 - No address or visitor state, no address logs, and no change to grouping answers.
+
+### One Code From One Of Several Lists (#564, 2026-12-30)
+
+Attachment 9 often lets one required code come from several named lists: H13 asks for a
+procedure from list H13, "procedury z listy dodatkowej H1 lub H2" and a diagnosis. The
+reader stopped at the second list name, so H13 stayed undetermined.
+
+- **One requirement over the joined lists, not two alternatives.** The label asks for one
+  more code, wherever it is listed. As a nested `any` it would also stay undetermined
+  beside another required procedure, because the evaluator does not decide which nested
+  requirement used which code. As one requirement, the rule that two requirements never
+  share a code (paragraphs 134 and 143) applies as it is.
+- **Read:** list names of the same kind joined by "lub" or "albo", with or without a
+  repeated "listy", "z listy", "listy procedur" or "listy dodatkowej", for one code
+  (no number, or the number one).
+- **Not read, so undetermined as before:** two or more codes from "A lub B" (J01CP),
+  because the text does not say whether the lists may be mixed; every code of "A lub B";
+  names joined by a comma, "i" or "oraz"; and a choice naming a list that the
+  attachment does not contain (F47 in F43E, F43F and PZF08).
 
 ## Open Gates
 

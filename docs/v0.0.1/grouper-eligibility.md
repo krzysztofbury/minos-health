@@ -24,6 +24,7 @@ Following paragraph 113, every valid group is reported; the provider chooses.
 | --- | --- |
 | Diagnosis list | Principal role uses the principal diagnosis, secondary role the secondary ones, unspecified roles both. Only retained diagnoses meet a list. |
 | Procedure list, ranks (75-79) | Ranks 3 and 4 meet a list. Rank 2 meets it only when the stay is under 2 days. Rank 1 never directs, so a rank-1 match is `undetermined` (whether the list is an additional condition is unreviewed). Excluded procedures never count. |
+| One code from one of several lists ("z listy dodatkowej H1 lub H2") | One requirement over the codes of all the named lists (#564). The rank and one-code rules apply to it as to a single list. |
 | `all` / `any` | Kleene AND / OR over child verdicts. |
 | One code, two requirements (134, 143) | Two required procedures (or diagnoses) in one `all` must use different codes; if only a shared code fits, the `all` is not met. E11 and N24 (different-date exception) and requirements a nested expression might reuse stay `undetermined`. |
 | Age | Completed years at admission against the threshold. Weeks and months stay `undetermined`. |
@@ -141,6 +142,7 @@ formula that replaced multiplication are listed in pull request #567.
   with death (9), invalid with an ordinary discharge and `undetermined` when
   the mode is not reported; a 10-day stay is valid either way.
 
-Real-data note: on the 46/2026 after-102 sheet, 499 of 629 `1a` groups are fully
-extracted (491 before the label grammar) and 612 have a single root. Groups using unapproved kinds stay
+Real-data note: on the 46/2026 after-102 sheet, 499 of 629 `1a` groups were fully
+extracted with the label grammar of 2026-10-07 (491 before it) and 512 are since choices
+of lists are read (#564); 612 have a single root. Groups using unapproved kinds stay
 `undetermined`; widening the subset is an owner decision per kind.
