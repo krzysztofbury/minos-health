@@ -17,7 +17,7 @@ from minos.domain.encounter import (
     SettlementProduct,
     WardStay,
 )
-from minos.domain.grouper_rules import ModifierBindingUnbound
+from minos.domain.grouper_rules import FinalPoints, ModifierBindingUnbound
 from minos.domain.grouping_request import GroupingOutcome, GroupingRequest
 from minos.domain.jgp_ruleset import NoRulesetForDate
 from minos.grouper.pipeline import (
@@ -404,6 +404,64 @@ def test_real_pinned_final_points_apply_declared_modifiers_only() -> None:
     assert outcomes["17.11"] == "rejected"
     gain = next(d for d in by_group["F72"].decisions if d.symbol == "17.18")
     assert (gain.outcome, gain.would_add_hundredths) == ("possible", 69139)
+
+
+@pytest.mark.parametrize(
+    "day",
+    [date(2026, 5, 1), date(2026, 6, 30), date(2026, 7, 1), date(2026, 12, 14)],
+)
+@pytest.mark.parametrize(
+    ("group", "diagnosis", "procedure", "base", "infant", "child"),
+    [
+        ("PZA04", "S06.0", "01.15", 798800, 958560, 878680),
+        ("PZF13", "K57.3", "45.731", 1460000, 1752000, 1606000),
+    ],
+)
+@pytest.mark.jgp_live
+def test_real_pinned_child_modifiers_cover_the_whole_of_2026(
+    group: str,
+    diagnosis: str,
+    procedure: str,
+    base: int,
+    infant: int,
+    child: int,
+    day: date,
+) -> None:
+    """MODTAR 105 adds PZA04 and PZF13 to 17.10 (1.2, ages 0-2) and 17.11 (1.1,
+    ages 3-8) for months 1-6; months 7-12 have them since generation 103 (#559).
+    Standard values: PZA04 7988.00, PZF13 14600.00."""
+    admitted = day - timedelta(days=5)
+    symbols = frozenset({"17.10", "17.11"})
+    with open_reference_bundle(_real_bundle()) as (connection, manifest):
+        for age in (0, 2, 3, 5, 8, 9):
+            stay = Encounter(
+                admitted,
+                day,
+                "hospitalization",
+                Diagnosis(diagnosis, hospitalization_level=True),
+                (WardStay("ward", "4501", admitted, day),),
+                procedures=(Procedure(procedure, admitted, "ward"),),
+                age_completed_years=age,
+                product_reporting="complete",
+            )
+            finals: list[FinalPoints] = []
+            for declared in (symbols, frozenset[str]()):
+                outcome = group_request(
+                    connection,
+                    manifest.dataset,
+                    GroupingRequest(stay, day, day.replace(day=1), declared),
+                )
+                assert isinstance(outcome, GroupingOutcome)
+                finals.append(next(f for f in outcome.finals if f.group == group))
+            total = infant if age <= 2 else child if age <= 8 else base
+            assert [f.total_hundredths for f in finals] == [total, base], age
+            offered = {
+                d.symbol: d.would_add_hundredths
+                for d in finals[1].decisions
+                if d.symbol in symbols and d.outcome == "possible"
+            }
+            symbol = "17.10" if age <= 2 else "17.11"
+            assert offered == ({symbol: total - base} if age <= 8 else {}), age
 
 
 @pytest.mark.parametrize("symbol", ["M17", "manual-17-6a"])

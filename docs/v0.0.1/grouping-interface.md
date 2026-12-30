@@ -57,8 +57,8 @@ the page's bottom scroll padding keeps a field reached with Tab clear of it. Onc
 principal diagnosis, both dates, the age and a ward are filled, the result
 appears without a click and follows every change. Typing settles for 500 ms
 before a request; requests start at most once per 2.2 s with one in flight, so
-one person sends at most 5 in 10 s and two people fit the edge's 10 per address
-(#553). A `busy`
+one person sends at most 5 in 10 s and four people send 20 of the 30 the edge allows
+per address (#553). A `busy`
 answer is never retried behind the page's back: the page says the grouper is
 busy and offers "Spróbuj ponownie", paced like any edit. When Cloudflare refuses
 the address (a `429` without the API's code), the page says that too many requests
@@ -361,8 +361,8 @@ Local verification on 2026-10-08:
 
 #39's implementation is deployed and closed. The 2026-10-08 production check
 verified the Cloudflare per-IP rule (429 from the 11th request within 10 seconds;
-on 2026-12-29 it let more through before refusing, see
-[API load](../validation/api-load.md#one-address-553)),
+on 2026-12-29 it let more through before refusing, and since 2026-12-30 it allows
+30, see [API load](../validation/api-load.md#one-address-553)),
 public Tunnel POST and encounter log privacy. The
 [#156 activation receipt](https://github.com/krzysztofbury/minos-health/pull/156#issuecomment-6077733204)
 records the 2026-10-09 schema-10 release, five passing pinned-source golden cases

@@ -2,9 +2,10 @@
 
 Owner decision 2026-10-07 (docs/v0.0.1/decisions.md): MODTAR as published wins
 and binds every 2026 catalog (generation 102, 103 from 2026-10-13, #184, then
-104 from 2026-12-28, #537). Section 17(6a) is a separately attributed supplement
-for a generation that lacks the rule. The overlay is deterministic:
-the same pinned XML and catalog windows always give the same bytes and digest.
+104 from 2026-12-28, #537, then 105 from 2026-12-30, #559). Section 17(6a) is a
+separately attributed supplement for a generation that lacks the rule. The overlay is
+deterministic: the same pinned XML and catalog windows always give the same bytes
+and digest.
 """
 
 import argparse
