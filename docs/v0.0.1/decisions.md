@@ -2426,7 +2426,9 @@ never name a code; those stay as they were.
 - **Only groups of the reported operation, first three in catalog order.** For M16.1 with
   81.512, 18 groups lack one list, but 16 of them match the diagnosis alone and do not list
   the operation; H13 and H14 remain. In 220 generated stays with an operation,
-  214 had three hints or fewer.
+  214 had three hints or fewer. The limit and `missing_codes_total` count groups: a group
+  that a procedure or a secondary diagnosis would each complete is one group with two
+  hints, and the page shows them together and says that either is enough.
 - **Without an operation, the groups of the diagnosis, and none when more than three
   match.** Generic lists put a common diagnosis in 15 to 40 groups that lack one code, such
   as nerve disorders for osteoarthritis, and any three of them would be arbitrary.

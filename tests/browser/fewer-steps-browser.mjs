@@ -796,7 +796,7 @@ try {
       const hint = (code, kind, lists, codes, needs = []) => ({ catalog: "1a", group: code, kind, nodes: [1], lists, codes, needs, explanation: "Dodaj kod tylko z dokumentacji." });
       const fixation = [1, 2, 3, 4, 5].map(digit => ({ code: `00.78${digit}`, title: `Operacje stawu biodrowego, mocowanie ${digit}` }));
       const many = Array.from({ length: 11 }, (_, at) => ({ code: `E11.${at}`, title: at === 10 ? null : `Cukrzyca z powikłaniem ${at}` }));
-      const hints = [hint("H13", "procedure", ["H1", "H2"], fixation), hint("H88", "diagnosis", [], many), hint("H99", "procedure", ["H9"], many.slice(0, 10), ["ward", "date"])];
+      const hints = [hint("H13", "procedure", ["H1", "H2"], fixation), hint("H88", "procedure", ["H4"], many.slice(0, 2)), hint("H88", "diagnosis", [], many), hint("H99", "procedure", ["H9"], many.slice(0, 10), ["ward", "date"])];
       const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
         const real = window.fetch, json = value => new Response(JSON.stringify(value));
         window.bodies = [];
@@ -824,11 +824,14 @@ try {
         await wait("!document.getElementById('group-fields').disabled");
         for (const [selector, text] of [["#principal input", "M16.1"], ["#procedures input[role=combobox]", "81.512"], ["#admitted", "01.12.2026"], ["#discharged", "05.12.2026"], ["#age", "65"], ["#wards input[role=combobox]", "4580"]]) await set(selector, text);
         await sent(1);
-        assert.deepEqual(await evaluate("[...document.querySelectorAll('.missing-groups > li')].map(item => [item.dataset.group, item.querySelector('p:nth-of-type(2)').textContent, item.querySelectorAll('.missing-code').length, item.querySelectorAll('input[role=combobox]').length])"), [
-          ["H13", "Potrzebna jest jeszcze jedna procedura z listy H1 lub H2.", 5, 0],
-          ["H88", "Potrzebne jest jeszcze jedno rozpoznanie współistniejące.", 0, 1],
-          ["H99", "Potrzebna jest jeszcze jedna procedura z listy H9.", 10, 0],
-        ], "ten codes are listed and eleven are searched");
+        assert.deepEqual(await evaluate("[...document.querySelectorAll('.missing-groups > li')].map(item => [item.dataset.group, [...item.querySelectorAll(':scope > p:not(.missing-group)')].map(line => line.textContent), item.querySelectorAll('.missing-group').length, item.querySelectorAll('.missing-code').length, item.querySelectorAll('input[role=combobox]').length])"), [
+          ["H13", ["Potrzebna jest jeszcze jedna procedura z listy H1 lub H2."], 1, 5, 0],
+          ["H88", ["Wystarczy jedno z dwojga: procedura albo rozpoznanie.", "Potrzebna jest jeszcze jedna procedura z listy H4.", "Potrzebne jest jeszcze jedno rozpoznanie współistniejące."], 1, 2, 1],
+          ["H99", ["Potrzebna jest jeszcze jedna procedura z listy H9."], 1, 10, 0],
+        ], "ten codes are listed, eleven are searched, and a group with two ways is one item");
+        const spoken = (await send("Accessibility.getFullAXTree")).nodes.find(item => item.role?.value === "combobox" && item.name?.value.startsWith("Szukaj na tej"));
+        assert.equal(spoken.name.value, "Szukaj na tej liście (11 kodów) H88", "a list search is named after its group");
+        assert.match(spoken.description.value, /^Potrzebne jest jeszcze jedno rozpoznanie współistniejące\. Wpisz/, "a list search says what is needed");
         assert.deepEqual(await evaluate(`[...document.querySelectorAll('.missing-groups > li:first-child .missing-code')].map(item => [item.querySelector('.code-chip').textContent, item.querySelector('.missing-title').textContent])`), fixation.map(item => [item.code, item.title]));
         const text = await evaluate("document.querySelector('.missing-box').textContent");
         assert.doesNotMatch(text, /pkt/, "a hint names no points");
@@ -849,6 +852,17 @@ try {
         await key("Escape");
 
         await evaluate(`(() => { ${first}.click(); [...document.querySelectorAll("#procedures .link-button")].at(-1).click(); })()`);
+        await set("#age", "");
+        await evaluate(`document.querySelector(${jsLiteral(search)}).value = ""`);
+        await evaluate(`document.querySelector(${jsLiteral(search)}).focus()`);
+        await send("Input.insertText", { text: "e11 10" });
+        await wait("document.querySelectorAll('.missing-box [role=option]').length === 1");
+        await key("ArrowDown"); await key("Enter");
+        assert.deepEqual(await evaluate(`[document.querySelector(${jsLiteral(search)}).value, document.querySelector('.missing-box .field-hint').textContent, document.querySelectorAll('#secondary input[role=combobox]').length]`), ["", "Wpisz fragment nazwy lub kod.", 0], "a search for earlier facts adds nothing and does not look taken");
+        const pressed = await evaluate(`(() => { ${first}.scrollIntoView({ block: "center" }); const box = ${first}.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+        await send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...pressed });
+        assert.equal(await evaluate(`getComputedStyle(${first}).backgroundColor === getComputedStyle(document.body).backgroundColor`), true, "a press shows on the code row");
+        await send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...pressed });
         await set("#age", "66");
         await evaluate(`${first}.click()`);
         assert.deepEqual(await codes("#procedures"), ["81.512"], "a hint for earlier facts adds nothing");

@@ -215,6 +215,51 @@ def test_an_operation_gives_the_first_three_hints_and_says_how_many_there_are() 
     assert stay(*groups) == (["H10", "H11", "H12"], 5)
 
 
+def either_way(count: int, matched: int) -> tuple[list[tuple[str, str]], int]:
+    """Hints for groups that a procedure or a secondary diagnosis would each complete."""
+    group = replace(
+        rules(
+            10,
+            PROCEDURE_A,
+            PROCEDURE_B,
+            SECONDARY,
+            node(10, "all", c.Expression((1, 2))),
+            node(11, "all", c.Expression((1, 4))),
+        ),
+        roots=(10, 11),
+    )
+    reported = replace(OPERATED, principal=("Z00.0", "retained"))
+    selected = [replace(group, code=f"H{n}") for n in range(10, 10 + count)]
+    found, total = stay_missing_codes(
+        [
+            Candidate("1a", item.code, "retained_fact", (matched,), (), (), True)
+            for item in selected
+        ],
+        selected,
+        [evaluate_group(item, reported) for item in selected],
+        reported,
+        RANKS,
+        ANYWHERE,
+    )
+    return [(item.group, item.kind) for item in found], total
+
+
+def test_a_group_with_two_ways_counts_once_and_keeps_both() -> None:
+    three = [
+        (code, kind)
+        for code in ("H10", "H11", "H12")
+        for kind in ("procedure", "diagnosis")
+    ]
+    assert either_way(3, matched=1) == (three, 3)
+    assert either_way(4, matched=1) == (three, 4)
+
+
+def test_without_an_operation_three_groups_with_two_ways_still_give_hints() -> None:
+    found, total = either_way(3, matched=4)
+    assert (len(found), total) == (6, 3)
+    assert either_way(4, matched=4) == ([], 0)
+
+
 def test_a_stay_with_more_than_fifty_procedures_gives_no_hint() -> None:
     many = replace(OPERATED, procedures=OPERATED.procedures * 50)
     group: tuple[str, tuple[int, ...], Basis] = ("H13", (1,), "retained_fact")

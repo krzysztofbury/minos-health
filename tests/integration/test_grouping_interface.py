@@ -237,7 +237,7 @@ def test_a_hint_names_its_codes_from_the_dictionaries_in_force(
         "A01: brakuje jednego rozpoznania współistniejącego z listy D1: "
         + "E11.0 Wariant zerowy; "
         + "; ".join(unknown[:9])
-        + "; i 1 innych"
+        + "; i jeszcze 1"
     )
 
 

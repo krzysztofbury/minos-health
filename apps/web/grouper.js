@@ -774,23 +774,24 @@
 
   // Why: the row the code lands in may be off screen, so the result takes the focus and its status names the code.
   function addMissing(hint, entry) {
-    if (result.classList.contains("is-stale")) return;
+    if (result.classList.contains("is-stale")) return false;
     var procedure = hint.kind === "procedure", empty = (procedure ? procedures : secondary).filter(function (item) { return !filled(item) && !(item.date && item.date.value) && item.where.select.value === (procedure ? "" : "episode"); })[0];
     var item = empty || addCode(procedure ? "procedure" : "secondary");
-    if (!item) return;
+    if (!item) return false;
     item.search.set({ value: entry.code, label: entry.title || entry.code }); touched.add(item.search.input);
-    addedCode = entry.code; addedNeeds = hint.needs; head.focus(); refresh(0);
+    addedCode = entry.code; addedNeeds = hint.needs; head.focus(); refresh(0); return true;
   }
   function listSearch(hint) {
     var entries = hint.codes.map(function (entry) { return { code: entry.code, title: entry.title, folded: fold(entry.code + " " + (entry.title || "")) }; });
+    var idle = "Wpisz fragment nazwy lub kod.";
     return {
-      placeholder: "nazwa albo kod", idle: "Wpisz fragment nazwy lub kod.", empty: "Na tej liście nie ma takiej pozycji.", failed: "", delay: 60,
+      placeholder: "nazwa albo kod", idle: idle, empty: "Na tej liście nie ma takiej pozycji.", failed: "", delay: 60,
       lookup: function (query, done) {
         var words = fold(query).split(/\s+/), hits = entries.filter(function (entry) { return words.every(function (word) { return entry.folded.indexOf(word) >= 0; }); });
         done(hits.slice(0, MATCHES_SHOWN), hits.length > MATCHES_SHOWN ? "Pokazuję " + MATCHES_SHOWN + " z " + hits.length + " pasujących." : ""); return null;
       },
       render: function (entry) { return [chip(entry.code), el("span", entry.title, "suggestion-label")]; },
-      pick: function (entry) { addMissing(hint, entry); return { value: entry.code, label: entry.title || entry.code }; }
+      pick: function (entry) { return addMissing(hint, entry) ? { value: entry.code, label: entry.title || entry.code } : { value: "", label: "", hint: idle }; }
     };
   }
   function missingBox(data, groups) {
@@ -798,25 +799,36 @@
     if (!hints.length) return;
     var box = el("section", undefined, "missing-box"), list = el("ul", undefined, "missing-groups");
     box.append(el("h3", "Brakuje jednego kodu"), el("p", hints[0].explanation, "group-help"));
-    hints.forEach(function (hint) {
-      var group = groups.filter(function (g) { return g.group === hint.group && g.catalog === hint.catalog; })[0], item = el("li"), name = el("p", undefined, "missing-group");
-      item.dataset.group = hint.group;
-      name.append(chip(hint.group), el("span", " " + (group ? group.title : "")));
-      item.append(name, el("p", (hint.kind === "procedure" ? "Potrzebna jest jeszcze jedna procedura" : "Potrzebne jest jeszcze jedno rozpoznanie współistniejące") + (hint.lists.length ? " z listy " + hint.lists.join(" lub ") : "") + "."));
-      if (hint.codes.length > FEW_CODES) combobox(item, "Szukaj na tej liście (" + hint.codes.length + " " + plural(hint.codes.length, "kod", "kody", "kodów") + ")", listSearch(hint));
-      else {
-        var codes = el("ul", undefined, "missing-codes");
-        hint.codes.forEach(function (entry) {
-          var row = el("li"), add = button(row, "", "missing-code", function () { addMissing(hint, entry); });
-          add.append(chip(entry.code), el("span", entry.title, "missing-title"), el("span", "Dodaj", "missing-add")); codes.append(row);
-        });
-        item.append(codes);
-      }
+    var shown = new Map();
+    hints.forEach(function (hint) { var key = hint.catalog + "/" + hint.group; shown.set(key, (shown.get(key) || []).concat(hint)); });
+    shown.forEach(function (ways) {
+      var first = ways[0], group = groups.filter(function (g) { return g.group === first.group && g.catalog === first.catalog; })[0], item = el("li"), name = el("p", undefined, "missing-group"), code = chip(first.group);
+      item.dataset.group = first.group; code.id = "missing-" + (++nextId);
+      name.append(code, el("span", " " + (group ? group.title : ""))); item.append(name);
+      if (ways.length > 1) item.append(el("p", "Wystarczy jedno z dwojga: procedura albo rozpoznanie."));
+      ways.forEach(function (hint) { missingWay(item, hint, code.id); });
       list.append(item);
     });
     box.append(list);
-    if (data.missing_codes_total > hints.length) box.append(el("p", "Takich grup jest " + data.missing_codes_total + ", pokazujemy " + hints.length + ". Pozostałe są niżej, wśród pozostałych kandydatów.", "group-help"));
+    if (data.missing_codes_total > shown.size) box.append(el("p", "Takich grup jest " + data.missing_codes_total + ", pokazujemy " + shown.size + ". Pozostałe są niżej, wśród pozostałych kandydatów.", "group-help"));
     answer.append(box);
+  }
+  function missingWay(item, hint, groupId) {
+    var needed = el("p", (hint.kind === "procedure" ? "Potrzebna jest jeszcze jedna procedura" : "Potrzebne jest jeszcze jedno rozpoznanie współistniejące") + (hint.lists.length ? " z listy " + hint.lists.join(" lub ") : "") + ".");
+    item.append(needed);
+    if (hint.codes.length > FEW_CODES) {
+      var search = combobox(item, "Szukaj na tej liście (" + hint.codes.length + " " + plural(hint.codes.length, "kod", "kody", "kodów") + ")", listSearch(hint)), input = search.input;
+      needed.id = input.id + "-needed"; search.label.id = input.id + "-label";
+      input.setAttribute("aria-labelledby", search.label.id + " " + groupId);
+      input.setAttribute("aria-describedby", needed.id + " " + input.getAttribute("aria-describedby"));
+      return;
+    }
+    var codes = el("ul", undefined, "missing-codes");
+    hint.codes.forEach(function (entry) {
+      var row = el("li"), add = button(row, "", "missing-code", function () { addMissing(hint, entry); });
+      add.append(chip(entry.code), el("span", entry.title, "missing-title"), el("span", "Dodaj", "missing-add")); codes.append(row);
+    });
+    item.append(codes);
   }
 
   var finalStatus = "", resultPeek = "";

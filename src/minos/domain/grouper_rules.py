@@ -142,7 +142,7 @@ class GroupingResult:
     scope: Literal["base_points_without_modifiers"] = "base_points_without_modifiers"
     near_misses: tuple[NearMiss, ...] = ()
     missing_codes: tuple[MissingCodes, ...] = ()
-    # Why: only the first few are kept, so a reader can say that there are more.
+    # Why: counts groups, not hints; only the first few are kept, so a reader can say that there are more.
     missing_codes_total: int = 0
     # Why: a ward code is no proof of the contract scope, so these only warn.
     unlisted_wards: Mapping[tuple[str, str], tuple[Ward, ...]] = field(

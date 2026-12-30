@@ -19,7 +19,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   For M16.1 with 81.512 it shows that H13 also needs a procedure from list H1 or H2 and names
   00.781 to 00.785; one press adds the chosen code and counts the result again. A list of
   more than ten codes is a search. It shows at most three groups, only those of the reported
-  operation or, without one, of the diagnosis, and no points. A procedure that could not
+  operation or, without one, of the diagnosis, and no points. A group that a procedure or a
+  diagnosis would each complete is shown once with both. A procedure that could not
   count is not offered; one that first needs a ward or a date says so. API answers carry the
   hints as `missing_codes` and `missing_codes_total`; `minos group` prints them.
 - The data processor judges a captured NFZ monthly JGP report on its timer and hands an

@@ -286,20 +286,22 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
   invalid group to valid. It gives the affected
   fact and rule, never a proposed replacement value or code. This is not an
   exhaustive enumeration of possible coding changes; `near_miss_coverage` says so.
-- `missing_codes` (#566): at most three hints, each with the group, `kind` (`procedure` or
-  `diagnosis`, always a secondary one), `lists` (source labels, alternatives), the unmet
-  trace `nodes` and `codes` in code order with their Polish `title` (`null` when the
-  dictionary in force lacks the code). `needs` lists what has to be reported with an added
-  procedure before it counts: `ward`, `date`, both or nothing. With one ward the procedure
-  belongs to it. A code is listed only when adding it, with those facts, makes the whole
-  group valid on reevaluation, routing included; a procedure that no ward or day of the
-  stay would let count (all wards excluded, type W products on every day) is not. So a
-  group that lacks two parts gives no hint, and neither does an undetermined one. A
-  principal diagnosis is never offered: a stay has one already, so that would replace a
-  fact. Only groups that list a reported procedure count; `missing_codes_total` says how
-  many hints there are when more than three. Without such a procedure, the groups of the
-  reported diagnosis count, but more than three of them give no hint. A stay with more than
-  50 reported procedures gets none, so that a hint never uses up the evaluation limit. MCP
+- `missing_codes` (#566): the hints of at most three groups. A group that a procedure or a
+  diagnosis would each complete has two, one after the other, and either is enough. Each
+  has the group, `kind` (`procedure` or `diagnosis`, always a secondary one), `lists`
+  (source labels, alternatives), the unmet trace `nodes` and `codes` in code order with
+  their Polish `title` (`null` when the dictionary in force lacks the code). `needs` lists
+  what has to be reported with an added procedure before it counts: `ward`, `date`, both or
+  nothing. With one ward the procedure belongs to it. A code is listed only when adding it,
+  with those facts for at least one ward or day of the stay, makes the whole group valid on
+  reevaluation, routing included; a procedure that no ward or day of the stay would let
+  count (all wards excluded, type W products on every day) is not. So a group that lacks
+  two parts gives no hint, and neither does an undetermined one. A principal diagnosis is
+  never offered: a stay has one already, so that would replace a fact. Only groups that
+  list a reported procedure count; `missing_codes_total` counts the groups with a hint,
+  also those beyond the three shown. Without such a procedure, the groups of the reported
+  diagnosis count, but more than three of them give no hint. A stay with more than 50
+  reported procedures gets none, so that a hint never uses up the evaluation limit. MCP
   `group_case` returns the hints only with `detail="trace"`.
 - `disclaimer` and `limitations`: assessment scope and completeness framing.
 

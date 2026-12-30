@@ -634,7 +634,7 @@ def _missing_line(item: dict[str, object]) -> str:
         f"{item['group']}: brakuje {needed}"
         + (f" z listy {named}" if named else "")
         + f": {shown}"
-        + (f"; i {more} innych" if more > 0 else "")
+        + (f"; i jeszcze {more}" if more > 0 else "")
         + (f". Podaj też {needs} wykonania tej procedury" if needs else "")
     )
 

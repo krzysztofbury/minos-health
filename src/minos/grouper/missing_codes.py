@@ -15,7 +15,7 @@ from minos.domain.grouper_rules import (
 )
 from minos.grouper.conditions import Facts, evaluate_group
 
-MAX_MISSING_CODES = 3
+MAX_MISSING_GROUPS = 3
 # Why: each trial walks every reported procedure, and a hint must not use up the evaluation limit of a stay that is answered without one.
 MAX_HINTED_PROCEDURES = 50
 
@@ -28,7 +28,7 @@ def stay_missing_codes(
     ranks: Mapping[str, int],
     place: ProcedurePlace | None,
 ) -> tuple[tuple[MissingCodes, ...], int]:
-    """The first hints in catalog order, and how many there are.
+    """The hints of the first groups in catalog order, and how many groups have one.
 
     Only groups that list a reported procedure count. Without one, the groups of
     the reported diagnosis do, unless they are too many to mean anything.
@@ -37,14 +37,17 @@ def stay_missing_codes(
         return (), 0
     rows = list(zip(candidates, rules, evaluations, strict=True))
     operated = [row for row in rows if _lists_a_procedure(row[0], row[1])]
-    found: list[MissingCodes] = []
+    found: list[tuple[MissingCodes, ...]] = []
     for candidate, item, evaluation in operated or rows:
-        if candidate.basis == "retained_fact":
-            found.extend(missing_codes(item, facts, evaluation, ranks, place))
+        if candidate.basis == "retained_fact" and (
+            ways := missing_codes(item, facts, evaluation, ranks, place)
+        ):
+            found.append(ways)
         # Why: a common diagnosis is on generic lists of dozens of unrelated groups, and any three of them would be arbitrary.
-        if not operated and len(found) > MAX_MISSING_CODES:
+        if not operated and len(found) > MAX_MISSING_GROUPS:
             return (), 0
-    return tuple(found[:MAX_MISSING_CODES]), len(found)
+    shown = found[:MAX_MISSING_GROUPS]
+    return tuple(hint for ways in shown for hint in ways), len(found)
 
 
 def _lists_a_procedure(candidate: Candidate, rules: GroupRules) -> bool:
