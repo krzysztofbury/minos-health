@@ -10,7 +10,9 @@ import jsonschema  # type: ignore[import-untyped]
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from mcp.types import CallToolResult
 
+from minos.domain.grouper_rules import MissingCodes
 from minos.http import mcp
 from minos.http.app import create_app
 from minos.http.mcp_docs import EXAMPLES, catalog
@@ -333,6 +335,74 @@ def test_a_result_over_the_bound_is_limit_not_a_cut(
     error, payload = _call(reference, "get_service_info", {})
 
     assert (error, payload) == (True, {"error": {"code": "LIMIT"}})
+
+
+def _hinted(monkeypatch: pytest.MonkeyPatch, *hints: MissingCodes) -> None:
+    def found(*_: object) -> tuple[tuple[MissingCodes, ...], int]:
+        return hints, len(hints)
+
+    monkeypatch.setattr("minos.grouper.pipeline.stay_missing_codes", found)
+
+
+_SHORT_HINT = MissingCodes("1a", "A01", "procedure", (1,), ("A01",), ("A01",))
+_LONG_HINT = MissingCodes(
+    "1a", "A02", "diagnosis", (2,), ("Lista Ogólna",), tuple(map(str, range(5000)))
+)
+
+
+def _trace(client: TestClient) -> tuple[bool, Json]:
+    case = cast(Json, grouping_body()["encounter"])
+    return _call(client, "group_case", {"case": case, "detail": "trace"})
+
+
+def test_a_long_hint_list_is_left_out_of_a_trace_instead_of_failing(
+    grouping: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hinted(monkeypatch, _SHORT_HINT, _LONG_HINT)
+
+    error, answer = _trace(grouping)
+
+    short, long = cast(list[Json], answer["missing_codes"])
+    assert not error
+    assert cast(list[Json], short["codes"])[0]["code"] == "A01"
+    assert "codes_omitted" not in short
+    assert (long["group"], long["lists"], long["codes"], long["codes_omitted"]) == (
+        "A02",
+        ["Lista Ogólna"],
+        [],
+        5000,
+    )
+    assert answer["missing_codes_total"] == 2
+    assert any("trace" in group for group in cast(list[Json], answer["groups"]))
+
+    monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", 1 << 24)
+    _, whole = _trace(grouping)
+    kept = cast(list[Json], whole["missing_codes"])[1]
+    assert len(cast(list[Json], kept["codes"])) == 5000
+    assert "codes_omitted" not in kept
+
+
+def test_a_hint_never_makes_a_trace_that_fits_without_it_a_limit(
+    grouping: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _hinted(monkeypatch)
+    case = cast(Json, grouping_body()["encounter"])
+    arguments: Json = {"case": case, "detail": "trace"}
+    answered = _rpc(
+        grouping, "tools/call", {"name": "group_case", "arguments": arguments}
+    )
+    bare = len(
+        CallToolResult.model_validate(answered).model_dump_json(by_alias=True).encode()
+    )
+    monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", bare - 1)
+    assert _trace(grouping) == (True, {"error": {"code": "LIMIT"}})
+    _hinted(monkeypatch, _SHORT_HINT, _LONG_HINT)
+    monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", bare + 100)
+
+    error, answer = _trace(grouping)
+
+    assert not error
+    assert (answer["missing_codes"], answer["missing_codes_total"]) == ([], 2)
 
 
 def test_logs_never_carry_tool_arguments(

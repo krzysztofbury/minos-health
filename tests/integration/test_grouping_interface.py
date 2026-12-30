@@ -233,12 +233,52 @@ def test_a_hint_names_its_codes_from_the_dictionaries_in_force(
         {"code": "E11.0", "title": "Wariant zerowy"},
         {"code": "X10", "title": None},
     ]
+    assert human_output(answer).splitlines()[-4] == (
+        "A01: Wystarczy jedno z dwojga: procedura albo rozpoznanie."
+    )
     assert human_output(answer).splitlines()[-2] == (
         "A01: brakuje jednego rozpoznania współistniejącego z listy D1: "
         + "E11.0 Wariant zerowy; "
         + "; ".join(unknown[:9])
         + "; i jeszcze 1"
     )
+
+
+def test_the_command_line_says_either_way_is_enough_once_for_one_group_only() -> None:
+    from minos.cli.grouping_output import MISSING_CODE_NOTICE, human_output
+
+    def hint(catalog: str, group: str, kind: str, *lists: str) -> dict[str, object]:
+        return {
+            "catalog": catalog,
+            "group": group,
+            "kind": kind,
+            "lists": list(lists),
+            "codes": [{"code": "X1", "title": None}],
+            "needs": [],
+        }
+
+    hints = [
+        hint("1a", "A01", "procedure", "H1", "H2"),
+        hint("1a", "A02", "procedure", "H4"),
+        hint("1a", "A02", "diagnosis", "Lista Ogólna"),
+        hint("1a", "A03", "diagnosis", "Lista Ogólna", "H8"),
+        hint("1b", "A03", "procedure", "H9"),
+    ]
+    answer: dict[str, object] = {
+        "status": "evaluated",
+        "dataset_id": "x",
+        "missing_codes": hints,
+    }
+
+    assert human_output(answer).splitlines()[3:] == [
+        "A01: brakuje jednej procedury z listy H1 lub H2: X1",
+        "A02: Wystarczy jedno z dwojga: procedura albo rozpoznanie.",
+        "A02: brakuje jednej procedury z listy H4: X1",
+        "A02: brakuje jednego rozpoznania współistniejącego z listy ogólnej: X1",
+        "A03: brakuje jednego rozpoznania współistniejącego z listy ogólnej lub H8: X1",
+        "A03: brakuje jednej procedury z listy H9: X1",
+        MISSING_CODE_NOTICE,
+    ]
 
 
 def test_code_titles_come_from_the_asked_dictionary_and_leave_out_unknown_codes(

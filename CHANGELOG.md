@@ -22,7 +22,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   operation or, without one, of the diagnosis, and no points. A group that a procedure or a
   diagnosis would each complete is shown once with both. A procedure that could not
   count is not offered; one that first needs a ward or a date says so. API answers carry the
-  hints as `missing_codes` and `missing_codes_total`; `minos group` prints them.
+  hints as `missing_codes` and `missing_codes_total`; `minos group` prints them. Over MCP,
+  a code list that would take the trace over the result limit is replaced by its number of
+  codes.
 - The data processor judges a captured NFZ monthly JGP report on its timer and hands an
   accepted one to the runner (Refs #365, C4). It goes live only when the owner lists the
   new class `jgp-statistics` in `processor.yml`; until then it shows as `disabled`. An

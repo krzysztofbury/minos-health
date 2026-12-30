@@ -302,7 +302,11 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
   also those beyond the three shown. Without such a procedure, the groups of the reported
   diagnosis count, but more than three of them give no hint. A stay with more than 50
   reported procedures gets none, so that a hint never uses up the evaluation limit. MCP
-  `group_case` returns the hints only with `detail="trace"`.
+  `group_case` returns the hints only with `detail="trace"`. Where they would take that
+  result over 256 KiB, the codes of a hint are left out, the longest list first: `codes`
+  is empty and `codes_omitted` gives their number, beside the group, `kind` and `lists`.
+  If even that does not fit, `missing_codes` is empty and `missing_codes_total` still
+  counts the groups. A trace that is too large without any hint is still `LIMIT` (#573).
 - `disclaimer` and `limitations`: assessment scope and completeness framing.
 
 The domain events are frozen Python data classes, independent of transport and

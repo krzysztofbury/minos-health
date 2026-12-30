@@ -6,6 +6,7 @@ part of the public protocol. Returned facts belong only in the response.
 
 from collections.abc import Container
 from datetime import date
+from itertools import groupby
 from typing import cast
 
 from minos.domain import jgp_conditions as c
@@ -36,6 +37,8 @@ MISSING_CODE_NOTICE = (
     "dokumentacji. Kody są w kolejności numerów, nie według punktów."
 )
 MISSING_CODES_SHOWN = 10
+# Why: the source calls one list "Lista Ogólna", and "z listy Lista Ogólna" says the word twice.
+LIST_NAMES = {"Lista Ogólna": "ogólnej"}
 NEEDED = {"ward": "oddział", "date": "datę"}
 
 REASONS = {
@@ -622,7 +625,9 @@ def _missing_line(item: dict[str, object]) -> str:
         if item["kind"] == "procedure"
         else "jednego rozpoznania współistniejącego"
     )
-    named = " lub ".join(cast(list[str], item["lists"]))
+    named = " lub ".join(
+        LIST_NAMES.get(name, name) for name in cast(list[str], item["lists"])
+    )
     codes = cast(list[dict[str, str | None]], item["codes"])
     shown = "; ".join(
         " ".join(filter(None, (code["code"], code["title"])))
@@ -676,7 +681,15 @@ def human_output(answer: dict[str, object]) -> str:
     for miss in cast(list[dict[str, object]], answer.get("near_misses", [])):
         lines.append(f"{miss['group']} #{miss['node']}: {NEAR_MISS_NOTICE}")
     missing = cast(list[dict[str, object]], answer.get("missing_codes", []))
-    lines.extend(_missing_line(item) for item in missing)
+    for (_, group), found in groupby(
+        missing, key=lambda item: (item["catalog"], item["group"])
+    ):
+        ways = list(found)
+        if len(ways) > 1:
+            lines.append(
+                f"{group}: Wystarczy jedno z dwojga: procedura albo rozpoznanie."
+            )
+        lines.extend(map(_missing_line, ways))
     if missing:
         lines.append(MISSING_CODE_NOTICE)
     return "\n".join(lines)

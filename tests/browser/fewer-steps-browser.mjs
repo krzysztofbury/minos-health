@@ -671,14 +671,14 @@ try {
         await wait("!document.querySelector('.grouper-result.is-stale')");
         assert.equal(await evaluate(said), "", "the refusal goes when the result is current again");
       }
-      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("F73", "Inne operacje przepuklin", 300000, { roots: [1, 2], routing_trace: { reason: "routing_allowed" }, explanations: ["Ścieżka zabiegowa."], final_points: null, trace: [rule(1, "procedure_presence", "met", { selector: { list_labels: ["F73"] } }), rule(2, "diagnosis_presence", "undetermined", { selector: { list_labels: ["F73a"] }, explanation: "Brak daty." })] })]), sources: { catalog_knowledge_as_of: "2026-10-13", order_number: null } })}; true`);
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("F73", "Inne operacje przepuklin", 300000, { roots: [1, 2], routing_trace: { reason: "routing_allowed" }, explanations: ["Ścieżka zabiegowa."], final_points: null, trace: [rule(1, "procedure_presence", "met", { selector: { list_labels: ["F73"] } }), rule(2, "diagnosis_presence", "undetermined", { selector: { list_labels: ["Lista Ogólna"] }, explanation: "Brak daty." })] })]), sources: { catalog_knowledge_as_of: "2026-10-13", order_number: null } })}; true`);
       await set("#age", "55");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'F73' && !document.querySelector('.grouper-result.is-stale')");
       await evaluate(`${copy}.click()`);
       await wait(`${said} === "Skopiowano"`);
       const sole = await evaluate("navigator.clipboard.readText()");
       assert.ok(!sole.includes("zarządzeni"), "an answer that names no order copies no note about one");
-      assert.match(sole, /^Grupa JGP: F73 Inne operacje przepuklin\nPunkty: 3 000 pkt, punkty bazowe\nKatalog 1a, produkt 5\.51\.01\.0006072\nJedyna grupa, której obsługiwane warunki są spełnione\.\n\nDlaczego ta grupa:\n- spełniony: Jedna z alternatyw w źródle\n  - spełniony: Procedura z listy F73\n  - nierozstrzygnięty: Rozpoznanie z listy F73a \(Brak daty\.\)\nŚcieżka grupowania: Ścieżka zabiegowa\.\n\nDzień/);
+      assert.match(sole, /^Grupa JGP: F73 Inne operacje przepuklin\nPunkty: 3 000 pkt, punkty bazowe\nKatalog 1a, produkt 5\.51\.01\.0006072\nJedyna grupa, której obsługiwane warunki są spełnione\.\n\nDlaczego ta grupa:\n- spełniony: Jedna z alternatyw w źródle\n  - spełniony: Procedura z listy F73\n  - nierozstrzygnięty: Rozpoznanie z listy ogólnej \(Brak daty\.\)\nŚcieżka grupowania: Ścieżka zabiegowa\.\n\nDzień/);
       const ward = text => ({ warnings: [{ code: "ward_scope_not_listed", wards: [], message: text }] }), plain = { final_points: null };
       await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H22", "Pierwsza", 200000, { ...plain, ...ward("Brak zakresu 1.") }), group("H23", "Druga", 100000, { ...plain, ...ward("Brak zakresu 2.") }), group("H83", "Trzecia", 90000, plain), group("H24", "Nierozstrzygnięta", 1, { ...plain, ...ward("Brak zakresu 3."), status: "undetermined" }), group("H25", "Niespełniona", 1, { ...plain, ...ward("Brak zakresu 4."), status: "invalid" })]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; window.reply.ranking.length = 3; true`);
       await set("#age", "58");
@@ -796,7 +796,7 @@ try {
       const hint = (code, kind, lists, codes, needs = []) => ({ catalog: "1a", group: code, kind, nodes: [1], lists, codes, needs, explanation: "Dodaj kod tylko z dokumentacji." });
       const fixation = [1, 2, 3, 4, 5].map(digit => ({ code: `00.78${digit}`, title: `Operacje stawu biodrowego, mocowanie ${digit}` }));
       const many = Array.from({ length: 11 }, (_, at) => ({ code: `E11.${at}`, title: at === 10 ? null : `Cukrzyca z powikłaniem ${at}` }));
-      const hints = [hint("H13", "procedure", ["H1", "H2"], fixation), hint("H88", "procedure", ["H4"], many.slice(0, 2)), hint("H88", "diagnosis", [], many), hint("H99", "procedure", ["H9"], many.slice(0, 10), ["ward", "date"])];
+      const hints = [hint("H13", "procedure", ["H1", "H2"], fixation), hint("H88", "procedure", ["H4"], many.slice(0, 2)), hint("H88", "diagnosis", ["Lista Ogólna"], many), hint("H99", "procedure", ["H9"], many.slice(0, 10), ["ward", "date"])];
       const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
         const real = window.fetch, json = value => new Response(JSON.stringify(value));
         window.bodies = [];
@@ -826,12 +826,12 @@ try {
         await sent(1);
         assert.deepEqual(await evaluate("[...document.querySelectorAll('.missing-groups > li')].map(item => [item.dataset.group, [...item.querySelectorAll(':scope > p:not(.missing-group)')].map(line => line.textContent), item.querySelectorAll('.missing-group').length, item.querySelectorAll('.missing-code').length, item.querySelectorAll('input[role=combobox]').length])"), [
           ["H13", ["Potrzebna jest jeszcze jedna procedura z listy H1 lub H2."], 1, 5, 0],
-          ["H88", ["Wystarczy jedno z dwojga: procedura albo rozpoznanie.", "Potrzebna jest jeszcze jedna procedura z listy H4.", "Potrzebne jest jeszcze jedno rozpoznanie współistniejące."], 1, 2, 1],
+          ["H88", ["Wystarczy jedno z dwojga: procedura albo rozpoznanie.", "Potrzebna jest jeszcze jedna procedura z listy H4.", "Potrzebne jest jeszcze jedno rozpoznanie współistniejące z listy ogólnej."], 1, 2, 1],
           ["H99", ["Potrzebna jest jeszcze jedna procedura z listy H9."], 1, 10, 0],
         ], "ten codes are listed, eleven are searched, and a group with two ways is one item");
         const spoken = (await send("Accessibility.getFullAXTree")).nodes.find(item => item.role?.value === "combobox" && item.name?.value.startsWith("Szukaj na tej"));
         assert.equal(spoken.name.value, "Szukaj na tej liście (11 kodów) H88", "a list search is named after its group");
-        assert.match(spoken.description.value, /^Potrzebne jest jeszcze jedno rozpoznanie współistniejące\. Wpisz/, "a list search says what is needed");
+        assert.match(spoken.description.value, /^Potrzebne jest jeszcze jedno rozpoznanie współistniejące z listy ogólnej\. Wpisz/, "a list search says what is needed");
         assert.deepEqual(await evaluate(`[...document.querySelectorAll('.missing-groups > li:first-child .missing-code')].map(item => [item.querySelector('.code-chip').textContent, item.querySelector('.missing-title').textContent])`), fixation.map(item => [item.code, item.title]));
         const text = await evaluate("document.querySelector('.missing-box').textContent");
         assert.doesNotMatch(text, /pkt/, "a hint names no points");

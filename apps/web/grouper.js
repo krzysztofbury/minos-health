@@ -629,9 +629,11 @@
     if (choice === "present" && products.length) products[0].code.focus();
   }
 
+  // Why: the source calls one list "Lista Ogólna", and "z listy Lista Ogólna" says the word twice.
+  function listName(label) { return label === "Lista Ogólna" ? "ogólnej" : label; }
   function lists(event) {
     var s = event.selector; if (!s) return "";
-    var labels = (s.list_labels || []).filter(Boolean);
+    var labels = (s.list_labels || []).filter(Boolean).map(listName);
     if (labels.length) return (labels.length > 1 ? "z list " : "z listy ") + labels.join(", ");
     if (s.explicit_codes && s.explicit_codes.length) return "spośród kodów " + s.explicit_codes.slice(0, 6).join(", ") + (s.explicit_codes.length > 6 ? " i innych" : "");
     if (s.families && s.families.length) return "z rodzin " + s.families.join(", ");
@@ -814,7 +816,7 @@
     answer.append(box);
   }
   function missingWay(item, hint, groupId) {
-    var needed = el("p", (hint.kind === "procedure" ? "Potrzebna jest jeszcze jedna procedura" : "Potrzebne jest jeszcze jedno rozpoznanie współistniejące") + (hint.lists.length ? " z listy " + hint.lists.join(" lub ") : "") + ".");
+    var needed = el("p", (hint.kind === "procedure" ? "Potrzebna jest jeszcze jedna procedura" : "Potrzebne jest jeszcze jedno rozpoznanie współistniejące") + (hint.lists.length ? " z listy " + hint.lists.map(listName).join(" lub ") : "") + ".");
     item.append(needed);
     if (hint.codes.length > FEW_CODES) {
       var search = combobox(item, "Szukaj na tej liście (" + hint.codes.length + " " + plural(hint.codes.length, "kod", "kody", "kodów") + ")", listSearch(hint)), input = search.input;

@@ -2436,6 +2436,11 @@ never name a code; those stay as they were.
   ask to replace it.
 - **A hint also shows beside a group that already qualifies.** Hiding it there would keep
   silent about a documented procedure that was left out.
+- **Over MCP, a long list is left out rather than the whole trace.** A list of thousands of
+  codes, such as the general diagnosis list, would take `group_case` with `detail="trace"`
+  over its 256 KiB limit. Only then are codes left out, the longest list first, with their
+  number given instead; the bound, the API answer and the page are unchanged. Cutting a list
+  short was rejected, as a part of it would look like a choice made for the user.
 
 ## Open Gates
 
