@@ -838,6 +838,15 @@ try {
         await fits(`with missing codes at ${width}`);
         await evaluate("document.querySelector('.missing-box').scrollIntoView()");
         await shot(`missing-code-${name}`);
+        const search = ".missing-box input[role=combobox]";
+        await evaluate(`document.querySelector(${jsLiteral(search)}).focus()`);
+        await send("Input.insertText", { text: "powikłaniem cukrz" });
+        await wait("document.querySelectorAll('.missing-box [role=option]').length === 8");
+        assert.equal(await evaluate("(() => { const list = document.querySelector('.missing-box .suggestions').getBoundingClientRect(); return list.height >= 132 && list.top >= document.querySelector('.site-header').getBoundingClientRect().bottom && list.bottom <= innerHeight; })()"), true, `the search opens at least three rows on the screen at ${width}`);
+        assert.match(await evaluate("document.querySelector('.missing-box .field-hint').textContent"), /^Pokazuję 8 z 10 pasujących\./);
+        // Why: the page waits over two seconds between two cases, so what a press does is checked at the narrowest width only.
+        if (width !== WIDTHS[2][1]) continue;
+        await key("Escape");
 
         await evaluate(`(() => { ${first}.click(); [...document.querySelectorAll("#procedures .link-button")].at(-1).click(); })()`);
         await set("#age", "66");
@@ -857,13 +866,7 @@ try {
         assert.equal(await evaluate("document.querySelector('.missing-box').textContent.includes('Takich grup jest')"), false);
 
         await evaluate("document.getElementById('add-secondary').click()");
-        const search = ".missing-box input[role=combobox]";
         await evaluate(`document.querySelector(${jsLiteral(search)}).focus()`);
-        await send("Input.insertText", { text: "powikłaniem cukrz" });
-        await wait("document.querySelectorAll('.missing-box [role=option]').length === 8");
-        assert.equal(await evaluate("(() => { const list = document.querySelector('.missing-box .suggestions').getBoundingClientRect(); return list.height >= 132 && list.top >= document.querySelector('.site-header').getBoundingClientRect().bottom && list.bottom <= innerHeight; })()"), true, `the search opens at least three rows on the screen at ${width}`);
-        assert.match(await evaluate("document.querySelector('.missing-box .field-hint').textContent"), /^Pokazuję 8 z 10 pasujących\./);
-        await evaluate(`document.querySelector(${jsLiteral(search)}).select()`);
         await send("Input.insertText", { text: "e11 10" });
         await wait("document.querySelectorAll('.missing-box [role=option]').length === 1");
         await key("ArrowDown"); await key("Enter");

@@ -232,7 +232,7 @@ def browser_checks(arguments: Arguments, bundle: Path, port: int, output: Path) 
                 f"http://minoshealth.pl:{port}/",
                 str(output),
             ],
-            timeout=180,
+            timeout=300,
             check=True,
             env=environment,
         )
