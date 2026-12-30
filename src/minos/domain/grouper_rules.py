@@ -6,13 +6,15 @@ Several roots are alternatives under the owner decision. Unsupported rules
 remain undetermined; unknown facts never become met or not met.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Literal
 
 from minos.domain import jgp_conditions as c
 from minos.domain.encounter import HospitalizationType
 from minos.domain.grouper import GrouperError
 from minos.domain.grouper_candidates import CandidateResult, Catalog
+from minos.domain.wards import Ward
 
 MAX_GROUP_NODES = 512
 type Verdict = Literal["met", "not_met", "undetermined"]
@@ -138,6 +140,10 @@ class GroupingResult:
     ranking: tuple[tuple[Catalog, str], ...]
     scope: Literal["base_points_without_modifiers"] = "base_points_without_modifiers"
     near_misses: tuple[NearMiss, ...] = ()
+    # Why: a ward code is no proof of the contract scope, so these only warn.
+    unlisted_wards: Mapping[tuple[str, str], tuple[Ward, ...]] = field(
+        default_factory=dict[tuple[str, str], tuple[Ward, ...]]
+    )
 
     def __post_init__(self) -> None:
         order = [(c.catalog, c.group) for c in self.candidates.candidates]
@@ -179,7 +185,7 @@ class ModifierDecision:
     coefficient_millionths: int
     outcome: ModifierOutcome
     reason: str
-    # For a possible modifier: the hundredths it would add on its own.
+    # For a possible modifier: what declaring it adds to the total; None when no total would follow.
     would_add_hundredths: int | None = None
 
 
@@ -189,6 +195,6 @@ class FinalPoints:
     group: str
     base: BasePoints
     decisions: tuple[ModifierDecision, ...]
-    # Base x applied coefficients, rounded half-up once to 0.01 point.
+    # Base x [sum of applied coefficients - (their number - 1)], rounded half-up once to 0.01 point.
     total_hundredths: int | None
     notes: tuple[str, ...]

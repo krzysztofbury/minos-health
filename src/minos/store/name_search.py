@@ -809,7 +809,10 @@ def answer_name(
     answer["groups_withheld"] = "likely_non_hospital" if evidence.withheld else None
     answer["name_ranking"] = "limit_reached" if limited else "complete"
     answer["spelling"] = spelling_answer(query, evidence.corrections)
-    procedures = evidence.procedures[:limit]
+    # Why: the scores behind the groups stay; only the listed rows move (#529).
+    procedures = tuple(
+        sorted(evidence.procedures, key=lambda item: item.similar_word_only)
+    )[:limit]
     if query.code_like:
         typed = query.code_key.rstrip(".")
         procedures = (Candidate(0, 0, typed, 1.0, 1, "exact_code"),)

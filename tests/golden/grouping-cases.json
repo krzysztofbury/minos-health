@@ -925,6 +925,190 @@
         ],
         "product_release": "products-46-2026-original-"
       }
+    },
+    {
+      "id": "real-hip-second-procedure-from-either-list",
+      "evidence": "derived_from_pinned_source",
+      "interpretation": "algorithm_text",
+      "bundle": "real",
+      "sources": [
+        "attachment 9 of act 46/2026 after amendment 102, row 9527: H13 needs a procedure from list H13 (81.512), a procedure from extra list H1 or H2 (00.781 is on H2) and a principal diagnosis from list H13 (M16.1)"
+      ],
+      "rule_paths": [
+        "procedure_presence",
+        "procedure_from_either_list"
+      ],
+      "request": {
+        "schema_version": 1,
+        "service_date": "2026-10-02",
+        "reporting_month": "2026-10-01",
+        "declared_modifiers": [],
+        "encounter": {
+          "admitted_on": "2026-09-28",
+          "discharged_on": "2026-10-02",
+          "hospitalization_type": "hospitalization",
+          "age_completed_years": 65,
+          "principal_diagnosis": {
+            "code": "M16.1",
+            "hospitalization_level": true
+          },
+          "stays": [
+            {
+              "identifier": "orthopaedics",
+              "department": "4580",
+              "admitted_on": "2026-09-28",
+              "discharged_on": "2026-10-02"
+            }
+          ],
+          "procedures": [
+            {
+              "code": "81.512",
+              "performed_on": "2026-10-01",
+              "stay_id": "orthopaedics"
+            },
+            {
+              "code": "00.781",
+              "performed_on": "2026-10-01",
+              "stay_id": "orthopaedics"
+            }
+          ],
+          "product_reporting": "complete",
+          "settlement_products": []
+        }
+      },
+      "expected": {
+        "status": "evaluated",
+        "groups": {
+          "H13": "valid"
+        },
+        "procedures": [
+          "retained",
+          "retained"
+        ],
+        "ward_adjusted_days": 4,
+        "product_classes": []
+      }
+    },
+    {
+      "id": "real-hip-without-second-procedure",
+      "evidence": "derived_from_pinned_source",
+      "interpretation": "algorithm_text",
+      "bundle": "real",
+      "sources": [
+        "attachment 9 of act 46/2026 after amendment 102, row 9527: H13 needs a procedure from list H13 (81.512), a procedure from extra list H1 or H2 (00.781 is on H2) and a principal diagnosis from list H13 (M16.1)"
+      ],
+      "rule_paths": [
+        "procedure_from_either_list"
+      ],
+      "request": {
+        "schema_version": 1,
+        "service_date": "2026-10-02",
+        "reporting_month": "2026-10-01",
+        "declared_modifiers": [],
+        "encounter": {
+          "admitted_on": "2026-09-28",
+          "discharged_on": "2026-10-02",
+          "hospitalization_type": "hospitalization",
+          "age_completed_years": 65,
+          "principal_diagnosis": {
+            "code": "M16.1",
+            "hospitalization_level": true
+          },
+          "stays": [
+            {
+              "identifier": "orthopaedics",
+              "department": "4580",
+              "admitted_on": "2026-09-28",
+              "discharged_on": "2026-10-02"
+            }
+          ],
+          "procedures": [
+            {
+              "code": "81.512",
+              "performed_on": "2026-10-01",
+              "stay_id": "orthopaedics"
+            }
+          ],
+          "product_reporting": "complete",
+          "settlement_products": []
+        }
+      },
+      "expected": {
+        "status": "evaluated",
+        "groups": {
+          "H13": "invalid"
+        },
+        "procedures": [
+          "retained"
+        ],
+        "ward_adjusted_days": 4,
+        "product_classes": []
+      }
+    },
+    {
+      "id": "real-hip-higher-group",
+      "evidence": "derived_from_pinned_source",
+      "interpretation": "algorithm_text",
+      "bundle": "real",
+      "sources": [
+        "attachment 9 of act 46/2026 after amendment 102, row 9527: H13 needs a procedure from list H13 (81.512), a procedure from extra list H1 or H2 (00.781 is on H2) and a principal diagnosis from list H13 (M16.1)",
+        "attachment 9 of the same act, row 9552: a procedure from list H14 (81.512), a procedure from extra list H3 (81.513) and a principal diagnosis from list H14 (M16.1)"
+      ],
+      "rule_paths": [
+        "procedure_presence",
+        "procedure_from_either_list"
+      ],
+      "request": {
+        "schema_version": 1,
+        "service_date": "2026-10-02",
+        "reporting_month": "2026-10-01",
+        "declared_modifiers": [],
+        "encounter": {
+          "admitted_on": "2026-09-28",
+          "discharged_on": "2026-10-02",
+          "hospitalization_type": "hospitalization",
+          "age_completed_years": 65,
+          "principal_diagnosis": {
+            "code": "M16.1",
+            "hospitalization_level": true
+          },
+          "stays": [
+            {
+              "identifier": "orthopaedics",
+              "department": "4580",
+              "admitted_on": "2026-09-28",
+              "discharged_on": "2026-10-02"
+            }
+          ],
+          "procedures": [
+            {
+              "code": "81.512",
+              "performed_on": "2026-10-01",
+              "stay_id": "orthopaedics"
+            },
+            {
+              "code": "81.513",
+              "performed_on": "2026-10-01",
+              "stay_id": "orthopaedics"
+            }
+          ],
+          "product_reporting": "complete",
+          "settlement_products": []
+        }
+      },
+      "expected": {
+        "status": "evaluated",
+        "groups": {
+          "H14": "valid",
+          "H13": "invalid"
+        },
+        "procedures": [
+          "retained",
+          "retained"
+        ],
+        "ward_adjusted_days": 4,
+        "product_classes": []
+      }
     }
   ]
 }

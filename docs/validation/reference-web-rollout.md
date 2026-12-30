@@ -272,6 +272,14 @@ On 2026-11-10 the gate found fixable `CVE-2026-87636` and `CVE-2026-9947`
 (libxslt 1.1.43-r3) in the same digest. The layer now also pins libxslt
 1.1.43-r4. The pull request's container job is again the scan evidence.
 
+On 2026-12-30 Alpine 3.24 no longer served musl and musl-utils 1.2.6-r3, so the
+edge image stopped building and a publish of `main` failed. The layer now pins
+1.2.6-r5, the version Alpine 3.24 serves; the base digest and the other pins were
+unchanged and still available. Release r4 adds an integer overflow check in
+`regcomp` that the first fix for `CVE-2026-107891` missed. Release r5 fixes
+`OVE-20261229-0001`: `if_nameindex` and `getifaddrs` now ignore netlink messages
+that are truncated or not sent by the kernel.
+
 Host pre-cutover canaries stopped promotion when ordinary cold searches returned
 HTTP 429. Profiling isolated 320 ms in the first native dictionary construction
 inside the 250 ms request budget; later searches in that same process took

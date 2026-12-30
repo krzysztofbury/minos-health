@@ -14,8 +14,8 @@
   function versionLine(answer) {
     var found = versions(answer);
     var parts = SYSTEMS.filter(function (item) { return found.has(item[0]); }).map(function (item) { return item[1] + "\u00a0" + found.get(item[0]); });
-    var known = /^(\d{4})-(\d{2})-(\d{2})$/.exec((answer.grouping && answer.grouping.characteristics_knowledge_as_of) || "");
-    if (known) parts.push("JGP: sprawdzone do " + known[3] + "." + known[2] + "." + known[1]);
+    var order = answer.grouping && answer.grouping.order_number;
+    if (order) parts.push("JGP: zarz\u0105dzenie\u00a0" + order);
     return parts.join(", ");
   }
 

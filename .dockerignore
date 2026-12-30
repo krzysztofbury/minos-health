@@ -9,6 +9,7 @@ tests/*
 !tests/evaluation/
 tests/evaluation/*
 !tests/evaluation/search-gold-v1.json
+!tests/evaluation/name-to-points-v1.json
 !tests/golden/
 tests/golden/*
 !tests/golden/grouping-cases.json

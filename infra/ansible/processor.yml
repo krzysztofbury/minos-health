@@ -5,7 +5,7 @@
 # and timer. The processor runs in the live reference API image, so apply it
 # after an API release that ships `minos processor run`. Automatic activation
 # (#141 phase C) is limited to `processor_activation_classes`, empty unless
-# the owner lists icd10-pl or icd9-pl.
+# the owner lists icd10-pl, icd9-pl or jgp-statistics (#365).
 - name: Install the Minos data-update processor
   hosts: minos-production
   gather_facts: true
@@ -42,8 +42,8 @@
         that:
           - processor_activation_classes is sequence
           - processor_activation_classes is not string
-          - processor_activation_classes | difference(['icd10-pl', 'icd9-pl']) | length == 0
-        fail_msg: Automatic activation may name only icd10-pl and icd9-pl.
+          - processor_activation_classes | difference(['icd10-pl', 'icd9-pl', 'jgp-statistics']) | length == 0
+        fail_msg: Automatic activation may name only icd10-pl, icd9-pl and jgp-statistics.
 
     - name: Require a supplied or installed processor secret
       ansible.builtin.assert:

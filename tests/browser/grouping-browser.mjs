@@ -23,7 +23,7 @@ try {
   assert.ok(target);
   socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
-  let id = 0, held = null, hold = false, busy = false, failSearch = false, busySearch = false;
+  let id = 0, held = null, hold = false, busy = false, limited = null, failSearch = false, busySearch = false;
   const pending = new Map(), errors = [], requests = [], grouped = [];
   socket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
@@ -41,11 +41,14 @@ try {
     }
     else if (message.method === "Fetch.requestPaused") {
       if (busy) void send("Fetch.fulfillRequest", { requestId: message.params.requestId, responseCode: 429, responseHeaders: [{ name: "Content-Type", value: "application/json" }, { name: "Retry-After", value: "1" }], body: Buffer.from(JSON.stringify({ error: { code: "busy" } })).toString("base64") });
+      else if (limited) { const headers = limited; limited = null; void refuse(message.params.requestId, headers); }
       else if (hold) { held = message.params.requestId; hold = false; }
       else void send("Fetch.continueRequest", { requestId: message.params.requestId });
     }
   });
   const send = (method, params = {}) => new Promise((resolve, reject) => { const n = ++id; pending.set(n, { resolve, reject }); socket.send(JSON.stringify({ id: n, method, params })); });
+  // Why: Cloudflare's own refusal is plain text without the API's code, and Retry-After counts down to the end of its block.
+  const refuse = (requestId, retryAfter, responseCode = 429) => send("Fetch.fulfillRequest", { requestId, responseCode, responseHeaders: [{ name: "Content-Type", value: "text/plain; charset=UTF-8" }, ...retryAfter], body: Buffer.from("error code: 1015\n").toString("base64") });
   const evaluate = async expression => { const r = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }); assert.ok(!r.exceptionDetails, JSON.stringify(r.exceptionDetails)); return r.result.value; };
   const wait = async expression => { for (let i = 0; i < 400; i++) { if (await evaluate(expression)) return; await new Promise(r => setTimeout(r, 50)); } throw new Error("Grouping browser timed out: " + expression); };
   const pause = ms => new Promise(r => setTimeout(r, ms));
@@ -297,6 +300,10 @@ try {
     const leadBase = leadGroup.base_points, short = leadBase.reason === "short_stay_value" && Number.isInteger(leadBase.standard_hundredths) && leadBase.standard_hundredths !== leadBase.total_hundredths;
     const leadText = await evaluate("[document.querySelector('.lead-points strong').textContent, document.querySelector('.lead-basis').textContent]");
     assert.equal(leadText[0], pkt((leadGroup.final_points || leadBase).total_hundredths), "the lead points read like the search: spaced thousands, no empty fraction");
+    const leadNotices = await evaluate("Array.from(document.querySelectorAll('.result-lead .group-notice')).map(node => node.textContent)");
+    assert.deepEqual(leadNotices, [...(firstAnswer.tariff_status === "unbound" ? [firstAnswer.tariff_notice] : []), ...leadGroup.warnings.map(item => item.message)], "missing modifiers and an unlisted ward stand next to the points");
+    assert.equal(firstAnswer.tariff_status === "unbound", /^Minos nie ma modyfikatorów dla dnia /.test(leadNotices[0] || ""), "only an answer without bound modifiers says so");
+    assert.equal((await evaluate("document.getElementById('peek-text').textContent")).endsWith(", bazowe"), firstAnswer.tariff_status === "unbound");
     assert.equal(leadText[1].includes("krótki pobyt") && leadText[1].endsWith("pełna wartość " + pkt(leadBase.standard_hundredths ?? 0)), short, "a short stay names itself and the group's full value: " + leadText[1]);
     if (await evaluate("document.querySelectorAll('.verdict-group').length === 1")) assert.equal(await evaluate("document.querySelector('.verdict-group .group-code, .verdict-group .verdict-points')"), null, "a sole group is not repeated under the lead");
     assert.ok(await evaluate(`document.querySelector('.verdict-group[data-group="${expected}"] .explain').open`));
@@ -328,7 +335,7 @@ try {
     assert.ok(held);
     const first = held; held = null;
     await type("#age", String(e.age_completed_years)); await blur();
-    await pause(1800);
+    await pause(2900);
     assert.equal(grouped.length, 3, "a second request waits for the one in flight, past settle and spacing");
     hold = true;
     await send("Fetch.continueRequest", { requestId: first }).catch(() => {});
@@ -342,7 +349,7 @@ try {
     await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
     assert.equal(grouped.length, 4);
 
-    await pause(1300);
+    await pause(2400);
     await type("#age", String(e.age_completed_years + 2));
     await pause(300);
     assert.equal(grouped.length, 4, "typing settles before a request");
@@ -389,7 +396,7 @@ try {
     assert.equal(await evaluate("document.querySelector('input[name=product-report]:checked').value"), "empty");
 
     if (name === "desktop") {
-      // Why: one IP can be a whole ward, and the edge refuses the 11th request in 10 s, so a busy answer must not bring a hidden retry.
+      // Why: one IP can be a whole ward that shares the edge's limit of 30 requests in 10 s, so a busy answer must not bring a hidden retry.
       busy = true;
       const first = grouped.length;
       let sawBusy = false, linkWhileBusy = false;
@@ -404,15 +411,123 @@ try {
       }
       busy = false;
       const times = grouped.slice(first).map(request => request.at);
-      assert.ok(times.length >= 8, "busy answers keep the page asking: " + times.length);
+      assert.ok(times.length >= 5, "busy answers keep the page asking: " + times.length);
       const gaps = times.slice(1).map((at, i) => at - times[i]);
-      assert.ok(Math.min(...gaps) >= 1000, "requests stay spaced under 429: " + gaps.map(Math.round).join(","));
-      assert.ok(times.every(start => times.filter(at => at >= start && at < start + 10000).length <= 10), "at most 10 requests in any 10 s");
+      assert.ok(Math.min(...gaps) >= 2100, "requests stay spaced under 429: " + gaps.map(Math.round).join(","));
+      assert.ok(times.every(start => times.filter(at => at >= start && at < start + 10000).length <= 5), "at most 5 requests in any 10 s, so four people send 20 of the edge's 30");
       assert.ok(sawBusy, "the page says the grouper is busy, once");
       assert.equal(linkWhileBusy, false, "an error shows no opinion link");
       assert.ok(focused.length && focused.every(Boolean), "a retry leaves focus on the result head");
       await set("#age", String(e.age_completed_years));
       await wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
+
+      const said = () => evaluate("document.getElementById('group-status').textContent");
+      const answered = () => wait(`${settled} && document.querySelector('.verdict-group[data-group="${expected}"]') !== null`);
+      const bar = () => evaluate("[document.getElementById('peek-text').textContent, document.getElementById('result-peek').classList.contains('is-stale')]");
+      for (const [header, seconds] of [[[{ name: "Retry-After", value: "5" }], 5], [[{ name: "Retry-After", value: "12" }], 12], [[], 10]]) {
+        limited = header;
+        await set("#age", String(e.age_completed_years + 1));
+        await wait("document.querySelector('#result-head .result-error .button') !== null");
+        const refused = grouped.length, since = Date.now();
+        assert.equal(await said(), `Z tej sieci przyszło zbyt wiele zapytań naraz. Poczekaj ${seconds}\u00a0s i spróbuj ponownie.`, "a person refused by the edge learns why and how long to wait");
+        assert.equal(await evaluate(opinionLink), false, "a refusal shows no opinion link");
+        await shot("grouping-limited-" + seconds, false);
+        await click("#result-head .result-error .button");
+        assert.equal(await evaluate("document.activeElement === document.getElementById('result-head')"), true);
+        assert.ok((await said()).includes("Wynik pojawi się sam"), "a click during the block says the page is waiting: " + await said());
+        assert.deepEqual(await bar(), ["Czekam...", false]);
+        await shot("grouping-waiting-" + seconds, false);
+        while (Date.now() < since + seconds * 1000 - 1200) { await set("#age", String(e.age_completed_years + (grouped.length + Date.now()) % 2)); await pause(400); }
+        assert.equal(grouped.length, refused, "neither a click nor an edit sends anything during the block");
+        await set("#age", String(e.age_completed_years));
+        await answered();
+        assert.equal(grouped.length, refused + 1, "one request follows the block without another click");
+        assert.ok(grouped[refused].at - grouped[refused - 1].at >= seconds * 1000, "the request waits for the whole block");
+      }
+
+      hold = true;
+      await set("#age", String(e.age_completed_years + 1));
+      for (let i = 0; i < 200 && !held; i++) await pause(50);
+      assert.ok(held);
+      let overtaken = held; held = null;
+      const asked = grouped.length, old = (await bar())[0];
+      assert.ok(old.startsWith(expected + " · "), "the bar holds the old points before the refusal: " + old);
+      await set("#age", String(e.age_completed_years + 2));
+      await refuse(overtaken, [{ name: "Retry-After", value: "5" }]);
+      await wait("document.getElementById('group-status').textContent.includes('Wynik pojawi się sam')");
+      assert.equal(await evaluate("document.getElementById('group-result').classList.contains('is-stale') && document.querySelector('.result-lead') !== null"), true, "a refusal of an overtaken request keeps the old answer, marked stale");
+      assert.deepEqual(await bar(), ["Czekam...", false], "the phone bar says that the page waits, not the old points");
+      await set("#age", "");
+      assert.deepEqual(await bar(), [old, true], "the bar promises no result while the case is incomplete");
+      await set("#age", String(e.age_completed_years + 2));
+      assert.deepEqual(await bar(), ["Czekam...", false]);
+      await pause(3500);
+      assert.equal(grouped.length, asked, "a refusal of an overtaken request holds the next one too");
+      await set("#age", String(e.age_completed_years));
+      await wait("!document.getElementById('group-status').textContent.includes('Wynik pojawi się sam')");
+      assert.deepEqual(await bar(), [old, false], "unchanged facts give the bar its points back");
+      await answered();
+
+      hold = true;
+      await set("#age", String(e.age_completed_years + 1));
+      for (let i = 0; i < 200 && !held; i++) await pause(50);
+      assert.ok(held);
+      overtaken = held; held = null;
+      await set("#age", String(e.age_completed_years + 2));
+      await refuse(overtaken, [{ name: "Retry-After", value: "1" }]);
+      await wait("document.getElementById('group-status').textContent.includes('Wynik pojawi się sam')");
+      hold = true;
+      for (let i = 0; i < 200 && !held; i++) await pause(50);
+      assert.ok(held);
+      assert.deepEqual(await bar(), [old, true], "once the case is sent the bar stops saying that it waits");
+      await send("Fetch.continueRequest", { requestId: held }); held = null;
+      await wait(settled);
+
+      const holdAge = async added => {
+        hold = true;
+        await set("#age", String(e.age_completed_years + added));
+        for (let i = 0; i < 200 && !held; i++) await pause(50);
+        assert.ok(held);
+        const requestId = held; held = null;
+        return requestId;
+      };
+      const reply = (requestId, data) => send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(data)).toString("base64") });
+      await reply(await holdAge(1), { ...firstAnswer, groups: [], ranking: [], near_misses: [] });
+      await wait("document.querySelector('.lead-none') !== null");
+      overtaken = await holdAge(2);
+      await set("#age", String(e.age_completed_years + 3));
+      await refuse(overtaken, [{ name: "Retry-After", value: "1" }]);
+      await wait("document.getElementById('group-status').textContent.includes('Wynik pojawi się sam')");
+      await set("#age", String(e.age_completed_years + 1));
+      assert.deepEqual(await bar(), ["Brak grupy", false], "a result without a group gets its bar text back too");
+
+      await reply(await holdAge(2), { schema: firstAnswer.schema, status: "not_evaluated" });
+      await wait("document.querySelector('#result-head .group-notice') !== null");
+      await set("#age", String(e.age_completed_years + 3));
+      await set("#age", String(e.age_completed_years + 2));
+      assert.deepEqual(await bar(), ["Brak oceny", false], "a case without an assessment does not show earlier points");
+      await set("#age", String(e.age_completed_years));
+      await answered();
+
+      hold = true;
+      await set("#age", String(e.age_completed_years + 1));
+      for (let i = 0; i < 200 && !held; i++) await pause(50);
+      assert.ok(held);
+      overtaken = held; held = null;
+      await set("#age", "");
+      await refuse(overtaken, [{ name: "Retry-After", value: "1" }]);
+      await pause(300);
+      assert.ok((await said()).startsWith("Wynik nieaktualny"), "a refusal promises no result while the case is incomplete: " + await said());
+
+      hold = true;
+      await set("#age", String(e.age_completed_years + 1));
+      for (let i = 0; i < 200 && !held; i++) await pause(50);
+      assert.ok(held);
+      await refuse(held, [], 504); held = null;
+      await wait("document.querySelector('#result-head .result-error .button') !== null");
+      assert.ok((await said()).startsWith("Nie udało się ocenić przypadku"), "only a 429 blames the network: " + await said());
+      await set("#age", String(e.age_completed_years));
+      await answered();
     }
 
     const typed = "JSON.stringify([location.href, document.getElementById('group-answer').textContent, Array.from(document.querySelectorAll('#group-form input, #group-form select')).map(control => [control.value, control.checked])])";
@@ -466,7 +581,7 @@ try {
   assert.deepEqual(errors, []);
   const tracker = "https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js";
   assert.deepEqual(requests.filter(r => r !== tracker && new URL(r).protocol !== "data:" && (new URL(r).origin !== new URL(url).origin || new URL(r).search)), []);
-  console.log("Grouping browser passed: one screen with defaults, name and everyday ward search by keyboard, result without a click, one request per settled edit, still points, stale answers refused, second ward, modifiers, products, incomplete report, clear, remembered ward and privacy.");
+  console.log("Grouping browser passed: one screen with defaults, name and everyday ward search by keyboard, result without a click, one request per settled edit, still points, stale answers refused, a refused address waits, second ward, modifiers, products, incomplete report, clear, remembered ward and privacy.");
 } finally {
   if (socket) socket.close();
   await chrome.close();

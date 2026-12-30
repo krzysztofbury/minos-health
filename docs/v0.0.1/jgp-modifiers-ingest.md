@@ -19,7 +19,8 @@ A catalog release has at most one binding, and the binding's MODTAR year must
 equal the catalog's first service year. A catalog still in force in the next
 calendar year therefore stays unbound for that year. This fails safe; binding a
 second MODTAR year needs a key of catalog and MODTAR release before any such
-catalog is reviewed.
+catalog is reviewed. For such a date the Gruper answers with base points and a
+`tariff_notice` that says the modifiers are missing (#527).
 
 The bundle stores the complete overlay and its independently reconstructed date
 windows. Build-time and open-time checks reconcile every dictionary mapping,
@@ -58,6 +59,8 @@ These are source findings, not approval of a complete overlay:
   bilateral inguinal-hernia operations settled as F72 or F73. Neither pinned
   MODTAR generation contains this clause. A reviewed manual supplement is
   necessary; source-only reconciliation cannot prove legal completeness.
+  Generation 104 added the clause on 2026-11-02 and replaced the supplement
+  ([below](#generation-104-2026-12-28-537)).
 - 74/2026/DSOZ, BAW document 43942, applies from July 1. Its section 17(19)
   amendment replaces the earlier N01/N02/N03 threshold scheme with the
   N01/N02 decile/quartile scheme, with coefficients 0.9, 0.95, 1.05 and 1.1.
@@ -184,7 +187,7 @@ The table is kept as the record of the differences.
 | All 2026 windows | `M5`, generations 100/102 | Q16E is marked 1 (general vascular surgery only, not the second reference level), yet `M5` includes it. Which provision places it under section 17(7)? |
 | All 2026 windows | `17.1`, generations 100/102 | S21/S22/S23 carry only hematology and transplantology markers, not pediatric oncology and hematology. On what contract-scope basis are they included? |
 | All 2026 windows | `17.18`, generations 100/102 | F45R/L31R/M22R (robotic) are absent. Section 19(7) excludes them only from the 1.25 DiLO rule, and section 19(8) does not list them. Which provision excludes them from 1.17? |
-| January-June 2026 | `17.10`, `17.11`, generations 100/102/103 | PZA04/PZF13 fall within "PZA01-PZL13" and have the same scope markers as the included PZA03/PZF12. Generation 103 adds them for months 7-12 only. Is their absence for January-June intentional? |
+| January-June 2026 | `17.10`, `17.11`, generations 100/102/103 | PZA04/PZF13 fall within "PZA01-PZL13" and have the same scope markers as the included PZA03/PZF12. Generation 103 adds them for months 7-12 only. Is their absence for January-June intentional? Settled by the table NFZ published on 2026-12-29: generation 105 adds them for months 1-6 ([below](#generation-105-2026-12-30-559)). |
 | July-December 2026 | `17.10`, `17.11` | PZD04A is identical in the after-74 and after-102 catalogs. Generation 100 (published 2026-08-20, after 74/2026) lacks it; generation 102 adds it for months 7-12. Does the correction apply to the full July-December period? |
 
 How earlier knowledge-time bindings disclose the PZD04A gap is a Minos design
@@ -373,4 +376,74 @@ uv run python -m scripts.build_modtar_overlay \
   --modifiers manifests/sources/jgp-modtar-reference.json --generation 103 \
   --archive-root data/archive --catalog-bundle data/bundles/<conditions-bundle> \
   --reviewed-on 2026-10-13
+```
+
+### Generation 104 (2026-12-28, #537)
+
+Generation 104 (page 7418, label 202666, published and valid from 2026-11-02)
+was fetched on 2026-12-28 and matched the watcher's SHA-256 `60cfec8d...`.
+Compared record by record, it equals generation 103 plus two records: `M17`
+(1.4) for F72 and F73, months 10-12, citing "§ 17 ust 6a". Nothing was removed or
+changed. Counts: 1,618 modifiers, 1,617 periods and group mappings, one inactive
+empty record.
+
+All three 2026 catalogs now bind generation 104 from knowledge date 2026-11-02
+with overlay `b86d362d...` (1,618 rows, reconciled against the real catalog
+windows). The overlay carries no supplement, so the bilateral hernia rule comes
+from the dictionary and counts once. `scripts/build_modtar_overlay.py` attaches the
+supplement only to a generation without `M17`, and refuses one whose `M17` differs
+from the reviewed clause in groups, months, status or coefficient. Regenerating
+generations 102 and 103 reproduced their pinned overlays byte for byte.
+Generations 100, 102 and 103 stay pinned as history. A catalog has one binding, so
+knowledge dates before 2026-11-02 are unbound in this bundle.
+
+A grouping request that still declares `manual-17-6a` keeps its result: where the
+bundle maps `M17` to the group, the declaration counts as `M17`. The answer lists the
+modifier as `M17`, does not list the old symbol as unapplied, and applies the
+coefficient once when both are declared. On a bundle bound to generation 103 the
+old symbol works as before.
+
+The catalog and characteristics knowledge horizons moved to 2026-12-28. On that day
+the BAW projection had no amendment of 46/2026/DSOZ after 102/2026, and the pinned
+catalog and attachment 9 workbooks matched their checksums at the same URLs. The
+amendment for 2027 published on 2026-12-16 is a draft and is not included (#536).
+
+```sh
+uv run python -m scripts.build_modtar_overlay \
+  --modifiers manifests/sources/jgp-modtar-reference.json --generation 104 \
+  --archive-root data/archive --catalog-bundle data/bundles/<conditions-bundle> \
+  --reviewed-on 2026-12-28
+```
+
+### Generation 105 (2026-12-30, #559)
+
+Generation 105 (page 7530, label 202667, published and valid from 2026-12-29)
+was fetched on 2026-12-30 and matched the watcher's SHA-256 `d24a67d4...`.
+Compared by symbol, citation, status, months, coefficient and group, it equals
+generation 104 plus four records: `17.10` (1.2) and `17.11` (1.1), each for PZA04
+and PZF13, months 1-6. Nothing was removed or changed. Counts: 1,622 modifiers,
+1,621 periods and group mappings, one inactive empty record.
+
+With the records for months 7-12 from generation 103, both groups now have both
+modifiers for all of 2026, which answers the January-June question
+[above](#narrowed-clarification-queue). Grouping covers service dates from
+2026-05-01, so its answers change for May and June only. It is still the table for
+2026; the modifiers for 2027 remain #527.
+
+All three 2026 catalogs now bind generation 105 from knowledge date 2026-12-29
+with overlay `9eda8cac...` (1,622 rows, reconciled against the real catalog
+windows, no supplement). Generations 100, 102, 103 and 104 stay pinned as history. A
+catalog has one binding, so knowledge dates before 2026-12-29 are unbound in this
+bundle.
+
+The catalog and characteristics knowledge horizons moved to 2026-12-30. On that day
+the BAW projection had no amendment of 46/2026/DSOZ after 102/2026, and the pinned
+catalog and attachment 9 workbooks matched their checksums at the same URLs. The
+amendment for 2027 published on 2026-12-16 is a draft and is not included.
+
+```sh
+uv run python -m scripts.build_modtar_overlay \
+  --modifiers manifests/sources/jgp-modtar-reference.json --generation 105 \
+  --archive-root data/archive --catalog-bundle data/bundles/<conditions-bundle> \
+  --reviewed-on 2026-12-30
 ```

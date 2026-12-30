@@ -212,7 +212,10 @@ corrected the importer, with a failing test per change:
   stays `boolean_scope_unreviewed`. On 46/2026 after 102 this resolves 41 of
   96 such `1a` cells (and 1 of 5 in `1ae`); fully interpreted `1a` groups rise
   from 491 to 499, because some resolved cells still contain an unsupported
-  phrase.
+  phrase. Since #564 (transform `jgp-conditions-reference-v4`) one code from
+  "listy A lub B" is one selector over the named lists
+  ([decision](decisions.md#one-code-from-one-of-several-lists-564-2026-12-30)):
+  512 of 629 `1a` groups and 111 of 121 `1ae` groups are fully interpreted.
 - Guard consequences require the reviewed whole-text shapes instead of a
   keyword plus every code in the annotation; procedure-title gaps are bounded
   and may not contain codes or clause words; title qualifiers compare each

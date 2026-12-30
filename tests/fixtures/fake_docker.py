@@ -232,6 +232,10 @@ def main(arguments: list[str]) -> int:
         ]:
             platform = cast(str, state.get("platform", "linux/amd64"))
             output = [f"{platform} {state.get('kuma_user', 'node')}"]
+        case ["image", "inspect", "--format", template, reference] if (
+            template.startswith("{{index .Config.Labels")
+        ):
+            output = [cast(str, images[image_id(state, reference)]["revision"])]
         case ["image", "inspect", "--format", _, reference]:
             output = [f"linux/amd64 {images[image_id(state, reference)]['revision']}"]
         case ["image", "ls", "-q", "--no-trunc"]:

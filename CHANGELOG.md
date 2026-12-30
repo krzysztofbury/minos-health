@@ -15,6 +15,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- The data processor judges a captured NFZ monthly JGP report on its timer and hands an
+  accepted one to the runner (Refs #365, C4). It goes live only when the owner lists the
+  new class `jgp-statistics` in `processor.yml`; until then it shows as `disabled`. An
+  ICD release goes first, the extract is stored in R2 before anything is accepted, and a
+  judgment that is killed or cannot finish is tried at most twice. A refusal alerts once
+  with its reason. The new runner works with the previous API image, so `processor.yml`
+  is applied first.
+- Telegram names every activated release, ICD-9 and ICD-10 included (Refs #365). For a
+  monthly report the message also names the reviewed searches that lost their group.
 - The NFZ watcher archives the raw files of the two newest monthly JGP reports
   (Refs #365, C3). It fetches at most one per run through the `minos-dane-gov` Worker,
   which now also streams the exact address of a report file, checks the size against
@@ -22,15 +31,122 @@ signed-release and deployment-acceptance gates remain #41/#27.
   bytes. The public NFZ projection lists both reports and names each archived copy with
   its SHA-256 and first capture time, which `/zrodla` shows under "Szczegóły". A report
   that cannot be fetched or archived never fails the run: it records a
-  `jgp_statistics_file_unavailable` incident, repeated every 7 days. Nothing reads the
-  copies yet. Deploy order: API and edge, Worker, watcher. The watcher release is forward
+  `jgp_statistics_file_unavailable` incident, repeated every 7 days. Deploy
+  order: API and edge, Worker, watcher. The watcher release is forward
   only: from its first completed NFZ run that reads the listing, with or without a
-  capture, an older watcher does not start at all, and RSK and BAW stop with it.
+  capture, an older watcher does not start at all, and RSK and BAW stop with it. The API
+  and edge cannot go back past this change from then on either.
+
+- The Gruper says when it has no modifiers for the service date (Refs #527), as for
+  every date from 2027-01-01: the points are base points only, and NFZ orders newer
+  than the one it names, the order in force for that date, may change points and
+  scopes. The website shows it under the points and in the copied result; the API and
+  MCP answers carry it as `tariff_notice`, `null` when modifiers are bound. When no
+  group qualifies, it leaves out the sentence about base points. On a phone the result
+  bar adds "bazowe" and wraps its text instead of cutting it.
+- The Gruper warns next to a group whose catalog row on the service date does not list
+  the scope of the reported ward (Refs #527), such as H22 for general surgery from
+  2027-01-01. It is only a warning: groups, points and order stay the same. API and MCP
+  answers carry it as `warnings` on each group.
 
 ### Changed
 
+- The Gruper takes modifiers from NFZ's newest table for 2026, MODTAR generation 105
+  (Refs #559). Stays in May and June 2026 that group to PZA04 or PZF13 now have the child
+  modifiers `17.10` (1.2, up to 2 years) and `17.11` (1.1, 3 to 8 years), as stays from
+  July already had. Other groups and months are unchanged. The JGP knowledge date moves to
+  2026-12-30.
+- A Gruper result with several valid groups no longer scrolls sideways on a narrow phone
+  (Refs #542): the highest-value badge wraps and stays inside its border. With text at
+  20px the Gruper's header fits the phone too. The header change applies to every page
+  below 640px: where the header is short of room, the name "Minos Health" wraps to two
+  lines and the search button keeps its full size, so with text at 20px the name can take
+  two lines on the terms, sources and dictionaries pages as well. Pages other than the
+  Gruper are still wider than a narrow phone at that text size.
+- A release that waits for the owner no longer holds up merges to `main` (Refs #539).
+  `deploy_validation` and `deploy_watcher` accept the newest commit of remote `main` or
+  an older one, with the same publish and CI proof for that exact commit, and `plan`
+  prints `commits_behind_main`. They refuse a commit that is not on remote `main`, a
+  revision older than the live one, and a checkout whose tool code is not that of the
+  release: run a release from a checkout of its revision, also for the newest commit.
+  Remote `main` is only the ref named exactly `refs/heads/main`. Before, a branch such as
+  `a/refs/heads/main`, which `git ls-remote` lists first, was taken for it.
+- The Gruper sends fewer requests, so more people behind one address, such as a hospital's,
+  can use it at once (Refs #553). A page starts a case at most every 2.2 s instead of 1.1 s:
+  Cloudflare allows 30 cases in 10 seconds per address since 2026-12-30, 10 before, and
+  four people send 20. On the live site that day four people at the page's pace were all
+  answered. When Cloudflare refuses the
+  address, the page says why and how many seconds to wait, and sends nothing until then.
+  `scripts/measure_api_load.py address` checks on the live site that four people at the
+  page's pace are answered and that a flood is refused.
+- Four people can group at once without being refused as `busy` (Refs #512). The API
+  accepts six cases a second for everyone together instead of two, still after a burst
+  of eight, and a case that finds both evaluation workers taken waits for one, up to
+  three seconds with its upload, instead of being refused at once. At most 12 cases are
+  in progress at a time, so slow uploads cannot take the API's room from search. The
+  numbers come from load runs at CPU shares on both sides of the host's
+  ([API load](docs/validation/api-load.md#grouping-limits-512)). Answers are unchanged.
+  The Cloudflare rule per address is separate (#553). `scripts/measure_api_load.py local` now also measures four people grouping
+  at the page's pace beside four other users.
+- The site names the NFZ order behind the JGP data instead of the day the orders were
+  last reviewed (Refs #535): the footer says "JGP: zarządzenie 102/2026" and the note
+  under JGP results and pages "Według zarządzenia NFZ 102/2026. Nowsze mogą to
+  zmienić.", with the same note in the Gruper's copied result unless the notice about
+  missing modifiers there already names the order. On JGP catalog pages the line about
+  the catalog's base act now says which order amended it: "Zarządzenie 46/2026/DSOZ po
+  zmianach 102/2026, świadczenia od 01.07.2026." The number comes from the bundle; when
+  the bundle does not record it, these additions are left out. API and MCP gain
+  `order_number` (additive) in the JGP `ruleset`, in `sources` of a grouping answer
+  and in `grouping` of `/api/v1/releases`; the `knowledge_as_of` fields and their
+  rules are unchanged.
+- The Gruper takes modifiers from NFZ's newest table, MODTAR generation 104 of
+  2026-11-02 (Refs #537). The rule for bilateral hernia (section 17(6a), 1.4 for F72
+  and F73 from 2026-10-01) now comes from that table as `M17` and replaces the
+  supplement `manual-17-6a`. Points do not change, and a request that declares the old
+  symbol keeps its result. NFZ orders are checked up to 2026-12-28. The Gruper names
+  M17 with its paragraph, § 17 ust. 6a, and unticking it also removes the old symbol,
+  so a page left open across the data release can take the surcharge off.
+- The data build refuses an NFZ attachment (1a, 9 or a product catalog) that still
+  carries struck-out text (Refs #536). NFZ marks deletions that way in its drafts, and
+  the readers would have imported the deleted values, scopes and groups as valid ones.
+  All 36 attachments in use pass; the financed stay of P35, struck in every act since
+  101/2025, is the one reviewed exception. The same check refuses an attachment with cell
+  comments, which would make it create a cell for each place they refer to. The database
+  built from the current manifest is unchanged. The check runs in a child process, so the
+  host processor keeps the memory it needs for its acceptance step. The catalog guide now
+  lists the steps for loading the next act.
+- Every workbook the data build reads is refused when a merged or linked cell range in a
+  worksheet part under `xl/worksheets/` reaches past the row or column limit, or a
+  hyperlink there has a child element that would replace its range (Refs #536). All
+  workbooks in use pass.
+- A monthly JGP report is compared with the newest figures held for the same month a year
+  earlier, and they may differ by 0.97 to 1.10 (Refs #365, owner's decision). Before, it
+  was 0.97 to 1.03 against that month's own first report.
+- Monthly JGP report parsing and automatic judgment now refuse reports with missing or
+  misplaced rows (Refs #534, #365): `Tabela 2` and `Tabela 4` must each have one
+  `ss:Table` whose `ss:ExpandedRowCount` matches the rows read (header rows included),
+  nested worksheets and out-of-sheet/out-of-table rows are refused, and automatic
+  judgment refuses a report when group and hospital-level combinations that disappeared
+  from it altogether had more than 50 newest-month stays in the newest live report
+  (`regression/disappeared_groups_exceed_bound`, limit approved by the owner on
+  2026-12-28).
+- The processor's summary line lists waiting monthly reports under `statistics`, in
+  place of `manual_statistics` and `pending_statistics` (Refs #365).
 - `scripts.copy_live_statistics` keeps a waiting replacement that was published on the
   same day as the live file but captured later (Refs #365).
+- Suggestions list a name that begins as typed above a merely similar word (Refs #529).
+  "kolono" now leads with "Kolonoskopia" instead of "koloru" in ICD-10, "prostate" with
+  "Prostatektomia". Such a similar word is labelled `partial_tokens` instead of
+  `prefix_tokens` in the API, CLI and MCP, and comes last among the procedures of a JGP
+  answer to one word. On the live bundle a similar word stood above such a name for 6,223
+  of 77,177 ICD-10, ICD-9 and JGP word beginnings before, and for none now.
+  `scripts/check_suggestion_order.py` repeats the count. An inflected word the Polish
+  dictionary cannot read ("wagotomii", "brachyterapii") is no similar word: it keeps its
+  label and place. Typed without its Polish letters ("zatorowosci") it is labelled
+  `folded_tokens` and also stays above partial matches, unless it then begins another word
+  of ICD-9, ICD-10 or the JGP catalogs ("wrzodow", "wrzodowa"). With ICD-11 ticked, a
+  look-alike of the same declension can still stand above an ICD-11 name that begins as
+  typed ("antye", "Antyestrogen").
 - Search no longer corrects an unfinished or valid word into another one (Refs #525).
   A word that is, or begins, a word of any dictionary or JGP catalog in the bundle is
   never corrected: "kolono" no longer becomes "kolano" in ICD-10. The website, API,
@@ -235,7 +351,7 @@ signed-release and deployment-acceptance gates remain #41/#27.
   and proves that nothing but that report changed. Up to two reviewed name searches
   may lose their expected group from the first five results, and the report names
   them; a search that answers with an error refuses it. All 13 past updates pass, with pins and extracts equal to the reviewed
-  ones. The processor does not run it yet.
+  ones.
 - Every page asks "Czego brakuje w Minos Health?" in a closed box above the
   footer links, and a link under search and grouper results opens it
   (Refs #462). A visitor can tap a role and write an e-mail with two prefilled
@@ -467,6 +583,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Security
 
+- The parser of monthly JGP reports holds only the current row and bounds nesting, names,
+  cells and text (Refs #365), since the host now reads these outside files. A hostile file
+  of 16 MiB stays under 36 MiB of memory; it could take up to 1.7 GiB before. Real reports
+  give the same extracts at 36 MiB instead of 112.
 - Repaired the two container checks that failed on every branch (#453). The
   watcher image pins Alpine `busybox`, `busybox-binsh` and `ssl_client` to
   `1.37.0-r34`, since Alpine 3.23 no longer serves `1.37.0-r31`, and
@@ -486,6 +606,37 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The Gruper adds several modifiers on one stay, as the NFZ order does, instead of
+  multiplying them (Refs #563). The points were wrong for such stays, and too high when
+  both coefficients were above 1: PZF13 at age 2 with `17.10` and `17.16PZF13` is 20,440
+  points, not 21,024. One modifier or none gives the same points as before. The value
+  next to an unticked modifier is now what ticking it adds to the total shown, so it
+  counts the modifiers already ticked, and a coefficient below 1 shows a plain minus.
+  Two pairs that the hospital-network order does not sum, `PSZ_ONK_9` with `PSZ_2D02`
+  (D02) and `PSZ_ONK_10` with `PSZ_2PZD01` (PZD01), give no total when both are ticked.
+  A stay with no total now lists its modifiers as any other stay does, ticked ones
+  first. Website, API, MCP and command line share the change.
+- The Gruper reads conditions that take one code from one of several lists, such as
+  "procedury z listy dodatkowej H1 lub H2" (Refs #564). A simple hip replacement (M16.1
+  with 81.512 and 00.781) now gives H13, 11,234 points, where it showed no group. The
+  same wording is now read in E23G, E24G, F11E, F11F, F12, F22, G01, G11, N25, PZF02,
+  PZF05, Q42G and BU11, and in B11 for services in May and June 2026. The Gruper now
+  confirms these groups or rules them out, and their pages show the structured
+  conditions. N25 can only be ruled out, because its age limit in weeks is still not
+  evaluated. Wording that stays uncertain, such as two codes from "A lub B", is not read.
+  The change takes effect with a new data bundle.
+- The validation edge image builds again (Refs #561). It pins Alpine `musl` and
+  `musl-utils` 1.2.6-r5, because Alpine 3.24 no longer serves 1.2.6-r3 and every
+  publish stopped at the package layer. The new version also completes the fix for
+  CVE-2026-107891 and carries the one for OVE-20261229-0001.
+- The private RSK capture and its validation work on btrfs, where the directory check
+  listed only the entries that existed when the directory was opened (Refs #505). A
+  capture there failed and was quarantined, and validation did not see a file added
+  after that point.
+- The opinion box browser check no longer misses the role button in its forced-colors
+  step (Refs #524). It pressed while the box's `toggle` handler or the dictionary tree
+  could still move the page. The forced-colors and dark-theme steps now wait for the
+  tree, the open box, the handler's count and the end of the box's animations.
 - A monthly JGP report that declares an unknown encoding is refused as
   `report_rejected_by_parser` instead of ending in a traceback, and a report whose
   publication date lies after its capture is refused (Refs #365).

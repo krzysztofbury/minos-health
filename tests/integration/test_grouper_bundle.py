@@ -11,6 +11,7 @@ from typing import cast
 
 import pytest
 
+from minos.cli.grouping_output import grouping_answer
 from minos.domain import jgp_conditions as c
 from minos.domain.encounter import Diagnosis, Encounter, Procedure, WardStay
 from minos.domain.grouper import GrouperError
@@ -25,6 +26,7 @@ from minos.domain.grouper_rules import (
     GroupingResult,
     ModifierBindingUnbound,
 )
+from minos.domain.grouping_request import GroupingOutcome, GroupingRequest
 from minos.grouper.pipeline import (
     PreparedSources,
     derive_candidates,
@@ -280,6 +282,24 @@ def test_final_points_refuse_an_unbound_modifier_binding(
         _ = final_points(edited, dataset, result, frozenset())
 
 
+def _valid_a01(service_date: date, catalog: str) -> GroupingResult:
+    sources = GroupingSources(
+        "d", service_date, catalog, "characteristics", "icd9", "icd10", "algorithm"
+    )
+    candidate = Candidate("1a", "A01", "retained_fact", (1,), (1,), (5,), True)
+    evaluation = GroupEvaluation(
+        "1a", "A01", "valid", "met", "met", ("routing_not_restricted",), ()
+    )
+    return GroupingResult(
+        CandidateResult(
+            sources, registry().execute(key(), encounter()), (candidate,), ()
+        ),
+        (evaluation,),
+        (BasePoints(True, "standard_value", "hospitalization", 100000),),
+        (("1a", "A01"),),
+    )
+
+
 @pytest.mark.parametrize("service_date", [date(2026, 10, 1), date(2027, 1, 1)])
 def test_reviewed_binding_applies_only_declared_modifiers(
     tmp_path: Path, service_date: date
@@ -291,21 +311,7 @@ def test_reviewed_binding_applies_only_declared_modifiers(
         catalog = cast(
             str, resolve_ruleset(connection, service_date, None)["release_id"]
         )
-        sources = GroupingSources(
-            "d", service_date, catalog, "characteristics", "icd9", "icd10", "algorithm"
-        )
-        candidate = Candidate("1a", "A01", "retained_fact", (1,), (1,), (5,), True)
-        evaluation = GroupEvaluation(
-            "1a", "A01", "valid", "met", "met", ("routing_not_restricted",), ()
-        )
-        result = GroupingResult(
-            CandidateResult(
-                sources, registry().execute(key(), encounter()), (candidate,), ()
-            ),
-            (evaluation,),
-            (BasePoints(True, "standard_value", "hospitalization", 100000),),
-            (("1a", "A01"),),
-        )
+        result = _valid_a01(service_date, catalog)
         if service_date.year == 2027:
             # The reviewed binding covers 2026 only; later dates stay unbound.
             with pytest.raises(ModifierBindingUnbound):
@@ -329,3 +335,37 @@ def test_reviewed_binding_applies_only_declared_modifiers(
         "manual_legal_overlay",
     )
     assert declared[0].total_hundredths == 140000
+
+
+@pytest.mark.parametrize(
+    ("service_date", "total", "applied"),
+    [(date(2026, 9, 30), 100000, []), (date(2026, 10, 1), 110000, ["M17"])],
+)
+def test_an_answer_reports_the_former_symbol_applied_as_the_published_one(
+    tmp_path: Path, service_date: date, total: int, applied: list[str]
+) -> None:
+    manifest = binding_dataset(tmp_path, published=True)
+    bundle = tmp_path / "bound"
+    _ = build_reference_artifact(manifest, tmp_path, bundle)
+    declared = frozenset({"manual-17-6a"})
+    with open_reference_bundle(bundle) as (connection, opened):
+        catalog = cast(
+            str, resolve_ruleset(connection, service_date, None)["release_id"]
+        )
+        result = _valid_a01(service_date, catalog)
+        finals = final_points(connection, opened.dataset, result, declared)
+        answer = grouping_answer(
+            opened,
+            GroupingRequest(
+                encounter(), service_date, service_date.replace(day=1), declared
+            ),
+            GroupingOutcome(result, finals, True, {}, {}),
+        )
+    [group] = cast(list[dict[str, object]], answer["groups"])
+    final = cast(dict[str, object], group["final_points"])
+    modifiers = cast(list[dict[str, object]], final["modifiers"])
+    assert final["total_hundredths"] == total
+    assert [m["symbol"] for m in modifiers if m["outcome"] == "applied"] == applied
+    assert group["unapplied_declared_modifiers"] == (
+        [] if applied else ["manual-17-6a"]
+    )

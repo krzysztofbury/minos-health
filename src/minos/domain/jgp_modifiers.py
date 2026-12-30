@@ -1,6 +1,7 @@
 """Source mappings and explicit legal-review gates, not tariff calculation."""
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
@@ -128,6 +129,16 @@ def validate_modifier_release(release: ModifierRelease) -> None:
             total_groups += len(period.groups)
             if total_groups > 50000:
                 raise SourceError("MODTAR mapping count exceeds bound")
+
+
+# Why: generation 104 publishes section 17(6a) as M17, which Minos first answered under its own symbol (#537).
+RENAMED_SYMBOLS = {"manual-17-6a": "M17"}
+
+
+def current_symbol(declared: str, known: Collection[str]) -> str:
+    """The symbol a declaration means among those the bundle knows."""
+    renamed = RENAMED_SYMBOLS.get(declared)
+    return renamed if renamed is not None and renamed in known else declared
 
 
 def exact_millionths(text: str) -> int:

@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import tracemalloc
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -10,8 +11,10 @@ from pydantic import ValidationError
 from minos.domain.reference import SourceError
 from minos.ingest.jgp_statistics import (
     GroupFigure,
+    MeasuredReport,
     ReportFigures,
     SectionFigure,
+    measure_report,
     parse_report,
 )
 from minos.ingest.jgp_statistics_manifest import JgpStatistics, MonthlyReport, ReportPin
@@ -43,6 +46,13 @@ def _pin(content: bytes, **changes: object) -> ReportPin:
 
 def _parse(content: bytes, **changes: object) -> ReportFigures:
     return parse_report(io.BytesIO(content), _pin(content, **changes))
+
+
+def _measure(content: bytes, **changes: object) -> MeasuredReport:
+    return measure_report(
+        io.BytesIO(content),
+        _pin(content, group_rows=100, section_rows=20, **changes),
+    )
 
 
 def test_excerpt_keeps_suppressed_absent_and_exact_figures_apart() -> None:
@@ -109,6 +119,7 @@ _EMPTY = b"<ss:Cell />"
         (None, {"group_rows": 35}, "exceeds its reviewed group rows"),
         (None, {"group_rows": 37}, "reviewed row counts"),
         (None, {"sha256": "0" * 64}, "differ from the pin"),
+        (None, {"size_bytes": len(EXCERPT.read_bytes()) + 1}, "differ from the pin"),
         (_edited(b">8241.9<", b">-8241.9<"), {}, "not a plain number"),
         (_edited(b">8241.9<", b">8.2419e3<"), {}, "not a plain number"),
         (_edited(b">8241.9<", b">8_241.9<"), {}, "not a plain number"),
@@ -122,6 +133,8 @@ _EMPTY = b"<ss:Cell />"
                  b"<ss:Cell ss:Index=\"5\"><ss:Data ss:Type=\"String\">27<", within=_A22),
          {}, "cell index is invalid"),
         (_edited(b">A14<", b"><ss:B>A14</ss:B><"), {}, "formatted or repeated"),
+        (_edited(b">A14</ss:Data>", b">A14</ss:Data><ss:Data>x</ss:Data>"), {},
+         "formatted or repeated"),
         (_edited(b">Sekcja JGP<", b">Sekcja<"), {}, "header differs"),
         (_edited(b">Kod produktu<", b">Kod grupy<"), {}, "header differs"),
         (_edited(b"liczba punkt", b"liczba z\xc5\x82ot"), {}, "no longer reports points"),
@@ -253,3 +266,338 @@ def test_manifest_binds_url_month_and_order() -> None:
     late_july = july.model_copy(update={"published_on": date(2026, 10, 25)})
     with pytest.raises(ValidationError, match="published in month order"):
         _ = JgpStatistics.model_validate_json(manifest([late_july, report]))
+
+
+_ROOT_TAG = b'<ss:Workbook xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">'
+_IN_ROW = b'<ss:Worksheet ss:Name="Tabela 2"><ss:Table ss:ExpandedRowCount="1"><ss:Row>'
+
+
+def _hostile(body: bytes) -> bytes:
+    return _ROOT_TAG + body
+
+
+def _numbered(pattern: bytes, count: int) -> bytes:
+    return b"".join(pattern % number for number in range(count))
+
+
+# Why: a refused file ends as a header error only when no bound stopped it first.
+@pytest.mark.parametrize(
+    ("within", "beyond", "message"),
+    [
+        # Why: the workbook itself is the first of 32 levels, 256 names, 256 namespaces.
+        (b"<a>" * 31 + b"</a>" * 31, b"<a>" * 32, "nesting bound"),
+        (_numbered(b"<a%d/>", 255), _numbered(b"<a%d/>", 256), "too many names"),
+        (_numbered(b'<a b%d=""/>', 254), _numbered(b'<a b%d=""/>', 255), "too many names"),
+        (_numbered(b'<a xmlns:p%d="u"/>', 255), _numbered(b'<a xmlns:p%d="u"/>', 256),
+         "too many namespaces"),
+        (_numbered(b'<a xmlns:p="u%d"/>', 255), _numbered(b'<a xmlns:p="u%d"/>', 256),
+         "too many namespaces"),
+        (b"<" + b"a" * 512 + b"/>", b"<" + b"a" * 513 + b"/>", "too many names"),
+        (b'<a xmlns:p="' + b"u" * 511 + b'"/>', b'<a xmlns:p="' + b"u" * 512 + b'"/>',
+         "too many namespaces"),
+        (b"<!--" + b"x" * 40_000 + b"-->", b"<!--" + b"x" * 100_000 + b"-->", "oversized tag"),
+        (_IN_ROW + b"<ss:Cell/>" * 32 + b"</ss:Row></ss:Table></ss:Worksheet>",
+         _IN_ROW + b"<ss:Cell/>" * 33, "column bound"),
+        (_IN_ROW + b"<ss:Cell><ss:Data>" + b"x" * 512
+         + b"</ss:Data></ss:Cell></ss:Row></ss:Table></ss:Worksheet>",
+         _IN_ROW + b"<ss:Cell><ss:Data>" + b"x" * 513, "text bound"),
+        (b"", _IN_ROW + b"<ss:Row>", "nests a sheet or row"),
+        (b"", _IN_ROW + b'<ss:Worksheet ss:Name="Tabela 4">', "nests a sheet or row"),
+    ],
+    ids=_case_id,
+)  # fmt: skip
+def test_each_parser_bound_admits_its_edge_and_refuses_the_next_value(
+    within: bytes, beyond: bytes, message: str
+) -> None:
+    with pytest.raises(SourceError, match="header differs"):
+        _ = _parse(_hostile(within) + b"</ss:Workbook>")
+    with pytest.raises(SourceError, match=message):
+        _ = _parse(_hostile(beyond))
+
+
+@pytest.mark.parametrize("place", [b"", _IN_ROW], ids=["outside", "in a row"])
+def test_unexpected_elements_take_no_memory(place: bytes) -> None:
+    content = _hostile(place + b"<a/>" * 200_000)
+    tracemalloc.start()
+    try:
+        with pytest.raises(SourceError):
+            _ = _parse(content)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 2 * 1024 * 1024
+
+
+def test_a_file_past_its_pinned_size_is_not_read_to_the_end() -> None:
+    content = b"x" * 1_000_000
+    source = io.BytesIO(content)
+    with pytest.raises(SourceError, match="differ from the pin"):
+        _ = parse_report(source, _pin(content, size_bytes=1000))
+    assert source.tell() < 100_000
+
+
+def test_a_sheet_that_is_not_read_may_have_any_row() -> None:
+    content = EXCERPT.read_bytes()
+    at = content.index(b"<ss:Worksheet")
+    other = b'<ss:Worksheet ss:Name="Tabela 1"><ss:Table><ss:Row>'
+    other += b"<ss:Cell/>" * 40 + b"</ss:Row></ss:Table><ss:Table/></ss:Worksheet>"
+    unnamed = (
+        b"<ss:Worksheet><ss:Table><ss:Row><ss:Cell/></ss:Row></ss:Table></ss:Worksheet>"
+    )
+    tableless = b'<ss:Worksheet ss:Name="Spis"/>'
+    wrapped = content[:at] + other + other + unnamed + tableless + content[at:]
+    assert _parse(wrapped) == _parse(content)
+    assert _measure(wrapped).figures == _measure(content).figures
+
+
+@pytest.mark.parametrize("sheet", ["Tabela 2", "Tabela 4"])
+def test_a_repeated_wanted_sheet_fails_closed(sheet: str) -> None:
+    content = EXCERPT.read_bytes()
+    extra = f'<ss:Worksheet ss:Name="{sheet}"/>'.encode()
+    duplicated = content.replace(b"</ss:Workbook>", extra + b"</ss:Workbook>", 1)
+    with pytest.raises(SourceError, match="repeats a worksheet"):
+        _ = _measure(duplicated)
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["wanted-named", "wanted-unnamed", "unnamed-open", "unwanted-open"],
+)
+def test_a_nested_worksheet_fails_closed_under_measure_report(kind: str) -> None:
+    content = EXCERPT.read_bytes()
+    if kind == "wanted-named":
+        marker = b'</ss:Table></ss:Worksheet><ss:Worksheet ss:Name="Tabela 4">'
+        end = content.index(marker)
+        start = content.rindex(b"<ss:Row>", 0, end)
+        nested = content[:start] + b'<ss:Worksheet ss:Name="X"/>' + content[start:]
+    elif kind == "wanted-unnamed":
+        end = content.index(b"</ss:Table></ss:Worksheet></ss:Workbook>")
+        start = content.rindex(b"<ss:Row>", 0, end)
+        nested = content[:start] + b"<ss:Worksheet/>" + content[start:]
+    elif kind == "unnamed-open":
+        at = content.index(b"<ss:Worksheet")
+        extra = b'<ss:Worksheet><ss:Worksheet ss:Name="Tabela 1"/></ss:Worksheet>'
+        nested = content[:at] + extra + content[at:]
+    else:
+        at = content.index(b"<ss:Worksheet")
+        extra = (
+            b'<ss:Worksheet ss:Name="Tabela 1">'
+            b'<ss:Worksheet ss:Name="Other"/></ss:Worksheet>'
+        )
+        nested = content[:at] + extra + content[at:]
+    with pytest.raises(SourceError, match="nests a worksheet"):
+        _ = _measure(nested)
+
+
+@pytest.mark.parametrize(
+    "placement",
+    ["before-first-sheet", "after-tabela-2", "after-tabela-4"],
+)
+def test_a_row_outside_a_worksheet_fails_closed_under_measure_report(
+    placement: str,
+) -> None:
+    content = EXCERPT.read_bytes()
+    if placement == "before-first-sheet":
+        at = content.index(b"<ss:Worksheet")
+        moved = content[:at] + b"<ss:Row><ss:Cell/></ss:Row>" + content[at:]
+    elif placement == "after-tabela-2":
+        tail = b'<ss:Worksheet ss:Name="Tabela 4">'
+        closing = b"</ss:Table></ss:Worksheet>"
+        end = content.index(closing + tail)
+        start = content.rindex(b"<ss:Row>", 0, end)
+        moved = (
+            content[:start]
+            + closing
+            + content[start:end]
+            + tail
+            + content[end + len(closing + tail) :]
+        ).replace(b'ss:ExpandedRowCount="40"', b'ss:ExpandedRowCount="39"', 1)
+    else:
+        closing = b"</ss:Table></ss:Worksheet>"
+        end = content.index(closing + b"</ss:Workbook>")
+        start = content.rindex(b"<ss:Row>", 0, end)
+        moved = (
+            content[:start] + closing + content[start:end] + b"</ss:Workbook>"
+        ).replace(b'ss:ExpandedRowCount="8"', b'ss:ExpandedRowCount="7"', 1)
+    with pytest.raises(SourceError, match="row outside a worksheet"):
+        _ = _measure(moved)
+
+
+@pytest.mark.parametrize(
+    ("target", "replacement", "message"),
+    [
+        (
+            b'ss:Name="Tabela 2"><ss:Table ss:ExpandedRowCount="40">',
+            b'ss:Name="Tabela 2"><ss:Table>',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:Name="Tabela 4"><ss:Table ss:ExpandedRowCount="8">',
+            b'ss:Name="Tabela 4"><ss:Table>',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="0"',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="040"',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="-40"',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="40 "',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="4_0"',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            'ss:ExpandedRowCount="٤٠"'.encode(),
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="20005"',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="8"',
+            b'ss:ExpandedRowCount="1005"',
+            "table row count is invalid",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="41"',
+            "row count differs from its table",
+        ),
+        (
+            b'ss:ExpandedRowCount="40"',
+            b'ss:ExpandedRowCount="39"',
+            "row count differs from its table",
+        ),
+        (
+            b'ss:ExpandedRowCount="8"',
+            b'ss:ExpandedRowCount="9"',
+            "row count differs from its table",
+        ),
+        (
+            b'ss:ExpandedRowCount="8"',
+            b'ss:ExpandedRowCount="7"',
+            "row count differs from its table",
+        ),
+        (
+            b'<ss:Table ss:ExpandedRowCount="40">',
+            b'<ss:Table ss:ExpandedRowCount="1"/><ss:Table ss:ExpandedRowCount="40">',
+            "repeats a table",
+        ),
+        (
+            b'<ss:Table ss:ExpandedRowCount="8">',
+            b'<ss:Table ss:ExpandedRowCount="1"/><ss:Table ss:ExpandedRowCount="8">',
+            "repeats a table",
+        ),
+        (
+            b'<ss:Table ss:ExpandedRowCount="40">',
+            b"",
+            "row outside a table",
+        ),
+        (
+            b'</ss:Table></ss:Worksheet><ss:Worksheet ss:Name="Tabela 4">',
+            b'</ss:Table><ss:Row><ss:Cell/></ss:Row></ss:Worksheet><ss:Worksheet ss:Name="Tabela 4">',
+            "row outside a table",
+        ),
+    ],
+)
+def test_stated_table_row_count_and_single_table_are_enforced(
+    target: bytes, replacement: bytes, message: str
+) -> None:
+    content = EXCERPT.read_bytes().replace(target, replacement, 1)
+    if target == b'<ss:Table ss:ExpandedRowCount="40">' and replacement == b"":
+        content = content.replace(b"</ss:Table>", b"", 1)
+    with pytest.raises(SourceError, match=message):
+        _ = _measure(content)
+    with pytest.raises(SourceError, match=message):
+        _ = _parse(content)
+
+
+@pytest.mark.parametrize("sheet", ["Tabela 2", "Tabela 4"])
+def test_a_wanted_sheet_without_a_table_fails_closed(sheet: str) -> None:
+    content = EXCERPT.read_bytes()
+    marker = f'<ss:Worksheet ss:Name="{sheet}">'.encode()
+    start = content.index(marker)
+    end = content.index(b"</ss:Worksheet>", start) + len(b"</ss:Worksheet>")
+    empty_sheet = content[:start] + marker + b"</ss:Worksheet>" + content[end:]
+    with pytest.raises(SourceError, match="has no table"):
+        _ = _measure(empty_sheet)
+    with pytest.raises(SourceError, match="has no table"):
+        _ = _parse(empty_sheet)
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "unnamed-sheet",
+        "unprefixed-name-sheet",
+        "trailing-space-sheet",
+        "non-ss-row",
+        "tabela-2-header-row-1",
+        "tabela-4-header-row-1",
+    ],
+)
+def test_lost_row_shapes_fail_closed_under_measure_report(shape: str) -> None:
+    content = EXCERPT.read_bytes()
+    t4_marker = b'</ss:Table></ss:Worksheet><ss:Worksheet ss:Name="Tabela 4">'
+    end2 = content.index(t4_marker)
+    start2 = content.rindex(b"<ss:Row>", 0, end2)
+    row2 = content[start2:end2]
+    without_last2 = content[:start2] + content[end2:]
+    if shape == "unnamed-sheet":
+        extra = b"<ss:Worksheet><ss:Table>" + row2 + b"</ss:Table></ss:Worksheet>"
+        damaged = without_last2.replace(b"</ss:Workbook>", extra + b"</ss:Workbook>", 1)
+    elif shape == "unprefixed-name-sheet":
+        extra = (
+            b'<ss:Worksheet Name="Tabela 2"><ss:Table>'
+            + row2
+            + b"</ss:Table></ss:Worksheet>"
+        )
+        damaged = without_last2.replace(b"</ss:Workbook>", extra + b"</ss:Workbook>", 1)
+    elif shape == "trailing-space-sheet":
+        extra = (
+            b'<ss:Worksheet ss:Name="Tabela 2 "><ss:Table>'
+            + row2
+            + b"</ss:Table></ss:Worksheet>"
+        )
+        damaged = without_last2.replace(b"</ss:Workbook>", extra + b"</ss:Workbook>", 1)
+    elif shape == "non-ss-row":
+        unns = row2.replace(b"<ss:Row>", b'<Row xmlns="">', 1).replace(
+            b"</ss:Row>", b"</Row>", 1
+        )
+        damaged = content[:start2] + unns + content[end2:]
+    elif shape == "tabela-2-header-row-1":
+        t2_start = without_last2.index(b'<ss:Worksheet ss:Name="Tabela 2">')
+        r1_start = without_last2.index(b"<ss:Row>", t2_start)
+        r1_end = without_last2.index(b"</ss:Row>", r1_start) + len(b"</ss:Row>")
+        damaged = without_last2[:r1_start] + row2 + without_last2[r1_end:]
+    else:
+        end4 = content.index(b"</ss:Table></ss:Worksheet></ss:Workbook>")
+        start4 = content.rindex(b"<ss:Row>", 0, end4)
+        row4 = content[start4:end4]
+        without_last4 = content[:start4] + content[end4:]
+        t4_start = without_last4.index(b'<ss:Worksheet ss:Name="Tabela 4">')
+        r1_start = without_last4.index(b"<ss:Row>", t4_start)
+        r1_end = without_last4.index(b"</ss:Row>", r1_start) + len(b"</ss:Row>")
+        damaged = without_last4[:r1_start] + row4 + without_last4[r1_end:]
+    with pytest.raises(SourceError, match="row count differs from its table"):
+        _ = _measure(damaged)
+    with pytest.raises(SourceError, match="row count differs from its table"):
+        _ = _parse(damaged)

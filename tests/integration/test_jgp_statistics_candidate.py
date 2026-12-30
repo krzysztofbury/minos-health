@@ -198,8 +198,8 @@ def test_each_limit_admits_its_edge_and_refuses_the_next_value(
             replace(NEXT, stays=("100", "100", "96")),
         ),
         (
-            replace(NEXT, points=("1000", "1000", "1030")),
-            replace(NEXT, points=("1000", "1000", "1030.0001")),
+            replace(NEXT, points=("1000", "1000", "1100")),
+            replace(NEXT, points=("1000", "1000", "1100.0001")),
         ),
     ],
 )
@@ -211,8 +211,55 @@ def test_the_same_month_a_year_earlier_is_checked_once_its_report_is_held(
     assert "year_earlier_total_stays" in admitted.measures
     with pytest.raises(CandidateRejected, match="year_earlier_total_outside_bound"):
         _ = _propose(dataset, tmp_path, beyond, live=12)
-    unheld = _propose(dataset, tmp_path, beyond, live=11)
+    # Why: eleven reach back to September 2025, whose report also restates August.
+    with pytest.raises(CandidateRejected, match="year_earlier_total_outside_bound"):
+        _ = _propose(dataset, tmp_path, beyond, live=11)
+    unheld = _propose(dataset, tmp_path, beyond, live=10)
     assert "year_earlier_total_stays" not in unheld.measures
+
+
+@pytest.mark.parametrize(
+    ("held", "last", "beyond"),
+    [
+        (("2025-08", "2025-09"), "132", "133"),
+        (("2025-09",), "132", "133"),
+        (("2025-08",), "110", "111"),
+    ],
+    ids=["both", "only the following month", "only its own"],
+)
+def test_a_year_earlier_is_compared_with_the_newest_figure_held_for_it(
+    dataset: tuple[Path, Json],
+    tmp_path: Path,
+    held: tuple[str, ...],
+    last: str,
+    beyond: str,
+) -> None:
+    # Why: September 2025's report raised August from 100 to 120 of the same scale.
+    (tmp_path / "blobs/sha256").mkdir(parents=True)
+    reports = tuple(
+        replace(report, stays=("100", "120", "100"))
+        if report.month == "2025-09"
+        else report
+        for report in past_reports(12, "2026-07")
+        if report.month in (*held, "2026-06", "2026-07")
+    )
+    base = DatasetManifest.model_validate_json(
+        json.dumps(with_reports(tmp_path, dataset[1], reports))
+    )
+
+    def propose(stays: str) -> StatisticsProposal:
+        report = replace(NEXT, stays=("100", "100", stays))
+        return propose_jgp_statistics(
+            base,
+            tmp_path,
+            report=_published(tmp_path, report),
+            known_codes=frozenset(CODES),
+            policy=JgpStatisticsPolicy.load(_POLICY),
+        )
+
+    assert propose(last).measures["year_earlier_total_stays"] == 1.1
+    with pytest.raises(CandidateRejected, match="year_earlier_total_outside_bound"):
+        _ = propose(beyond)
 
 
 def test_at_most_one_code_in_twenty_may_be_missing_from_the_live_catalogs(
@@ -222,6 +269,108 @@ def test_at_most_one_code_in_twenty_may_be_missing_from_the_live_catalogs(
     assert admitted.measures["unknown_group_codes"] == 0.05
     with pytest.raises(CandidateRejected, match="unknown_group_codes_exceed_bound"):
         _ = _propose(dataset, tmp_path, NEXT, known=CODES[2:])
+
+
+def test_disappeared_groups_are_bounded_at_fifty_stays_with_suppressed_as_one(
+    dataset: tuple[Path, Json], tmp_path: Path
+) -> None:
+    (tmp_path / "blobs/sha256").mkdir(parents=True)
+
+    def judge(
+        stays_a: str, next_extra: tuple[tuple[str, str, tuple[str, str, str]], ...]
+    ) -> StatisticsProposal:
+        prev = Report(
+            "2026-07",
+            resource_id=1000,
+            extra_groups=(
+                ("X20", "POZA PSZ", (stays_a, "0", "0")),
+                ("X21", "POZA PSZ", ("<5", "0", "0")),
+            ),
+        )
+        reports = (*past_reports(1, "2026-06"), prev)
+        base = DatasetManifest.model_validate_json(
+            json.dumps(with_reports(tmp_path, dataset[1], reports))
+        )
+        candidate = replace(NEXT, extra_groups=next_extra)
+        return propose_jgp_statistics(
+            base,
+            tmp_path,
+            report=_published(tmp_path, candidate),
+            known_codes=frozenset((*CODES, "X20", "X21")),
+            policy=JgpStatisticsPolicy.load(_POLICY),
+        )
+
+    admitted = judge("49", ())
+    assert admitted.measures["disappeared_group_stays"] == 50.0
+    with pytest.raises(
+        CandidateRejected, match="^regression: disappeared_groups_exceed_bound$"
+    ):
+        _ = judge("50", ())
+    with pytest.raises(
+        CandidateRejected, match="^regression: disappeared_groups_exceed_bound$"
+    ):
+        _ = judge("50", (("X20", "SZPITAL I STOPNIA", ("50", "0", "0")),))
+    restated_only = judge(
+        "50",
+        (
+            ("X20", "POZA PSZ", ("", "50", "")),
+            ("X21", "POZA PSZ", ("", "<5", "")),
+        ),
+    )
+    assert restated_only.measures["disappeared_group_stays"] == 0.0
+
+
+def test_a_group_without_newest_month_stays_may_disappear(
+    dataset: tuple[Path, Json], tmp_path: Path
+) -> None:
+    (tmp_path / "blobs/sha256").mkdir(parents=True)
+    prev = Report(
+        "2026-07",
+        resource_id=1000,
+        extra_groups=(("X20", "POZA PSZ", ("", "90", "90")),),
+    )
+    reports = (*past_reports(1, "2026-06"), prev)
+    base = DatasetManifest.model_validate_json(
+        json.dumps(with_reports(tmp_path, dataset[1], reports))
+    )
+    proposal = propose_jgp_statistics(
+        base,
+        tmp_path,
+        report=_published(tmp_path, NEXT),
+        known_codes=frozenset((*CODES, "X20")),
+        policy=JgpStatisticsPolicy.load(_POLICY),
+    )
+    assert proposal.measures["disappeared_group_stays"] == 0.0
+
+
+def test_a_replaced_report_checks_disappeared_groups_against_the_replaced_file(
+    dataset: tuple[Path, Json], tmp_path: Path
+) -> None:
+    def replace_with(stays: str) -> StatisticsProposal:
+        live = replace(
+            AGAIN,
+            resource_id=1000,
+            extra_groups=(("X20", "POZA PSZ", (stays, "0", "0")),),
+        )
+        candidate = replace(AGAIN, resource_id=1001, extra_groups=())
+        (tmp_path / "blobs/sha256").mkdir(parents=True, exist_ok=True)
+        reports = (*past_reports(2, "2026-06"), live)
+        base = DatasetManifest.model_validate_json(
+            json.dumps(with_reports(tmp_path, dataset[1], reports))
+        )
+        return propose_jgp_statistics(
+            base,
+            tmp_path,
+            report=_published(tmp_path, candidate),
+            known_codes=frozenset((*CODES, "X20")),
+            policy=JgpStatisticsPolicy.load(_POLICY),
+        )
+
+    assert replace_with("50").measures["disappeared_group_stays"] == 50.0
+    with pytest.raises(
+        CandidateRejected, match="^regression: disappeared_groups_exceed_bound$"
+    ):
+        _ = replace_with("51")
 
 
 def test_a_suppressed_count_adds_its_minimum(
@@ -517,7 +666,7 @@ def test_a_refused_report_leaves_no_extract(
     "unreadable",
     [
         replace(NEXT, section_cells=("", "", "")),
-        replace(NEXT, codes=("x00", *CODES[1:])),
+        replace(NEXT, codes=(*CODES, "x00")),
     ],
     ids=["table_4_without_a_figure", "lowercase_code"],
 )
@@ -555,6 +704,8 @@ def test_a_stored_extract_is_never_overwritten(tmp_path: Path) -> None:
         {"group_rows": {"min": 1.01, "max": 1.25}},
         {"month_total": {"min": 0.7, "max": 0.99}},
         {"license": "CC BY 4.0"},
+        {"max_disappeared_group_stays": -1},
+        {"max_disappeared_group_stays": 10_001},
         {"unreviewed": True},
     ],
 )

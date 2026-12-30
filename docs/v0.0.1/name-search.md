@@ -232,7 +232,8 @@ in any of them (#525). A typed Polish letter must match; a word typed without an
 compared with the words stripped of theirs. The words come from the stored indexes,
 older releases and ICD-11 included, and are read once per bundle. The rule only
 stops corrections: approximate matches of word forms stay, so ICD-10 still lists
-"prosta" names for "prostate", labelled as partial or prefix matches.
+"prosta" names for "prostate", labelled as partial matches
+([below](#similar-words-after-real-beginnings)).
 
 `scripts/check_word_beginnings.py` searches every beginning, from four letters up
 to the whole word, of every ICD-9, ICD-10 and JGP name word in all three, and
@@ -258,6 +259,88 @@ after; 19 of the 46 lost ones had been corrected to the word meant, for example
 
 `tests/evaluation/unfinished-words-v1.json` records synthetic names and the
 correction each typed word gets, for any engine that shares the rule.
+
+#### Similar Words After Real Beginnings
+
+A source word that only shares a long beginning with the typed one ("koloru" for
+"kolono") is a guess at an inflected form. It used to carry `prefix_tokens`, the label
+of a name with a word that begins as typed, so the home page could not tell them apart
+and listed ICD-10 first. Such a match is now `partial_tokens` (#529), which the page
+ranks below exact, prefix, inflected and folded matches. A word that begins as typed once
+Polish letters are dropped ("obejmuja", "obejmująca") is `folded_tokens`. The order
+within a dictionary answer is unchanged. For a query of one word, the `procedures` of a
+JGP answer list the similar words last; the scores behind groups and points do not change.
+
+The same common beginning is the only way to an inflected word that Morfeusz cannot read
+("wagotomii", "brachyterapii"). Such a match keeps its place when all of these hold:
+
+- both words are one stem of four letters or more with endings of one Polish declension
+  (`minos.domain.inflection`): "wagotomii" and "wagotomia", not "kolono" and "koloru";
+- Morfeusz does not know the typed word; one it knows is matched by its lemma;
+- the typed word is not unfinished. A word that begins a word of an ICD-9 or ICD-10
+  release or a JGP catalog, but is itself no word of the bundle, counts as unfinished,
+  with or without Polish letters. ICD-11 completes no word here, although the home page
+  suggests ICD-11 names when ICD-11 is ticked (it is not by default): "hemoglobine"
+  (hemoglobinę) begins only its "hemoglobinemia", so it still leads with "Hemoglobina".
+
+It is labelled `prefix_tokens`. When the two words share a declension only once the source
+word is stripped of its Polish letters ("zatorowosci", "zatorowość"), it is
+`folded_tokens`, which the page ranks above partial matches and below `prefix_tokens`.
+
+With ICD-11 ticked, this has a cost. The beginning of a word only ICD-11 holds does not
+count as unfinished, so an ICD-10 or ICD-9 look-alike of the same declension keeps
+`prefix_tokens` and stands above the ICD-11 name: "antye" lists "Yersinia Przeciwciała
+IgG (anty-Yersinia IgG)" above "Antyestrogen". Each dictionary is labelled in its own
+request, without knowing which others are ticked, so this rule cannot keep both that
+order and the place of words such as "hemoglobine". The owner chose to keep the rule on
+2026-12-29. The review of #554 typed 3,186 hard cases with all four sources, service date
+2026-12-29: beginnings of ICD-11 words that no dictionary holds whole, that begin no
+ICD-9, ICD-10 or JGP word, that Morfeusz cannot read and that have a look-alike of one
+declension. A weak match stood above a name that begins as typed for 819 of them, against
+1,294 before this change and 0 when ICD-11 words completed typed ones too.
+
+A few cases typed without Polish letters still lose their place, because they also begin
+another word: "wrzodow" (wrzodów) begins "wrzodowa", "metionine" (metioninę) begins
+"metioninemia". Typed with the Polish letter they keep it.
+
+"prostate" is also "prostatę" typed without its Polish letter, a word the bundle holds, so
+"Masaż prostaty" keeps its place among the JGP procedures.
+
+`scripts/check_suggestion_order.py` takes the same word beginnings, asks ICD-10, ICD-9
+and JGP for the page's four hits each and ranks them with the page's own `request.js` (it
+needs Node). It does not ask ICD-11, so its counts say nothing about a ticked ICD-11.
+It exits 1 when a similar word stands above a name that begins as typed. It also types the
+genitive of every ICD-9 name of an operation ("wagotomii selektywnej"), as spelled and
+without Polish letters, to compare before and after:
+
+```sh
+uv run python -m scripts.check_suggestion_order BUNDLE --date DAY --workers 5
+```
+
+On the live bundle, service date 2026-12-29 (77,177 typed forms, about four minutes with
+12 processes on a 16-core workstation):
+
+| Typed forms | Before | After |
+| --- | --- | --- |
+| First suggestion does not begin as typed | 5,442 | 882 |
+| of them, another suggestion does | 5,131 | 573 |
+| A similar word above a name that begins as typed | 6,223 | 0 |
+| The same among the procedures of the JGP answer | 1,668 | 0 |
+
+The 573 lead with another form of the typed word, not with a similar word: 334 matched
+without Polish letters, 51 through a shared lemma ("adopcja" finds "adopcję") and 188
+through a case ending ("tracheostomie" finds "tracheostomii"). "Before" counts every word
+reached by a common beginning as similar, inflected or not.
+
+| Genitives of ICD-9 operation names | Before | After |
+| --- | --- | --- |
+| As spelled (613): first suggestion holds every word | 462 | 468 |
+| As spelled: one of the first three does | 489 | 490 |
+| Without Polish letters (142 differ): first suggestion holds every word | 70 | 70 |
+| Without Polish letters: one of the first three does | 82 | 82 |
+
+No genitive that led to its name before stopped doing so, typed either way. The script builds the forms by
+rule, so some read awkwardly ("artroskopii rękej").
 
 #### Reporting
 
@@ -293,7 +376,8 @@ A subcategory title that shares no word with its parent and whose code extends
 the parent's code is ranked together with the parent's title: E10.9 "Bez
 powikłań" is ranked as "Cukrzyca insulinozależna bez powikłań".
 
-Match types are labelled: `partial_tokens` (some words), `corrected_tokens`
+Match types are labelled: `partial_tokens` (some words, or a word only by a long
+common beginning), `corrected_tokens`
 (a reported correction), `expanded_tokens` (a reported expansion),
 `substring`, `folded_tokens`, `morphology_tokens`, `prefix_tokens`, and for
 JGP groups `procedure_list` (reached through a ranked procedure's list).

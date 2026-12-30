@@ -81,14 +81,57 @@ function selectedHeaders(upstream) {
   return headers;
 }
 
+function boundedStream(body, limit) {
+  if (body === null) {
+    return null;
+  }
+  const reader = body.getReader();
+  let received = 0;
+  let cancelled = false;
+  return new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (cancelled) {
+        return;
+      }
+      if (done) {
+        controller.close();
+        return;
+      }
+      if (!ArrayBuffer.isView(value)) {
+        const error = new TypeError("upstream report chunk is not binary");
+        await reader.cancel(error).catch(() => {});
+        if (!cancelled) {
+          controller.error(error);
+        }
+        return;
+      }
+      received += value.byteLength;
+      if (received > limit) {
+        const error = new RangeError("upstream report too large");
+        await reader.cancel(error).catch(() => {});
+        if (!cancelled) {
+          controller.error(error);
+        }
+        return;
+      }
+      controller.enqueue(value);
+    },
+    cancel(reason) {
+      cancelled = true;
+      return reader.cancel(reason);
+    },
+  });
+}
+
 async function reportAnswer(upstream, colo) {
   const oversized = Number(upstream.headers.get("content-length")) > MAX_REPORT_BYTES;
   if (upstream.status !== 200 || oversized) {
     await upstream.body?.cancel();
     return answer(oversized ? 502 : upstream.status, colo);
   }
-  // Why: too large to hold here, and a compressed answer has no length, so the watcher counts the bytes.
-  return answer(200, colo, selectedHeaders(upstream), upstream.body);
+  // Why: too large to buffer here, so stream through a byte counter.
+  return answer(200, colo, selectedHeaders(upstream), boundedStream(upstream.body, MAX_REPORT_BYTES));
 }
 
 export function createHandler({

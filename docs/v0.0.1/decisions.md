@@ -581,17 +581,27 @@ These owner assumptions replace the answers and unblock #35:
   generation 103 (published 2026-10-09) replaced it under the same rule, from
   knowledge date 2026-10-09: it equals 102 plus four records adding PZA04 and
   PZF13 to 17.10 and 17.11 for months 7-12, which settles that #129 difference
-  for July-December. January-June stays as published (without them).
+  for July-December. January-June stays as published (without them). On
+  2026-12-28 (#537) generation 104 (published 2026-11-02) replaced it under the
+  same rule, from knowledge date 2026-11-02: it equals 103 plus `M17` for F72 and
+  F73, months 10-12. On 2026-12-30 (#559) generation 105 (published 2026-12-29)
+  replaced it under the same rule, from knowledge date 2026-12-29: it equals 104
+  plus PZA04 and PZF13 in 17.10 and 17.11 for months 1-6, which settles that #129
+  difference for January-June too.
 - Section 17(6a) (simultaneous bilateral inguinal hernia, F72/F73, 1.4, from
   2026-10-01) is missing from MODTAR but undisputed. It is a separately
-  attributed legal supplement that the caller must declare.
+  attributed legal supplement that the caller must declare. Generation 104
+  publishes it as `M17`, so the supplement ended with that binding (#537). The
+  caller still declares it, and the former symbol `manual-17-6a` counts as `M17`.
 - Modifier eligibility facts that the encounter does not carry (contract
   scope, provider tiers, DiLO, KOC, bilateral operations) are declared by the
   caller. A mapped but undeclared modifier is reported as possible, with the
   value it would add; it is never applied silently.
-- Applicable coefficients multiply: base x c1 x c2. Each clause reads
-  "korygowana jest z zastosowaniem współczynnika"; the act states no
-  combination rule.
+- Several applicable coefficients add up: [sum(Wi) - (n - 1)] x (Wg + Wopl), with
+  n the number of coefficients, Wi their values, Wg the group value and Wopl the
+  value of the days above the limit. Until 2026-12-30 this record said that the act
+  states no combination rule, and Minos multiplied. The order does state it; see
+  [Several Coefficients On One Stay](#several-coefficients-on-one-stay-2026-12-30).
 - Final points are computed exactly and rounded half-up once to 0.01 point.
 - The January-August 2026 food-standard ratio (14/2026 section 2) is out of
   scope; answers for those service dates carry a visible note.
@@ -604,7 +614,44 @@ These owner assumptions replace the answers and unblock #35:
   alternatives (OR binds tighter than AND). D45 therefore reads: principal
   from D45 AND secondary from D3 AND procedure from D45 AND age over 17 AND
   (stay over 7 days OR discharge mode 9). Labels that still do not parse under
-  this rule stay undetermined.
+  this rule stay undetermined. A choice between named lists for one code ("z listy
+  dodatkowej H1 lub H2") is one requirement over both lists (#564, below).
+
+### Several Coefficients On One Stay (2026-12-30)
+
+Source check for #563. The rule for a stay with more than one coefficient ("zbieg
+współczynników korygujących") is a picture in the act, so a text extract loses it:
+
+`[sum(Wi) - (n - 1)] x (Wg + Wopl)`
+
+| Text | BAW document | Point | Picture seen in |
+| --- | --- | --- | --- |
+| 101/2025 original | 43718 | section 25(22) | `akt.xml` 27122, `akt.pdf` 27123 page 23 |
+| 101/2025 after 14/2026 | 43769 | same point | `akt.xml` 27990 |
+| 46/2026 original | 43868 | section 26(22) | `akt.xml` 29617, `akt.pdf` 29618 page 23 |
+| 46/2026 after 74/2026 | 43943 | same point | `akt.xml` 30980 |
+| 46/2026 after 102/2026 | 44042 | section 26(22) | `akt.xml` 32991, `akt.pdf` 32992 page 23, file 32993 |
+
+All five XML texts name the same picture by SHA-512 (it starts `45f68af4a271`), and
+file 32993 has that hash. The picture was opened in the 101/2025 and the after-102
+texts. So one formula holds for every service date of 2026.
+
+Coefficients of other orders:
+
+- Hospital network, 130/2024/DSOZ (after 105/2026: BAW 44054, `akt.xml` 33265).
+  Section 7(1) settles these stays by the rules of the hospital order, so its
+  coefficients (`PSZ*`) join the same sum. For its own quality certificates section
+  15(6) gives the same sum, `[sum(Qi) - (n - 1)]`. One exception: the footnote to
+  annex 3a says that items 9 and 10 (D02 at 1.10, PZD01 at 1.15) are not summed with
+  items 7 and 18 of annex 3 (the same groups at 1.06). In MODTAR these are
+  `PSZ_ONK_9` with `PSZ_2D02` and `PSZ_ONK_10` with `PSZ_2PZD01`, from July 2026.
+  The order does not say which of the two applies, so declaring both gives no total.
+- Comprehensive oncology, 3/2022/DSOZ (BAW 44036), and comprehensive care, 2/2022/DSOZ
+  (BAW 44050): no combination rule was found in either text. Their coefficients
+  (`KON*`, `KOS_3`, `M12_K`) use the hospital order's formula, as an assumption.
+
+A possible modifier shows what declaring it would add to the total with the modifiers
+already declared, not what it adds alone. It shows no value when no total would follow.
 
 ### Grouping Near Misses, Payload And Abuse Limits (2026-10-08)
 
@@ -770,7 +817,18 @@ them. See [name-search.md](name-search.md).
   searches it as "kolano". The rule always applies, not only while typing, so the
   website, API, CLI, MCP and the mobile apps can share it. The owner accepted the
   cost: a finished misspelling that happens to begin a known word is not corrected
-  either ([counts](name-search.md#beginnings-of-known-words)).
+  either ([counts](name-search.md#beginnings-of-known-words)). Amended 2026-12-29 (#529):
+  a word that only shares a long beginning with the typed one is labelled
+  `partial_tokens` instead of `prefix_tokens`, so suggestions list it after every name
+  that begins as typed. Another case of a finished word the Polish dictionary cannot
+  read ("wagotomii", "wagotomia") keeps `prefix_tokens`, or is `folded_tokens` when typed
+  without its Polish letters ([rule](name-search.md#similar-words-after-real-beginnings)).
+  The owner accepted the limit of this on 2026-12-29: ICD-11 words complete no typed word
+  here, although the page suggests ICD-11 names when ICD-11 is ticked. With it ticked, an
+  ICD-10 or ICD-9 look-alike of the same declension can stand above an ICD-11 name that
+  begins as typed ("antye", "Antyestrogen"). Letting ICD-11 words complete typed ones
+  prevents that, but then "hemoglobine" no longer leads with "Hemoglobina" with the
+  default sources.
 - **NFZ settlement statistics may order groups.** Groups reached through lists or
   names rank commonly settled groups first. Statistics never decide which
   groups a name reaches.
@@ -1008,11 +1066,11 @@ default. This replaces the stepped builder.
   storage, the URL, the fragment, analytics or logs.
 - **The result follows the facts.** A complete case is evaluated without a
   click after typing settles for 500 ms; requests start at most once per
-  1.1 s, one in flight, so a person stays under the edge's per-client rule of
-  10 requests in 10 s. An edit marks the painted answer stale instead of
-  clearing it, and an answer for facts no longer on screen is discarded. The
-  result head keeps a reserved height, and the browser check measures no
-  layout shift while it updates. The cost is more requests against the
+  1.1 s (2.2 s since #553 below), one in flight, so a person stays under the edge's
+  per-client rule of 10 requests in 10 s (30 since 2026-12-30, #553 below). An edit marks
+  the painted answer stale instead of clearing it, and an answer for facts no longer on
+  screen is discarded. The result head keeps a reserved height, and the browser check
+  measures no layout shift while it updates. The cost is more requests against the
   process-wide grouping bucket (8 tokens, refilled at 2 per second): one
   person at the spacing limit spends about 0.9 tokens a second, so a few
   people typing at once can meet `busy`, which the page shows with a retry.
@@ -1020,7 +1078,8 @@ default. This replaces the stepped builder.
   a retry that skipped the spacing let one busy answer cost two requests in
   one slot, about 16 in 10 s, enough for the edge to block a whole ward
   behind one address.
-  The bucket is unchanged; raising it needs host-capacity evidence.
+  The bucket stayed unchanged here for want of capacity evidence; #512 below
+  measured it and raised the refill to 6 per second.
 - **Name search in the builder.** Diagnoses and procedures use the #403 name
   search through the existing POST search API, show eight suggestions, hide
   ranges and a category whose subcodes are offered, and name any corrected
@@ -2200,10 +2259,16 @@ better defaults, order and wording before hiding anything.
 
 The owner approved a class of updates: an NFZ monthly JGP report that stays
 within fixed limits may go live without a review, as ICD-10 and ICD-9 releases do.
-C1 only judges such a report; collecting and activating it follow separately.
+The class starts unlisted on the host, so nothing goes live before the owner adds it.
 
-- **Limits as planned.** They sit in `manifests/policy/jgp-statistics-automatic.json`,
+- **Limits as planned, one changed.** They sit in `manifests/policy/jgp-statistics-automatic.json`,
   so a changed limit is a reviewed change of one number.
+- **A year earlier means the newest figure held.** The same month a year earlier is
+  compared with the following month's report, which restates it, or with the month's own
+  report when that one is not held. Allowed: 0.97 to 1.10. The planned 0.97 to 1.03
+  against the month's own report could have refused normal reports from February 2027 on,
+  because late settlements raised most months of 2026 by more than 2% after their first
+  report.
 - **36 reports.** The 37th drops the oldest from the site; the archive keeps it.
   The manifest format has the same bound, so this number changes only with it.
 - **Up to two name searches may lose their group.** New settlement figures alone
@@ -2224,7 +2289,11 @@ C1 only judges such a report; collecting and activating it follow separately.
   reviewed replacement stays possible, but only when the release names the month, so
   it cannot happen by a stale manifest. The raw report comes from `dane.gov.pl`, not
   R2, so the workstation needs no archive key.
-- **The watcher captures the report file, the processor will parse it.** The Worker
+- **At most two attempts for one report, and none may stop ICD.** The attempt is
+  recorded before the judgment starts, so a killed one is reported and counted. ICD
+  verdicts are stored before a report is judged, and an ICD release that waits is never
+  replaced by a report.
+- **The watcher captures the report file, the processor parses it.** The Worker
   streams the file and gets no archive access. The watcher checks the size against
   the listing, hashes what it received and archives create-once.
 - **A report never costs the run its orders and notices.** The capture is the last
@@ -2232,6 +2301,112 @@ C1 only judges such a report; collecting and activating it follow separately.
   owner still hears of the month through `manual statistics <month>`.
 - **The capture time is that of the first copy of those bytes**, so a relisted report
   does not look new.
+- **Missing rows are caught by stated table counts and disappeared groups (#534).**
+  The parser requires one `ss:Table` per wanted sheet (`Tabela 2`, `Tabela 4`) with a
+  plain bounded `ss:ExpandedRowCount` matching the rows read (header rows included),
+  and refuses nested worksheets or rows outside a worksheet or table. In automatic
+  judgment, group and hospital-level combinations that had stays in the newest month of
+  the newest live report (the replaced live file for a same-month replacement, else the
+  previous month's report) and vanish from the new report altogether are summed with
+  `<5` counted as 1; more than `max_disappeared_group_stays` (50, approved by the owner
+  on 2026-12-28, #534; observed 0 to 12 across the 13 past updates) refuses the
+  report as `regression/disappeared_groups_exceed_bound`. Single missing figures where
+  the group row remains present are not refused, because NFZ's August 2026 report
+  omitted July figures on 226 retained group rows while total July stays rose.
+
+### The NFZ Order Instead Of The Review Date (#535, 2026-12-27)
+
+The owner's choice on the issue. "Zarządzenia NFZ sprawdzone do {data}" read
+as data two months old, although the order in force was the one Minos used. The site
+now names that order, as it names the version of ICD-10 and ICD-9: "JGP: zarządzenie
+102/2026" in the footer, and "Według zarządzenia NFZ 102/2026. Nowsze mogą to
+zmienić." under results. It replaces the two texts of #519 above.
+
+- **The number comes from the bundle, not from the catalog's act number.** A
+  consolidated catalog keeps the base act's number, so the amendment is read from the
+  characteristics release of the same text. An original act names itself.
+- **An unrecorded order is left out, not guessed.** A consolidated catalog with no
+  characteristics naming its amendment has no `order_number`, and the footer and
+  note say nothing about JGP.
+- **The catalog page says how its two numbers relate.** When the order differs from
+  the catalog's act number, the line under the points reads "Zarządzenie 46/2026/DSOZ
+  po zmianach 102/2026, świadczenia od 01.07.2026.", so the note below it does not read
+  as a second, conflicting order. An original act and an unrecorded order keep the line
+  without the addition.
+- **The Gruper's copied result names the order once.** With the notice about missing
+  modifiers, which names the order and warns about newer ones, the note is left out.
+- The `knowledge_as_of` fields and the rules that use them are unchanged.
+
+### Grouping Limits For Four People At Once (#512, 2026-12-29)
+
+The owner asked that four people grouping at once get answers instead of `busy`.
+Two limits stood in the way: the refill of 2 cases a second, and a third case
+being refused at once whenever two were being evaluated.
+
+- **Six cases a second instead of two, still with a burst of 8.** Chosen from load
+  runs in [API load](../validation/api-load.md#grouping-limits-512), at CPU shares on
+  both sides of the host's. Four people at the page's pace send 3.6 a second. Four a
+  second still refused cases when four users kept going for longer than the burst;
+  eight answered no more than six at the host's speed. At a quarter of a workstation
+  core the API groups about 11 cases a second with no bucket, so six leave almost half
+  of the processor to search and pages.
+- **A case waits for a worker instead of being refused at once.** Its upload and the
+  wait share three seconds. When four people grouped beside four other users at a
+  quarter of a core, 8 of 55 cases were refused with no wait, 4 of 373 with a separate
+  one-second wait and none of 108 with this one. The worst case is 6.5 seconds either
+  way: three to start, half a second for a database lease and three of evaluation,
+  before the edge's seven-second read timeout. A test holds that sum.
+- **At most 12 cases in progress.** The bucket used to bound uploads only through its
+  rate, at about twelve; at the new rate slow uploads could take 20 of the 24
+  requests the API admits. The bound is now explicit and covers a case from its upload
+  to its answer, so 12 places stay for everything else.
+- **Two evaluations at a time stay.** More threads lowered the total in the owner's
+  assessment on the issue, and two of the four database leases stay free for search.
+- Still no per-visitor or address state. The Cloudflare rule per address is separate:
+  people behind one address share it. It was 10 cases in 10 seconds then and is 30
+  since 2026-12-30 (#553 below).
+
+### Several People Behind One Address (#553, 2026-12-29)
+
+A hospital often reaches the internet from one address, so everyone there shares one
+Cloudflare limit. Once it is reached, Cloudflare refuses every case from the address
+until a 10 s block ends.
+
+- **The page starts a case at most every 2.2 s instead of 1.1 s.** One person sends at
+  most 5 in 10 s, so two people fit the limit of 10 in force then and four need 20. The first
+  change after a pause is as quick as before; only a change made within 2.2 s of the last
+  request waits longer, by at most 1.1 s. To fit four people in 10 the page would have to
+  wait 4.4 s, too long for a result that follows the form.
+- **A refused page waits for the block to end.** It used to send every edit into the
+  block. Now it names the reason and the wait, sends nothing before that, and then sends
+  one request if the person clicked or changed something. Requests during a block were
+  seen not to extend it, so the wait is the one Cloudflare names in `Retry-After`.
+- **Cloudflare allows 30 cases in 10 s per address, by the owner's decision, since
+  2026-12-30; before, it was 10.** Four people need 20, and Cloudflare counts loosely, so
+  20 would leave no room. 30 is half of the 60 the API accepts in 10 s, so one address
+  cannot take it all. At 40, a flood would leave a third. Measured on the live site that
+  day, four people at the page's pace were all answered and a flood was refused
+  ([API load](../validation/api-load.md#one-address-553)).
+- No address or visitor state, no address logs, and no change to grouping answers.
+
+### One Code From One Of Several Lists (#564, 2026-12-30)
+
+Attachment 9 often lets one required code come from several named lists: H13 asks for a
+procedure from list H13, "procedury z listy dodatkowej H1 lub H2" and a diagnosis. The
+reader stopped at the second list name, so H13 stayed undetermined.
+
+- **One requirement over the joined lists, not two alternatives.** The label asks for one
+  more code, wherever it is listed. As a nested `any` it would also stay undetermined
+  beside another required procedure, because the evaluator does not decide which nested
+  requirement used which code. As one requirement, the rule that two requirements never
+  share a code (paragraphs 134 and 143) applies as it is.
+- **Read:** list names of the same kind joined by "lub" or "albo", with or without a
+  repeated "listy", "z listy", "listy procedur" or "listy dodatkowej", for one code
+  (no number, or the number one).
+- **Not read, so undetermined as before:** two or more codes from "A lub B" (J01CP),
+  because the text does not say whether the lists may be mixed; every code of "A lub B";
+  names joined by a comma, "i" or "oraz"; and a choice naming a list that the
+  attachment does not contain (F47 in F43E, F43F and PZF08).
 
 ## Open Gates
 

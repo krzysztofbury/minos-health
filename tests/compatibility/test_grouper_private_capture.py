@@ -9,6 +9,7 @@ from typing import cast
 
 import pytest
 
+from minos.cli.grouping_output import grouping_answer
 from minos.domain.encounter import (
     Diagnosis,
     Encounter,
@@ -16,9 +17,15 @@ from minos.domain.encounter import (
     SettlementProduct,
     WardStay,
 )
-from minos.domain.grouper_rules import ModifierBindingUnbound
+from minos.domain.grouper_rules import FinalPoints, ModifierBindingUnbound
+from minos.domain.grouping_request import GroupingOutcome, GroupingRequest
 from minos.domain.jgp_ruleset import NoRulesetForDate
-from minos.grouper.pipeline import derive_candidates, evaluate_candidates, final_points
+from minos.grouper.pipeline import (
+    derive_candidates,
+    evaluate_candidates,
+    final_points,
+    group_request,
+)
 from minos.grouper.registry import EngineBinding, EngineRegistry
 from minos.ingest.grouper_algorithm import load_algorithm
 from minos.ingest.komunikat_manifest import KomunikatManifest
@@ -358,10 +365,48 @@ def test_real_pinned_death_discharge_path_follows_the_label_grammar(
     assert _statuses(episode, day)["D45"] == status
 
 
+@pytest.mark.parametrize(
+    ("codes", "ranking"),
+    [
+        (("81.512",), []),
+        (("81.512", "00.781"), [("H13", 1123400)]),
+        (("81.512", "81.513"), [("H14", 1401500)]),
+        (("81.512", "00.781", "81.513"), [("H14", 1401500), ("H13", 1123400)]),
+    ],
+)
+@pytest.mark.jgp_live
+def test_real_pinned_hip_replacement_takes_its_second_procedure_from_h1_or_h2(
+    codes: tuple[str, ...], ranking: list[tuple[str, int]]
+) -> None:
+    """Attachment 9 row 9527 and catalog 1a column E, 46/2026 after 102 (#564)."""
+    day = date(2026, 12, 28)
+    admitted = day - timedelta(days=5)
+    hip = Encounter(
+        admitted,
+        day,
+        "hospitalization",
+        Diagnosis("M16.1", hospitalization_level=True),
+        (WardStay("ortho", "4580", admitted, day),),
+        procedures=tuple(Procedure(code, admitted, "ortho") for code in codes),
+        birth_date=date(1961, 3, 3),
+        product_reporting="complete",
+    )
+    with open_reference_bundle(_real_bundle()) as (connection, manifest):
+        result = evaluate_candidates(
+            connection,
+            dataset_identity(manifest.dataset),
+            hip,
+            service_date=day,
+            reporting_month=day.replace(day=1),
+        )
+        finals = final_points(connection, manifest.dataset, result, frozenset())
+    assert [(item.group, item.total_hundredths) for item in finals] == ranking
+
+
 @pytest.mark.jgp_live
 def test_real_pinned_final_points_apply_declared_modifiers_only() -> None:
-    """Owner rules 2026-10-07 with MODTAR generation 102 bound. Hand-checked:
-    F72 4067.00 x 1.4 (section 17(6a), declared) = 5693.80; PZF09 3598.00 x
+    """Owner rules 2026-10-07 with MODTAR generation 104 bound. Hand-checked:
+    F72 4067.00 x 1.4 (M17, section 17(6a), declared) = 5693.80; PZF09 3598.00 x
     1.2 (17.10, age 2, declared) = 4317.60; 17.11 (ages 3-8) is rejected and
     17.18 stays possible (+691.39 on F72)."""
     day = date(2026, 10, 2)
@@ -387,7 +432,7 @@ def test_real_pinned_final_points_apply_declared_modifiers_only() -> None:
             reporting_month=day.replace(day=1),
         )
         answers = final_points(
-            connection, manifest.dataset, result, frozenset({"17.10", "manual-17-6a"})
+            connection, manifest.dataset, result, frozenset({"17.10", "M17"})
         )
     by_group = {item.group: item for item in answers}
     assert [item.group for item in answers] == ["F72", "PZF09"]
@@ -400,26 +445,121 @@ def test_real_pinned_final_points_apply_declared_modifiers_only() -> None:
 
 
 @pytest.mark.parametrize(
-    ("day", "total", "applied"),
-    [(date(2026, 9, 30), 406700, False), (date(2026, 10, 1), 569380, True)],
+    "day",
+    [date(2026, 5, 1), date(2026, 6, 30), date(2026, 7, 1), date(2026, 12, 14)],
+)
+@pytest.mark.parametrize(
+    ("group", "diagnosis", "procedure", "base", "infant", "child"),
+    [
+        ("PZA04", "S06.0", "01.15", 798800, 958560, 878680),
+        ("PZF13", "K57.3", "45.731", 1460000, 1752000, 1606000),
+    ],
 )
 @pytest.mark.jgp_live
-def test_real_pinned_final_points_across_the_october_supplement_boundary(
-    day: date, total: int, applied: bool
+def test_real_pinned_child_modifiers_cover_the_whole_of_2026(
+    group: str,
+    diagnosis: str,
+    procedure: str,
+    base: int,
+    infant: int,
+    child: int,
+    day: date,
 ) -> None:
-    """Section 17(6a) starts on 2026-10-01 (102/2026 section 4(4)). F72
-    standard value 4067.00; with the declared bilateral supplement x 1.4 =
-    5693.80 from October only."""
+    """MODTAR 105 adds PZA04 and PZF13 to 17.10 (1.2, ages 0-2) and 17.11 (1.1,
+    ages 3-8) for months 1-6; months 7-12 have them since generation 103 (#559).
+    Standard values: PZA04 7988.00, PZF13 14600.00."""
     admitted = day - timedelta(days=5)
-    adult = Encounter(
+    symbols = frozenset({"17.10", "17.11"})
+    with open_reference_bundle(_real_bundle()) as (connection, manifest):
+        for age in (0, 2, 3, 5, 8, 9):
+            stay = Encounter(
+                admitted,
+                day,
+                "hospitalization",
+                Diagnosis(diagnosis, hospitalization_level=True),
+                (WardStay("ward", "4501", admitted, day),),
+                procedures=(Procedure(procedure, admitted, "ward"),),
+                age_completed_years=age,
+                product_reporting="complete",
+            )
+            finals: list[FinalPoints] = []
+            for declared in (symbols, frozenset[str]()):
+                outcome = group_request(
+                    connection,
+                    manifest.dataset,
+                    GroupingRequest(stay, day, day.replace(day=1), declared),
+                )
+                assert isinstance(outcome, GroupingOutcome)
+                finals.append(next(f for f in outcome.finals if f.group == group))
+            total = infant if age <= 2 else child if age <= 8 else base
+            assert [f.total_hundredths for f in finals] == [total, base], age
+            offered = {
+                d.symbol: d.would_add_hundredths
+                for d in finals[1].decisions
+                if d.symbol in symbols and d.outcome == "possible"
+            }
+            symbol = "17.10" if age <= 2 else "17.11"
+            assert offered == ({symbol: total - base} if age <= 8 else {}), age
+
+
+@pytest.mark.parametrize("day", [date(2026, 6, 15), date(2026, 12, 14)])
+@pytest.mark.jgp_live
+def test_real_pinned_modifiers_add_up_by_the_formula_of_the_order(day: date) -> None:
+    """46/2026/DSOZ section 26(22): PZF13 14600.00 at age 2 with 17.10 (1.2) and
+    17.16PZF13 (1.2) is 14600.00 x (1.2 + 1.2 - 1) = 20440.00 (#563)."""
+    admitted = day - timedelta(days=5)
+    stay = Encounter(
         admitted,
         day,
         "hospitalization",
-        Diagnosis("K40.2", hospitalization_level=True),
-        (WardStay("surgery", "4500", admitted, day),),
-        procedures=(Procedure("53.03", admitted + timedelta(days=1), "surgery"),),
-        birth_date=date(1975, 3, 3),
+        Diagnosis("K57.3", hospitalization_level=True),
+        (WardStay("ward", "4501", admitted, day),),
+        procedures=(Procedure("45.731", admitted, "ward"),),
+        age_completed_years=2,
         product_reporting="complete",
+    )
+    totals: list[int | None] = []
+    offered: list[int | None] = []
+    with open_reference_bundle(_real_bundle()) as (connection, manifest):
+        for declared in ({"17.10"}, {"17.10", "17.16PZF13"}):
+            outcome = group_request(
+                connection,
+                manifest.dataset,
+                GroupingRequest(stay, day, day.replace(day=1), frozenset(declared)),
+            )
+            assert isinstance(outcome, GroupingOutcome)
+            final = next(f for f in outcome.finals if f.group == "PZF13")
+            totals.append(final.total_hundredths)
+            offered.extend(
+                d.would_add_hundredths
+                for d in final.decisions
+                if d.symbol == "17.16PZF13"
+            )
+    assert totals == [1752000, 2044000]
+    assert offered == [292000, None]
+
+
+@pytest.mark.parametrize("symbol", ["M17", "manual-17-6a"])
+@pytest.mark.parametrize(
+    ("day", "total", "outcomes"),
+    [
+        (date(2026, 9, 30), 406700, []),
+        (date(2026, 10, 1), 569380, ["applied"]),
+        (date(2026, 12, 14), 569380, ["applied"]),
+    ],
+)
+@pytest.mark.jgp_live
+def test_real_pinned_bilateral_hernia_modifier_comes_from_the_dictionary_once(
+    day: date, total: int, outcomes: list[str], symbol: str
+) -> None:
+    """MODTAR 104 gives M17 (1.4) to F72 for months 10-12 (section 17(6a), from
+    2026-10-01 by 102/2026 section 4(4)). F72 standard value 4067.00 x 1.4 =
+    5693.80. The symbol used before generation 104 keeps that result (#537)."""
+    adult = replace(_hernia(day), product_reporting="complete")
+    adult = replace(
+        adult,
+        admitted_on=day - timedelta(days=5),
+        stays=(replace(adult.stays[0], admitted_on=day - timedelta(days=5)),),
     )
     with open_reference_bundle(_real_bundle()) as (connection, manifest):
         if not manifest.dataset.modifier_bindings:
@@ -432,9 +572,61 @@ def test_real_pinned_final_points_across_the_october_supplement_boundary(
             reporting_month=day.replace(day=1),
         )
         answers = final_points(
-            connection, manifest.dataset, result, frozenset({"manual-17-6a"})
+            connection, manifest.dataset, result, frozenset({symbol})
         )
     f72 = next(item for item in answers if item.group == "F72")
     assert f72.total_hundredths == total
-    symbols = {d.symbol for d in f72.decisions if d.outcome == "applied"}
-    assert ("manual-17-6a" in symbols) is applied
+    bilateral = [d for d in f72.decisions if "17 ust 6a" in d.source_citation]
+    assert [d.outcome for d in bilateral] == outcomes
+    assert {(d.symbol, d.provenance) for d in bilateral} <= {("M17", "MODTAR")}
+    assert not any(d.symbol == "manual-17-6a" for d in f72.decisions)
+
+
+@pytest.mark.parametrize(
+    ("day", "department", "warned"),
+    [
+        (date(2026, 12, 16), "4500", set[str]()),
+        (date(2027, 1, 6), "4580", set[str]()),
+        (date(2027, 1, 6), "4500", {"H22", "H23"}),
+    ],
+)
+@pytest.mark.jgp_live
+def test_real_pinned_2027_rows_warn_general_surgery_and_lack_modifiers(
+    day: date, department: str, warned: set[str]
+) -> None:
+    """102/2026 section 4(5): from 2027-01-01 rows H22 and H23 drop the scope
+    "chirurgia ogólna", H83 keeps it. The bound MODTAR covers 2026 only."""
+    admitted = day - timedelta(days=2)
+    case = Encounter(
+        admitted,
+        day,
+        "planned",
+        Diagnosis("M11.2", hospitalization_level=True),
+        (WardStay("ward", department, admitted, day),),
+        procedures=tuple(
+            Procedure(code, admitted, "ward") for code in ("83.391", "80.26")
+        ),
+        age_completed_years=40,
+        product_reporting="complete",
+    )
+    request = GroupingRequest(case, day, day.replace(day=1), frozenset())
+    with open_reference_bundle(_real_bundle()) as (connection, manifest):
+        if not manifest.dataset.modifier_bindings:
+            pytest.skip("bundle carries no reviewed MODTAR binding")
+        outcome = group_request(connection, manifest.dataset, request)
+    assert isinstance(outcome, GroupingOutcome)
+    notice = grouping_answer(manifest, request, outcome)["tariff_notice"]
+    assert (
+        notice is None
+        if day.year == 2026
+        else str(notice).endswith(
+            " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
+        )
+    )
+    assert {group for _, group in outcome.result.ranking} == {"H83", "H22", "H23"}
+    assert {
+        group
+        for catalog, group in outcome.result.ranking
+        if outcome.result.unlisted_wards[(catalog, group)]
+    } == warned
+    assert outcome.tariff_bound is (day.year == 2026)
