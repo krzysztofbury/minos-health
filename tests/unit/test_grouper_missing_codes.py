@@ -177,7 +177,9 @@ def test_a_procedure_or_a_secondary_diagnosis_that_would_each_do_are_two_hints()
 
 
 def test_a_hint_names_each_list_of_the_missing_requirement_once() -> None:
-    either = SelectorCodes(2, frozenset({"20.1"}), (), (7, 8, 9), (), ("H1", "H2", "H1"))
+    either = SelectorCodes(
+        2, frozenset({"20.1"}), (), (7, 8, 9), (), ("H1", "H2", "H1")
+    )
     main = replace(HIP.selectors[0], list_ids=(1,), list_labels=("H13",))
     group = replace(HIP, selectors=(main, either, HIP.selectors[2]))
     found = missing_codes(
