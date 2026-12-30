@@ -846,7 +846,7 @@ try {
         await page.fill();
         assert.deepEqual(await evaluate("[...document.querySelectorAll('.modifier')].map(label => label.querySelector('.modifier-needs')?.textContent ?? null)"), [
           null, "W poprzednim roku szpital wykonał co najmniej 90 pierwotnych całkowitych alloplastyk stawu biodrowego.",
-          "Karta DiLO, a w poprzednim roku szpital wykonał co najmniej 150 zabiegów z rozpoznaniem C70, C71, C75.1, C75.3, D32, D33.0-D33.4, D35.2 lub D35.4.",
+          "Karta DiLO i rozpoznanie zasadnicze C70, C71, C75.1, C75.3, D32, D33.0-D33.4, D35.2 lub D35.4, a w poprzednim roku szpital wykonał co najmniej 150 takich zabiegów.",
         ], `only a modifier of the hospital's numbers names its condition at ${width}`);
         assert.deepEqual([await evaluate(`${own("F72")}.value`), await told("F72"), await told("F73"), await page.lead()], ["", [], [], "4 067 pkt"], `an empty field changes nothing at ${width}`);
         const errors = "[...document.querySelectorAll('.own-coefficient .field-error')].map(node => node.textContent)";
@@ -871,8 +871,12 @@ try {
         const error = `document.getElementById(${own("F72")}.id + "-error")`;
         assert.deepEqual([await evaluate(`${error}.hidden`), await told("F72")], [true, []], `no scolding while typing at ${width}`);
         await key("Tab");
-        assert.deepEqual(await evaluate(`[${error}.hidden, ${error}.textContent, ${own("F72")}.getAttribute("aria-invalid"), ${own("F72")}.getAttribute("aria-describedby").includes(${error}.id)]`), [false, "Wpisz liczbę od 0,5 do 2, np. 1,2.", "true", true], `a value out of range is named at ${width}`);
+        const refusal = "Wpisz liczbę od 0,5 do 2, najwyżej 4 cyfry po przecinku, np. 1,2.";
+        assert.deepEqual(await evaluate(`[${error}.hidden, ${error}.textContent, ${own("F72")}.getAttribute("aria-invalid"), ${own("F72")}.getAttribute("aria-describedby").includes(${error}.id)]`), [false, refusal, "true", true], `a value out of range is named at ${width}`);
         assert.ok(!(await page.copied()).includes("szpitala 3"), `a refused value is not copied at ${width}`);
+        await type("F72", "1,23456");
+        await key("Tab");
+        assert.deepEqual([await evaluate(`${error}.textContent`), await told("F72")], [refusal, []], `too many decimals are explained at ${width}`);
         await page.set("#age", "52");
         await type("F73", "1,25");
         await evaluate(`${own("F73")}.setSelectionRange(2, 3); window.held = ${own("F73")}`);

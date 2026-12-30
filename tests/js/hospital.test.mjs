@@ -34,6 +34,35 @@ test("every children's share modifier says the same, whatever its group", () => 
   assert.equal(condition("17.16Q33", "Q33", DAY), condition("17.16PZA01", "PZA01", DAY));
 });
 
+test("the children's share line requires a patient under 18 and counts all of Poland", () => {
+  const text = condition("17.16Q33", "Q33", DAY);
+  assert.match(text, /^Pacjent ma mniej niż 18 lat, a w poprzednim roku /);
+  assert.match(text, /udzielonych w Polsce pacjentom poniżej 18 lat/);
+});
+
+test("the cataract stay line names its groups, the counted quarter and adult stays", () => {
+  const text = condition("17.12", "BU18G", DAY);
+  for (const words of ["W poprzednim kwartale", "B18G i B19G", "BU18G i BU19G", "pobytów dorosłych", "Pacjent ma co najmniej 18 lat"]) assert.ok(text.includes(words), `${words}: ${text}`);
+});
+
+test("from July a birth line has no growth condition, which section 17(21) no longer sets", () => {
+  for (const number of [1, 2, 3, 4]) {
+    const text = condition(`N01-N02_${number}`, "N01", DAY);
+    assert.ok(text.includes("porodów drogami natury") && !/wzr|2%|40%/.test(text), `N01-N02_${number}: ${text}`);
+  }
+});
+
+test("until June the exception from growth looks one quarter before the counted one", () => {
+  for (const number of [2, 3, 4]) assert.match(condition(`N01-N03_${number}`, "N01", "2026-03-02"), /co najmniej 2% \(wzrost nie jest wymagany, gdy kwartał wcześniej było co najmniej 40%\)\.$/, `N01-N03_${number}`);
+  assert.doesNotMatch(condition("N01-N03_1", "N01", "2026-03-02"), /wzr|40%/);
+});
+
+test("a cancer volume line requires the patient's own principal diagnosis", () => {
+  const diagnoses = { M_po_8: "C34 lub C78.0", M_po_9: "C67", M_po_11: "C18-C20", M_po_12: "C64-C65", M_po_13: "C50", M_po_14: "C61", M_po_15: "C25", M_po_16: "C16", M_po_18: "C73 lub C75.0", M_po_19: "C70, C71, C75.1, C75.3, D32, D33.0-D33.4, D35.2 lub D35.4", M_po_20: "C02, C04, C06, C13, C31 lub C32", "KON-P2": "C50", "KON-JG": "C18-C20" };
+  for (const [symbol, codes] of Object.entries(diagnoses)) assert.ok(condition(symbol, "F30", DAY).toLowerCase().includes(`rozpoznanie zasadnicze ${codes.toLowerCase()}, `), `${symbol}: ${condition(symbol, "F30", DAY)}`);
+  assert.match(condition("M_po_10", "M11", DAY), /rozpoznanie zasadnicze C56, gdy .*co najmniej 30 takich zabiegów, albo C53-C55, gdy co najmniej 60\./);
+});
+
 test("a modifier that does not depend on the hospital's numbers has no line", () => {
   for (const symbol of ["17.1", "17.10", "17.18", "M10", "M17", "PSZ", "manual-17-6a", "constructor"]) assert.equal(condition(symbol, "H13", DAY), "", symbol);
 });

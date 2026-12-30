@@ -715,7 +715,7 @@
     told.setAttribute("aria-live", "polite"); f.control.append(input); f.wrap.append(told);
     function paint(left) {
       var own = ownCoefficient(group), wrong = left && !!input.value.trim() && own === null;
-      f.error.hidden = !wrong; f.error.textContent = wrong ? "Wpisz liczbę od 0,5 do 2, np. 1,2." : "";
+      f.error.hidden = !wrong; f.error.textContent = wrong ? "Wpisz liczbę od 0,5 do 2, najwyżej 4 cyfry po przecinku, np. 1,2." : "";
       input.setAttribute("aria-invalid", String(wrong)); input.setAttribute("aria-describedby", hint.id + (wrong ? " " + f.error.id : ""));
       told.replaceChildren();
       if (own === null) return;
