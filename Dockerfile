@@ -37,9 +37,9 @@ ENV HOME=/nonexistent \
 COPY --from=wheel-builder /app/.venv /app/.venv
 
 # CVE-2026-140044 (busybox/ssl_client), CVE-2026-107494/CVE-2026-124709
-# (OpenSSL) and CVE-2026-119373/119374/119379/119586 (sqlite-libs): pin the
-# fixed Alpine 3.23 packages until upstream python:3.14-alpine refreshes, then
-# drop this upgrade.
+# (OpenSSL) and CVE-2026-119373/119374/119379/119586/154739/154740
+# (sqlite-libs): pin the fixed Alpine 3.23 packages until upstream
+# python:3.14-alpine refreshes, then drop this upgrade.
 RUN apk add --no-cache \
       "busybox=1.37.0-r34" "busybox-binsh=1.37.0-r34" \
       "libcrypto3=3.5.10-r0" "libssl3=3.5.10-r0" \
