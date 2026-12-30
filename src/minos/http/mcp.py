@@ -429,15 +429,8 @@ class MinosServer(MCPServer[None]):
             # The SDK repeats structured output as indented text in model
             # context; keep the same JSON value, compactly.
             result = _carrying(result, structured)
-            while _too_large(result) and (
-                shorter := _with_less_of_the_hints(
-                    cast(object, result.structured_content)
-                )
-            ):
-                result = _carrying(result, shorter)
-        if _too_large(result):
-            return _error("LIMIT")
-        return result
+        fitting = _fitting(result)
+        return _error("LIMIT") if fitting is None else fitting
 
 
 def _carrying(result: CallToolResult, structured: object) -> CallToolResult:
@@ -451,26 +444,33 @@ def _carrying(result: CallToolResult, structured: object) -> CallToolResult:
     )
 
 
-def _too_large(result: CallToolResult) -> bool:
-    return len(result.model_dump_json(by_alias=True).encode()) > MAX_RESULT_BYTES
+def _fits(result: CallToolResult) -> bool:
+    return len(result.model_dump_json(by_alias=True).encode()) <= MAX_RESULT_BYTES
 
 
-def _with_less_of_the_hints(structured: object) -> Json | None:
-    """A grouping answer without the longest code list of its hints, then without them.
+def _fitting(result: CallToolResult) -> CallToolResult | None:
+    """The result within the bound, leaving out hint codes of a grouping if needed.
 
-    None when the answer has no hint left to shorten.
+    The longest code list goes first, then the hints themselves. None when the result
+    is too large even without them.
     """
-    answer = _obj(structured)
+    if _fits(result):
+        return result
+    answer = _obj(cast(object, result.structured_content))
     hints = _objects(answer.get("missing_codes"))
-    if not hints:
+    # Why: a result too large without any hint is refused after one more serialization, not one per hint.
+    if not hints or not _fits(_carrying(result, {**answer, "missing_codes": []})):
         return None
-    longest = max(hints, key=lambda hint: len(_objects(hint.get("codes"))))
-    if count := len(_objects(longest.get("codes"))):
-        without: Json = {**longest, "codes": [], "codes_omitted": count}
-        hints = [without if hint is longest else hint for hint in hints]
-    else:
-        hints = []
-    return {**answer, "missing_codes": hints}
+    while True:
+        longest = max(hints, key=lambda hint: len(_objects(hint.get("codes"))))
+        if count := len(_objects(longest.get("codes"))):
+            without: Json = {**longest, "codes": [], "codes_omitted": count}
+            hints = [without if hint is longest else hint for hint in hints]
+        else:
+            hints = []
+        shorter = _carrying(result, {**answer, "missing_codes": hints})
+        if _fits(shorter):
+            return shorter
 
 
 def compact_jgp_lists(jgp: Json) -> Json:

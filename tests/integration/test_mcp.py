@@ -342,6 +342,8 @@ def _hinted(monkeypatch: pytest.MonkeyPatch, *hints: MissingCodes) -> None:
         return hints, len(hints)
 
     monkeypatch.setattr("minos.grouper.pipeline.stay_missing_codes", found)
+    # Why: the shared app lets eight groupings through at once, and these tests make more.
+    monkeypatch.setattr("minos.http.grouping.GROUPINGS_PER_SECOND", 1e9)
 
 
 _SHORT_HINT = MissingCodes("1a", "A01", "procedure", (1,), ("A01",), ("A01",))
@@ -394,6 +396,8 @@ def test_a_hint_never_makes_a_trace_that_fits_without_it_a_limit(
     bare = len(
         CallToolResult.model_validate(answered).model_dump_json(by_alias=True).encode()
     )
+    monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", bare)
+    assert not _trace(grouping)[0]
     monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", bare - 1)
     assert _trace(grouping) == (True, {"error": {"code": "LIMIT"}})
     _hinted(monkeypatch, _SHORT_HINT, _LONG_HINT)
@@ -403,6 +407,9 @@ def test_a_hint_never_makes_a_trace_that_fits_without_it_a_limit(
 
     assert not error
     assert (answer["missing_codes"], answer["missing_codes_total"]) == ([], 2)
+
+    monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", 512)
+    assert _trace(grouping) == (True, {"error": {"code": "LIMIT"}})
 
 
 def test_logs_never_carry_tool_arguments(
