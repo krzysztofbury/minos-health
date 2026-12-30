@@ -5,9 +5,14 @@ from datetime import date
 import pytest
 
 from minos.domain.grouper_rules import BasePoints, FinalPoints
+from minos.grouper.modifier_conditions import ModifierFacts
 from minos.grouper.tariff import final_group_points, unapplied_declarations
 
 OCTOBER = date(2026, 10, 2)
+
+
+def facts(years: int | None = 40) -> ModifierFacts:
+    return ModifierFacts(years, ("K57.3", "retained"), (), False)
 
 
 def base(hundredths: int = 400000) -> BasePoints:
@@ -38,7 +43,7 @@ def points(
     group: str = "G01",
 ) -> FinalPoints:
     return final_group_points(
-        "1a", group, base(amount), mappings, frozenset(declared), years, day
+        "1a", group, base(amount), mappings, frozenset(declared), facts(years), day
     )
 
 
@@ -69,7 +74,7 @@ def test_days_above_the_limit_are_inside_the_bracket() -> None:
     stay = BasePoints(True, "standard_value", "hospitalization", 400000, 3, 60000)
     mappings = [mapping("17.10", "1.2"), mapping("17.18", "1.17")]
     result = final_group_points(
-        "1a", "G01", stay, mappings, frozenset({"17.10", "17.18"}), 2, OCTOBER
+        "1a", "G01", stay, mappings, frozenset({"17.10", "17.18"}), facts(2), OCTOBER
     )
     assert result.total_hundredths == 4600 * 137
 
@@ -125,6 +130,22 @@ def test_clause_age_conditions_are_checked_from_the_encounter(
         [] if outcome == "applied" else [symbol]
     )
     assert result.total_hundredths == (480000 if outcome == "applied" else 400000)
+
+
+def test_a_modifier_outside_its_clause_adds_nothing_when_declared() -> None:
+    mappings = [mapping("17.16Q33", "1.2"), mapping("M_po_11", "1.25")]
+    declared = {"17.16Q33", "M_po_11"}
+    result = points(mappings, declared, years=66, group="Q33")
+    assert result.total_hundredths == 400000
+    assert [
+        (d.outcome, d.reason, d.would_add_hundredths) for d in result.decisions
+    ] == [
+        ("rejected", "patient_age_outside_clause", None),
+        ("rejected", "principal_diagnosis_outside_clause", None),
+    ]
+    assert unapplied_declarations(frozenset(declared), result) == sorted(declared)
+    child = points(mappings, {"17.16Q33"}, years=17, group="Q33")
+    assert child.total_hundredths == 480000
 
 
 def test_declared_alternatives_from_one_clause_give_no_total() -> None:
@@ -243,7 +264,7 @@ def test_undetermined_base_points_give_no_final_total() -> None:
         BasePoints(False, "duration_unresolved"),
         [mapping("M5", "1.1")],
         frozenset({"M5"}),
-        40,
+        facts(),
         OCTOBER,
     )
     assert result.total_hundredths is None

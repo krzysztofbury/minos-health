@@ -616,6 +616,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The Gruper no longer offers a modifier for a stay that its NFZ clause leaves out
+  (Refs #571). Ticking one added points that NFZ does not pay, such as 20% for
+  `17.16Q41` at age 66. It now checks the age for `17.16*` (under 18) and `17.12` (18 or
+  over, and not a same-day stay), the principal diagnosis for `M_po_*`, `KON-P2` and
+  `KON-JG`, and the procedure for `M_po_11` (13 colon operations) and `M11-H01` (81.541).
+  A declared modifier outside its clause is reported as rejected, with the reason, and
+  adds nothing. The other modifiers, groups and base points are unchanged. Website, API,
+  MCP and command line share the change.
 - The watcher image builds again (Refs #574). It pins Alpine `sqlite-libs` 3.54.1-r2,
   because Alpine 3.23 no longer serves 3.54.1-r1 and the build stopped at the package
   layer. Alpine's r2 also backports the fixes for CVE-2026-154739 and CVE-2026-154740.

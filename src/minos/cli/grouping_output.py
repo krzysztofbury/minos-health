@@ -119,10 +119,15 @@ REASONS = {
     "one_day_treatment": "Wartość katalogowa leczenia jednego dnia.",
     "ward_duration_not_positive": "Czas po wyłączeniach nie jest dodatni.",
     "day_stay_hours_unknown": "Katalog 1ae wymaga czasu w godzinach, którego nie zgłoszono.",
-    "declared": "Modyfikator zadeklarowany przez użytkownika i zgodny z warunkami wieku.",
+    "declared": "Modyfikator zadeklarowany przez użytkownika i zgodny z warunkami, które Minos sprawdza.",
     "not_declared": "Możliwy modyfikator: nie zadeklarowano wymaganych faktów.",
     "patient_age_unknown": "Nieznany wiek dla modyfikatora.",
     "patient_age_outside_clause": "Wiek nie spełnia warunku modyfikatora.",
+    "principal_diagnosis_outside_clause": "Rozpoznanie zasadnicze nie spełnia warunku modyfikatora.",
+    "principal_diagnosis_unresolved_for_clause": "Nie ustalono, czy rozpoznanie zasadnicze liczy się dla modyfikatora.",
+    "procedure_outside_clause": "Żadna procedura nie spełnia warunku modyfikatora.",
+    "procedure_unresolved_for_clause": "Nie ustalono, czy procedura liczy się dla modyfikatora.",
+    "stay_within_one_day": "Modyfikator dotyczy pobytu dłuższego niż jeden dzień.",
 }
 
 

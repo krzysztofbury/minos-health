@@ -617,6 +617,40 @@ These owner assumptions replace the answers and unblock #35:
   this rule stay undetermined. A choice between named lists for one code ("z listy
   dodatkowej H1 lub H2") is one requirement over both lists (#564, below).
 
+### Modifier Conditions Checked From The Stay (2026-12-30)
+
+Source check for #571. A clause may limit a coefficient to some patients or stays. When
+the encounter carries that fact, the engine checks it, so a stay outside the clause is not
+offered the modifier and a declaration adds nothing. Facts about the hospital are still
+declared by the caller.
+
+| Modifiers | Condition on the stay | Clause | Text |
+| --- | --- | --- | --- |
+| `17.16*` | under 18 | section 17(15), annex 3d | 101/2025 (`akt.xml` 27122), 46/2026 (29617, after 102/2026: 32991) |
+| `17.12` | 18 or over; discharged after the day of admission | section 17(12) | same; 74/2026 (30966) renames the groups |
+| `M_po_*` | principal diagnosis listed for the group | section 19(7), annex 3c | 14/2026 (27978), 46/2026 (29617), 74/2026 (file 30974), 102/2026 (32982) |
+| `M_po_11` | also one of 13 ICD-9 codes | annex 3c, rows F30 and PZF13 | same |
+| `KON-P2`, `KON-JG` | the same annex 3c diagnosis | 3/2022 section 15(1) | 27188, 28150, 29685, 31384, 32918 |
+| `M11-H01` | procedure 81.541 | section 17(3)(2) | 27122, 29617; kept by 102/2026 section 4(3) |
+
+- The other age conditions of section 17 (`17.1`, `17.10`, `17.11`) were checked already.
+  The remaining clauses that MODTAR 105 cites were read for a limit by age or diagnosis:
+  section 17, 130/2024 section 7, 3/2022 sections 15 and 18, and 2/2022 sections 13(14)
+  and 14. None was found.
+- Annex 3c gives the same diagnoses in each text above. The annex first issued with
+  101/2025 lacks its last rows (`M_po_16`, `M_po_18` to `M_po_20`); 14/2026 restores them
+  as an obvious error. The one in 74/2026 lacks the C18-C20 row, which 102/2026 gives again
+  for services from 1 July 2026. MODTAR keeps these symbols all year, so one list holds.
+- Annex 3c writes F30 and PZF13 with 13 ICD-9 codes. Annex 18 names the other 29 codes of
+  F30's list for the hospitals' minimum of large colon operations. The two lists share no
+  code and together are the whole list, so the 13 say which stays the coefficient covers.
+  3/2022 section 15(1) refers to annex 3c only for diagnoses and the count, so `KON-JG`
+  is not limited to the 13.
+- A listed code counts when grouping retains it. An excluded one does not, and an
+  unresolved one leaves the modifier `undetermined`.
+- Section 17(8) speaks of the contract mode for `M14`. That is a fact about the contract,
+  so it stays with the caller.
+
 ### Several Coefficients On One Stay (2026-12-30)
 
 Source check for #563. The rule for a stay with more than one coefficient ("zbieg

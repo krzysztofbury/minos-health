@@ -81,9 +81,17 @@ of 2026-10-07 (`decisions.md`):
   former symbol `manual-17-6a` counts as `M17` (#537).
 - A modifier applies only when the caller declares its symbol (provider facts
   such as contract scope, tiers, DiLO, KOC, or encounter facts such as a
-  bilateral operation). Clause age conditions are checked from the encounter:
-  17.1 below 18, 17.10 below 3 and 17.11 from 3 to 8 completed years; an
-  unknown age is `undetermined`, an age outside the clause `rejected`.
+  bilateral operation). Conditions the clause sets for the stay itself are checked
+  from the encounter (#571,
+  [sources](decisions.md#modifier-conditions-checked-from-the-stay-2026-12-30)): an
+  unknown fact is `undetermined`, a stay outside the clause `rejected`, and neither adds
+  points when declared.
+  - Age in completed years: 17.1 and every `17.16*` below 18, 17.10 below 3, 17.11
+    from 3 to 8, 17.12 from 18.
+  - Stay: 17.12 needs a discharge after the day of admission.
+  - Principal diagnosis: `M_po_*`, `KON-P2` and `KON-JG` need one listed in annex 3c.
+  - Procedure: `M_po_11` needs one of the 13 that annex 3c names for F30 and PZF13, and
+    `M11-H01` needs 81.541.
 - Mapped but undeclared modifiers are `possible`, each with the hundredths it
   would add to the total with the modifiers already declared (#563). Declared symbols
   not mapped to the group are noted and never applied. Two declared symbols citing one
