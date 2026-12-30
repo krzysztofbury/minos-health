@@ -309,12 +309,12 @@ def test_an_added_procedure_has_no_place_where_every_day_or_ward_is_excluded() -
 
 def test_an_added_procedure_asks_for_the_ward_or_the_date_it_needs() -> None:
     assert _place(_ward_excluded(7)) == ProcedurePlace(None, ("ward",))
-    # Days 1, 2, 4 and 5 already have a procedure, so the first free day is the 3rd.
+    # Why: days 1, 2, 4 and 5 already have a procedure, so the first free day is the 3rd.
     late = SettlementProduct(W, _day(6), _day(10))
     assert _place(_dated(), late) == ProcedurePlace(_day(3), ("date",))
     early = SettlementProduct(W, _day(1), _day(3))
     assert _place(_ward_excluded(5), early) == ProcedurePlace(_day(4), ("ward", "date"))
-    # The first ward's free days are taken, so a day of the last ward is better.
+    # Why: the first ward's free days are taken, so a day of the last ward is better.
     apart = replace(
         _dated(),
         stays=(

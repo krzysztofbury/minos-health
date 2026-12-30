@@ -486,11 +486,11 @@ def test_real_pinned_hip_hint_offers_only_a_procedure_that_can_count(
 
 @pytest.mark.parametrize(
     ("ward", "product", "groups"),
-    [("4220", False, {"A03", "A05"}), ("4220", True, set()), ("4260", False, set())],
+    [("4220", False, ["A03", "A05"]), ("4220", True, []), ("4260", False, [])],
 )
 @pytest.mark.jgp_live
 def test_real_pinned_stay_with_no_day_left_for_a_procedure_gets_no_hint_for_one(
-    ward: str, product: bool, groups: set[str]
+    ward: str, product: bool, groups: list[str]
 ) -> None:
     """A type W product on every day, or intensive care as the only ward."""
     day = date(2026, 12, 28)
@@ -515,7 +515,7 @@ def test_real_pinned_stay_with_no_day_left_for_a_procedure_gets_no_hint_for_one(
             service_date=day,
             reporting_month=day.replace(day=1),
         )
-    offered = {item.group for item in result.missing_codes if item.kind == "procedure"}
+    offered = [item.group for item in result.missing_codes if item.kind == "procedure"]
     assert offered == groups
 
 
