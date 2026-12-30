@@ -606,6 +606,16 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The Gruper adds several modifiers on one stay, as the NFZ order does, instead of
+  multiplying them (Refs #563). The points were wrong for such stays, and too high when
+  both coefficients were above 1: PZF13 at age 2 with `17.10` and `17.16PZF13` is 20,440
+  points, not 21,024. One modifier or none gives the same points as before. The value
+  next to an unticked modifier is now what ticking it adds to the total shown, so it
+  counts the modifiers already ticked, and a coefficient below 1 shows a plain minus.
+  Two pairs that the hospital-network order does not sum, `PSZ_ONK_9` with `PSZ_2D02`
+  (D02) and `PSZ_ONK_10` with `PSZ_2PZD01` (PZD01), give no total when both are ticked.
+  A stay with no total now lists its modifiers as any other stay does, ticked ones
+  first. Website, API, MCP and command line share the change.
 - The Gruper reads conditions that take one code from one of several lists, such as
   "procedury z listy dodatkowej H1 lub H2" (Refs #564). A simple hip replacement (M16.1
   with 81.512 and 00.781) now gives H13, 11,234 points, where it showed no group. The
