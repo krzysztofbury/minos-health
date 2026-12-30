@@ -862,9 +862,17 @@ try {
         assert.ok(await evaluate(`${own("F72")}.getBoundingClientRect().height >= 44`), `room for a finger at ${width}`);
         await fits(`with a hospital coefficient at ${width}`);
         await shot(`hospital-coefficient-${name}`);
+        const worth = `${card("F72")}.querySelector('.own-points > div:nth-child(2) dd')`;
+        await evaluate(`window.row = ${worth}; true`);
         await key("Tab");
         await rest();
         assert.deepEqual([await evaluate(errors), await announced()], [[], ""], `a value in range is no error after leaving at ${width}`);
+        assert.equal(await evaluate("window.row.isConnected"), true, `leaving the field does not paint the points again at ${width}`);
+        await evaluate(`${own("F72")}.focus(); ${worth}.scrollIntoView({ block: "center" })`);
+        const [from, to, line] = await evaluate(`(() => { const box = ${worth}.getBoundingClientRect(); return [box.left + 1, box.right - 1, box.top + box.height / 2]; })()`);
+        for (const [type, at] of [["mousePressed", from], ["mouseMoved", to], ["mouseReleased", to]]) await send("Input.dispatchMouseEvent", { type, x: at, y: line, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+        assert.equal(await evaluate("getSelection().toString().replace(/\\u00a0/g, ' ')"), "5 287,10 pkt", `the first drag from the field selects the points at ${width}`);
+        await evaluate("getSelection().removeAllRanges()");
         await page.tick("M6", true);
         assert.equal(await evaluate(`document.activeElement === ${page.input("M6")}`), true, `the answer to a tick gives the focus back to its box at ${width}`);
         assert.deepEqual([await evaluate(`${own("F72")}.value`), await told("F72")], ["1,3", [["Punkty z katalogu", "4 067 pkt"], ["Ze współczynnikiem szpitala 1,3 i zaznaczonymi modyfikatorami", "6 100,50 pkt"], source]], `the coefficient joins a ticked modifier at ${width}`);
@@ -887,9 +895,20 @@ try {
         assert.deepEqual([await evaluate(shown), await evaluate(`${error}.textContent`), await evaluate(invalid)], [true, refusal, ["true", true]], `a value out of range is named at ${width}`);
         await wait("document.getElementById('own-said').textContent");
         assert.equal(await announced(), spoken, `a refused value is announced at ${width}`);
+        if (name === "desktop") {
+          const pause = () => new Promise(resolve => setTimeout(resolve, 3000));
+          await pause();
+          await evaluate(`${own("F72")}.focus()`);
+          await key("Tab");
+          await wait("document.getElementById('own-said').textContent");
+          await pause();
+          assert.equal(await announced(), spoken, `an earlier announcement does not cut a later one short at ${width}`);
+          await wait("!document.getElementById('own-said').textContent");
+        }
         assert.ok(!(await page.copied()).includes("szpitala 3"), `a refused value is not copied at ${width}`);
         await type("F72", "1,23456");
         assert.equal(await announced(), "", `typing again takes the announcement back at ${width}`);
+        assert.deepEqual([await evaluate(shown), await evaluate(invalid)], [false, ["false", false]], `typing again takes the error back at ${width}`);
         await key("Enter");
         assert.deepEqual([await evaluate(shown), await evaluate(`${error}.textContent`), await told("F72")], [true, refusal, []], `too many decimals are explained on Enter at ${width}`);
         const hold = () => evaluate("window.gate = new Promise(release => { window.release = release; }); true");

@@ -4,7 +4,7 @@
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
   var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8, TIP_GAP_PX = 8, TIP_GRACE_MS = 150;
   // Why: Cloudflare counts a whole hospital behind one address together, so a person sends at most 5 cases in 10 s, and a refused page sends nothing until the block of 10 s ends.
-  var SETTLE_MS = 500, SPACING_MS = 2200, BLOCK_S = 10, COPIED_MS = 3000;
+  var SETTLE_MS = 500, SPACING_MS = 2200, BLOCK_S = 10, COPIED_MS = 3000, SAID_MS = 5000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
   var result = document.getElementById("group-result"), head = document.getElementById("result-head");
   var siteHeader = document.querySelector(".site-header");
@@ -709,7 +709,10 @@
   // Why: one polite live region that is always on the page, filled a moment after the field is left so it does not talk over what takes the focus.
   function ownSay(text) {
     var region = byId("own-said"); clearTimeout(ownTimer); region.textContent = "";
-    if (text) ownTimer = setTimeout(function () { region.textContent = text; }, SETTLE_MS);
+    if (text) ownTimer = setTimeout(function () {
+      region.textContent = text;
+      ownTimer = setTimeout(function () { region.textContent = ""; }, SAID_MS);
+    }, SETTLE_MS);
   }
   function ownField(parent, group, several, typing) {
     var key = ownKey(group), f = field(parent, "Współczynnik Twojego szpitala dla grupy " + group.group, { optional: true }), input = el("input"), told = el("dl", undefined, "own-points");
@@ -719,24 +722,28 @@
     input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 8; input.autocomplete = "off"; input.placeholder = "np. 1,2"; input.dataset.own = key; input.value = ownCoefficients[key] || "";
     f.error.hidden = false; f.error.textContent = "Wpisz liczbę od 0,5 do 2, najwyżej 4 cyfry po przecinku, np. 1,2.";
     told.setAttribute("aria-live", "polite"); f.control.append(input); f.wrap.insertBefore(told, f.error);
-    function paint(left) {
-      var own = ownCoefficient(group), wrong = left && !!input.value.trim() && own === null;
+    function mark(left) {
+      var wrong = left && !!input.value.trim() && ownCoefficient(group) === null;
       // Why: the unseen error keeps its line, so showing it on the way out of the field does not move what is being pressed.
       f.error.classList.toggle("is-reserved", !wrong);
       input.setAttribute("aria-invalid", String(wrong)); input.setAttribute("aria-describedby", hint.id + (wrong ? " " + f.error.id : ""));
+      return wrong;
+    }
+    function count() {
+      var own = ownCoefficient(group);
       told.replaceChildren();
-      if (own === null) return wrong;
+      if (own === null) return;
       [["Punkty z katalogu", points(group.base_points.total_hundredths)], [ownText(group) + (applied(group).length ? " i zaznaczonymi modyfikatorami" : ""), points(hospital.total(group, own))]].forEach(function (row) {
         var pair = el("div"); pair.append(el("dt", row[0]), el("dd", row[1])); told.append(pair);
       });
       var origin = el("div"); origin.append(el("dt", "Źródło współczynnika"), el("dd", "podany przez użytkownika")); told.append(origin);
     }
     // Why: Chrome also fires change and blur on a focused field that a new answer removes, so it is left only if it is still on the page after the event.
-    function leave() { queueMicrotask(function () { if (input.isConnected && paint(true)) ownSay(f.label.textContent + ": " + f.error.textContent); }); }
-    input.addEventListener("input", function () { ownCoefficients[key] = input.value; ownSay(""); paint(false); });
+    function leave() { queueMicrotask(function () { if (input.isConnected && mark(true)) ownSay(f.label.textContent + ": " + f.error.textContent); }); }
+    input.addEventListener("input", function () { ownCoefficients[key] = input.value; ownSay(""); mark(false); count(); });
     input.addEventListener("change", leave);
     input.addEventListener("blur", leave);
-    paint(typing !== key);
+    mark(typing !== key); count();
   }
   function modifierBox(parent, group, day) {
     var list = group.final_points ? group.final_points.modifiers.filter(function (m) { return m.outcome === "possible" || m.outcome === "applied"; }) : [];
