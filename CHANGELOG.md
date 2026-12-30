@@ -606,6 +606,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The validation edge image builds again (Refs #561). It pins Alpine `musl` and
+  `musl-utils` 1.2.6-r5, because Alpine 3.24 no longer serves 1.2.6-r3 and every
+  publish stopped at the package layer. The new version also completes the fix for
+  CVE-2026-107891 and carries the one for OVE-20261229-0001.
 - The private RSK capture and its validation work on btrfs, where the directory check
   listed only the entries that existed when the directory was opened (Refs #505). A
   capture there failed and was quarantined, and validation did not see a file added
