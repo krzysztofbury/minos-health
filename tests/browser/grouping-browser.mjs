@@ -414,7 +414,7 @@ try {
       assert.ok(times.length >= 5, "busy answers keep the page asking: " + times.length);
       const gaps = times.slice(1).map((at, i) => at - times[i]);
       assert.ok(Math.min(...gaps) >= 2100, "requests stay spaced under 429: " + gaps.map(Math.round).join(","));
-      assert.ok(times.every(start => times.filter(at => at >= start && at < start + 10000).length <= 5), "at most 5 requests in any 10 s, so two people fit the edge's 10");
+      assert.ok(times.every(start => times.filter(at => at >= start && at < start + 10000).length <= 5), "at most 5 requests in any 10 s, so four people send 20 of the edge's 30");
       assert.ok(sawBusy, "the page says the grouper is busy, once");
       assert.equal(linkWhileBusy, false, "an error shows no opinion link");
       assert.ok(focused.length && focused.every(Boolean), "a retry leaves focus on the result head");
