@@ -401,6 +401,122 @@ def test_real_pinned_hip_replacement_takes_its_second_procedure_from_h1_or_h2(
         )
         finals = final_points(connection, manifest.dataset, result, frozenset())
     assert [(item.group, item.total_hundredths) for item in finals] == ranking
+    hinted = {item.group: (item.lists, item.codes) for item in result.missing_codes}
+    fixation = tuple(f"00.78{digit}" for digit in range(1, 6))
+    assert hinted.get("H13") == (
+        None if "00.781" in codes else (("H1", "H2"), fixation)
+    )
+
+
+@pytest.mark.parametrize(
+    ("wards", "product", "needs"),
+    [
+        (("4580",), None, ()),
+        (("4580", "4260"), None, ("ward",)),
+        (("4580",), (0, 1), ("date",)),
+    ],
+)
+@pytest.mark.jgp_live
+def test_real_pinned_hip_hint_offers_only_a_procedure_that_can_count(
+    wards: tuple[str, ...],
+    product: tuple[int, int] | None,
+    needs: tuple[str, ...],
+) -> None:
+    """An intensive care ward and a type W product (1w) beside H13's list."""
+    added = "00.781"
+    day = date(2026, 12, 28)
+    admitted = day - timedelta(days=5)
+    hip = Encounter(
+        admitted,
+        day,
+        "hospitalization",
+        Diagnosis("M16.1", hospitalization_level=True),
+        tuple(
+            WardStay(f"w{at}", ward, day - timedelta(days=at) if at else admitted, day)
+            for at, ward in enumerate(wards)
+        ),
+        procedures=(Procedure("81.512", day - timedelta(days=2), "w0"),),
+        birth_date=date(1961, 3, 3),
+        product_reporting="complete",
+        settlement_products=()
+        if product is None
+        else (
+            SettlementProduct(
+                "5.54.01.0000001",
+                admitted + timedelta(days=product[0]),
+                admitted + timedelta(days=product[1]),
+            ),
+        ),
+    )
+    with open_reference_bundle(_real_bundle()) as (connection, manifest):
+
+        def group(stay: Encounter) -> GroupingOutcome:
+            answer = group_request(
+                connection,
+                manifest.dataset,
+                GroupingRequest(stay, day, day.replace(day=1), frozenset()),
+            )
+            assert isinstance(answer, GroupingOutcome)
+            return answer
+
+        outcome = group(hip)
+        hinted = {
+            item.group: item.needs
+            for item in outcome.result.missing_codes
+            if added in item.codes
+        }
+        assert hinted.get("H13") == needs
+        title = outcome.missing_code_titles["procedure"][added]
+        assert title.startswith("Operacje stawu biodrowego")
+        completed = group(
+            replace(
+                hip,
+                procedures=(
+                    *hip.procedures,
+                    Procedure(
+                        added,
+                        day - timedelta(days=2) if "date" in needs else None,
+                        "w0" if "ward" in needs or len(wards) == 1 else None,
+                    ),
+                ),
+            )
+        )
+        assert "H13" in {code for _, code in completed.result.ranking}
+
+
+@pytest.mark.parametrize(
+    ("ward", "product", "groups"),
+    [("4220", False, ["A03", "A05"]), ("4220", True, []), ("4260", False, [])],
+)
+@pytest.mark.jgp_live
+def test_real_pinned_stay_with_no_day_left_for_a_procedure_gets_no_hint_for_one(
+    ward: str, product: bool, groups: list[str]
+) -> None:
+    """A type W product on every day, or intensive care as the only ward."""
+    day = date(2026, 12, 28)
+    admitted = day - timedelta(days=5)
+    stay = Encounter(
+        admitted,
+        day,
+        "hospitalization",
+        Diagnosis("G21.8", hospitalization_level=True),
+        (WardStay("ward", ward, admitted, day),),
+        birth_date=date(1961, 3, 3),
+        product_reporting="complete",
+        settlement_products=(SettlementProduct("5.54.01.0000001", admitted, day),)
+        if product
+        else (),
+    )
+    with open_reference_bundle(_real_bundle()) as (connection, manifest):
+        result = evaluate_candidates(
+            connection,
+            dataset_identity(manifest.dataset),
+            stay,
+            service_date=day,
+            reporting_month=day.replace(day=1),
+        )
+    offered = [item.group for item in result.missing_codes if item.kind == "procedure"]
+    assert offered == groups
 
 
 @pytest.mark.jgp_live

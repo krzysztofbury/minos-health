@@ -6,6 +6,7 @@ part of the public protocol. Returned facts belong only in the response.
 
 from collections.abc import Container
 from datetime import date
+from itertools import groupby
 from typing import cast
 
 from minos.domain import jgp_conditions as c
@@ -31,6 +32,14 @@ NEAR_MISS_NOTICE = (
     "Sprawdź zgodność podanego faktu z dokumentacją. Zmiana tego faktu mogłaby zmienić "
     "kwalifikację według obsługiwanych reguł; to nie zalecenie zmiany opieki lub kodowania."
 )
+MISSING_CODE_NOTICE = (
+    "Dodaj kod tylko wtedy, gdy procedurę wykonano albo rozpoznanie ustalono i jest to w "
+    "dokumentacji. Kody są w kolejności numerów, nie według punktów."
+)
+MISSING_CODES_SHOWN = 10
+# Why: the source calls one list "Lista Ogólna", and "z listy Lista Ogólna" says the word twice.
+LIST_NAMES = {"Lista Ogólna": "ogólnej"}
+NEEDED = {"ward": "oddział", "date": "datę"}
 
 REASONS = {
     "exact_binding": "Wybrano dokładne powiązanie wersji silnika i źródeł.",
@@ -352,6 +361,8 @@ def grouping_answer(
         "groups": [],
         "ranking": [],
         "near_misses": [],
+        "missing_codes": [],
+        "missing_codes_total": 0,
         "near_miss_coverage": "single_reported_age_duration_or_discharge_fact_in_derived_candidates",
     }
     if isinstance(outcome, UnsupportedProductReport):
@@ -584,8 +595,53 @@ def grouping_answer(
             }
             for m in result.near_misses
         ],
+        missing_codes=[
+            {
+                "catalog": m.catalog,
+                "group": m.group,
+                "kind": m.kind,
+                "nodes": list(m.nodes),
+                "lists": list(m.lists),
+                "codes": [
+                    {
+                        "code": code,
+                        "title": outcome.missing_code_titles.get(m.kind, {}).get(code),
+                    }
+                    for code in m.codes
+                ],
+                "needs": list(m.needs),
+                "explanation": MISSING_CODE_NOTICE,
+            }
+            for m in result.missing_codes
+        ],
+        missing_codes_total=result.missing_codes_total,
     )
     return answer
+
+
+def _missing_line(item: dict[str, object]) -> str:
+    needed = (
+        "jednej procedury"
+        if item["kind"] == "procedure"
+        else "jednego rozpoznania współistniejącego"
+    )
+    named = " lub ".join(
+        LIST_NAMES.get(name, name) for name in cast(list[str], item["lists"])
+    )
+    codes = cast(list[dict[str, str | None]], item["codes"])
+    shown = "; ".join(
+        " ".join(filter(None, (code["code"], code["title"])))
+        for code in codes[:MISSING_CODES_SHOWN]
+    )
+    more = len(codes) - MISSING_CODES_SHOWN
+    needs = " i ".join(NEEDED[need] for need in cast(list[str], item["needs"]))
+    return (
+        f"{item['group']}: brakuje {needed}"
+        + (f" z listy {named}" if named else "")
+        + f": {shown}"
+        + (f"; i jeszcze {more}" if more > 0 else "")
+        + (f". Podaj też {needs} wykonania tej procedury" if needs else "")
+    )
 
 
 def human_output(answer: dict[str, object]) -> str:
@@ -624,4 +680,16 @@ def human_output(answer: dict[str, object]) -> str:
                 )
     for miss in cast(list[dict[str, object]], answer.get("near_misses", [])):
         lines.append(f"{miss['group']} #{miss['node']}: {NEAR_MISS_NOTICE}")
+    missing = cast(list[dict[str, object]], answer.get("missing_codes", []))
+    for (_, group), found in groupby(
+        missing, key=lambda item: (item["catalog"], item["group"])
+    ):
+        ways = list(found)
+        if len(ways) > 1:
+            lines.append(
+                f"{group}: Wystarczy jedno z dwojga: procedura albo rozpoznanie."
+            )
+        lines.extend(map(_missing_line, ways))
+    if missing:
+        lines.append(MISSING_CODE_NOTICE)
     return "\n".join(lines)
