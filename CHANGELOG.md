@@ -594,8 +594,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   watcher image pins Alpine `busybox`, `busybox-binsh` and `ssl_client` to
   `1.37.0-r34`, since Alpine 3.23 no longer serves `1.37.0-r31`, and
   `sqlite-libs` to `3.54.1-r1` (CVE-2026-119373, CVE-2026-119374,
-  CVE-2026-119379, CVE-2026-119586). The validation API image pins Debian
-  `login` and `passwd` to `1:4.13.1+dfsg1-0+deb12u1`, which fixes
+  CVE-2026-119379, CVE-2026-119586; now `3.54.1-r2`, see Fixed). The validation API
+  image pins Debian `login` and `passwd` to `1:4.13.1+dfsg1-0+deb12u1`, which fixes
   CVE-2026-150246 (shadow-utils). The validation edge image pins `busybox`,
   `busybox-binsh` and `ssl_client` to `1.37.0-r35` (CVE-2026-124747,
   CVE-2026-38754).
