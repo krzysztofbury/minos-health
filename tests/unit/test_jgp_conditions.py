@@ -8,14 +8,13 @@ import pytest
 from pydantic import ValidationError
 
 from minos.domain import jgp_conditions as c
-from minos.domain.grouper_rules import GroupRules, SelectorCodes
+from minos.domain.grouper_rules import UNNAMED_LIST, GroupRules, SelectorCodes
 from minos.domain.jgp_conditions_validation import (
     selector_ids,
     validate_characteristics,
 )
 from minos.domain.reference import ArtifactError, SourceError
 from minos.grouper.conditions import Facts, evaluate_group
-from minos.grouper.missing_codes import UNNAMED_LIST
 from minos.ingest.jgp_condition_phrases import interpret_sheet
 from minos.ingest.jgp_conditions import parse_conditions_workbook
 from minos.ingest.jgp_conditions_codec import decode_condition, encode

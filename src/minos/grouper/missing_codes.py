@@ -18,7 +18,6 @@ from minos.grouper.conditions import Facts, evaluate_group
 MAX_MISSING_GROUPS = 3
 # Why: each trial walks every reported procedure, and a hint must not use up the evaluation limit of a stay that is answered without one.
 MAX_HINTED_PROCEDURES = 50
-UNNAMED_LIST = "poniższa lista"
 
 
 def stay_missing_codes(
@@ -151,7 +150,7 @@ def _labels(result: GroupEvaluation, nodes: tuple[int, ...]) -> tuple[str, ...]:
         # Why: a code the source writes out is on no list, and naming the other lists would claim it.
         for label in event.selector.list_labels or ("",)
     )
-    return () if labels.keys() & {"", UNNAMED_LIST} else tuple(labels)
+    return () if "" in labels else tuple(labels)
 
 
 def _with_procedure(

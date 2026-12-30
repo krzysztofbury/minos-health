@@ -1128,7 +1128,7 @@ class _Tools:
                     "base_values": answer.get("base_values"),
                     "scopes": answer.get("scopes"),
                     "condition_lists": sorted(
-                        f"{item.get('system')} {item.get('label')}"
+                        f"{item.get('system')} {item.get('label')}".rstrip()
                         for item in _objects(
                             _obj(answer.get("conditions")).get("lists")
                         )

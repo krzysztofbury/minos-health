@@ -18,6 +18,7 @@ from minos.http.app import create_app
 from minos.http.mcp_docs import EXAMPLES, catalog
 from tests.fixtures.grouping_interface import grouping_body, grouping_bundle
 from tests.integration.test_icd11_reference import icd11_bundle
+from tests.integration.test_jgp_condition_consumers import consumer_bundle
 from tests.integration.test_source_pages import publish, rsk
 
 type Json = dict[str, object]
@@ -265,6 +266,21 @@ def test_group_case_summary_drops_traces_that_detail_keeps(
         cast(Json, dictionaries[name])["eli"]
         for name in ("specialties", "discharge_modes")
     ] == ["DU/2019/173", "DU/2025/1588"]
+
+
+def test_a_comparison_names_a_list_without_a_name_by_its_system_alone(
+    tmp_path: Path,
+) -> None:
+    with TestClient(create_app(consumer_bundle(tmp_path, unnamed_list=True))) as client:
+        _, same = _call(
+            client,
+            "compare_jgp_group",
+            {"code": "A01", "before_date": "2026-07-15", "after_date": "2026-08-15"},
+        )
+    assert cast(Json, same["before"])["condition_lists"] == [
+        "icd10-pl",
+        "icd9-pl A01",
+    ]
 
 
 def test_source_status_summarises_the_published_projection(

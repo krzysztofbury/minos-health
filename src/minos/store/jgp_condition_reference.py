@@ -7,6 +7,7 @@ from datetime import date
 from typing import Literal, cast
 
 from minos.domain import jgp_conditions as c
+from minos.domain.grouper_rules import reader_label
 from minos.domain.jgp_conditions_validation import selector_ids
 from minos.domain.jgp_ruleset import (
     AmbiguousRuleset,
@@ -318,7 +319,7 @@ def _list_summaries(
     return [
         {
             "id": identity,
-            "label": label,
+            "label": reader_label(label),
             "system": system,
             "marker_row": marker,
             "occurrences": count,
@@ -368,7 +369,7 @@ def list_members(
     return {
         "source": source,
         "id": identity,
-        "label": header[0],
+        "label": reader_label(header[0]),
         "system": header[1],
         "marker_row": header[2],
         "total_occurrences": header[3],
