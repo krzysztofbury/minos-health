@@ -584,7 +584,10 @@ These owner assumptions replace the answers and unblock #35:
   for July-December. January-June stays as published (without them). On
   2026-12-28 (#537) generation 104 (published 2026-11-02) replaced it under the
   same rule, from knowledge date 2026-11-02: it equals 103 plus `M17` for F72 and
-  F73, months 10-12.
+  F73, months 10-12. On 2026-12-30 (#559) generation 105 (published 2026-12-29)
+  replaced it under the same rule, from knowledge date 2026-12-29: it equals 104
+  plus PZA04 and PZF13 in 17.10 and 17.11 for months 1-6, which settles that #129
+  difference for January-June too.
 - Section 17(6a) (simultaneous bilateral inguinal hernia, F72/F73, 1.4, from
   2026-10-01) is missing from MODTAR but undisputed. It is a separately
   attributed legal supplement that the caller must declare. Generation 104
@@ -1025,10 +1028,10 @@ default. This replaces the stepped builder.
 - **The result follows the facts.** A complete case is evaluated without a
   click after typing settles for 500 ms; requests start at most once per
   1.1 s (2.2 s since #553 below), one in flight, so a person stays under the edge's
-  per-client rule of 10 requests in 10 s. An edit marks the painted answer stale instead of
-  clearing it, and an answer for facts no longer on screen is discarded. The
-  result head keeps a reserved height, and the browser check measures no
-  layout shift while it updates. The cost is more requests against the
+  per-client rule of 10 requests in 10 s (30 since 2026-12-30, #553 below). An edit marks
+  the painted answer stale instead of clearing it, and an answer for facts no longer on
+  screen is discarded. The result head keeps a reserved height, and the browser check
+  measures no layout shift while it updates. The cost is more requests against the
   process-wide grouping bucket (8 tokens, refilled at 2 per second): one
   person at the spacing limit spends about 0.9 tokens a second, so a few
   people typing at once can meet `busy`, which the page shows with a retry.
@@ -2320,9 +2323,9 @@ being refused at once whenever two were being evaluated.
   to its answer, so 12 places stay for everything else.
 - **Two evaluations at a time stay.** More threads lowered the total in the owner's
   assessment on the issue, and two of the four database leases stay free for search.
-- Still no per-visitor or address state. The Cloudflare rule of 10 cases in 10
-  seconds per address is separate and unchanged: people behind one address share it
-  (#553 below).
+- Still no per-visitor or address state. The Cloudflare rule per address is separate:
+  people behind one address share it. It was 10 cases in 10 seconds then and is 30
+  since 2026-12-30 (#553 below).
 
 ### Several People Behind One Address (#553, 2026-12-29)
 
@@ -2331,7 +2334,7 @@ Cloudflare limit. Once it is reached, Cloudflare refuses every case from the add
 until a 10 s block ends.
 
 - **The page starts a case at most every 2.2 s instead of 1.1 s.** One person sends at
-  most 5 in 10 s, so two people fit the current limit of 10 and four need 20. The first
+  most 5 in 10 s, so two people fit the limit of 10 in force then and four need 20. The first
   change after a pause is as quick as before; only a change made within 2.2 s of the last
   request waits longer, by at most 1.1 s. To fit four people in 10 the page would have to
   wait 4.4 s, too long for a result that follows the form.
@@ -2339,11 +2342,12 @@ until a 10 s block ends.
   block. Now it names the reason and the wait, sends nothing before that, and then sends
   one request if the person clicked or changed something. Requests during a block were
   seen not to extend it, so the wait is the one Cloudflare names in `Retry-After`.
-- **The Cloudflare number is the owner's separate decision; 30 cases in 10 s is
-  recommended.** Four people need 20, and Cloudflare counts loosely, so 20 would leave no
-  room. 30 is half of the 60 the API accepts in 10 s, so one address cannot take it all.
-  At 40, a flood would leave a third. Until the number changes, four people who all keep
-  changing cases are still refused.
+- **Cloudflare allows 30 cases in 10 s per address, by the owner's decision, since
+  2026-12-30; before, it was 10.** Four people need 20, and Cloudflare counts loosely, so
+  20 would leave no room. 30 is half of the 60 the API accepts in 10 s, so one address
+  cannot take it all. At 40, a flood would leave a third. Measured on the live site that
+  day, four people at the page's pace were all answered and a flood was refused
+  ([API load](../validation/api-load.md#one-address-553)).
 - No address or visitor state, no address logs, and no change to grouping answers.
 
 ## Open Gates

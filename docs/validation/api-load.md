@@ -403,10 +403,10 @@ in every cell, p95 in ms of the served requests of both rounds:
 
 **What a public run cannot show.** The 9 and 10 refusals of 15 cases in the public runs of
 2026-12-24 carry no API code, so the edge answered them, not this limit. They fit the
-Cloudflare rule of 10 cases in 10 seconds per address, because all test users share one
+Cloudflare rule of that time, 10 cases in 10 seconds per address, because all test users share one
 address: 5 cases passed at one user and 5 or 6 more right after. The local runs give
-every user an address of their own. People behind one hospital address still share those
-10 cases, whatever the API allows.
+every user an address of their own. People behind one hospital address still share one
+limit, whatever the API allows; it is 30 cases since 2026-12-30 ([below](#one-address-553)).
 
 The result rounds started the API at one CPU, waited for its warm-up and only then applied
 the share, to measure a warm API as visitors meet it. Other work ran on the workstation
@@ -415,8 +415,18 @@ Local evidence only; the released version is not measured yet.
 
 ## One Address (#553)
 
-Measured on the live site on 2026-12-29, release and Cloudflare rule unchanged, all from
-one address with an artificial case:
+The Cloudflare rule allows 30 cases in 10 seconds per address since 2026-12-30; before, it
+allowed 10. Measured on the live site on 2026-12-30 at about 08:18 UTC, on release
+`3f57168` with the new rule, by `address` from one address with an artificial case:
+
+| Phase | Result |
+| --- | --- |
+| Four people at 2.2 s each, 23.7 s | 40 of 40 cases answered, p95 441 ms |
+| Flood of 5 cases a second | refused at case 37; 36 answered |
+
+`people_answered` and `flood_refused_by_edge` are both `true`.
+
+Before the change, on 2026-12-29, with the rule of 10 and the previous release:
 
 | Run | Result |
 | --- | --- |
@@ -425,16 +435,16 @@ one address with an artificial case:
 | `address`, four people at 2.2 s each | refused at the 21st, after about 11 s |
 | `address`, flood | 20 sent in 3.7 s, the last 2 refused |
 
-- The rule is documented as 10 cases in 10 seconds, but it refused later than the 11th
+- The rule was documented as 10 cases in 10 seconds, but it refused later than the 11th
   each time. Do not count on the difference.
 - A refusal is plain text (`error code: 1015`) with `Retry-After: 10`. Asked again after
   5 s and 9 s it said 5 and 1, and a case after 10.5 s was answered, so asking during the
   block did not extend it.
-- So the page's slower pace alone does not let four people work without a pause. The rule
-  has to allow at least 20; see the
+- So the page's slower pace alone did not let four people work without a pause. The rule
+  had to allow at least 20; see the
   [decision](../v0.0.1/decisions.md#several-people-behind-one-address-553-2026-12-29).
 
-After the owner changes the rule and the page is released:
+To repeat the check on the live site:
 
 ```sh
 uv run python -m scripts.measure_api_load address --output test-output/api-load-address.json

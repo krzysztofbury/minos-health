@@ -51,6 +51,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The Gruper takes modifiers from NFZ's newest table for 2026, MODTAR generation 105
+  (Refs #559). Stays in May and June 2026 that group to PZA04 or PZF13 now have the child
+  modifiers `17.10` (1.2, up to 2 years) and `17.11` (1.1, 3 to 8 years), as stays from
+  July already had. Other groups and months are unchanged. The JGP knowledge date moves to
+  2026-12-30.
 - A Gruper result with several valid groups no longer scrolls sideways on a narrow phone
   (Refs #542): the highest-value badge wraps and stays inside its border. With text at
   20px the Gruper's header fits the phone too. The header change applies to every page
@@ -68,8 +73,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
   `a/refs/heads/main`, which `git ls-remote` lists first, was taken for it.
 - The Gruper sends fewer requests, so more people behind one address, such as a hospital's,
   can use it at once (Refs #553). A page starts a case at most every 2.2 s instead of 1.1 s:
-  two people fit Cloudflare's limit of 10 cases in 10 seconds per address. Four need a
-  higher limit, which is the owner's separate decision. When Cloudflare refuses the
+  Cloudflare allows 30 cases in 10 seconds per address since 2026-12-30, 10 before, and
+  four people send 20. On the live site that day four people at the page's pace were all
+  answered. When Cloudflare refuses the
   address, the page says why and how many seconds to wait, and sends nothing until then.
   `scripts/measure_api_load.py address` checks on the live site that four people at the
   page's pace are answered and that a flood is refused.
@@ -80,8 +86,7 @@ signed-release and deployment-acceptance gates remain #41/#27.
   in progress at a time, so slow uploads cannot take the API's room from search. The
   numbers come from load runs at CPU shares on both sides of the host's
   ([API load](docs/validation/api-load.md#grouping-limits-512)). Answers are unchanged.
-  The Cloudflare rule of 10 cases in 10 seconds per address is separate
-  and stays. `scripts/measure_api_load.py local` now also measures four people grouping
+  The Cloudflare rule per address is separate (#553). `scripts/measure_api_load.py local` now also measures four people grouping
   at the page's pace beside four other users.
 - The site names the NFZ order behind the JGP data instead of the day the orders were
   last reviewed (Refs #535): the footer says "JGP: zarządzenie 102/2026" and the note
