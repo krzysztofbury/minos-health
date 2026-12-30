@@ -61,6 +61,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Updated `cloudflared` to `2026.12.2` across the runtime pins, Ansible and CI
+  (Refs #458). It is a host release through `scripts/deploy_tunnel.py`; nothing changes
+  on the host until the owner approves it.
 - The Gruper takes modifiers from NFZ's newest table for 2026, MODTAR generation 105
   (Refs #559). Stays in May and June 2026 that group to PZA04 or PZF13 now have the child
   modifiers `17.10` (1.2, up to 2 years) and `17.11` (1.1, 3 to 8 years), as stays from
