@@ -698,6 +698,10 @@
     var paragraph = m.symbol === "M17" && /§\s*(\d+)\s+ust\.?\s+(\w+)/.exec(citation);
     return "modyfikator " + m.symbol + (paragraph ? " (§\u00a0" + paragraph[1] + " ust.\u00a0" + paragraph[2] + ")" : "");
   }
+  function modifierWorth(m, final) {
+    if (Number.isSafeInteger(m.would_add_hundredths)) return "wartość " + (m.would_add_hundredths < 0 ? "" : "+") + points(m.would_add_hundredths);
+    return final.total_hundredths === null ? "wartość nieustalona" : "nie łączy się z zaznaczonym modyfikatorem";
+  }
   function modifierBox(parent, group) {
     var list = group.final_points ? group.final_points.modifiers.filter(function (m) { return m.outcome === "possible" || m.outcome === "applied"; }) : [];
     if (!list.length) return;
@@ -712,7 +716,7 @@
         declared = declared.filter(function (s) { return s !== m.symbol && s !== FORMER_SYMBOLS[m.symbol]; }); if (input.checked) declared.push(m.symbol);
         declared.sort(); focusSymbol = m.symbol; refresh(0);
       });
-      var text = el("span"); text.append(el("span", "Potwierdzam warunki: " + modifierName(m), "modifier-name"), el("span", m.outcome === "applied" ? "zastosowano" : "wartość +" + points(m.would_add_hundredths), "group-help"));
+      var text = el("span"); text.append(el("span", "Potwierdzam warunki: " + modifierName(m), "modifier-name"), el("span", m.outcome === "applied" ? "zastosowano" : modifierWorth(m, group.final_points), "group-help"));
       label.append(input, text); box.append(label);
     });
     parent.append(box);

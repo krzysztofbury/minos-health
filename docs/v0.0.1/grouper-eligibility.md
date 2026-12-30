@@ -84,11 +84,16 @@ of 2026-10-07 (`decisions.md`):
   17.1 below 18, 17.10 below 3 and 17.11 from 3 to 8 completed years; an
   unknown age is `undetermined`, an age outside the clause `rejected`.
 - Mapped but undeclared modifiers are `possible`, each with the hundredths it
-  would add on its own. Declared symbols not mapped to the group are noted and
-  never applied. Two declared symbols citing one clause are alternatives and
-  give no total.
-- Applicable coefficients multiply exactly; the total is rounded half-up once to
-  0.01 point. Services from January to August carry a note that the 14/2026
+  would add to the total with the modifiers already declared (#563). Declared symbols
+  not mapped to the group are noted and never applied. Two declared symbols citing one
+  clause are alternatives and give no total. The hospital-network order bars two pairs
+  from being summed, `PSZ_ONK_9` with `PSZ_2D02` and `PSZ_ONK_10` with `PSZ_2PZD01`;
+  they give no total either. A possible modifier that would leave no total has no
+  value.
+- Several applicable coefficients add up by the order's formula,
+  `[sum(Wi) - (n - 1)] x (Wg + Wopl)`, days above the limit included
+  ([sources](decisions.md#several-coefficients-on-one-stay-2026-12-30)); the total is
+  exact and rounded half-up once to 0.01 point. Services from January to August carry a note that the 14/2026
   food-standard ratio is not computed, and the #129 group/symbol pairs carry a
   note that they follow MODTAR rather than the act.
 
@@ -117,6 +122,8 @@ attachment 9 labels (46/2026 after 102):
   (section 17(6a)) declared, F72 is 4067.00 x 1.4 = 5693.80 and PZF09 is
   3598.00 x 1.2 = 4317.60; 17.11 is rejected on age and 17.18 stays possible
   (+691.39 on F72).
+- Several modifiers: PZF13 at age 2 with 17.10 and `17.16PZF13` (1.2 each) declared
+  is 14600.00 x 1.4 = 20440.00, on a June and on a December date.
 - Modifier boundary: an adult F72 hernia with `M17` declared is 4067.00 on
   2026-09-30 and 5693.80 on 2026-10-01.
 
@@ -124,7 +131,8 @@ Base-point rules have their own unit tests; seven of eight deliberate
 breakages were caught, and the eighth (`<=` to `<` on the financed-stay limit)
 is equivalent at the boundary, where both give zero extra days. All nine
 deliberate breakages of the final-points rules (age bounds, declaration,
-multiplication, rounding, alternatives, notes) were caught.
+multiplication, rounding, alternatives, notes) were caught; the formula that replaced
+multiplication has its own breakages in #563.
 
 - Death discharge: D45 (owner label grammar, see
   [conditions ingest](jgp-conditions-ingest.md)) needs principal J96.x from

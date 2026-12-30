@@ -464,6 +464,43 @@ def test_real_pinned_child_modifiers_cover_the_whole_of_2026(
             assert offered == ({symbol: total - base} if age <= 8 else {}), age
 
 
+@pytest.mark.parametrize("day", [date(2026, 6, 15), date(2026, 12, 14)])
+@pytest.mark.jgp_live
+def test_real_pinned_modifiers_add_up_by_the_formula_of_the_order(day: date) -> None:
+    """46/2026/DSOZ section 26(22): PZF13 14600.00 at age 2 with 17.10 (1.2) and
+    17.16PZF13 (1.2) is 14600.00 x (1.2 + 1.2 - 1) = 20440.00 (#563)."""
+    admitted = day - timedelta(days=5)
+    stay = Encounter(
+        admitted,
+        day,
+        "hospitalization",
+        Diagnosis("K57.3", hospitalization_level=True),
+        (WardStay("ward", "4501", admitted, day),),
+        procedures=(Procedure("45.731", admitted, "ward"),),
+        age_completed_years=2,
+        product_reporting="complete",
+    )
+    totals: list[int | None] = []
+    offered: list[int | None] = []
+    with open_reference_bundle(_real_bundle()) as (connection, manifest):
+        for declared in ({"17.10"}, {"17.10", "17.16PZF13"}):
+            outcome = group_request(
+                connection,
+                manifest.dataset,
+                GroupingRequest(stay, day, day.replace(day=1), frozenset(declared)),
+            )
+            assert isinstance(outcome, GroupingOutcome)
+            final = next(f for f in outcome.finals if f.group == "PZF13")
+            totals.append(final.total_hundredths)
+            offered.extend(
+                d.would_add_hundredths
+                for d in final.decisions
+                if d.symbol == "17.16PZF13"
+            )
+    assert totals == [1752000, 2044000]
+    assert offered == [292000, None]
+
+
 @pytest.mark.parametrize("symbol", ["M17", "manual-17-6a"])
 @pytest.mark.parametrize(
     ("day", "total", "outcomes"),

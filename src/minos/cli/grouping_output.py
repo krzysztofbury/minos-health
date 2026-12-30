@@ -232,7 +232,8 @@ def final_output(points: FinalPoints) -> dict[str, object]:
 LIMITATIONS = [
     "Ocena obejmuje zatwierdzony podzbiór reguł. Warunki nieobsługiwane pozostają nierozstrzygnięte.",
     "Grupy bez dopasowania listy kierunkowej nie są oceniane; brak kandydata nie dowodzi wykluczenia.",
-    "Wycena stosuje założenia właściciela z 2026-10-07: MODTAR, mnożenie współczynników i zaokrąglenie raz do 0,01 punktu.",
+    "Wycena stosuje założenia właściciela z 2026-10-07: MODTAR i zaokrąglenie raz do 0,01 punktu.",
+    "Kilka współczynników korygujących łączy wzór NFZ: suma współczynników minus (ich liczba - 1), razy punkty grupy z osobodniami ponad limit.",
 ]
 
 

@@ -73,7 +73,7 @@ try {
   await send("Network.setBlockedURLs", { urls: ["*plausible.io*"] });
   await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
 
-  const modifierCase = async released => {
+  const modifierCase = async (released, items) => {
     await send("Emulation.setFocusEmulationEnabled", { enabled: true });
     const nfz = " zarządzenia w sprawie określenia warunków zawierania i realizacji umów w rodzaju leczenie szpitalne oraz leczenie szpitalne - świadczenia wysokospecjalistyczne";
     const other = { symbol: "17.18", source_citation: "§ 17 ust. 17" + nfz, would_add_hundredths: 69139 };
@@ -81,6 +81,7 @@ try {
       [other, { symbol: "manual-17-6a", source_citation: "46/2026/DSOZ, section 17(6a)", would_add_hundredths: 162680 }],
       [other, { symbol: "M17", source_citation: "§ 17 ust 6a" + nfz, would_add_hundredths: 162680 }],
     ];
+    if (items) bundles[Number(released)] = items;
     const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
       const real = window.fetch, json = value => new Response(JSON.stringify(value)), bundles = ${JSON.stringify(bundles)};
       window.released = ${released}; window.sent = [];
@@ -90,7 +91,10 @@ try {
           const declared = JSON.parse(options.body).declared_modifiers;
           window.sent.push(declared);
           const modifiers = bundles[Number(window.released)].map(item => ({ ...item, outcome: declared.includes(item.symbol) || item.symbol === "M17" && declared.includes("manual-17-6a") ? "applied" : "possible" }));
-          const total = modifiers.reduce((sum, item) => sum + (item.outcome === "applied" ? item.would_add_hundredths : 0), 406700);
+          const excluded = modifiers.filter(item => item.excludes && declared.includes(item.excludes));
+          modifiers.forEach(item => { if (item.coefficient) item.would_add_hundredths = Math.round(406700 * (item.coefficient - 1)); });
+          const total = excluded.some(item => item.outcome === "applied") ? null : modifiers.reduce((sum, item) => sum + (item.outcome === "applied" ? item.would_add_hundredths : 0), 406700);
+          modifiers.forEach(item => { if (total === null || excluded.includes(item)) item.would_add_hundredths = null; });
           const value = hundredths => ({ total_hundredths: hundredths, base_hundredths: hundredths, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa." });
           const group = { catalog: "1a", group: "F72", title: "Operacje przepuklin", status: "valid", conditions: "met", catalog_row: 208, product_code: "5.51.01.0006072", base_points: value(406700), final_points: { total_hundredths: total, notes: [], modifiers }, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] };
           return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-14", groups: [group], ranking: [{ catalog: "1a", group: "F72" }], near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 3 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-12-28" }, dataset_id: "x", database_sha256: "x" });
@@ -798,6 +802,29 @@ try {
         await fits(`with the named paragraph at ${width}`);
         await evaluate(`${page.input("M17")}.scrollIntoView({ block: "center" })`);
         await shot(`modifier-paragraph-${name}`);
+      }
+      await page.done();
+    },
+    async "modifier worth"() {
+      const page = await modifierCase(true, [
+        { symbol: "PSZ_ONK_9", source_citation: "§7 ust. 8a", coefficient: 1.1 },
+        { symbol: "PSZ_2D02", source_citation: "§7 ust.8", coefficient: 1.06, excludes: "PSZ_ONK_9" },
+        { symbol: "PSZ_R", source_citation: "§7 ust.9", coefficient: 0.96 },
+      ]);
+      const worth = async () => (await page.boxes()).map(box => box[2]);
+      for (const [name, width, height] of WIDTHS) {
+        await size(width, height);
+        await page.fill();
+        assert.deepEqual(await worth(), ["wartość +406,70 pkt", "wartość +244,02 pkt", "wartość -162,68 pkt"], `each value carries one sign at ${width}`);
+        await page.tick("PSZ_ONK_9", true);
+        assert.deepEqual(await worth(), ["zastosowano", "nie łączy się z zaznaczonym modyfikatorem", "wartość -162,68 pkt"], `an excluded modifier names no value at ${width}`);
+        await fits(`with an excluded modifier at ${width}`);
+        await evaluate(`${page.input("PSZ_2D02")}.scrollIntoView({ block: "center" })`);
+        await shot(`modifier-worth-${name}`);
+        await page.tick("PSZ_2D02", true);
+        assert.deepEqual([await page.lead(), await worth()], ["nieustalone", ["zastosowano", "zastosowano", "wartość nieustalona"]], `two excluded modifiers leave no total at ${width}`);
+        await page.tick("PSZ_2D02", false);
+        await page.tick("PSZ_ONK_9", false);
       }
       await page.done();
     },

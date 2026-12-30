@@ -606,6 +606,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The Gruper adds several modifiers on one stay, as the NFZ order does, instead of
+  multiplying them (Refs #563). The points were wrong for such stays, and too high when
+  both coefficients were above 1: PZF13 at age 2 with `17.10` and `17.16PZF13` is 20,440
+  points, not 21,024. One modifier or none gives the same points as before. The value
+  next to an unticked modifier is now what ticking it adds to the total shown, so it
+  counts the modifiers already ticked, and a coefficient below 1 shows a plain minus.
+  Two pairs that the hospital-network order does not sum, `PSZ_ONK_9` with `PSZ_2D02`
+  (D02) and `PSZ_ONK_10` with `PSZ_2PZD01` (PZD01), give no total when both are ticked.
+  Website, API, MCP and command line share the change.
 - The validation edge image builds again (Refs #561). It pins Alpine `musl` and
   `musl-utils` 1.2.6-r5, because Alpine 3.24 no longer serves 1.2.6-r3 and every
   publish stopped at the package layer. The new version also completes the fix for

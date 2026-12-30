@@ -597,9 +597,11 @@ These owner assumptions replace the answers and unblock #35:
   scope, provider tiers, DiLO, KOC, bilateral operations) are declared by the
   caller. A mapped but undeclared modifier is reported as possible, with the
   value it would add; it is never applied silently.
-- Applicable coefficients multiply: base x c1 x c2. Each clause reads
-  "korygowana jest z zastosowaniem współczynnika"; the act states no
-  combination rule.
+- Several applicable coefficients add up: [sum(Wi) - (n - 1)] x (Wg + Wopl), with
+  n the number of coefficients, Wi their values, Wg the group value and Wopl the
+  value of the days above the limit. Until 2026-12-30 this record said that the act
+  states no combination rule, and Minos multiplied. The order does state it; see
+  [Several Coefficients On One Stay](#several-coefficients-on-one-stay-2026-12-30).
 - Final points are computed exactly and rounded half-up once to 0.01 point.
 - The January-August 2026 food-standard ratio (14/2026 section 2) is out of
   scope; answers for those service dates carry a visible note.
@@ -613,6 +615,42 @@ These owner assumptions replace the answers and unblock #35:
   from D45 AND secondary from D3 AND procedure from D45 AND age over 17 AND
   (stay over 7 days OR discharge mode 9). Labels that still do not parse under
   this rule stay undetermined.
+
+### Several Coefficients On One Stay (2026-12-30)
+
+Source check for #563. The rule for a stay with more than one coefficient ("zbieg
+współczynników korygujących") is a picture in the act, so a text extract loses it:
+
+`[sum(Wi) - (n - 1)] x (Wg + Wopl)`
+
+| Text | BAW document | Point | Picture seen in |
+| --- | --- | --- | --- |
+| 101/2025 original | 43718 | section 25(22) | `akt.xml` 27122, `akt.pdf` 27123 page 23 |
+| 101/2025 after 14/2026 | 43769 | same point | `akt.xml` 27990 |
+| 46/2026 original | 43868 | section 26(22) | `akt.xml` 29617, `akt.pdf` 29618 page 23 |
+| 46/2026 after 74/2026 | 43943 | same point | `akt.xml` 30980 |
+| 46/2026 after 102/2026 | 44042 | section 26(22) | `akt.xml` 32991, `akt.pdf` 32992 page 23, file 32993 |
+
+All five XML texts name the same picture by SHA-512 (it starts `45f68af4a271`), and
+file 32993 has that hash. The picture was opened in the 101/2025 and the after-102
+texts. So one formula holds for every service date of 2026.
+
+Coefficients of other orders:
+
+- Hospital network, 130/2024/DSOZ (after 105/2026: BAW 44054, `akt.xml` 33265).
+  Section 7(1) settles these stays by the rules of the hospital order, so its
+  coefficients (`PSZ*`) join the same sum. For its own quality certificates section
+  15(6) gives the same sum, `[sum(Qi) - (n - 1)]`. One exception: the footnote to
+  annex 3a says that items 9 and 10 (D02 at 1.10, PZD01 at 1.15) are not summed with
+  items 7 and 18 of annex 3 (the same groups at 1.06). In MODTAR these are
+  `PSZ_ONK_9` with `PSZ_2D02` and `PSZ_ONK_10` with `PSZ_2PZD01`, from July 2026.
+  The order does not say which of the two applies, so declaring both gives no total.
+- Comprehensive oncology, 3/2022/DSOZ (BAW 44036), and comprehensive care, 2/2022/DSOZ
+  (BAW 44050): no combination rule was found in either text. Their coefficients
+  (`KON*`, `KOS_3`, `M12_K`) use the hospital order's formula, as an assumption.
+
+A possible modifier shows what declaring it would add to the total with the modifiers
+already declared, not what it adds alone. It shows no value when no total would follow.
 
 ### Grouping Near Misses, Payload And Abuse Limits (2026-10-08)
 

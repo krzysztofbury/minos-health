@@ -185,7 +185,7 @@ class ModifierDecision:
     coefficient_millionths: int
     outcome: ModifierOutcome
     reason: str
-    # For a possible modifier: the hundredths it would add on its own.
+    # For a possible modifier: what declaring it adds to the total; None when no total would follow.
     would_add_hundredths: int | None = None
 
 
@@ -195,6 +195,6 @@ class FinalPoints:
     group: str
     base: BasePoints
     decisions: tuple[ModifierDecision, ...]
-    # Base x applied coefficients, rounded half-up once to 0.01 point.
+    # Base x [sum of applied coefficients - (their number - 1)], rounded half-up once to 0.01 point.
     total_hundredths: int | None
     notes: tuple[str, ...]
