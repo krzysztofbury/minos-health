@@ -789,10 +789,10 @@ try {
     async "missing code"() {
       const value = { total_hundredths: 1123400, base_hundredths: 1123400, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa." };
       const group = (code, status) => ({ catalog: "1a", group: code, title: "Endoprotezoplastyka pierwotna całkowita biodra", status, conditions: status === "valid" ? "met" : "not_met", catalog_row: 208, product_code: null, base_points: value, final_points: null, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] });
-      const hint = (code, kind, lists, codes) => ({ catalog: "1a", group: code, kind, nodes: [1], lists, codes, explanation: "Dodaj kod tylko z dokumentacji." });
+      const hint = (code, kind, lists, codes, needs = []) => ({ catalog: "1a", group: code, kind, nodes: [1], lists, codes, needs, explanation: "Dodaj kod tylko z dokumentacji." });
       const fixation = [1, 2, 3, 4, 5].map(digit => ({ code: `00.78${digit}`, title: `Operacje stawu biodrowego, mocowanie ${digit}` }));
       const many = Array.from({ length: 11 }, (_, at) => ({ code: `E11.${at}`, title: at === 10 ? null : `Cukrzyca z powikłaniem ${at}` }));
-      const hints = [hint("H13", "procedure", ["H1", "H2"], fixation), hint("H88", "diagnosis", [], many), hint("H99", "procedure", ["H9"], many.slice(0, 10))];
+      const hints = [hint("H13", "procedure", ["H1", "H2"], fixation), hint("H88", "diagnosis", [], many), hint("H99", "procedure", ["H9"], many.slice(0, 10), ["ward", "date"])];
       const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
         const real = window.fetch, json = value => new Response(JSON.stringify(value));
         window.bodies = [];
@@ -803,7 +803,7 @@ try {
             window.bodies.push(stay);
             const groups = [${JSON.stringify(group("H13", "valid"))}, ${JSON.stringify(group("H88", "invalid"))}];
             if (!whole) groups[0].status = "invalid";
-            return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: whole ? [{ catalog: "1a", group: "H13" }] : [], near_misses: [], missing_codes: ${JSON.stringify(hints)}.slice(whole ? 1 : 0), missing_codes_total: whole ? 2 : 5, not_evaluated: [], limitations: [], preparation: { products: [], procedures: stay.procedures, secondary_diagnoses: stay.secondary_diagnoses, trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny.", sources: {}, dataset_id: "x", database_sha256: "x" });
+            return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: whole ? [{ catalog: "1a", group: "H13" }] : [], near_misses: [], missing_codes: ${JSON.stringify(hints)}.slice(whole ? 1 : 0), missing_codes_total: whole ? 2 : 5, not_evaluated: [], limitations: [], preparation: { products: [], procedures: stay.procedures.map(item => ({ ...item, outcome: item.code !== "E11.1" && (item.code !== "E11.0" || item.performed_on) ? "retained" : "unresolved" })), secondary_diagnoses: stay.secondary_diagnoses, trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny.", sources: {}, dataset_id: "x", database_sha256: "x" });
           }
           if (address !== "/api/v1/releases") return real(address, options);
           return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
@@ -870,6 +870,22 @@ try {
         await set("#age", "67");
         await sent(5);
         assert.match(await evaluate("document.getElementById('group-status').textContent"), /^Gotowe: /, "a later result does not repeat what was added");
+        const last = "[...document.querySelectorAll('[data-group=H99] .missing-code')]";
+        await evaluate(`${last}[1].click()`);
+        await sent(6);
+        assert.match(await evaluate("document.getElementById('group-status').textContent"), /^Dodano E11\.1\. Podaj też oddział i datę wykonania tej procedury\. Gotowe: /, "the status says what the added code still needs");
+        await fits(`with what the added code needs at ${width}`);
+        await evaluate("document.getElementById('group-status').scrollIntoView({ block: 'center' })");
+        await shot(`missing-code-needs-${name}`);
+        await evaluate(`(() => { ${last}[0].click(); const field = [...document.querySelectorAll("#procedures .date-pl")].at(-1); field.value = "03.12.2026"; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+        await sent(7);
+        assert.match(await evaluate("document.getElementById('group-status').textContent"), /^Dodano E11\.0\. Gotowe: /, "what is already filled in is not asked for");
+        await evaluate("document.getElementById('add-ward').click(); document.getElementById('add-procedure').click()");
+        await set("#wards > :last-child input[role=combobox]", "4260");
+        await evaluate("(() => { const dates = [...document.querySelectorAll('#wards .date-pl')]; ['01.12.2026', '04.12.2026', '04.12.2026', '05.12.2026'].forEach((day, at) => { dates[at].value = day; dates[at].dispatchEvent(new Event('input', { bubbles: true })); dates[at].dispatchEvent(new Event('change', { bubbles: true })); }); })()");
+        await sent(8);
+        await evaluate(`(() => { document.querySelector("#procedures .code-row:last-child select").selectedIndex = 1; ${last}[2].click(); })()`);
+        assert.deepEqual((await codes("#procedures")).slice(-2), ["", "E11.2"], "a code never takes over a ward picked for something else");
       }
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     },

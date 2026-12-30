@@ -36,6 +36,7 @@ MISSING_CODE_NOTICE = (
     "dokumentacji. Kody są w kolejności numerów, nie według punktów."
 )
 MISSING_CODES_SHOWN = 10
+NEEDED = {"ward": "oddział", "date": "datę"}
 
 REASONS = {
     "exact_binding": "Wybrano dokładne powiązanie wersji silnika i źródeł.",
@@ -604,6 +605,7 @@ def grouping_answer(
                     }
                     for code in m.codes
                 ],
+                "needs": list(m.needs),
                 "explanation": MISSING_CODE_NOTICE,
             }
             for m in result.missing_codes
@@ -626,11 +628,13 @@ def _missing_line(item: dict[str, object]) -> str:
         for code in codes[:MISSING_CODES_SHOWN]
     )
     more = len(codes) - MISSING_CODES_SHOWN
+    needs = " i ".join(NEEDED[need] for need in cast(list[str], item["needs"]))
     return (
         f"{item['group']}: brakuje {needed}"
         + (f" z listy {named}" if named else "")
         + f": {shown}"
         + (f"; i {more} innych" if more > 0 else "")
+        + (f". Podaj też {needs} wykonania tej procedury" if needs else "")
     )
 
 

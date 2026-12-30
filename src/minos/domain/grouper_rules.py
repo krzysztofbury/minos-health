@@ -8,6 +8,7 @@ remain undetermined; unknown facts never become met or not met.
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Literal
 
 from minos.domain import jgp_conditions as c
@@ -178,6 +179,15 @@ class NearMiss:
 
 
 type CodeKind = Literal["procedure", "diagnosis"]
+type Needed = Literal["ward", "date"]
+
+
+@dataclass(frozen=True, repr=False)
+class ProcedurePlace:
+    """Where one more procedure of this stay would count, and what to report first."""
+
+    performed_on: date | None = None
+    needs: tuple[Needed, ...] = ()
 
 
 @dataclass(frozen=True, repr=False)
@@ -196,6 +206,8 @@ class MissingCodes:
     # Why: empty when the source names bare codes instead of a list.
     lists: tuple[str, ...]
     codes: tuple[str, ...]
+    # Why: an excluded ward or a type W product leaves the code unresolved until these are reported with it.
+    needs: tuple[Needed, ...] = ()
 
 
 type ModifierOutcome = Literal["applied", "possible", "rejected", "undetermined"]

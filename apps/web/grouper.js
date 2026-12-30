@@ -3,8 +3,8 @@
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
   var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8, TIP_GAP_PX = 8, TIP_GRACE_MS = 150;
+  var FEW_CODES = 10, MATCHES_SHOWN = 8, NEEDED = { ward: "oddział", date: "datę" };
   // Why: Cloudflare counts a whole hospital behind one address together, so a person sends at most 5 cases in 10 s, and a refused page sends nothing until the block of 10 s ends.
-  var FEW_CODES = 10, MATCHES_SHOWN = 8;
   var SETTLE_MS = 500, SPACING_MS = 2200, BLOCK_S = 10, COPIED_MS = 3000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
   var result = document.getElementById("group-result"), head = document.getElementById("result-head");
@@ -13,7 +13,7 @@
   var answer = document.getElementById("group-answer"), status = document.getElementById("group-status");
   var releases = {}, nextId = 0, touched = new WeakSet();
   var wards = [], secondary = [], procedures = [], products = [], principal = null, declared = [];
-  var shownKey = null, wantedKey = null, dueAt = 0, timer = 0, inflight = false, lastStart = -Infinity, blockedUntil = -Infinity, sequence = 0, painted = "needs", focusSymbol = "", addedCode = "";
+  var shownKey = null, wantedKey = null, dueAt = 0, timer = 0, inflight = false, lastStart = -Infinity, blockedUntil = -Infinity, sequence = 0, painted = "needs", focusSymbol = "", addedCode = "", addedNeeds = [];
   var MARK = { met: "✓", not_met: "✗", undetermined: "?" };
   var SPOKEN = { met: "spełniony: ", not_met: "niespełniony: ", undetermined: "nierozstrzygnięty: " };
   var CMP = { lt: "<", le: "≤", gt: ">", ge: "≥" };
@@ -771,11 +771,11 @@
   // Why: the row the code lands in may be off screen, so the result takes the focus and its status names the code.
   function addMissing(hint, entry) {
     if (result.classList.contains("is-stale")) return;
-    var procedure = hint.kind === "procedure", empty = (procedure ? procedures : secondary).filter(function (item) { return !filled(item) && !(item.date && item.date.value); })[0];
+    var procedure = hint.kind === "procedure", empty = (procedure ? procedures : secondary).filter(function (item) { return !filled(item) && !(item.date && item.date.value) && item.where.select.value === (procedure ? "" : "episode"); })[0];
     var item = empty || addCode(procedure ? "procedure" : "secondary");
     if (!item) return;
     item.search.set({ value: entry.code, label: entry.title || entry.code }); touched.add(item.search.input);
-    addedCode = entry.code; head.focus(); refresh(0);
+    addedCode = entry.code; addedNeeds = hint.needs; head.focus(); refresh(0);
   }
   function listSearch(hint) {
     var entries = hint.codes.map(function (entry) { return { code: entry.code, title: entry.title, folded: fold(entry.code + " " + (entry.title || "")) }; });
@@ -843,7 +843,8 @@
     head.replaceChildren(lead);
     peek(resultPeek = top ? top.group + " · " + points(worth(top)) + (data.tariff_notice ? ", bazowe" : "") : "Brak grupy");
     finalStatus = status.textContent = n ? "Gotowe: " + n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " obsługiwane warunki." : "Gotowe: żadna grupa nie spełnia obsługiwanych warunków.";
-    if (addedCode && data.preparation.procedures.concat(data.preparation.secondary_diagnoses).some(function (fact) { return fact.code === addedCode; })) status.textContent = "Dodano " + addedCode + ". " + finalStatus;
+    var added = addedCode && data.preparation.procedures.concat(data.preparation.secondary_diagnoses).filter(function (fact) { return fact.code === addedCode; })[0];
+    if (added) status.textContent = "Dodano " + addedCode + ". " + (addedNeeds.length && added.outcome === "unresolved" ? "Podaj też " + addedNeeds.map(function (need) { return NEEDED[need]; }).join(" i ") + " wykonania tej procedury. " : "") + finalStatus;
     addedCode = "";
     if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? "punktów z potwierdzonymi modyfikatorami." : "punktów bazowych."), "group-help"));
     if (!n && data.tariff_notice) warn(answer, [data.tariff_notice]);

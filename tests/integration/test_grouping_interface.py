@@ -99,6 +99,7 @@ def test_one_missing_list_names_its_codes_and_adding_one_completes_the_group(
         "nodes": hint["nodes"],
         "lists": ["A01"],
         "codes": [{"code": "100.01", "title": None}],
+        "needs": [],
         "explanation": MISSING_CODE_NOTICE,
     }
     [group] = [
@@ -116,6 +117,128 @@ def test_one_missing_list_names_its_codes_and_adding_one_completes_the_group(
         MISSING_CODE_NOTICE,
     ]
     assert (complete["missing_codes"], complete["missing_codes_total"]) == ([], 0)
+
+
+EXCLUDED_WARD = {"department": "0010", "service_code": "4"}
+
+
+def _hint_stay(
+    client: TestClient,
+    stays: list[dict[str, object]],
+    started_on: str | None,
+    procedure: dict[str, object] | None = None,
+) -> tuple[list[object], list[object], dict[str, object]]:
+    """What the A01 hints ask for, A01's status and the answer, for one stay."""
+    from tests.fixtures.grouping_interface import W_PRODUCT
+
+    body = grouping_body()
+    encounter = cast(dict[str, object], body["encounter"])
+    encounter["stays"] = stays
+    encounter["procedures"] = [] if procedure is None else [procedure]
+    if started_on is not None:
+        encounter["settlement_products"] = [
+            {"code": W_PRODUCT, "started_on": started_on, "ended_on": "2026-10-05"}
+        ]
+    response = client.post("/api/v1/group", json=body)
+    assert response.status_code == 200, response.text
+    answer = cast(dict[str, object], response.json())
+    groups = cast(list[dict[str, object]], answer["groups"])
+    found = cast(list[dict[str, object]], answer["missing_codes"])
+    return (
+        [hint["needs"] for hint in found],
+        [group["status"] for group in groups if group["group"] == "A01"],
+        answer,
+    )
+
+
+def _ward() -> dict[str, object]:
+    encounter = cast(dict[str, object], grouping_body()["encounter"])
+    [ward] = cast(list[dict[str, object]], encounter["stays"])
+    return ward
+
+
+def test_a_hint_asks_for_the_ward_or_date_that_lets_the_added_procedure_count(
+    tmp_path: Path,
+) -> None:
+    from minos.cli.grouping_output import human_output
+
+    ward = _ward()
+    two: list[dict[str, object]] = [
+        ward,
+        {
+            **ward,
+            **EXCLUDED_WARD,
+            "identifier": "icu",
+            "admitted_on": "2026-10-03",
+            "discharged_on": "2026-10-04",
+        },
+    ]
+    bare: dict[str, object] = {"code": "100.01"}
+    placed = {**bare, "stay_id": "ward"}
+    dated = {**placed, "performed_on": "2026-10-02"}
+    with TestClient(create_app(grouping_bundle(tmp_path, products=True))) as client:
+        needs, _, answer = _hint_stay(client, two, None)
+        assert needs == [["ward"]]
+        assert human_output(answer).splitlines()[-2] == (
+            "A01: brakuje jednej procedury z listy A01: 100.01. "
+            "Podaj też oddział wykonania tej procedury"
+        )
+        assert _hint_stay(client, two, None, bare)[1] == ["undetermined"]
+        assert _hint_stay(client, two, None, placed)[1] == ["valid"]
+        assert _hint_stay(client, [ward], "2026-10-04")[0] == [["date"]]
+        assert _hint_stay(client, [ward], "2026-10-04", placed)[1] == ["undetermined"]
+        assert _hint_stay(client, [ward], "2026-10-04", dated)[1] == ["valid"]
+
+
+def test_a_procedure_that_can_never_count_is_not_offered(tmp_path: Path) -> None:
+    ward = _ward()
+    placed: dict[str, object] = {"code": "100.01", "stay_id": "ward"}
+    with TestClient(create_app(grouping_bundle(tmp_path, products=True))) as client:
+        assert _hint_stay(client, [ward], "2026-10-01")[0] == []
+        assert _hint_stay(client, [ward], "2026-10-01", placed)[1] != ["valid"]
+        excluded = {**ward, **EXCLUDED_WARD}
+        assert _hint_stay(client, [excluded], None)[0] == []
+        assert _hint_stay(client, [excluded], None, placed)[1] != ["valid"]
+
+
+def test_a_hint_names_its_codes_from_the_dictionaries_in_force(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The titles, not the choice of codes: the synthetic group lists none with a name."""
+    from minos.cli.grouping_output import human_output
+    from minos.domain.grouper_rules import MissingCodes
+
+    unknown = tuple(f"X{n}" for n in range(10, 20))
+    found = (
+        MissingCodes("1a", "A01", "procedure", (1,), (), ("A01",)),
+        MissingCodes("1a", "A01", "diagnosis", (2,), ("D1",), ("E11.0", *unknown)),
+    )
+
+    def hinted(*_: object) -> tuple[tuple[MissingCodes, ...], int]:
+        return found, 2
+
+    monkeypatch.setattr("minos.grouper.pipeline.stay_missing_codes", hinted)
+    with TestClient(create_app(grouping_bundle(tmp_path))) as client:
+        answer = cast(
+            dict[str, object],
+            client.post("/api/v1/group", json=grouping_body()).json(),
+        )
+    procedure, diagnosis = cast(list[dict[str, object]], answer["missing_codes"])
+    [examination] = cast(list[dict[str, str]], procedure["codes"])
+    assert (examination["code"], examination["title"].strip()) == (
+        "A01",
+        "Badanie moczu",
+    )
+    assert cast(list[object], diagnosis["codes"])[:2] == [
+        {"code": "E11.0", "title": "Wariant zerowy"},
+        {"code": "X10", "title": None},
+    ]
+    assert human_output(answer).splitlines()[-2] == (
+        "A01: brakuje jednego rozpoznania współistniejącego z listy D1: "
+        + "E11.0 Wariant zerowy; "
+        + "; ".join(unknown[:9])
+        + "; i 1 innych"
+    )
 
 
 def test_code_titles_come_from_the_asked_dictionary_and_leave_out_unknown_codes(

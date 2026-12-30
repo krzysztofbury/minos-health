@@ -13,6 +13,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from minos.domain.encounter import (
+    Diagnosis,
     Encounter,
     Procedure,
     ProductReporting,
@@ -20,8 +21,10 @@ from minos.domain.encounter import (
     WardStay,
 )
 from minos.domain.grouper import Outcome, PreparationResult, ProductClassification
+from minos.domain.grouper_rules import ProcedurePlace
 from minos.grouper.products import ProductContext, merge, procedure_effect
-from tests.fixtures.grouper import encounter, key, registry
+from minos.grouper.szp_2026 import procedure_place
+from tests.fixtures.grouper import algorithm, encounter, key, registry
 
 W = "5.52.01.0000001"
 W2 = "5.52.01.0000002"
@@ -271,3 +274,131 @@ def test_procedure_effect_matches_a_day_by_day_reading(
     else:
         expected = None
     assert procedure_effect(context, possible) == expected
+
+
+def _place(facts: Encounter, *products: SettlementProduct) -> ProcedurePlace | None:
+    reported = replace(facts, settlement_products=products)
+    return procedure_place(reported, algorithm(), CLASSIFICATION)
+
+
+def test_an_added_procedure_has_no_place_where_every_day_or_ward_is_excluded() -> None:
+    assert _place(_dated()) == ProcedurePlace()
+    assert _place(_dated(), SettlementProduct(W, _day(1), _day(10))) is None
+    icu = (WardStay("icu", "4260", _day(1), _day(10)),)
+    intensive = replace(
+        _dated(),
+        stays=icu,
+        procedures=(),
+        principal_diagnosis=Diagnosis("A00"),
+        secondary_diagnoses=(),
+    )
+    assert _place(intensive) is None
+    unknown = SettlementProduct(UNKNOWN)
+    assert _place(_dated(), unknown) is None
+    unclassified = replace(
+        _dated(), settlement_products=(SettlementProduct(NEUTRAL, _day(1), _day(2)),)
+    )
+    assert procedure_place(unclassified, algorithm()) is None
+
+
+def test_an_added_procedure_asks_for_the_ward_or_the_date_it_needs() -> None:
+    assert _place(_ward_excluded(7)) == ProcedurePlace(None, ("ward",))
+    # Days 1, 2, 4 and 5 already have a procedure, so the first free day is the 3rd.
+    late = SettlementProduct(W, _day(6), _day(10))
+    assert _place(_dated(), late) == ProcedurePlace(_day(3), ("date",))
+    early = SettlementProduct(W, _day(1), _day(3))
+    assert _place(_ward_excluded(5), early) == ProcedurePlace(_day(4), ("ward", "date"))
+    last = SettlementProduct(W, _day(1), _day(9))
+    assert _place(_dated(), last) == ProcedurePlace(_day(10), ("date",))
+
+
+@st.composite
+def _stay_with_wards(draw: st.DrawFn) -> Encounter:
+    end = draw(st.integers(1, 6))
+    day = st.integers(1, end)
+    stays = [
+        WardStay(f"w{i}", department, _day(min(a, b)), _day(max(a, b)), service)
+        for i, (department, service, a, b) in enumerate(
+            draw(
+                st.lists(
+                    st.tuples(
+                        st.sampled_from(("4000", "4260", "1220")),
+                        st.sampled_from((None, "3", "4")),
+                        day,
+                        day,
+                    ),
+                    min_size=1,
+                    max_size=3,
+                )
+            )
+        )
+    ]
+    products = [
+        SettlementProduct(
+            code,
+            None if a is None else _day(min(a, b or a)),
+            None if b is None else _day(max(a or b, b)),
+        )
+        for code, a, b in draw(
+            st.lists(
+                st.tuples(
+                    st.sampled_from((W, NEUTRAL, UNKNOWN)),
+                    st.none() | day,
+                    st.none() | day,
+                ),
+                max_size=3,
+            )
+        )
+    ]
+    return replace(
+        encounter(),
+        discharged_on=_day(end),
+        principal_diagnosis=Diagnosis("A00"),
+        secondary_diagnoses=(),
+        stays=tuple(stays),
+        procedures=(),
+        settlement_products=tuple(products),
+        product_reporting=draw(st.sampled_from(("complete", "unknown"))),
+    )
+
+
+@given(_stay_with_wards())
+def test_an_added_procedure_asks_for_no_more_than_preparation_needs(
+    facts: Encounter,
+) -> None:
+    """Every way to report one procedure, answered by the preparation itself."""
+    single = facts.stays[0].identifier if len(facts.stays) == 1 else None
+
+    def counts(ward: str | None, day: date | None) -> bool:
+        added = replace(facts, procedures=(Procedure("00.3", day, ward),))
+        result = registry().execute(key(), added, CLASSIFICATION)
+        return _outcomes(result) == ["retained"]
+
+    def days(ward: str | None) -> list[date]:
+        spans = [
+            (s.admitted_on, s.discharged_on)
+            for s in facts.stays
+            if s.identifier == ward
+        ]
+        first, last = (
+            d.day for d in (*spans, (facts.admitted_on, facts.discharged_on))[0]
+        )
+        return [_day(d) for d in range(first, last + 1)]
+
+    wards = [s.identifier for s in facts.stays] if single is None else []
+    expected: tuple[str, ...] | None = None
+    if counts(single, None):
+        expected = ()
+    elif any(counts(ward, None) for ward in wards):
+        expected = ("ward",)
+    elif any(counts(single, day) for day in days(single)):
+        expected = ("date",)
+    elif any(counts(ward, day) for ward in wards for day in days(ward)):
+        expected = ("ward", "date")
+    place = procedure_place(facts, algorithm(), CLASSIFICATION)
+    assert (None if place is None else place.needs) == expected
+    if place is not None and place.performed_on is not None:
+        assert any(
+            place.performed_on in days(ward) and counts(ward, place.performed_on)
+            for ward in ([single] if "ward" not in place.needs else wards)
+        )

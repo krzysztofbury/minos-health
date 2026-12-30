@@ -179,8 +179,9 @@ procedure from list H1 or H2, 00.781 to 00.785 with their names. Up to ten codes
 listed, each a button; a longer list is a search within that list, by parts of the name or
 code. One press puts the code in the stay as an ordinary row, without a date (an empty row
 is used first), focus moves to the result, which is counted again, and the status names the
-code added. A hint whose facts are no longer on screen adds nothing. The section shows no
-points, and codes are always in code order.
+code added. When the added procedure does not count yet, the status also asks for what is
+missing: "Podaj też oddział wykonania tej procedury." A hint whose facts are no longer on
+screen adds nothing. The section shows no points, and codes are always in code order.
 
 "Kopiuj wynik" under the leading group copies that result as plain text (#519): group
 code and name, points and what they include, applied modifiers and notes, the catalog
@@ -283,8 +284,11 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
 - `missing_codes` (#566): at most three hints, each with the group, `kind` (`procedure` or
   `diagnosis`, always a secondary one), `lists` (source labels, alternatives), the unmet
   trace `nodes` and `codes` in code order with their Polish `title` (`null` when the
-  dictionary in force lacks the code). A code is listed only when adding it alone, retained
-  and without a date, makes the whole group valid on reevaluation, routing included, so a
+  dictionary in force lacks the code). `needs` lists what has to be reported with an added
+  procedure before it counts: `ward`, `date`, both or nothing. With one ward the procedure
+  belongs to it. A code is listed only when adding it, with those facts, makes the whole
+  group valid on reevaluation, routing included; a procedure that no ward or day of the
+  stay would let count (all wards excluded, type W products on every day) is not. So a
   group that lacks two parts gives no hint, and neither does an undetermined one. A
   principal diagnosis is never offered: a stay has one already, so that would replace a
   fact. Only groups that list a reported procedure count; `missing_codes_total` says how

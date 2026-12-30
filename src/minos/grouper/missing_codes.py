@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import replace
+from datetime import date
 
 from minos.domain import jgp_conditions as c
 from minos.domain.grouper_candidates import Candidate
@@ -10,9 +11,9 @@ from minos.domain.grouper_rules import (
     GroupEvaluation,
     GroupRules,
     MissingCodes,
-    SelectorCodes,
+    ProcedurePlace,
 )
-from minos.grouper.conditions import Facts, evaluate_group, in_family
+from minos.grouper.conditions import Facts, evaluate_group
 
 MAX_MISSING_CODES = 3
 # Why: each trial walks every reported procedure, and a hint must not use up the evaluation limit of a stay that is answered without one.
@@ -25,6 +26,7 @@ def stay_missing_codes(
     evaluations: Sequence[GroupEvaluation],
     facts: Facts,
     ranks: Mapping[str, int],
+    place: ProcedurePlace | None,
 ) -> tuple[tuple[MissingCodes, ...], int]:
     """The first hints in catalog order, and how many there are.
 
@@ -38,7 +40,7 @@ def stay_missing_codes(
     found: list[MissingCodes] = []
     for candidate, item, evaluation in operated or rows:
         if candidate.basis == "retained_fact":
-            found.extend(missing_codes(item, facts, evaluation, ranks))
+            found.extend(missing_codes(item, facts, evaluation, ranks, place))
         # Why: a common diagnosis is on generic lists of dozens of unrelated groups, and any three of them would be arbitrary.
         if not operated and len(found) > MAX_MISSING_CODES:
             return (), 0
@@ -59,22 +61,29 @@ def missing_codes(
     facts: Facts,
     result: GroupEvaluation,
     ranks: Mapping[str, int],
+    place: ProcedurePlace | None,
 ) -> tuple[MissingCodes, ...]:
-    """The lists of an invalid group from which one more code makes it valid."""
+    """The lists of an invalid group from which one more code makes it valid.
+
+    Without a `place` no added procedure can count, so none is offered.
+    """
     if result.status != "invalid":
         return ()
     selectors = {item.identity: item for item in rules.selectors}
     procedures = {code for code, _, _ in facts.procedures}
     diagnoses = {facts.principal[0], *(code for code, _ in facts.secondary)}
+    day = place.performed_on if place is not None else None
     found: dict[CodeKind, dict[int, frozenset[str]]] = {}
     for node, payload in _unmet(result):
         listed = selectors[payload.selector_id].codes
         if node.kind in ("procedure_presence", "procedure_count"):
+            if place is None:
+                continue
             found.setdefault("procedure", {})[node.identity] = _completing(
                 rules,
                 listed - procedures,
                 ranks.get,
-                lambda code: _with_procedure(facts, code, ranks.get(code)),
+                lambda code: _with_procedure(facts, code, ranks.get(code), day),
             )
         # Why: a stay has exactly one principal diagnosis, so a list for it asks to replace a code, not to add one.
         elif node.kind == "diagnosis_presence" and payload.role != "principal":
@@ -92,6 +101,7 @@ def missing_codes(
             nodes := _widest(by_node),
             _labels(result, nodes),
             tuple(sorted(frozenset[str]().union(*by_node.values()))),
+            place.needs if place is not None and kind == "procedure" else (),
         )
         for kind, by_node in sorted(found.items(), reverse=True)
         if any(by_node.values())
@@ -141,13 +151,15 @@ def _labels(result: GroupEvaluation, nodes: tuple[int, ...]) -> tuple[str, ...]:
     )
 
 
-def _with_procedure(facts: Facts, code: str, rank: int | None) -> Facts:
-    # Why: an added code has no date yet, and missing dates count as one shared day (paragraph 136).
+def _with_procedure(
+    facts: Facts, code: str, rank: int | None, day: date | None
+) -> Facts:
+    # Why: a code added without a date shares one day with every other undated one (paragraph 136).
     dates = facts.procedure_dates or (None,) * len(facts.procedures)
     return replace(
         facts,
         procedures=(*facts.procedures, (code, "retained", rank)),
-        procedure_dates=(*dates, None),
+        procedure_dates=(*dates, day),
     )
 
 
@@ -167,14 +179,10 @@ def _completing(
     for code in codes:
         alike = (
             rank_of(code),
-            frozenset(item.identity for item in rules.selectors if _names(item, code)),
+            frozenset(item.identity for item in rules.selectors if code in item.codes),
         )
         if alike not in verdicts:
             verdicts[alike] = evaluate_group(rules, added(code)).status == "valid"
         if verdicts[alike]:
             completing.add(code)
     return frozenset(completing)
-
-
-def _names(selector: SelectorCodes, code: str) -> bool:
-    return code in selector.codes or in_family(code, selector.families)

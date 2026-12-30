@@ -2377,8 +2377,14 @@ without pushing a higher-paid code. This goes beyond the near misses of 2026-10-
 never name a code; those stay as they were.
 
 - **Every offered code is proven, none is chosen.** A code is offered only when adding it
-  alone makes the whole group valid. Codes are in code order, the hint shows no points, and
-  nothing is filled in until the user presses a code.
+  makes the whole group valid, with no other code. Codes are in code order, the hint shows
+  no points, and nothing is filled in until the user presses a code.
+- **A code may still need a ward or a date, and then the answer says so.** Beside an
+  excluded ward, such as intensive care, or a type W product on some days, an added
+  procedure stays unresolved until its ward or date is reported. The hint stays, because
+  such wards are common in operation stays, and `needs` names what to report; the page says
+  it after "Dodaj". It is proven for at least one ward or day of the stay, not for each.
+  A procedure that no ward and no day would let count is not offered.
 - **Only groups of the reported operation, first three in catalog order.** For M16.1 with
   81.512, 18 groups lack one list, but 16 of them match the diagnosis alone and do not list
   the operation; H13 and H14 remain. In 220 generated stays with an operation,

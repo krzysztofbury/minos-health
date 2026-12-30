@@ -50,7 +50,7 @@ from minos.grouper.missing_codes import stay_missing_codes
 from minos.grouper.near_misses import near_misses
 from minos.grouper.points import base_points
 from minos.grouper.registry import EngineBinding, EngineRegistry
-from minos.grouper.szp_2026 import ENGINE_VERSION
+from minos.grouper.szp_2026 import ENGINE_VERSION, procedure_place
 from minos.grouper.tariff import final_group_points
 from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.artifact import dataset_identity
@@ -296,12 +296,18 @@ def evaluate_candidates(
     chosen = [rules[(c.catalog, c.group)] for c in candidates.candidates]
     evaluations = tuple(evaluate_group(item, facts) for item in chosen)
     points = tuple(base_points(item, stay) for item in chosen)
+    algorithm = prepared.algorithm(connection)
     missing, missing_total = stay_missing_codes(
         candidates.candidates,
         chosen,
         evaluations,
         facts,
-        {row.code: row.rank for row in prepared.algorithm(connection).ranks},
+        {row.code: row.rank for row in algorithm.ranks},
+        procedure_place(
+            encounter,
+            algorithm,
+            prepared.products(connection, candidates.sources.catalog_release_id),
+        ),
     )
     valid = [
         (evaluation, amount.total_hundredths)

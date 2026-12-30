@@ -8,7 +8,7 @@ from hypothesis import strategies as st
 
 from minos.domain import jgp_conditions as c
 from minos.domain.grouper_candidates import Basis, Candidate
-from minos.domain.grouper_rules import GroupRules, SelectorCodes
+from minos.domain.grouper_rules import GroupRules, ProcedurePlace, SelectorCodes
 from minos.grouper.conditions import Facts, evaluate_group
 from minos.grouper.missing_codes import missing_codes, stay_missing_codes
 from tests.unit.test_grouper_conditions import (
@@ -26,13 +26,17 @@ HIP = rules(
     10, PROCEDURE_A, PROCEDURE_B, PRINCIPAL, node(10, "all", c.Expression((1, 2, 3)))
 )
 OPERATED = facts(("10.1", "retained", 3))
+ANYWHERE = ProcedurePlace()
 
 
 def hints(
-    selected: GroupRules, reported: Facts, ranks: dict[str, int] = RANKS
+    selected: GroupRules,
+    reported: Facts,
+    ranks: dict[str, int] = RANKS,
+    place: ProcedurePlace | None = ANYWHERE,
 ) -> list[tuple[tuple[int, ...], str, tuple[str, ...]]]:
     result = evaluate_group(selected, reported)
-    found = missing_codes(selected, reported, result, ranks)
+    found = missing_codes(selected, reported, result, ranks, place)
     assert {(m.catalog, m.group) for m in found} <= {(selected.catalog, selected.code)}
     return [(m.nodes, m.kind, m.codes) for m in found]
 
@@ -175,7 +179,9 @@ def test_a_hint_names_each_list_of_the_missing_requirement_once() -> None:
     either = SelectorCodes(2, frozenset({"20.1"}), (), (7, 8, 9), (), ("H1", "", "H2"))
     main = replace(HIP.selectors[0], list_ids=(1,), list_labels=("H13",))
     group = replace(HIP, selectors=(main, either, HIP.selectors[2]))
-    found = missing_codes(group, OPERATED, evaluate_group(group, OPERATED), RANKS)
+    found = missing_codes(
+        group, OPERATED, evaluate_group(group, OPERATED), RANKS, ANYWHERE
+    )
     assert [m.lists for m in found] == [("H1", "H2")]
 
 
@@ -190,6 +196,7 @@ def stay(
         [evaluate_group(item, reported) for item in selected],
         reported,
         RANKS,
+        ANYWHERE,
     )
     return [item.group for item in found], total
 
@@ -224,7 +231,60 @@ def test_a_diagnosis_alone_gives_up_to_three_hints_or_none() -> None:
     assert stay(*groups) == ([], 0)
 
 
+def test_without_a_place_only_diagnoses_are_offered_and_only_procedures_need_one() -> (
+    None
+):
+    first = node(10, "all", c.Expression((1, 2)))
+    second = node(11, "all", c.Expression((1, 4)))
+    group = replace(
+        rules(10, PROCEDURE_A, PROCEDURE_B, SECONDARY, first, second), roots=(10, 11)
+    )
+    reported = replace(OPERATED, principal=("Z00.0", "retained"))
+    result = evaluate_group(group, reported)
+    ward = ProcedurePlace(None, ("ward",))
+    found = missing_codes(group, reported, result, RANKS, ward)
+    assert [(m.kind, m.needs) for m in found] == [
+        ("procedure", ("ward",)),
+        ("diagnosis", ()),
+    ]
+    assert hints(group, reported, place=None) == [((4,), "diagnosis", ("S06.0",))]
+
+
+def test_a_count_uses_the_day_on_which_the_added_procedure_would_count() -> None:
+    pair = c.Count(1, 2, "minimum", "distinct_codes", None)
+    counted = rules(1, node(1, "procedure_count", pair))
+    dated = replace(OPERATED, procedure_dates=(date(2026, 10, 2),))
+    same, other = (ProcedurePlace(date(2026, 10, d), ("date",)) for d in (2, 3))
+    assert hints(counted, dated, place=other) == [((1,), "procedure", ("10.2",))]
+    assert hints(counted, dated, place=same) == []
+
+
+def test_a_code_known_only_by_its_family_is_not_offered_with_the_listed_ones() -> None:
+    wide = [f"E{n}" for n in range(10, 30)]
+    young = node(5, "patient_age", c.Age("lt", 18, "completed_years"))
+    group = GroupRules(
+        "1a", "G01", 1, True, (10, 11),
+        (
+            PROCEDURE_A,
+            node(2, "diagnosis_presence", c.Presence(2, "secondary")),
+            node(3, "diagnosis_presence", c.Presence(3, "secondary")),
+            young,
+            node(10, "all", c.Expression((1, 2))),
+            node(11, "all", c.Expression((3, 5))),
+        ),
+        (
+            SelectorCodes(1, frozenset({"10.1"}), ()),
+            SelectorCodes(2, frozenset(wide[:10]), tuple(wide[10:])),
+            SelectorCodes(3, frozenset(wide), ()),
+        ),
+    )  # fmt: skip
+    assert hints(group, OPERATED) == [((2,), "diagnosis", tuple(wide[:10]))]
+
+
 CODES = ("10.1", "10.2", "20.1", "30.1", "30.2")
+FAMILIES = st.sets(st.sampled_from(("10", "20", "30.1"))).map(
+    lambda f: tuple(sorted(f))
+)
 
 
 @given(
@@ -234,6 +294,8 @@ CODES = ("10.1", "10.2", "20.1", "30.1", "30.2")
     st.frozensets(st.sampled_from(CODES), max_size=3),
     st.sampled_from([None, 1, 5]),
     st.booleans(),
+    FAMILIES,
+    FAMILIES,
 )
 def test_offered_codes_are_exactly_those_that_make_the_group_valid(
     ranks: dict[str, int],
@@ -242,6 +304,8 @@ def test_offered_codes_are_exactly_those_that_make_the_group_valid(
     reported: frozenset[str],
     days: int | None,
     procedural: bool,
+    first_families: tuple[str, ...],
+    second_families: tuple[str, ...],
 ) -> None:
     group = replace(
         rules(
@@ -251,7 +315,10 @@ def test_offered_codes_are_exactly_those_that_make_the_group_valid(
             node(10, "all", c.Expression((1, 2))),
             procedural=procedural,
         ),
-        selectors=(SelectorCodes(1, first, ()), SelectorCodes(2, second, ())),
+        selectors=(
+            SelectorCodes(1, first, first_families),
+            SelectorCodes(2, second, second_families),
+        ),
     )
     case = replace(
         facts(days=days),
