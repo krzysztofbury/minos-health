@@ -137,10 +137,12 @@ def test_a_listed_code_counts_only_when_grouping_retains_it(
     assert {diagnosis[1], procedure[1]} <= REASONS.keys()
 
 
+@pytest.mark.parametrize("order", [1, -1], ids=["retained_first", "retained_last"])
 @pytest.mark.parametrize("outcome", ["unresolved", "excluded"])
-def test_one_retained_listed_procedure_is_enough(outcome: Outcome) -> None:
+def test_one_retained_listed_procedure_is_enough(outcome: Outcome, order: int) -> None:
     done: tuple[tuple[str, Outcome], ...] = (("45.74", "retained"), ("45.8", outcome))
-    assert unmet_condition("M_po_11", replace(ADULT, procedures=done)) is None
+    facts = replace(ADULT, procedures=done[::order])
+    assert unmet_condition("M_po_11", facts) is None
 
 
 def test_a_certain_no_beats_an_unknown_fact() -> None:
