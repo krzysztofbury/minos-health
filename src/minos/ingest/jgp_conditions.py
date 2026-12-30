@@ -250,7 +250,7 @@ def _list_name(
         if below is not None and system == "icd10-pl":
             # A source-local unnamed declaration must not alias a named list
             # elsewhere in the same group. Its row supplies physical identity.
-            return below[1] or "poniższa lista", (item.row,)
+            return below[1] or c.UNNAMED_LIST, (item.row,)
         matches = re.findall(
             r"z listy (?:procedur |rozpoznań )?([A-Z][A-Za-z0-9]+) \(poniższej\)",
             item.text,

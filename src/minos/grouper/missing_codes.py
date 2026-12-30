@@ -143,15 +143,14 @@ def _widest(by_node: Mapping[int, frozenset[str]]) -> tuple[int, ...]:
 
 
 def _labels(result: GroupEvaluation, nodes: tuple[int, ...]) -> tuple[str, ...]:
-    return tuple(
-        dict.fromkeys(
-            label
-            for event in result.nodes
-            if event.node in nodes and event.selector is not None
-            for label in event.selector.list_labels
-            if label
-        )
+    labels = dict.fromkeys(
+        label
+        for event in result.nodes
+        if event.node in nodes and event.selector is not None
+        for label in event.selector.list_labels
+        if label
     )
+    return () if c.UNNAMED_LIST in labels else tuple(labels)
 
 
 def _with_procedure(

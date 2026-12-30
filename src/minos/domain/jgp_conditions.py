@@ -17,6 +17,7 @@ type EvidenceCategory = Literal[
     "label",
     "connector",
 ]
+UNNAMED_LIST = "poniższa lista"
 
 
 @dataclass(frozen=True)

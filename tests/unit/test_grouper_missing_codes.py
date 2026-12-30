@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import date
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -183,6 +184,24 @@ def test_a_hint_names_each_list_of_the_missing_requirement_once() -> None:
         group, OPERATED, evaluate_group(group, OPERATED), RANKS, ANYWHERE
     )
     assert [m.lists for m in found] == [("H1", "H2")]
+
+
+@pytest.mark.parametrize("labels", [("poniższa lista",), ("H8", "poniższa lista")])
+def test_a_list_the_source_leaves_unnamed_leaves_the_hint_without_a_list_name(
+    labels: tuple[str, ...],
+) -> None:
+    """A56: its secondary diagnosis list has no name, and naming only H8 would claim its codes."""
+    unnamed = SelectorCodes(
+        3, frozenset({"G53.0"}), (), tuple(range(len(labels))), (), labels
+    )
+    group = replace(
+        rules(10, PROCEDURE_A, SECONDARY, node(10, "all", c.Expression((1, 4)))),
+        selectors=(HIP.selectors[0], unnamed),
+    )
+    found = missing_codes(
+        group, OPERATED, evaluate_group(group, OPERATED), RANKS, ANYWHERE
+    )
+    assert [(m.lists, m.codes) for m in found] == [((), ("G53.0",))]
 
 
 def stay(
