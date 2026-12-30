@@ -112,9 +112,9 @@ services:
         max-size: 10m
 
   cloudflared:
-    # cloudflared 2026.10.4. Dependabot updates packaging/runtime-pins; change
+    # cloudflared 2026.12.2. Dependabot updates packaging/runtime-pins; change
     # every pin with it and update a live host with scripts/deploy_tunnel.py.
-    image: docker.io/cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    image: docker.io/cloudflare/cloudflared@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
     pull_policy: missing
     restart: unless-stopped
     user: "65532:65532"
