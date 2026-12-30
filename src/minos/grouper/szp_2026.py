@@ -30,10 +30,13 @@ from minos.domain.grouper import (
     Reason,
     UnsupportedAlgorithm,
 )
+from minos.domain.grouper_rules import Needed, ProcedurePlace
 from minos.domain.komunikat import DepartmentSpecialty, ProcedureRank
 from minos.grouper.products import (
     ProductContext,
     analyse,
+    free_day,
+    merge,
     procedure_effect,
     touching,
     unclassified,
@@ -382,6 +385,78 @@ def _products(
     return context
 
 
+def _product_context(
+    encounter: Encounter,
+    products: tuple[SettlementProduct, ...],
+    classification: ProductClassification | None,
+    trace: TraceAccumulator,
+) -> ProductContext | None:
+    if not products:
+        return None
+    episode = (encounter.admitted_on, encounter.discharged_on)
+    if classification is not None and encounter.product_reporting == "complete":
+        return _products(products, classification, episode, trace)
+    # Unclassified products could exclude any procedure; the engine itself
+    # never answers "retained" for them, whatever its caller checks.
+    return unclassified(episode)
+
+
+def procedure_place(
+    encounter: Encounter,
+    data: AlgorithmData,
+    classification: ProductClassification | None = None,
+) -> ProcedurePlace | None:
+    """How one more ranked procedure would be retained by `prepare`, if it can be.
+
+    With one ward the procedure belongs to it. Otherwise a ward, a date or both
+    are asked for only when the procedure stays unresolved without them.
+    """
+    trace = TraceAccumulator()
+    covered = _coverage(encounter, trace)
+    stays = _stays(encounter, data, trace)
+    context = _product_context(
+        encounter, encounter.settlement_products, classification, trace
+    )
+    taken = frozenset(
+        fact.performed_on
+        for fact in encounter.procedures
+        if fact.performed_on is not None
+    )
+    wards = [
+        (stay.admitted_on, stay.discharged_on)
+        for stay in encounter.stays
+        if _qualify(stay.identifier, stays, covered)[0] == "retained"
+    ]
+    episode = (encounter.admitted_on, encounter.discharged_on)
+    if len(encounter.stays) == 1:
+        plain, wards = wards, []
+    elif _qualify(None, stays, covered)[0] == "retained":
+        plain = [episode]
+    else:
+        plain = []
+    asked: tuple[tuple[list[tuple[date, date]], tuple[Needed, ...]], ...] = (
+        (plain, ()),
+        (wards, ("ward",)),
+    )
+    for places, needs in asked:
+        if any(
+            context is None or procedure_effect(context, possible) is None
+            for possible in places
+        ):
+            return ProcedurePlace(None, needs)
+    if context is None:
+        return None
+    for places, needs in asked:
+        days = [free_day(context, possible, taken) for possible in merge(places)]
+        free = sorted(
+            (day for day in days if day is not None),
+            key=lambda day: (day in taken, day),
+        )
+        if free:
+            return ProcedurePlace(free[0], (*needs, "date"))
+    return None
+
+
 def _ward_duration(
     encounter: Encounter,
     stays: dict[str, Outcome],
@@ -537,14 +612,7 @@ def prepare(
         )
     )
     bound = classification is not None and encounter.product_reporting == "complete"
-    episode = (encounter.admitted_on, encounter.discharged_on)
-    context: ProductContext | None = None
-    if products and bound and classification is not None:
-        context = _products(products, classification, episode, trace)
-    elif products:
-        # Unclassified products could exclude any procedure; the engine itself
-        # never answers "retained" for them, whatever its caller checks.
-        context = unclassified(episode)
+    context = _product_context(encounter, products, classification, trace)
     procedures = _procedures(encounter, data, stays, covered, trace, context)
     years = _age(encounter, trace)
     days = _ward_duration(encounter, stays, covered, trace, context)

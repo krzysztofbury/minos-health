@@ -3,6 +3,7 @@
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
   var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8, TIP_GAP_PX = 8, TIP_GRACE_MS = 150;
+  var FEW_CODES = 10, MATCHES_SHOWN = 8, NEEDED = { ward: "oddział", date: "datę" };
   // Why: Cloudflare counts a whole hospital behind one address together, so a person sends at most 5 cases in 10 s, and a refused page sends nothing until the block of 10 s ends.
   var SETTLE_MS = 500, SPACING_MS = 2200, BLOCK_S = 10, COPIED_MS = 3000, SAID_MS = 5000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
@@ -12,7 +13,7 @@
   var answer = document.getElementById("group-answer"), status = document.getElementById("group-status");
   var releases = {}, nextId = 0, touched = new WeakSet();
   var wards = [], secondary = [], procedures = [], products = [], principal = null, declared = [];
-  var shownKey = null, wantedKey = null, dueAt = 0, timer = 0, inflight = false, lastStart = -Infinity, blockedUntil = -Infinity, sequence = 0, painted = "needs", focusSymbol = "";
+  var shownKey = null, wantedKey = null, dueAt = 0, timer = 0, inflight = false, lastStart = -Infinity, blockedUntil = -Infinity, sequence = 0, painted = "needs", focusSymbol = "", addedCode = "", addedNeeds = [];
   var MARK = { met: "✓", not_met: "✗", undetermined: "?" };
   var SPOKEN = { met: "spełniony: ", not_met: "niespełniony: ", undetermined: "nierozstrzygnięty: " };
   var CMP = { lt: "<", le: "≤", gt: ">", ge: "≥" };
@@ -290,7 +291,7 @@
       function measure() {
         var view = window.visualViewport;
         floor = view ? view.offsetTop + view.height : window.innerHeight; ceiling = view ? view.offsetTop : 0;
-        if (peekBox && peekBox.checkVisibility()) floor = Math.min(floor, peekBox.getBoundingClientRect().top);
+        if (peekBox && form.contains(input) && peekBox.checkVisibility()) floor = Math.min(floor, peekBox.getBoundingClientRect().top);
         if (siteHeader) ceiling = Math.max(ceiling, siteHeader.getBoundingClientRect().bottom);
       }
       measure();
@@ -629,9 +630,11 @@
     if (choice === "present" && products.length) products[0].code.focus();
   }
 
+  // Why: the source calls one list "Lista Ogólna", and "z listy Lista Ogólna" says the word twice.
+  function listName(label) { return label === "Lista Ogólna" ? "ogólnej" : label; }
   function lists(event) {
     var s = event.selector; if (!s) return "";
-    var labels = (s.list_labels || []).filter(Boolean);
+    var labels = (s.list_labels || []).filter(Boolean).map(listName);
     if (labels.length) return (labels.length > 1 ? "z list " : "z listy ") + labels.join(", ");
     if (s.explicit_codes && s.explicit_codes.length) return "spośród kodów " + s.explicit_codes.slice(0, 6).join(", ") + (s.explicit_codes.length > 6 ? " i innych" : "");
     if (s.families && s.families.length) return "z rodzin " + s.families.join(", ");
@@ -817,6 +820,65 @@
     row.append(said); return row;
   }
 
+  // Why: the row the code lands in may be off screen, so the result takes the focus and its status names the code.
+  function addMissing(hint, entry) {
+    if (result.classList.contains("is-stale")) return false;
+    var procedure = hint.kind === "procedure", empty = (procedure ? procedures : secondary).filter(function (item) { return !filled(item) && !(item.date && item.date.value) && item.where.select.value === (procedure ? "" : "episode"); })[0];
+    var item = empty || addCode(procedure ? "procedure" : "secondary");
+    if (!item) return false;
+    item.search.set({ value: entry.code, label: entry.title || entry.code }); touched.add(item.search.input);
+    addedCode = entry.code; addedNeeds = hint.needs; head.focus(); refresh(0); return true;
+  }
+  function listSearch(hint) {
+    var entries = hint.codes.map(function (entry) { return { code: entry.code, title: entry.title, folded: fold(entry.code + " " + (entry.title || "")) }; });
+    var idle = "Wpisz fragment nazwy lub kod.";
+    return {
+      placeholder: "nazwa albo kod", idle: idle, empty: "Na tej liście nie ma takiej pozycji.", failed: "", delay: 60,
+      lookup: function (query, done) {
+        var words = fold(query).split(/\s+/), hits = entries.filter(function (entry) { return words.every(function (word) { return entry.folded.indexOf(word) >= 0; }); });
+        done(hits.slice(0, MATCHES_SHOWN), hits.length > MATCHES_SHOWN ? "Pokazuję " + MATCHES_SHOWN + " z " + hits.length + " pasujących." : ""); return null;
+      },
+      render: function (entry) { return [chip(entry.code), el("span", entry.title, "suggestion-label")]; },
+      pick: function (entry) { return addMissing(hint, entry) ? { value: entry.code, label: entry.title || entry.code } : { value: "", label: "", hint: idle }; }
+    };
+  }
+  function missingBox(data, groups) {
+    var hints = data.missing_codes || [];
+    if (!hints.length) return;
+    var box = el("section", undefined, "missing-box"), list = el("ul", undefined, "missing-groups");
+    box.append(el("h3", "Brakuje jednego kodu"), el("p", hints[0].explanation, "group-help"));
+    var shown = new Map();
+    hints.forEach(function (hint) { var key = hint.catalog + "/" + hint.group; shown.set(key, (shown.get(key) || []).concat(hint)); });
+    shown.forEach(function (ways) {
+      var first = ways[0], group = groups.filter(function (g) { return g.group === first.group && g.catalog === first.catalog; })[0], item = el("li"), name = el("p", undefined, "missing-group"), code = chip(first.group);
+      item.dataset.group = first.group; code.id = "missing-" + (++nextId);
+      name.append(code, el("span", " " + (group ? group.title : ""))); item.append(name);
+      if (ways.length > 1) item.append(el("p", "Wystarczy jedno z dwojga: procedura albo rozpoznanie."));
+      ways.forEach(function (hint) { missingWay(item, hint, code.id); });
+      list.append(item);
+    });
+    box.append(list);
+    if (data.missing_codes_total > shown.size) box.append(el("p", "Takich grup jest " + data.missing_codes_total + ", pokazujemy " + shown.size + ". Pozostałe są niżej, wśród pozostałych kandydatów.", "group-help"));
+    answer.append(box);
+  }
+  function missingWay(item, hint, groupId) {
+    var needed = el("p", (hint.kind === "procedure" ? "Potrzebna jest jeszcze jedna procedura" : "Potrzebne jest jeszcze jedno rozpoznanie współistniejące") + (hint.lists.length ? " z listy " + hint.lists.map(listName).join(" lub ") : "") + ".");
+    item.append(needed);
+    if (hint.codes.length > FEW_CODES) {
+      var search = combobox(item, "Szukaj na tej liście (" + hint.codes.length + " " + plural(hint.codes.length, "kod", "kody", "kodów") + ")", listSearch(hint)), input = search.input;
+      needed.id = input.id + "-needed"; search.label.id = input.id + "-label";
+      input.setAttribute("aria-labelledby", search.label.id + " " + groupId);
+      input.setAttribute("aria-describedby", needed.id + " " + input.getAttribute("aria-describedby"));
+      return;
+    }
+    var codes = el("ul", undefined, "missing-codes");
+    hint.codes.forEach(function (entry) {
+      var row = el("li"), add = button(row, "", "missing-code", function () { addMissing(hint, entry); });
+      add.append(chip(entry.code), el("span", entry.title, "missing-title"), el("span", "Dodaj", "missing-add")); codes.append(row);
+    });
+    item.append(codes);
+  }
+
   var finalStatus = "", resultPeek = "";
   function render(data) {
     var typing = document.activeElement && document.activeElement.dataset.own, caret = typing ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
@@ -846,6 +908,9 @@
     head.replaceChildren(lead);
     peek(resultPeek = top ? top.group + " · " + points(worth(top)) + (data.tariff_notice ? ", bazowe" : "") : "Brak grupy");
     finalStatus = status.textContent = n ? "Gotowe: " + n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " obsługiwane warunki." : "Gotowe: żadna grupa nie spełnia obsługiwanych warunków.";
+    var added = addedCode && data.preparation.procedures.concat(data.preparation.secondary_diagnoses).filter(function (fact) { return fact.code === addedCode; })[0];
+    if (added) status.textContent = "Dodano " + addedCode + ". " + (addedNeeds.length && added.outcome === "unresolved" ? "Podaj też " + addedNeeds.map(function (need) { return NEEDED[need]; }).join(" i ") + " wykonania tej procedury. " : "") + finalStatus;
+    addedCode = "";
     if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? "punktów z potwierdzonymi modyfikatorami." : "punktów bazowych."), "group-help"));
     if (!n && data.tariff_notice) warn(answer, [data.tariff_notice]);
     if (data.preparation.products.length) {
@@ -887,6 +952,7 @@
       explain(card, group, index === 0);
       answer.append(card);
     });
+    missingBox(data, groups);
     if (data.near_misses.length) {
       var checks = el("section", undefined, "doc-checks");
       checks.append(el("h3", "Do sprawdzenia w dokumentacji"), el("p", data.near_misses[0].explanation, "group-help"));
@@ -938,7 +1004,7 @@
   function clearCase() {
     ownCoefficients = {}; ownSay(""); sequence++; wantedKey = null; clearTimeout(timer); timer = 0;
     [principal].concat(secondary, procedures, wards).filter(Boolean).forEach(function (r) { r.search.close(); });
-    form.reset(); touched = new WeakSet(); wards = []; secondary = []; procedures = []; products = []; principal = null; declared = [];
+    form.reset(); touched = new WeakSet(); wards = []; secondary = []; procedures = []; products = []; principal = null; declared = []; addedCode = "";
     ["wards", "principal", "secondary", "procedures", "products"].forEach(function (id) { byId(id).replaceChildren(); });
     hideTip(true); calendar.close(false);
     addWard(); addCode("principal"); addCode("procedure"); defaultWard();

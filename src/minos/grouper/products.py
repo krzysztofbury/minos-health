@@ -14,6 +14,7 @@ from typing import Literal
 
 from minos.domain.encounter import SettlementProduct
 from minos.domain.grouper import ProductClass, ProductClassification
+from minos.grouper.budget import checkpoint
 
 type Interval = tuple[date, date]
 _DAY = timedelta(days=1)
@@ -27,7 +28,7 @@ def touching(first: Interval, second: Interval) -> bool:
 def merge(intervals: list[Interval]) -> tuple[Interval, ...]:
     merged: list[Interval] = []
     for start, end in sorted(intervals):
-        if merged and start <= merged[-1][1] + _DAY:
+        if merged and (start - merged[-1][1]).days <= 1:
             merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
         else:
             merged.append((start, end))
@@ -89,6 +90,26 @@ def _hit(intervals: tuple[Interval, ...], possible: Interval) -> Interval | None
     if index >= 0 and intervals[index][1] >= possible[0]:
         return intervals[index]
     return None
+
+
+def free_day(
+    context: ProductContext, possible: Interval, taken: frozenset[date]
+) -> date | None:
+    """The first day no product can touch, outside `taken` when there is one."""
+    day, found = possible[0], None
+    while True:
+        checkpoint()
+        blocked = _hit(context.covered, (day, day)) or _hit(
+            context.uncertain, (day, day)
+        )
+        if blocked is None:
+            if day not in taken:
+                return day
+            found = found or day
+        last = blocked[1] if blocked is not None else day
+        if last >= possible[1]:
+            return found
+        day = last + _DAY
 
 
 def procedure_effect(

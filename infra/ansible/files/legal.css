@@ -245,6 +245,17 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .doc-checks { margin-block: 1.25rem; padding: 1rem 1.25rem; border-left: 4px solid var(--warn); border-radius: 0 var(--radius) var(--radius) 0; background: var(--warn-bg); }
 .doc-checks h3 { font-size: var(--text-md); }
 .doc-checks ul { margin: 0.5rem 0 0; padding-left: 1.1rem; font-size: var(--text-sm); }
+.missing-box { margin-block: 1.25rem; padding: 1rem 1.25rem; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 0 var(--radius) var(--radius) 0; background: var(--surface); }
+.missing-box h3 { font-size: var(--text-md); }
+.missing-groups, .missing-codes { margin: 0; padding: 0; list-style: none; }
+.missing-groups > li { padding-block: 0.9rem; border-top: 1px solid var(--line); }
+.missing-groups > li > p { margin-block: 0 0.4rem; font-size: var(--text-sm); }
+.missing-groups > li > :not(p) + p { margin-top: 0.9rem; }
+.missing-groups > li > .missing-group { font-size: inherit; font-weight: 600; overflow-wrap: anywhere; }
+.missing-code { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; justify-items: start; gap: 0.25rem 0.75rem; width: 100%; min-height: 44px; padding: 0.4rem 0.5rem; border: 0; border-radius: var(--radius); color: var(--ink); background: none; font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.missing-title { grid-row: 2; grid-column: 1 / -1; overflow-wrap: anywhere; }
+.missing-add { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 0.18em; }
+@media (hover: hover) and (pointer: fine) { .missing-code:hover { background: var(--accent-tint); } }
 .product-effects { margin-block: 0 1.25rem; padding: 0.9rem 1.1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .product-effects h3 { font-size: var(--text-md); }
 .product-effects ul { margin: 0.4rem 0 0; padding: 0; list-style: none; }
@@ -381,7 +392,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 /* Controls answer the press itself, not the release. */
 .button, .dictionary-tab, .link-button, .suggestion-button, .source-tabs button, .picker-nav, .picker-cell, .tip, .search-submit, .find-toggle, .header-find button, .menu-toggle, .opinion > summary { transition: transform 120ms var(--ease-out), background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
 .button:active, .dictionary-tab:active, .link-button:active, .suggestion-button:active, .source-tabs button:active, .search-submit:active, .find-toggle:active, .header-find button:active, .menu-toggle:active, .opinion > summary:active, .picker-nav:active, .picker-cell:active, .tip:active, .filter:active { transform: scale(0.97); }
-.result:active, .start-link:active, a.dictionary-card:active, .tree-row:active, .jgp-row:active, .suggestion:active { background: var(--canvas); }
+.result:active, .start-link:active, a.dictionary-card:active, .tree-row:active, .jgp-row:active, .suggestion:active, .missing-code:active { background: var(--canvas); }
 .button-quiet { color: var(--accent); background: var(--surface); border-color: var(--line-strong); }
 @media (hover: hover) and (pointer: fine) { .button-quiet:hover { color: var(--accent-strong); background: var(--accent-tint); } }
 .code-chip { display: inline-block; min-width: 4.5rem; padding: 0.15rem 0.5rem; border-radius: 6px; color: var(--accent-strong); background: var(--code-bg); font-family: var(--font-code); font-weight: 600; font-size: 0.97em; font-variant-numeric: tabular-nums; white-space: nowrap; }
