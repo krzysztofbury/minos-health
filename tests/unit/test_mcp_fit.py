@@ -125,7 +125,9 @@ def test_whole_groups_are_named_by_catalog_and_those_pointed_at_stay() -> None:
     assert kept[("1a", "WON")]["trace"]
 
 
-@pytest.mark.parametrize("name", ["secondary_diagnoses", "products", "stays"])
+@pytest.mark.parametrize(
+    "name", ["procedures", "secondary_diagnoses", "products", "stays"]
+)
 def test_a_long_preparation_list_goes_before_any_group(name: str) -> None:
     answer = _answer([_group("FAILED", "invalid"), _group("WON", "valid")])
     rows = [{"code": f"{n:05}", "outcome": "o" * 40} for n in range(100)]
