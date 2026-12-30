@@ -143,20 +143,14 @@ def final_group_points(
         notes.append(f"declared {symbol} is not mapped to {group} on this date")
     applied = [d for d in decided if d.outcome == "applied"]
     decisions = [_with_gain(d, amount, applied) for d in decided]
+    listed = tuple(sorted(decisions, key=lambda d: (d.outcome, d.symbol)))
     conflict = _conflict(applied)
     if conflict is not None:
-        return FinalPoints(
-            catalog, group, base, tuple(decisions), None, (*notes, conflict)
-        )
+        return FinalPoints(catalog, group, base, listed, None, (*notes, conflict))
     for decision in decisions:
         risk = KNOWN_RISKS.get((decision.symbol, group))
         if risk is not None:
             notes.append(risk)
     return FinalPoints(
-        catalog,
-        group,
-        base,
-        tuple(sorted(decisions, key=lambda d: (d.outcome, d.symbol))),
-        _total(amount, applied),
-        tuple(notes),
+        catalog, group, base, listed, _total(amount, applied), tuple(notes)
     )

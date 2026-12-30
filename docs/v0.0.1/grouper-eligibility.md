@@ -131,8 +131,8 @@ Base-point rules have their own unit tests; seven of eight deliberate
 breakages were caught, and the eighth (`<=` to `<` on the financed-stay limit)
 is equivalent at the boundary, where both give zero extra days. All nine
 deliberate breakages of the final-points rules (age bounds, declaration,
-multiplication, rounding, alternatives, notes) were caught; the formula that replaced
-multiplication has its own breakages in #563.
+multiplication, rounding, alternatives, notes) were caught; the breakages of the
+formula that replaced multiplication are listed in pull request #567.
 
 - Death discharge: D45 (owner label grammar, see
   [conditions ingest](jgp-conditions-ingest.md)) needs principal J96.x from

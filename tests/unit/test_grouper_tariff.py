@@ -156,6 +156,12 @@ def test_coefficients_the_network_order_does_not_sum_give_no_total() -> None:
     assert both.total_hundredths is None
 
 
+def test_a_stay_with_no_total_still_lists_declared_modifiers_first() -> None:
+    result = points(NETWORK_ORDER, {"PSZ_ONK_9", "PSZ_2D02"}, group="D02")
+    listed = [d.symbol for d in result.decisions]
+    assert listed == ["PSZ_2D02", "PSZ_ONK_9", "17.18"]
+
+
 def test_other_coefficients_of_the_network_order_add_up() -> None:
     result = points(NETWORK_ORDER, {"PSZ_ONK_9", "17.18"}, group="D02")
     assert result.total_hundredths == 508000

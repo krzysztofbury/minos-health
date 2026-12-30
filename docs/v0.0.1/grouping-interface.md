@@ -170,8 +170,10 @@ Modifiers are not typed. For each qualifying group the result lists the
 possible and applied modifiers returned by the rules; confirming one adds it to
 `declared_modifiers` and re-evaluates. The value next to an unticked modifier
 (`would_add_hundredths`) is what ticking it adds to the total shown, negative for a
-coefficient below 1 (#563). It is `null` for a modifier that would leave no total,
-and the page then says that it does not combine with the ticked one. The result lists qualifying groups first,
+coefficient below 1 (#563). It is `null` when no total would follow: the page then
+says that the modifier does not combine with the ticked one, or, when the ticked
+modifiers already give no total, that its value is not established ("wartość
+nieustalona"). The result lists qualifying groups first,
 then a plain-language condition checklist in catalog vernacular (list labels,
 `< 18 r.ż.`), documentation checks, other candidates with their first failing or
 unresolved condition, and technical details.
