@@ -23,15 +23,15 @@ minos = "minos.cli.main:main"
 
 [project.optional-dependencies]
 reference = ["morfeusz2==1.99.15", "openpyxl==3.1.5"]
-api = ["fastapi==0.168.3", "uvicorn==0.58.0", "mcp==2.4.0"]
+api = ["fastapi==0.169.0", "uvicorn==0.58.0", "mcp==2.4.1"]
 dictionary-tools = ["wn==1.1.1"]
 
 [dependency-groups]
 dev = [
-    "fastapi==0.168.3",
+    "fastapi==0.169.0",
     "uvicorn==0.58.0",
-    "mcp==2.4.0",
-    "httpx2==2.18.1",
+    "mcp==2.4.1",
+    "httpx2==2.18.2",
     "morfeusz2==1.99.15",
     "openpyxl==3.1.5",
     "bandit[toml]>=1.9,<2",
@@ -46,7 +46,7 @@ dev = [
     "pyyaml>=6,<7",
     "ruff>=0.12",
     "types-defusedxml>=0.7.0.20260504",
-    "types-openpyxl==3.1.5.20261216",
+    "types-openpyxl==3.1.5.20261227",
     "types-pyyaml>=6,<7",
     "zizmor>=1.30,<2",
     "hypothesis>=6,<7",
