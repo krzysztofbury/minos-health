@@ -43,6 +43,11 @@ def _hint(group: str, codes: int) -> Json:
 def _answer(groups: list[Json], hints: list[Json] | None = None) -> Json:
     return {
         "groups": groups,
+        "ranking": [
+            {"catalog": "1a", "group": group["group"]}
+            for group in groups
+            if group["status"] == "valid"
+        ],
         "missing_codes": hints or [],
         "near_misses": [],
         "preparation": {"trace": [{"reason": "a" * 80}], "procedures": []},
@@ -90,18 +95,20 @@ def test_a_list_longer_than_any_trace_goes_first() -> None:
     assert all("trace_omitted" not in group for group in _by_code(shorter).values())
 
 
-def test_whole_groups_are_named_and_hinted_groups_stay() -> None:
+def test_whole_groups_are_named_and_those_pointed_at_stay() -> None:
     answer = _answer(
         [_group(f"G{n}", "invalid") for n in range(40)]
-        + [_group("HINTED", "invalid"), _group("WON", "valid")],
+        + [_group("HINTED", "invalid"), _group("NEAR", "invalid")]
+        + [_group("WON", "valid")],
         [_hint("HINTED", 3)],
     )
+    answer["near_misses"] = [{"catalog": "1a", "group": "NEAR"}]
 
     shorter = _cut(answer, 3000)
 
     assert shorter is not None
     assert_every_cut_is_named(shorter, answer)
-    assert {"HINTED", "WON"} <= set(_by_code(shorter))
+    assert {"HINTED", "NEAR", "WON"} <= set(_by_code(shorter))
     named = cast(dict[str, list[str]], shorter["groups_omitted_codes"])["1a"]
     assert shorter["groups_omitted"] == len(named) > 0
     assert _by_code(shorter)["WON"]["trace"]
@@ -203,6 +210,31 @@ def test_only_a_list_of_more_than_ten_codes_goes_with_the_failed_groups(
         lost == "trace",
         lost == "codes",
     )
+
+
+def test_qualifying_groups_follow_the_ranking_and_its_first_ten_stay() -> None:
+    answer = _answer([_group(f"G{n:02}", "valid") for n in range(25)])
+    # Why: the ranking, not the order of the groups, says which count most.
+    ranked = [f"G{n:02}" for n in (*range(12, 25), *range(12))]
+    answer["ranking"] = [{"catalog": "1a", "group": code} for code in ranked]
+    seen_without_rows = False
+    for limit in range(_size(answer) - 1, 0, -97):
+        if (shorter := _cut(answer, limit)) is None:
+            break
+        kept = _by_code(shorter)
+        traced = [code for code in ranked if code in kept and kept[code]["trace"]]
+        assert traced == ranked[: len(traced)]
+        rows = [code for code in ranked if code in kept]
+        assert rows == ranked[: len(rows)]
+        assert len(rows) >= 10
+        if len(rows) < 25:
+            seen_without_rows = True
+            assert len(traced) <= 10
+            assert_every_cut_is_named(shorter, answer)
+        if len(rows) > 10:
+            assert len(traced) >= 10
+
+    assert seen_without_rows
 
 
 _STATUSES = st.sampled_from(["valid", "invalid", "undetermined"])

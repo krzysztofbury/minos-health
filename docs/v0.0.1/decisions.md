@@ -2439,8 +2439,8 @@ never name a code; those stay as they were.
 - **Over MCP, parts of a grouping are left out rather than the whole answer (#573).** An MCP
   result carries its value twice, and ordinary stays have 50 to 100 candidate groups, which
   takes `group_case` over its 256 KiB limit; a stay with a hundred diagnoses passes it even
-  without traces. Parts go in stages, the largest first within a stage and only as many as
-  needed:
+  without traces. Parts go in stages, only as many as needed, the largest first within a stage
+  of groups that did not qualify:
   1. code lists of hints longer than ten codes, and the node trace, routing trace, base points
      and warnings of invalid groups;
   2. the same parts of undetermined groups;
@@ -2448,11 +2448,13 @@ never name a code; those stay as they were.
   4. invalid groups as a whole;
   5. those four parts of groups that have a hint or are a near miss;
   6. undetermined groups as a whole;
-  7. node and routing traces of qualifying groups;
-  8. short code lists, then the hints.
+  7. node and routing traces of qualifying groups ranked below the tenth, then those groups
+     as a whole, the lowest-ranked first;
+  8. node and routing traces of the ten highest-ranked groups, the lowest-ranked first;
+  9. short code lists, then the hints.
 
-  A qualifying group keeps its points and is never left out, nor is a group with a hint or a
-  near miss. Each part left out is counted and whole groups are named by code. The bound, the
+  The ten highest-ranked groups and groups with a hint or a near miss are never left out, and
+  a group that stays keeps its final points. Each part left out is counted and whole groups are named by code. The bound, the
   API answer and the page are unchanged. Rejected: a higher limit, which an agent pays for in
   context; dropping every trace at once, which takes away what was asked for; and cutting a
   list short, as a part of it would look like a choice made for the user.

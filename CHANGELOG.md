@@ -362,7 +362,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   (Refs #573), such as M16.1 with 81.512 or E10.6 alone with `detail="trace"`, or a stay with
   a hundred diagnoses in either detail. It leaves parts out instead, only as many as needed:
   first the long parts of groups that did not qualify, then the echoed input, and only then
-  whole groups and the trace of groups that decide. Each part is counted as `<name>_omitted`,
+  whole groups and the trace of groups that decide. The ten highest-ranked groups and groups
+  with a hint or a near miss are never left out. Each part is counted as `<name>_omitted`,
   groups left out are named by code in `groups_omitted_codes`, and `omitted_note` says where
   to read them. The limit, `/api/v1/group` and the page are unchanged.
 

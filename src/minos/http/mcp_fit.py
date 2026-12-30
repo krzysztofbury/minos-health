@@ -1,8 +1,9 @@
 """A grouping answer under the MCP result bound: parts left out, each with its count (#573).
 
-What is left out is chosen in stages, the largest part of a stage first, and only as
-many parts as the bound needs. Groups that did not qualify give up their detail
-before the groups that qualify, have a hint or are a near miss.
+What is left out is chosen in stages, and only as many parts as the bound needs.
+Groups that did not qualify give up their detail before the groups that qualify, have
+a hint or are a near miss, the largest part of a stage first. Qualifying groups follow
+the ranking from its end, and its first ten are never left out.
 """
 
 import json
@@ -28,6 +29,7 @@ _PREPARATION_LISTS: Final = (
     "products",
     "stays",
 )
+_KEPT_PLACES: Final = 10
 _INVALID, _UNDETERMINED, _POINTED_AT, _QUALIFIED = range(4)
 
 
@@ -82,14 +84,34 @@ def _plan(answer: _Json) -> list[_Cut]:
         for row in (*hints, *_rows(answer.get("near_misses")))
     }
     ranks = [_relevance(group, pointed_at) for group in groups]
+    places = {
+        (row.get("catalog"), row.get("group")): place
+        for place, row in enumerate(_rows(answer.get("ranking")))
+    }
+    lowest_first = sorted(
+        (
+            (places.get((group.get("catalog"), group.get("group")), len(places)), index)
+            for index, group in enumerate(groups)
+            if ranks[index] == _QUALIFIED
+        ),
+        reverse=True,
+    )
+    below = [index for place, index in lowest_first if place >= _KEPT_PLACES]
+    first = [index for place, index in lowest_first if place < _KEPT_PLACES]
 
     def detail(rank: int) -> list[_Cut]:
-        fields = _QUALIFIED_DETAIL if rank == _QUALIFIED else _GROUP_DETAIL
         return [
             cut
             for index, group in enumerate(groups)
             if ranks[index] == rank
-            for cut in _cuts("groups", index, group, fields)
+            for cut in _cuts("groups", index, group, _GROUP_DETAIL)
+        ]
+
+    def traces(indexes: list[int]) -> list[_Cut]:
+        return [
+            cut
+            for index in indexes
+            for cut in _cuts("groups", index, groups[index], _QUALIFIED_DETAIL)
         ]
 
     def whole(rank: int) -> list[_Cut]:
@@ -113,7 +135,9 @@ def _plan(answer: _Json) -> list[_Cut]:
         *_largest_first(whole(_INVALID)),
         *_largest_first(detail(_POINTED_AT)),
         *_largest_first(whole(_UNDETERMINED)),
-        *_largest_first(detail(_QUALIFIED)),
+        *traces(below),
+        *(_Cut("groups", index, None, 0) for index in below),
+        *traces(first),
         *_largest_first(short_lists),
         *_cuts("answer", 0, answer, ("missing_codes",)),
     ]
