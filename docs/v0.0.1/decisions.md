@@ -1028,10 +1028,10 @@ default. This replaces the stepped builder.
 - **The result follows the facts.** A complete case is evaluated without a
   click after typing settles for 500 ms; requests start at most once per
   1.1 s (2.2 s since #553 below), one in flight, so a person stays under the edge's
-  per-client rule of 10 requests in 10 s. An edit marks the painted answer stale instead of
-  clearing it, and an answer for facts no longer on screen is discarded. The
-  result head keeps a reserved height, and the browser check measures no
-  layout shift while it updates. The cost is more requests against the
+  per-client rule of 10 requests in 10 s (30 since 2026-12-30, #553 below). An edit marks
+  the painted answer stale instead of clearing it, and an answer for facts no longer on
+  screen is discarded. The result head keeps a reserved height, and the browser check
+  measures no layout shift while it updates. The cost is more requests against the
   process-wide grouping bucket (8 tokens, refilled at 2 per second): one
   person at the spacing limit spends about 0.9 tokens a second, so a few
   people typing at once can meet `busy`, which the page shows with a retry.

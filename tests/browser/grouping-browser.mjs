@@ -396,7 +396,7 @@ try {
     assert.equal(await evaluate("document.querySelector('input[name=product-report]:checked').value"), "empty");
 
     if (name === "desktop") {
-      // Why: one IP can be a whole ward, and the edge refuses the 11th request in 10 s, so a busy answer must not bring a hidden retry.
+      // Why: one IP can be a whole ward that shares the edge's limit of 30 requests in 10 s, so a busy answer must not bring a hidden retry.
       busy = true;
       const first = grouped.length;
       let sawBusy = false, linkWhileBusy = false;
