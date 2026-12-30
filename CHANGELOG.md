@@ -51,6 +51,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Updated the Python dependencies (Refs #572): at run time `fastapi` 0.169.0, `mcp`
+  2.4.1, `boto3` 1.45.8, `botocore` 1.45.10 and `apscheduler` 3.11.4, and in development
+  `httpx2`, `basedpyright`, `hypothesis` and three type stub packages. An MCP request on
+  protocol `2026-07-28` with a UTF-8 BOM, a UTF-16 body or a lone surrogate escape now
+  gets `-32700` (`Parse error`), as on protocol `2025-06-18` and `2025-11-25` before.
+  So does very deeply nested JSON, which got a tool error before.
 - Updated `cloudflared` to `2026.12.2` across the runtime pins, Ansible and CI
   (Refs #458). It is a host release through `scripts/deploy_tunnel.py`; nothing changes
   on the host until the owner approves it.
