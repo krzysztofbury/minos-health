@@ -609,6 +609,9 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The watcher image builds again (Refs #574). It pins Alpine `sqlite-libs` 3.54.1-r2,
+  because Alpine 3.23 no longer serves 3.54.1-r1 and the build stopped at the package
+  layer.
 - The Gruper adds several modifiers on one stay, as the NFZ order does, instead of
   multiplying them (Refs #563). The points were wrong for such stays, and too high when
   both coefficients were above 1: PZF13 at age 2 with `17.10` and `17.16PZF13` is 20,440

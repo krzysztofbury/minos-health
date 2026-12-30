@@ -43,7 +43,7 @@ COPY --from=wheel-builder /app/.venv /app/.venv
 RUN apk add --no-cache \
       "busybox=1.37.0-r34" "busybox-binsh=1.37.0-r34" \
       "libcrypto3=3.5.10-r0" "libssl3=3.5.10-r0" \
-      "sqlite-libs=3.54.1-r1" "ssl_client=1.37.0-r34" && \
+      "sqlite-libs=3.54.1-r2" "ssl_client=1.37.0-r34" && \
     addgroup -S -g 10001 minos-watcher && \
     adduser -S -D -H -u 10001 -G minos-watcher -h /nonexistent \
       -s /sbin/nologin minos-watcher && \
