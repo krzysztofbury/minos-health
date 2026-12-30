@@ -157,9 +157,14 @@ def test_coefficients_the_network_order_does_not_sum_give_no_total() -> None:
 
 
 def test_a_stay_with_no_total_still_lists_declared_modifiers_first() -> None:
-    result = points(NETWORK_ORDER, {"PSZ_ONK_9", "PSZ_2D02"}, group="D02")
+    mappings = [
+        mapping("17.18", "1.17"),
+        mapping("N01-N02_4", "1.1", "§ 17 ust. 19"),
+        mapping("N01-N02_1", "0.9", "§ 17 ust. 19"),
+    ]
+    result = points(mappings, {"N01-N02_1", "N01-N02_4"})
     listed = [d.symbol for d in result.decisions]
-    assert listed == ["PSZ_2D02", "PSZ_ONK_9", "17.18"]
+    assert listed == ["N01-N02_1", "N01-N02_4", "17.18"]
 
 
 def test_other_coefficients_of_the_network_order_add_up() -> None:
