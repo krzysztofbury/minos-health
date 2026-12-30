@@ -148,10 +148,10 @@ def _labels(result: GroupEvaluation, nodes: tuple[int, ...]) -> tuple[str, ...]:
         label
         for event in result.nodes
         if event.node in nodes and event.selector is not None
-        for label in event.selector.list_labels
-        if label
+        # Why: a code the source writes out is on no list, and naming the other lists would claim it.
+        for label in event.selector.list_labels or ("",)
     )
-    return () if UNNAMED_LIST in labels else tuple(labels)
+    return () if labels.keys() & {"", UNNAMED_LIST} else tuple(labels)
 
 
 def _with_procedure(

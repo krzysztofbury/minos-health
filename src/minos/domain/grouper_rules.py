@@ -203,7 +203,7 @@ class MissingCodes:
     kind: CodeKind
     # Why: several unmet requirements here are alternatives, any one of them is enough.
     nodes: tuple[int, ...]
-    # Why: empty when the source names bare codes instead of a list, or leaves one of the lists unnamed.
+    # Why: empty when any of the unmet requirements names bare codes or an unnamed list.
     lists: tuple[str, ...]
     codes: tuple[str, ...]
     # Why: an excluded ward or a type W product leaves the code unresolved until these are reported with it.

@@ -289,8 +289,9 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
 - `missing_codes` (#566): the hints of at most three groups. A group that a procedure or a
   diagnosis would each complete has two, one after the other, and either is enough. Each
   has the group, `kind` (`procedure` or `diagnosis`, always a secondary one), `lists`
-  (source labels, alternatives; empty when the source leaves one of the lists unnamed, as
-  for A56), the unmet trace `nodes` and `codes` in code order with
+  (source labels, alternatives; empty when any of the unmet requirements writes out bare
+  codes, as B31 does, or uses a list the source does not name, as A56 does, since naming
+  the other lists would claim those codes), the unmet trace `nodes` and `codes` in code order with
   their Polish `title` (`null` when the dictionary in force lacks the code). `needs` lists
   what has to be reported with an added procedure before it counts: `ward`, `date`, both or
   nothing. With one ward the procedure belongs to it. A code is listed only when adding it,

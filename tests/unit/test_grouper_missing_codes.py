@@ -177,7 +177,7 @@ def test_a_procedure_or_a_secondary_diagnosis_that_would_each_do_are_two_hints()
 
 
 def test_a_hint_names_each_list_of_the_missing_requirement_once() -> None:
-    either = SelectorCodes(2, frozenset({"20.1"}), (), (7, 8, 9), (), ("H1", "", "H2"))
+    either = SelectorCodes(2, frozenset({"20.1"}), (), (7, 8, 9), (), ("H1", "H2", "H1"))
     main = replace(HIP.selectors[0], list_ids=(1,), list_labels=("H13",))
     group = replace(HIP, selectors=(main, either, HIP.selectors[2]))
     found = missing_codes(
@@ -186,7 +186,9 @@ def test_a_hint_names_each_list_of_the_missing_requirement_once() -> None:
     assert [m.lists for m in found] == [("H1", "H2")]
 
 
-@pytest.mark.parametrize("labels", [("poniższa lista",), ("H8", "poniższa lista")])
+@pytest.mark.parametrize(
+    "labels", [("poniższa lista",), ("H8", "poniższa lista"), ("H8", "")]
+)
 def test_a_list_the_source_leaves_unnamed_leaves_the_hint_without_a_list_name(
     labels: tuple[str, ...],
 ) -> None:
@@ -202,6 +204,37 @@ def test_a_list_the_source_leaves_unnamed_leaves_the_hint_without_a_list_name(
         group, OPERATED, evaluate_group(group, OPERATED), RANKS, ANYWHERE
     )
     assert [(m.lists, m.codes) for m in found] == [((), ("G53.0",))]
+
+
+@pytest.mark.parametrize(
+    ("written", "named", "offered"),
+    [
+        ("08.34", (), ("08.34", "10.2", "20.1")),
+        ("20.1", ("B31",), ("10.2", "20.1")),
+    ],
+)
+def test_a_hint_names_a_list_only_when_every_offered_code_is_on_it(
+    written: str, named: tuple[str, ...], offered: tuple[str, ...]
+) -> None:
+    """B31: one way is its list, the other a code the source writes out."""
+    bare = node(5, "procedure_presence", c.Presence(5, None))
+    first = node(10, "all", c.Expression((1, 2)))
+    second = node(11, "all", c.Expression((1, 5)))
+    group = rules(10, PROCEDURE_A, PROCEDURE_B, bare, first, second)
+    group = replace(
+        group,
+        roots=(10, 11),
+        selectors=(
+            group.selectors[0],
+            replace(group.selectors[1], list_ids=(7,), list_labels=("B31",)),
+            SelectorCodes(5, frozenset({written}), ()),
+        ),
+    )
+    ranks = {**RANKS, written: 3}
+    found = missing_codes(
+        group, OPERATED, evaluate_group(group, OPERATED), ranks, ANYWHERE
+    )
+    assert [(m.lists, m.codes) for m in found] == [(named, offered)]
 
 
 def stay(
