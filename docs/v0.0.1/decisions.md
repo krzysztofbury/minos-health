@@ -653,6 +653,40 @@ Coefficients of other orders:
 A possible modifier shows what declaring it would add to the total with the modifiers
 already declared, not what it adds alone. It shows no value when no total would follow.
 
+### Hospital Conditions And Own Coefficient (2026-12-30)
+
+Source check for #565. A modifier gets a line on the page when its condition is a number of
+the hospital itself: a count, a share or a waiting time. Contract scope, reference level,
+patient age and the kind of operation get none.
+
+| Modifiers | Condition read in | Text |
+| --- | --- | --- |
+| `M6`, `M7`, `M11-H01`, `M8` | section 17(3) | 101/2025 (`akt.xml` 27122), 46/2026 (29617) |
+| `M9` | section 17(4) | same |
+| `M14` | section 17(8) | same; 74/2026 (30966) renames B11 to BU11 |
+| `17.12` | section 17(12)-(13) | same; 74/2026 renames the groups |
+| `17.16*` | section 17(15) | same |
+| `M16` | section 17(16) | same; 74/2026 renames three groups |
+| `N01-N03_*` | section 17(19)-(20) | 101/2025, 46/2026, until June |
+| `N01-N02_*` | section 17(19)-(20) | 74/2026, from July |
+| `M_po_*` | section 19(7), annex 3c | 14/2026 (27978), 46/2026, 102/2026 (32982) |
+| `KON-P2`, `KON-JG` | section 15(1), the same annex 3c | 3/2022 (32918) |
+| `KOS_3` | section 14(1)-(2) | 2/2022 (33232) |
+| `PSZ_ONK_*` | section 7 and annex 3a | 130/2024 (25899, 28807, 29352, 31445, 33265) |
+
+102/2026 section 4(3) keeps section 17(3), (4), (8), (19) and (20) until the first quality
+indicators are published in 2027. The numbers are the same in every text for 2026, so one
+line per modifier holds for the whole year. From 2027 annex 3f sets other limits, so the
+page shows no line for a service date outside 2026: a later table may reuse a symbol.
+
+- Section 17(16) lists its two points without a conjunction. The line joins them with "a",
+  as MODTAR cites points 1 and 2 together.
+- The hospital's own coefficient joins the ticked modifiers by the formula above. The order
+  does not say which MODTAR modifier a quality coefficient replaces, so the page cannot
+  exclude one: it warns that a ticked coefficient typed again counts twice.
+- The page counts the points, not the API. The value then needs no field in the public
+  contract and never leaves the browser.
+
 ### Grouping Near Misses, Payload And Abuse Limits (2026-10-08)
 
 Owner decisions while reviewing the #39/#36 grouping interface:

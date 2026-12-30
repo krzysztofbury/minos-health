@@ -13,6 +13,7 @@
   var releases = {}, nextId = 0, touched = new WeakSet();
   var wards = [], secondary = [], procedures = [], products = [], principal = null, declared = [];
   var shownKey = null, wantedKey = null, dueAt = 0, timer = 0, inflight = false, lastStart = -Infinity, blockedUntil = -Infinity, sequence = 0, painted = "needs", focusSymbol = "";
+  var hospital = window.MinosHospital, ownCoefficients = {};
   var MARK = { met: "✓", not_met: "✗", undetermined: "?" };
   var SPOKEN = { met: "spełniony: ", not_met: "niespełniony: ", undetermined: "nierozstrzygnięty: " };
   var CMP = { lt: "<", le: "≤", gt: ">", ge: "≥" };
@@ -702,7 +703,32 @@
     if (Number.isSafeInteger(m.would_add_hundredths)) return "wartość " + (m.would_add_hundredths < 0 ? "" : "+") + points(m.would_add_hundredths);
     return final.total_hundredths === null ? "wartość nieustalona" : "nie łączy się z zaznaczonym modyfikatorem";
   }
-  function modifierBox(parent, group) {
+  function ownKey(group) { return group.catalog + "/" + group.group; }
+  function ownCoefficient(group) { return hospital.coefficient(ownCoefficients[ownKey(group)] || ""); }
+  function ownText(group) { return "Ze współczynnikiem szpitala " + ownCoefficients[ownKey(group)].trim().replace(".", ","); }
+  function ownField(parent, group, several, typing) {
+    var key = ownKey(group), f = field(parent, "Współczynnik Twojego szpitala dla grupy " + group.group, { optional: true }), input = el("input"), told = el("dl", undefined, "own-points");
+    var listed = group.final_points && group.final_points.modifiers.some(function (m) { return m.outcome === "possible" || m.outcome === "applied"; });
+    var hint = el("p", "Liczba od 0,5 do 2, np. 1,2. Zostaje na tej stronie: nie wysyłamy jej ani nie zapisujemy." + (listed ? " Nie wpisuj współczynnika zaznaczonego wyżej, bo policzy się dwa razy." : "") + (several ? " Nie zmienia kolejności grup." : ""), "field-hint");
+    f.wrap.classList.add("own-coefficient"); hint.id = f.id + "-hint"; f.wrap.insertBefore(hint, f.error);
+    input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 8; input.autocomplete = "off"; input.placeholder = "np. 1,2"; input.dataset.own = key; input.value = ownCoefficients[key] || "";
+    told.setAttribute("aria-live", "polite"); f.control.append(input); f.wrap.append(told);
+    function paint(left) {
+      var own = ownCoefficient(group), wrong = left && !!input.value.trim() && own === null;
+      f.error.hidden = !wrong; f.error.textContent = wrong ? "Wpisz liczbę od 0,5 do 2, np. 1,2." : "";
+      input.setAttribute("aria-invalid", String(wrong)); input.setAttribute("aria-describedby", hint.id + (wrong ? " " + f.error.id : ""));
+      told.replaceChildren();
+      if (own === null) return;
+      [["Punkty z katalogu", points(group.base_points.total_hundredths)], [ownText(group) + (applied(group).length ? " i zaznaczonymi modyfikatorami" : ""), points(hospital.total(group, own))]].forEach(function (row) {
+        var pair = el("div"); pair.append(el("dt", row[0]), el("dd", row[1])); told.append(pair);
+      });
+      var origin = el("div"); origin.append(el("dt", "Źródło współczynnika"), el("dd", "podany przez użytkownika")); told.append(origin);
+    }
+    input.addEventListener("input", function () { ownCoefficients[key] = input.value; paint(false); });
+    input.addEventListener("change", function () { paint(true); });
+    paint(typing !== key);
+  }
+  function modifierBox(parent, group, day) {
     var list = group.final_points ? group.final_points.modifiers.filter(function (m) { return m.outcome === "possible" || m.outcome === "applied"; }) : [];
     if (!list.length) return;
     var box = el("fieldset", undefined, "modifier-box");
@@ -716,7 +742,8 @@
         declared = declared.filter(function (s) { return s !== m.symbol && s !== FORMER_SYMBOLS[m.symbol]; }); if (input.checked) declared.push(m.symbol);
         declared.sort(); focusSymbol = m.symbol; refresh(0);
       });
-      var text = el("span"); text.append(el("span", "Potwierdzam warunki: " + modifierName(m), "modifier-name"), el("span", m.outcome === "applied" ? "zastosowano" : modifierWorth(m, group.final_points), "group-help"));
+      var text = el("span"); text.append(el("span", "Potwierdzam warunki: " + modifierName(m), "modifier-name")); var needs = hospital.condition(m.symbol, group.group, day); if (needs) text.append(el("span", needs, "modifier-needs"));
+      text.append(el("span", m.outcome === "applied" ? "zastosowano" : modifierWorth(m, group.final_points), "group-help"));
       label.append(input, text); box.append(label);
     });
     parent.append(box);
@@ -741,14 +768,16 @@
   }
   function warningTexts(group) { return (group.warnings || []).map(function (warning) { return warning.message; }); }
   function warn(parent, texts) { texts.forEach(function (text) { parent.append(el("p", text, "group-notice")); }); }
+  function applied(group) { return group.final_points ? group.final_points.modifiers.filter(function (m) { return m.outcome === "applied"; }) : []; }
   function worth(group) { return (group.final_points || group.base_points).total_hundredths; }
   function resultText(data, valid, note) {
-    var top = valid[0], applied = top.final_points ? top.final_points.modifiers.filter(function (m) { return m.outcome === "applied"; }) : [];
+    var top = valid[0], confirmed = applied(top);
     var lines = ["Grupa JGP: " + top.group + " " + top.title,
       "Punkty: " + points(worth(top)) + ", " + basis(top) + (worth(top) !== top.base_points.total_hundredths ? "; bazowe " + points(top.base_points.total_hundredths) : "")];
     if (data.tariff_notice) lines.push(data.tariff_notice);
     lines = lines.concat(warningTexts(top));
-    if (applied.length) lines.push("Zastosowano: " + applied.map(modifierName).join(", "));
+    valid.forEach(function (group) { var own = ownCoefficient(group); if (own !== null) lines.push((group === top ? "" : group.group + ": ") + ownText(group) + " (podany przez użytkownika): " + points(hospital.total(group, own))); });
+    if (confirmed.length) lines.push("Zastosowano: " + confirmed.map(modifierName).join(", "));
     lines = lines.concat(top.final_points ? top.final_points.notes : [], "Katalog " + top.catalog + (top.product_code ? ", produkt " + top.product_code : ""), note);
     if (valid.length > 1) lines.push("Inne możliwe grupy: " + valid.slice(1).map(function (group) { return group.group + " " + group.title + " (" + points(worth(group)) + ")"; }).join("; "));
     valid.slice(1).forEach(function (group) { warningTexts(group).forEach(function (text) { lines.push(group.group + ": " + text); }); });
@@ -773,6 +802,7 @@
 
   var finalStatus = "", resultPeek = "";
   function render(data) {
+    var typing = document.activeElement && document.activeElement.dataset.own, caret = typing ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     setStale(false); answer.replaceChildren();
     if (data.status !== "evaluated") {
       painted = "report";
@@ -836,7 +866,7 @@
       if (index === 0 && n > 1) card.append(el("p", "Najwyższa wartość wśród spełniających grup", "badge"));
       if (n > 1) warn(card, warningTexts(group));
       if (group.final_points) group.final_points.notes.forEach(function (note) { card.append(el("p", note, "group-help")); });
-      modifierBox(card, group);
+      modifierBox(card, group, data.service_date); ownField(card, group, n > 1, typing);
       explain(card, group, index === 0);
       answer.append(card);
     });
@@ -881,11 +911,13 @@
     var identity = el("details"); identity.append(el("summary", "Tożsamość zestawu reguł"), el("pre", JSON.stringify({ dataset_id: data.dataset_id, database_sha256: data.database_sha256, sources: data.sources }, null, 2))); tech.append(identity);
     var raw = el("details"); raw.append(el("summary", "Pełny wynik JSON v1"), el("pre", JSON.stringify(data, null, 2))); tech.append(raw);
     answer.append(tech);
+    var resumed = typing && Array.from(answer.querySelectorAll("input[data-own]")).filter(function (input) { return input.dataset.own === typing; })[0];
+    if (resumed) { resumed.focus({ preventScroll: true }); resumed.setSelectionRange(caret[0], caret[1]); }
     if (focusSymbol) { var box = answer.querySelector("input[data-symbol='" + focusSymbol + "']"); focusSymbol = ""; if (box) box.focus({ preventScroll: true }); }
   }
 
   function clearCase() {
-    sequence++; wantedKey = null; clearTimeout(timer); timer = 0;
+    ownCoefficients = {}; sequence++; wantedKey = null; clearTimeout(timer); timer = 0;
     [principal].concat(secondary, procedures, wards).filter(Boolean).forEach(function (r) { r.search.close(); });
     form.reset(); touched = new WeakSet(); wards = []; secondary = []; procedures = []; products = []; principal = null; declared = [];
     ["wards", "principal", "secondary", "procedures", "products"].forEach(function (id) { byId(id).replaceChildren(); });

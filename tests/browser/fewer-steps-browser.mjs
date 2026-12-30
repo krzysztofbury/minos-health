@@ -73,7 +73,7 @@ try {
   await send("Network.setBlockedURLs", { urls: ["*plausible.io*"] });
   await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
 
-  const modifierCase = async (released, items) => {
+  const modifierCase = async (released, items, others = []) => {
     await send("Emulation.setFocusEmulationEnabled", { enabled: true });
     const nfz = " zarządzenia w sprawie określenia warunków zawierania i realizacji umów w rodzaju leczenie szpitalne oraz leczenie szpitalne - świadczenia wysokospecjalistyczne";
     const other = { symbol: "17.18", source_citation: "§ 17 ust. 17" + nfz, would_add_hundredths: 69139 };
@@ -92,12 +92,13 @@ try {
           window.sent.push(declared);
           const modifiers = bundles[Number(window.released)].map(item => ({ ...item, outcome: declared.includes(item.symbol) || item.symbol === "M17" && declared.includes("manual-17-6a") ? "applied" : "possible" }));
           const excluded = modifiers.filter(item => item.excludes && declared.includes(item.excludes));
-          modifiers.forEach(item => { if (item.coefficient) item.would_add_hundredths = Math.round(406700 * (item.coefficient - 1)); });
+          modifiers.forEach(item => { if (item.coefficient) { item.would_add_hundredths = Math.round(406700 * (item.coefficient - 1)); item.coefficient_millionths = Math.round(item.coefficient * 1000000); } });
           const total = excluded.some(item => item.outcome === "applied") ? null : modifiers.reduce((sum, item) => sum + (item.outcome === "applied" ? item.would_add_hundredths : 0), 406700);
           modifiers.forEach(item => { if (total === null || excluded.includes(item)) item.would_add_hundredths = null; });
+          const others = ${JSON.stringify(others)};
           const value = hundredths => ({ total_hundredths: hundredths, base_hundredths: hundredths, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa." });
           const group = { catalog: "1a", group: "F72", title: "Operacje przepuklin", status: "valid", conditions: "met", catalog_row: 208, product_code: "5.51.01.0006072", base_points: value(406700), final_points: { total_hundredths: total, notes: [], modifiers }, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] };
-          return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-14", groups: [group], ranking: [{ catalog: "1a", group: "F72" }], near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 3 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-12-28" }, dataset_id: "x", database_sha256: "x" });
+          return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-14", groups: [group, ...others], ranking: [group, ...others].map(({ catalog, group: code }) => ({ catalog, group: code })), near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 3 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-12-28" }, dataset_id: "x", database_sha256: "x" });
         }
         if (address !== "/api/v1/releases") return real(address, options);
         return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
@@ -825,6 +826,63 @@ try {
         assert.deepEqual([await page.lead(), await worth()], ["nieustalone", ["zastosowano", "zastosowano", "wartość nieustalona"]], `two excluded modifiers leave no total at ${width}`);
         await page.tick("PSZ_2D02", false);
         await page.tick("PSZ_ONK_9", false);
+      }
+      await page.done();
+    },
+    async "hospital coefficient"() {
+      const points = total => ({ total_hundredths: total, base_hundredths: total, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa." });
+      const other = { catalog: "1a", group: "F73", title: "Inne operacje przepuklin", status: "valid", conditions: "met", catalog_row: 209, product_code: "5.51.01.0006073", base_points: points(300000), final_points: null, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] };
+      const page = await modifierCase(true, [
+        { symbol: "17.18", source_citation: "§ 17 ust. 17", coefficient: 1.17 },
+        { symbol: "M6", source_citation: "§17 ust.4 pkt 1", coefficient: 1.2 },
+        { symbol: "M_po_19", source_citation: "§19 ust.7", coefficient: 1.25 },
+      ], [other]);
+      const card = code => `document.querySelector('.verdict-group[data-group="${code}"]')`, own = code => `${card(code)}.querySelector('input[data-own]')`;
+      const told = code => evaluate(`[...${card(code)}.querySelectorAll('.own-points > div')].map(row => [...row.children].map(part => part.textContent.replace(/\\u00a0/g, ' ')))`);
+      const type = async (code, text) => { await evaluate(`${own(code)}.focus(); ${own(code)}.select()`); await send("Input.insertText", { text }); };
+      const source = ["Źródło współczynnika", "podany przez użytkownika"];
+      for (const [name, width, height] of WIDTHS) {
+        await size(width, height);
+        await page.fill();
+        assert.deepEqual(await evaluate("[...document.querySelectorAll('.modifier')].map(label => label.querySelector('.modifier-needs')?.textContent ?? null)"), [
+          null, "W poprzednim roku szpital wykonał co najmniej 90 pierwotnych całkowitych alloplastyk stawu biodrowego.",
+          "Karta DiLO, a w poprzednim roku szpital wykonał co najmniej 150 zabiegów z rozpoznaniem C70, C71, C75.1, C75.3, D32, D33.0-D33.4, D35.2 lub D35.4.",
+        ], `only a modifier of the hospital's numbers names its condition at ${width}`);
+        assert.deepEqual([await evaluate(`${own("F72")}.value`), await told("F72"), await told("F73"), await page.lead()], ["", [], [], "4 067 pkt"], `an empty field changes nothing at ${width}`);
+        const errors = "[...document.querySelectorAll('.own-coefficient .field-error')].map(node => node.textContent)";
+        assert.deepEqual(await evaluate(errors), ["", ""], `an empty field is no error at ${width}`);
+        const asked = await evaluate("window.sent.length");
+        await type("F72", "1,3");
+        assert.deepEqual(await told("F72"), [["Punkty z katalogu", "4 067 pkt"], ["Ze współczynnikiem szpitala 1,3", "5 287,10 pkt"], source], `both values stand apart at ${width}`);
+        assert.deepEqual([await told("F73"), await page.lead(), await evaluate("window.sent.length")], [[], "4 067 pkt", asked], `one group only, and nothing is sent at ${width}`);
+        await evaluate(`${own("F72")}.scrollIntoView({ block: "center" })`);
+        assert.ok(await evaluate(`${own("F72")}.getBoundingClientRect().height >= 44`), `room for a finger at ${width}`);
+        await fits(`with a hospital coefficient at ${width}`);
+        await shot(`hospital-coefficient-${name}`);
+        await key("Tab");
+        assert.deepEqual(await evaluate(errors), ["", ""], `a value in range is no error after leaving at ${width}`);
+        await page.tick("M6", true);
+        assert.deepEqual([await evaluate(`${own("F72")}.value`), await told("F72")], ["1,3", [["Punkty z katalogu", "4 067 pkt"], ["Ze współczynnikiem szpitala 1,3 i zaznaczonymi modyfikatorami", "6 100,50 pkt"], source]], `the coefficient joins a ticked modifier at ${width}`);
+        await type("F73", "0.8");
+        assert.deepEqual(await told("F73"), [["Punkty z katalogu", "3 000 pkt"], ["Ze współczynnikiem szpitala 0,8", "2 400 pkt"], source], `a group without modifiers at ${width}`);
+        const copied = (await page.copied()).split("\n");
+        assert.deepEqual(copied.filter(line => line.includes("współczynnikiem")), ["Ze współczynnikiem szpitala 1,3 (podany przez użytkownika): 6 100,50 pkt", "F73: Ze współczynnikiem szpitala 0,8 (podany przez użytkownika): 2 400 pkt"], `the copied result names the source at ${width}`);
+        await type("F72", "3");
+        const error = `document.getElementById(${own("F72")}.id + "-error")`;
+        assert.deepEqual([await evaluate(`${error}.hidden`), await told("F72")], [true, []], `no scolding while typing at ${width}`);
+        await key("Tab");
+        assert.deepEqual(await evaluate(`[${error}.hidden, ${error}.textContent, ${own("F72")}.getAttribute("aria-invalid"), ${own("F72")}.getAttribute("aria-describedby").includes(${error}.id)]`), [false, "Wpisz liczbę od 0,5 do 2, np. 1,2.", "true", true], `a value out of range is named at ${width}`);
+        assert.ok(!(await page.copied()).includes("szpitala 3"), `a refused value is not copied at ${width}`);
+        await page.set("#age", "52");
+        await type("F73", "1,25");
+        await evaluate(`${own("F73")}.setSelectionRange(2, 3); window.held = ${own("F73")}`);
+        await wait(`${page.current} && !window.held.isConnected`);
+        assert.deepEqual(await evaluate(`[document.activeElement === ${own("F73")}, ${own("F73")}.value, ${own("F73")}.selectionStart, ${own("F73")}.selectionEnd]`), [true, "1,25", 2, 3], `a new answer does not interrupt typing at ${width}`);
+        assert.deepEqual(await evaluate("[localStorage.length + sessionStorage.length, location.search + location.hash, JSON.stringify(window.sent).includes('1,')]"), [0, "", false], `the value stays on the page at ${width}`);
+        await evaluate("document.getElementById('clear-case').click()");
+        for (const [selector, text] of [["#admitted", "12.12.2026"], ["#discharged", "14.12.2026"], ["#age", "51"], ["#wards input[role=combobox]", "4500"], ["#principal input", "K40.9"]]) await page.set(selector, text);
+        await wait(page.current);
+        assert.deepEqual([await evaluate(`${own("F72")}.value + ${own("F73")}.value`), await told("F72")], ["", []], `a cleared case forgets the value at ${width}`);
       }
       await page.done();
     },
