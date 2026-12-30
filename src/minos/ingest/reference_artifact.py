@@ -196,6 +196,7 @@ def _build_database(
             import_product_catalogs(
                 connection, manifest.product_catalogs, archive_root, database.parent
             )
+        _refuse_struck_attachments(manifest, archive_root, database.parent)
         if manifest.jgp_statistics is not None:
             from minos.store.jgp_statistics import import_jgp_statistics
 
@@ -250,6 +251,25 @@ def _pack(connection: sqlite3.Connection, database: Path) -> None:
         if copy.execute("PRAGMA integrity_check").fetchone() != ("ok",):
             raise ArtifactError("packed reference database integrity check failed")
     os.replace(packed, database)
+
+
+def _refuse_struck_attachments(
+    manifest: DatasetManifest, archive_root: Path, staging: Path
+) -> None:
+    """Check every act attachment after its importer preflighted the same bytes."""
+    from minos.ingest.workbook_deletions import refuse_struck_attachments
+
+    digests = (
+        *(item.workbook.sha256 for item in manifest.catalogs),
+        *(item.workbook.sha256 for item in manifest.characteristics),
+        *(
+            pin.sha256
+            for act in manifest.product_catalogs
+            for pin in act.files
+            if pin.parsed
+        ),
+    )
+    refuse_struck_attachments(archive_root, staging, digests)
 
 
 def _import_terminology(

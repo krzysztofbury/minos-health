@@ -36,6 +36,7 @@ class Report:
     section_rows: int = 10
     section_cells: tuple[str, str, str] = ("3.5", "50", "61.2")
     codes: tuple[str, ...] = CODES
+    extra_groups: tuple[tuple[str, str, tuple[str, str, str]], ...] = ()
     # Why: published in the second month after its own, as the 2026 reports were.
     published_day: int = 10
     resource_id: int = 1000
@@ -62,6 +63,11 @@ class Report:
             for code in self.codes
         ]
         groups += [
+            {2: _SECTION, 3: code, 4: level, 14: ""}
+            | {5 + 2 * at: value for at, value in enumerate(stays) if value != ""}
+            for code, level, stays in self.extra_groups
+        ]
+        groups += [
             {2: _SECTION, 3: f"Y{number:03d}", 4: "POZA PSZ", 14: ""}
             for number in range(self.empty_rows)
         ]
@@ -84,7 +90,8 @@ class Report:
             "Tabela 4": [*self._section_header(), *sections],
         }
         body = "".join(
-            f'<ss:Worksheet ss:Name="{name}"><ss:Table>'
+            f'<ss:Worksheet ss:Name="{name}">'
+            + f'<ss:Table ss:ExpandedRowCount="{len(rows)}">'
             + "".join(map(_row, rows))
             + "</ss:Table></ss:Worksheet>"
             for name, rows in sheets.items()
@@ -157,7 +164,7 @@ def reviewed(root: Path, report: Report) -> dict[str, object]:
         "sha256": hashlib.sha256(content).hexdigest(),
         "size_bytes": len(content),
         "fetched_at": "2026-12-20T12:00:00Z",
-        "group_rows": len(report.codes) + report.empty_rows,
+        "group_rows": len(report.codes) + len(report.extra_groups) + report.empty_rows,
         "section_rows": report.section_rows,
     }
     pin = ReportPin.model_validate_json(json.dumps(raw))

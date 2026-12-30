@@ -3,8 +3,8 @@
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
   var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8, TIP_GAP_PX = 8, TIP_GRACE_MS = 150;
-  // Why: typing settles before a request, requests start at most once per 1.1 s and nothing retries between them, under the edge's 10 per 10 s per-client rule.
-  var SETTLE_MS = 500, SPACING_MS = 1100, COPIED_MS = 3000;
+  // Why: Cloudflare counts a whole hospital behind one address together, so a person sends at most 5 cases in 10 s, and a refused page sends nothing until the block of 10 s ends.
+  var SETTLE_MS = 500, SPACING_MS = 2200, BLOCK_S = 10, COPIED_MS = 3000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
   var result = document.getElementById("group-result"), head = document.getElementById("result-head");
   var siteHeader = document.querySelector(".site-header");
@@ -12,7 +12,7 @@
   var answer = document.getElementById("group-answer"), status = document.getElementById("group-status");
   var releases = {}, nextId = 0, touched = new WeakSet();
   var wards = [], secondary = [], procedures = [], products = [], principal = null, declared = [];
-  var shownKey = null, wantedKey = null, dueAt = 0, timer = 0, inflight = false, lastStart = -Infinity, sequence = 0, painted = "needs", focusSymbol = "";
+  var shownKey = null, wantedKey = null, dueAt = 0, timer = 0, inflight = false, lastStart = -Infinity, blockedUntil = -Infinity, sequence = 0, painted = "needs", focusSymbol = "";
   var MARK = { met: "✓", not_met: "✗", undetermined: "?" };
   var SPOKEN = { met: "spełniony: ", not_met: "niespełniony: ", undetermined: "nierozstrzygnięty: " };
   var CMP = { lt: "<", le: "≤", gt: ">", ge: "≥" };
@@ -527,7 +527,11 @@
   }
   function setStale(on) {
     var said = head.querySelector(".result-copy [role=status]"); if (said) said.textContent = "";
-    result.classList.toggle("is-stale", on); peekBox.classList.toggle("is-stale", on); head.setAttribute("aria-busy", String(on)); answer.setAttribute("aria-busy", String(on));
+    result.classList.toggle("is-stale", on); paintBar(on); head.setAttribute("aria-busy", String(on)); answer.setAttribute("aria-busy", String(on));
+  }
+  function paintBar(stale) {
+    peekBox.classList.toggle("is-stale", stale);
+    if (painted === "result" || painted === "none") peek(resultPeek);
   }
   function say(text) { if (status.textContent !== text) status.textContent = text; }
   function peek(text) { if (peekText.textContent !== text) peekText.textContent = text; }
@@ -572,18 +576,26 @@
     var key = JSON.stringify(payload());
     if (key === shownKey && delay !== "again") { sequence++; wantedKey = null; setStale(false); say(finalStatus); return; }
     if (key !== wantedKey) { sequence++; wantedKey = key; }
-    if (painted === "result" || painted === "none") { setStale(true); say("Przeliczam wynik po zmianie..."); }
+    if (blockedUntil > performance.now()) paintWaiting();
+    else if (painted === "result" || painted === "none") { setStale(true); say("Przeliczam wynik po zmianie..."); }
     dueAt = performance.now() + (delay === "again" ? 0 : delay);
     timer = setTimeout(send, Math.max(0, dueAt - performance.now()));
+  }
+  function paintWaiting() {
+    if (painted === "result" || painted === "none") { setStale(true); peekBox.classList.remove("is-stale"); }
+    else { painted = "pending"; answer.replaceChildren(); head.replaceChildren(el("p", "Czekam na koniec przerwy...", "result-pending")); }
+    peek("Czekam...");
+    say("Zbyt wiele zapytań z tej sieci naraz. Wynik pojawi się sam po krótkiej przerwie.");
   }
   function send() {
     timer = 0;
     if (!wantedKey || inflight) return;
-    var wait = Math.max(dueAt, lastStart + SPACING_MS) - performance.now();
+    var wait = Math.max(dueAt, lastStart + SPACING_MS, blockedUntil) - performance.now();
     if (wait > 0) { timer = setTimeout(send, wait); return; }
     var key = wantedKey, version = sequence;
     inflight = true; lastStart = performance.now();
     if (painted !== "result" && painted !== "none") { painted = "pending"; setStale(false); answer.replaceChildren(); head.replaceChildren(el("p", "Sprawdzam warunki grup...", "result-pending")); peek("Sprawdzam..."); }
+    else paintBar(true);
     say(painted === "pending" ? "" : "Przeliczam wynik po zmianie...");
     window.MinosRequest("/api/v1/group", { method: "POST", headers: { "Content-Type": "application/json" }, body: key, cache: "no-store", credentials: "omit" }, { retry: false }).then(function (data) {
       // Why: an answer that arrives for facts no longer on screen would show a result for another case.
@@ -591,12 +603,14 @@
       if (data.schema !== "minos.grouping.v1") throw new Error("schema");
       wantedKey = null; shownKey = key; render(data);
     }).catch(function (error) {
-      if (version !== sequence) return;
+      var block = error.limited ? Math.ceil(error.retryAfter === null ? BLOCK_S : error.retryAfter) : 0;
+      if (block) blockedUntil = performance.now() + block * 1000;
+      if (version !== sequence) { if (block && wantedKey) paintWaiting(); return; }
       wantedKey = null; shownKey = null; painted = "error"; setStale(false); answer.replaceChildren();
-      var message = error.code === "invalid_request" ? "Serwer nie przyjął danych przypadku. Sprawdź daty, oddziały i kody." : error.code === "busy" ? "Gruper jest chwilowo zajęty. Spróbuj ponownie za kilka sekund." : "Nie udało się ocenić przypadku w limicie czasu. To nie oznacza braku grupy.";
+      var message = error.code === "invalid_request" ? "Serwer nie przyjął danych przypadku. Sprawdź daty, oddziały i kody." : block ? "Z tej sieci przyszło zbyt wiele zapytań naraz. Poczekaj " + block + "\u00a0s i spróbuj ponownie." : error.code === "busy" ? "Gruper jest chwilowo zajęty. Spróbuj ponownie za kilka sekund." : "Nie udało się ocenić przypadku w limicie czasu. To nie oznacza braku grupy.";
       var box = el("div", undefined, "result-error");
       button(box, "Spróbuj ponownie", "button", function () { head.focus(); refresh("again"); });
-      head.replaceChildren(box); say(message); peek(error.code === "busy" ? "Gruper zajęty" : "Brak wyniku");
+      head.replaceChildren(box); say(message); peek(block ? "Zbyt wiele zapytań" : error.code === "busy" ? "Gruper zajęty" : "Brak wyniku");
     }).finally(function () { inflight = false; if (wantedKey) send(); });
   }
   function paintReport() {
@@ -676,10 +690,17 @@
     box.append(el("p", "Punkty bazowe: " + points(base.total_hundredths) + ". " + base.explanation + (group.catalog_row ? " Katalog " + group.catalog + ", wiersz " + group.catalog_row + "." : ""), "group-help"));
     parent.append(box);
   }
+  var FORMER_SYMBOLS = { M17: "manual-17-6a" };
   /* Legal supplements carry an internal symbol; coders know them by paragraph. */
   function modifierName(m) {
-    var section = /section\s+(\d+)\((\w+)\)/.exec(m.source_citation || "");
-    return m.symbol.indexOf("manual-") === 0 && section ? "dopłata z § " + section[1] + " ust. " + section[2] : "modyfikator " + m.symbol;
+    var citation = m.source_citation || "", section = /section\s+(\d+)\((\w+)\)/.exec(citation);
+    if (m.symbol.indexOf("manual-") === 0 && section) return "dopłata z § " + section[1] + " ust. " + section[2];
+    var paragraph = m.symbol === "M17" && /§\s*(\d+)\s+ust\.?\s+(\w+)/.exec(citation);
+    return "modyfikator " + m.symbol + (paragraph ? " (§\u00a0" + paragraph[1] + " ust.\u00a0" + paragraph[2] + ")" : "");
+  }
+  function modifierWorth(m, final) {
+    if (Number.isSafeInteger(m.would_add_hundredths)) return "wartość " + (m.would_add_hundredths < 0 ? "" : "+") + points(m.would_add_hundredths);
+    return final.total_hundredths === null ? "wartość nieustalona" : "nie łączy się z zaznaczonym modyfikatorem";
   }
   function modifierBox(parent, group) {
     var list = group.final_points ? group.final_points.modifiers.filter(function (m) { return m.outcome === "possible" || m.outcome === "applied"; }) : [];
@@ -692,10 +713,10 @@
       input.addEventListener("input", function (event) { event.stopPropagation(); });
       input.addEventListener("change", function (event) {
         event.stopPropagation();
-        declared = declared.filter(function (s) { return s !== m.symbol; }); if (input.checked) declared.push(m.symbol);
+        declared = declared.filter(function (s) { return s !== m.symbol && s !== FORMER_SYMBOLS[m.symbol]; }); if (input.checked) declared.push(m.symbol);
         declared.sort(); focusSymbol = m.symbol; refresh(0);
       });
-      var text = el("span"); text.append(el("span", "Potwierdzam warunki: " + modifierName(m), "modifier-name"), el("span", m.outcome === "applied" ? "zastosowano" : "wartość +" + points(m.would_add_hundredths), "group-help"));
+      var text = el("span"); text.append(el("span", "Potwierdzam warunki: " + modifierName(m), "modifier-name"), el("span", m.outcome === "applied" ? "zastosowano" : modifierWorth(m, group.final_points), "group-help"));
       label.append(input, text); box.append(label);
     });
     parent.append(box);
@@ -718,18 +739,23 @@
       return "  ".repeat(depth) + "- " + SPOKEN[verdict] + rule.querySelector(".rule-text").textContent + (detail ? " (" + detail.textContent + ")" : "");
     });
   }
+  function warningTexts(group) { return (group.warnings || []).map(function (warning) { return warning.message; }); }
+  function warn(parent, texts) { texts.forEach(function (text) { parent.append(el("p", text, "group-notice")); }); }
   function worth(group) { return (group.final_points || group.base_points).total_hundredths; }
   function resultText(data, valid, note) {
     var top = valid[0], applied = top.final_points ? top.final_points.modifiers.filter(function (m) { return m.outcome === "applied"; }) : [];
     var lines = ["Grupa JGP: " + top.group + " " + top.title,
       "Punkty: " + points(worth(top)) + ", " + basis(top) + (worth(top) !== top.base_points.total_hundredths ? "; bazowe " + points(top.base_points.total_hundredths) : "")];
+    if (data.tariff_notice) lines.push(data.tariff_notice);
+    lines = lines.concat(warningTexts(top));
     if (applied.length) lines.push("Zastosowano: " + applied.map(modifierName).join(", "));
     lines = lines.concat(top.final_points ? top.final_points.notes : [], "Katalog " + top.catalog + (top.product_code ? ", produkt " + top.product_code : ""), note);
     if (valid.length > 1) lines.push("Inne możliwe grupy: " + valid.slice(1).map(function (group) { return group.group + " " + group.title + " (" + points(worth(group)) + ")"; }).join("; "));
+    valid.slice(1).forEach(function (group) { warningTexts(group).forEach(function (text) { lines.push(group.group + ": " + text); }); });
     lines = lines.concat("", "Dlaczego ta grupa:", reasonLines(top));
     if (routingNote(top)) lines.push(routingNote(top));
     lines.push("", "Dzień świadczenia: " + pl(data.service_date));
-    if (data.sources.catalog_knowledge_as_of) lines.push("Zarządzenia NFZ sprawdzone do " + pl(data.sources.catalog_knowledge_as_of));
+    if (data.sources.order_number && !data.tariff_notice) lines.push("Według zarządzenia NFZ " + data.sources.order_number + ". Nowsze mogą to zmienić.");
     return lines.concat(data.disclaimer, "minoshealth.pl/gruper").join("\n").replace(/\u00a0/g, " ");
   }
   function copyRow(text) {
@@ -745,7 +771,7 @@
     row.append(said); return row;
   }
 
-  var finalStatus = "";
+  var finalStatus = "", resultPeek = "";
   function render(data) {
     setStale(false); answer.replaceChildren();
     if (data.status !== "evaluated") {
@@ -763,13 +789,18 @@
       var note = n > 1 ? "Najwyższa wartość z " + n + " spełniających grup; wybór należy do świadczeniodawcy." : "Jedyna grupa, której obsługiwane warunki są spełnione.";
       var amount = el("p", undefined, "lead-points"); amount.append(el("strong", points(worth(top))), el("span", basis(top), "lead-basis"));
       var name = el("p", undefined, "lead-group"); name.append(el("span", top.group, "group-code"), el("span", top.title, "lead-title"));
-      lead.append(amount, name, el("p", note, "lead-note"));
+      lead.append(amount);
+      if (data.tariff_notice) warn(lead, [data.tariff_notice]);
+      lead.append(name);
+      warn(lead, warningTexts(top));
+      lead.append(el("p", note, "lead-note"));
       if (navigator.clipboard) lead.append(copyRow(function () { return resultText(data, valid, note); }));
     } else lead.append(el("p", "Żadna grupa nie spełnia obsługiwanych warunków", "lead-none"), el("p", "Brak grupy w tej ocenie nie dowodzi braku możliwej grupy. Sprawdź kandydatów poniżej.", "lead-note"));
     head.replaceChildren(lead);
-    peek(top ? top.group + " · " + points(worth(top)) : "Brak grupy");
+    peek(resultPeek = top ? top.group + " · " + points(worth(top)) + (data.tariff_notice ? ", bazowe" : "") : "Brak grupy");
     finalStatus = status.textContent = n ? "Gotowe: " + n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " obsługiwane warunki." : "Gotowe: żadna grupa nie spełnia obsługiwanych warunków.";
-    if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? "punktów z potwierdzonymi modyfikatorami." : "punktów bazowych; brak powiązania taryfy dla tej daty."), "group-help"));
+    if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? "punktów z potwierdzonymi modyfikatorami." : "punktów bazowych."), "group-help"));
+    if (!n && data.tariff_notice) warn(answer, [data.tariff_notice]);
     if (data.preparation.products.length) {
       var reported = el("section", undefined, "product-effects"), plist = el("ul");
       reported.append(el("h3", "Produkty w raporcie"));
@@ -803,6 +834,7 @@
       }
       card.append(top2);
       if (index === 0 && n > 1) card.append(el("p", "Najwyższa wartość wśród spełniających grup", "badge"));
+      if (n > 1) warn(card, warningTexts(group));
       if (group.final_points) group.final_points.notes.forEach(function (note) { card.append(el("p", note, "group-help")); });
       modifierBox(card, group);
       explain(card, group, index === 0);
@@ -830,7 +862,7 @@
         part.forEach(function (group) {
           var item = el("li", undefined, "candidate group-" + group.status); item.dataset.group = group.group;
           var line = el("p"); line.append(chip(group.group), el("span", " " + group.title));
-          item.append(line, el("p", firstReason(group), "group-help")); explain(item, group, false); plist2.append(item);
+          item.append(line, el("p", firstReason(group), "group-help")); if (group.status !== "invalid") warningTexts(group).forEach(function (text) { item.append(el("p", text, "candidate-notice")); }); explain(item, group, false); plist2.append(item);
         });
         others.append(plist2);
       });

@@ -30,6 +30,7 @@ from scripts.deploy_validation import (
     parse_host_answer,
 )
 from scripts.processor_host import MIN_FREE_BYTES, ValidationActivator
+from scripts.render_validation_compose import Deployment
 from scripts.validation_host import HostError, swap_identities
 from tests.fixtures.fake_docker import service_config
 
@@ -762,6 +763,7 @@ def test_plan_warns_when_the_release_would_stop_the_processor(
         return lambda *_arguments: result
 
     monkeypatch.setattr(deploy_validation, "WORK_ROOT", tmp_path / "work")
+    monkeypatch.setattr(deploy_validation, "reviewed_source", answer([NEW_REVISION]))
     monkeypatch.setattr(deploy_validation, "resolve_release", answer(release))
     monkeypatch.setattr(
         deploy_validation, "verify_bundle", answer((OLD_DB, "0" * 64, None))
@@ -1621,6 +1623,7 @@ def test_plan_stops_before_it_writes_when_a_live_report_would_be_lost(
     )
     state: dict[str, object] = {
         "live": PREVIOUS,
+        "live_revision": OLD_REVISION,
         "live_sources": [],
         "live_statistics": pinned,
     }
@@ -1635,6 +1638,7 @@ def test_plan_stops_before_it_writes_when_a_live_report_would_be_lost(
         raise DeployError("lost report")
 
     monkeypatch.setattr(deploy_validation, "WORK_ROOT", tmp_path / "work")
+    monkeypatch.setattr(deploy_validation, "reviewed_source", answer([NEW_REVISION]))
     monkeypatch.setattr(deploy_validation, "resolve_release", answer(release))
     monkeypatch.setattr(
         deploy_validation, "verify_bundle", answer((OLDER_DB, "0" * 64, None))
@@ -2001,10 +2005,14 @@ def test_plan_samples_the_rank_on_todays_icd9_page_and_verify_needs_it_shown(
     def stubbed(_base: str) -> str:
         return "stubbed"
 
-    for name in ("verify_home", "verify_mcp", "verify_code_read"):
+    for name in (
+        *("verify_home", "verify_mcp", "verify_code_read"),
+        "require_same_checkout",
+    ):
         monkeypatch.setattr(deploy_validation, name, stubbed)
     for ranked, bundle in bundles.items():
         plan = Plan.model_construct(
+            deployment=Deployment.model_construct(source_revision=NEW_REVISION),
             dataset_id=deploy_validation.verify_bundle(bundle, eve)[1],
             rank_sample=("00.00001", 0),
             jgp_sample=None,

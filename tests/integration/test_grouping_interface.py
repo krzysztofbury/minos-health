@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 import subprocess
 import sys
 import time
@@ -10,7 +11,8 @@ from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock, Semaphore
+from types import SimpleNamespace
 from typing import cast
 
 import httpx
@@ -71,6 +73,201 @@ def test_http_and_installed_cli_share_versioned_trace(tmp_path: Path) -> None:
     assert process.returncode == 0, process.stderr
     assert json.loads(process.stdout) == answer
     assert not process.stderr
+
+
+def test_a_ward_outside_the_catalog_scopes_warns_and_changes_nothing_else(
+    tmp_path: Path,
+) -> None:
+    """Synthetic A01 is marked for chirurgia ogólna and neurochirurgia only."""
+
+    def answer(department: str) -> tuple[dict[str, object], object]:
+        body = grouping_body()
+        encounter = cast(dict[str, object], body["encounter"])
+        cast(list[dict[str, object]], encounter["stays"])[0]["department"] = department
+        found = cast(dict[str, object], client.post("/api/v1/group", json=body).json())
+        [group] = [
+            g
+            for g in cast(list[dict[str, object]], found["groups"])
+            if g["group"] == "A01"
+        ]
+        warnings = group.pop("warnings")
+        del found["preparation"]
+        return found, warnings
+
+    with TestClient(create_app(grouping_bundle(tmp_path))) as client:
+        surgery, listed = answer("4500")
+        interna, unlisted = answer("4000")
+        _, unmapped = answer("4900")
+    assert listed == unmapped == []
+    assert unlisted == [
+        {
+            "code": "ward_scope_not_listed",
+            "wards": [{"specialty": "4000", "name": "interna (choroby wewnętrzne)"}],
+            "message": "Katalog NFZ nie podaje przy tej grupie zakresu oddziału:"
+            + " 4000 interna (choroby wewnętrzne). Sprawdź umowę z NFZ.",
+        }
+    ]
+    assert interna == surgery
+
+
+def test_only_an_answer_without_bound_modifiers_says_they_are_missing(
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+
+    from minos.cli.grouping_output import grouping_answer, human_output
+    from minos.domain.grouping_request import GroupingOutcome
+    from minos.grouper.pipeline import group_request
+    from minos.ingest.grouping_request import parse_grouping_request
+    from minos.store.reference import open_reference_bundle
+
+    request = parse_grouping_request(json.dumps(grouping_body()).encode())
+    with open_reference_bundle(grouping_bundle(tmp_path)) as (connection, manifest):
+        outcome = group_request(connection, manifest.dataset, request)
+    assert isinstance(outcome, GroupingOutcome)
+    unbound = grouping_answer(manifest, request, outcome)
+    bound = grouping_answer(manifest, request, replace(outcome, tariff_bound=True))
+    notice = (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " To tylko punkty bazowe, nie końcowe."
+        + " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
+    )
+    assert (unbound["tariff_notice"], bound["tariff_notice"]) == (notice, None)
+    assert notice in human_output(unbound).splitlines()
+    assert "Minos nie ma modyfikatorów" not in human_output(bound)
+    assert "  Uwaga: Katalog NFZ nie podaje" in human_output(unbound)
+
+
+@pytest.mark.parametrize(
+    ("procedures", "candidates"),
+    [(True, {"A01": "invalid"}), (False, {})],
+    ids=["every candidate fails", "no candidate"],
+)
+def test_without_a_qualifying_group_the_notice_names_no_base_points(
+    tmp_path: Path, procedures: bool, candidates: dict[str, str]
+) -> None:
+    body = grouping_body()
+    encounter = cast(dict[str, object], body["encounter"])
+    cast(dict[str, object], encounter["principal_diagnosis"])["code"] = "A00"
+    if not procedures:
+        encounter["procedures"] = []
+    bundle = grouping_bundle(tmp_path)
+    with TestClient(create_app(bundle)) as client:
+        response = client.post("/api/v1/group", json=body)
+    answer = cast(dict[str, object], response.json())
+    printed = subprocess.run(
+        [str(Path(sys.executable).with_name("minos")), "group", "--data", str(bundle)],
+        input=json.dumps(body),
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=True,
+    ).stdout.splitlines()
+    notice = (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
+    )
+    groups = cast(list[dict[str, object]], answer["groups"])
+    assert {g["group"]: g["status"] for g in groups} == candidates
+    assert answer["ranking"] == []
+    assert answer["tariff_notice"] == notice
+    assert notice in printed
+
+
+def test_undetermined_candidates_alone_get_a_notice_without_base_points(
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+
+    from minos.cli.grouping_output import grouping_answer
+    from minos.domain.grouping_request import GroupingOutcome
+    from minos.grouper.pipeline import group_request
+    from minos.ingest.grouping_request import parse_grouping_request
+    from minos.store.reference import open_reference_bundle
+
+    body = grouping_body()
+    encounter = cast(dict[str, object], body["encounter"])
+    cast(dict[str, object], encounter["principal_diagnosis"])["code"] = "A00"
+    request = parse_grouping_request(json.dumps(body).encode())
+    with open_reference_bundle(grouping_bundle(tmp_path)) as (connection, manifest):
+        outcome = group_request(connection, manifest.dataset, request)
+    assert isinstance(outcome, GroupingOutcome)
+    undetermined = replace(
+        outcome.result,
+        evaluations=tuple(
+            replace(evaluation, status="undetermined")
+            for evaluation in outcome.result.evaluations
+        ),
+    )
+    answer = grouping_answer(manifest, request, replace(outcome, result=undetermined))
+    groups = cast(list[dict[str, object]], answer["groups"])
+    assert {g["group"]: g["status"] for g in groups} == {"A01": "undetermined"}
+    assert answer["ranking"] == []
+    assert answer["tariff_notice"] == (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
+    )
+
+
+def test_the_missing_modifiers_notice_names_the_order_governing_the_date(
+    tmp_path: Path,
+) -> None:
+    from minos.cli.grouping_output import grouping_answer
+    from minos.domain.grouping_request import GroupingOutcome
+    from minos.grouper.pipeline import group_request
+    from minos.ingest.grouping_request import parse_grouping_request
+    from minos.store.reference import open_reference_bundle
+
+    request = parse_grouping_request(json.dumps(grouping_body()).encode())
+    with open_reference_bundle(grouping_bundle(tmp_path)) as (connection, manifest):
+        outcome = group_request(connection, manifest.dataset, request)
+    assert isinstance(outcome, GroupingOutcome)
+    used = outcome.result.candidates.sources.characteristics_release_id
+    [governing] = [
+        item for item in manifest.dataset.characteristics if item.release_id == used
+    ]
+    other = governing.model_copy(
+        update={"release_id": "conditions-other", "act_number": "5/2025/DSOZ"}
+    )
+    consolidated = "46/2026/DSOZ (tekst po zmianach {}/DSOZ)"
+    expected = {
+        "46/2026/DSOZ": "46/2026",
+        consolidated.format("74/2026"): "74/2026",
+        consolidated.format("102/2026"): "102/2026",
+        "46/2026/DSOZ (tekst jednolity)": None,
+        consolidated.format("74/2026/DSOZ, 102/2026"): None,
+        None: None,
+    }
+    named: dict[str | None, str] = {}
+    sourced: dict[str | None, object] = {}
+    for act_number in expected:
+        releases = (
+            (other,)
+            if act_number is None
+            else (
+                other,
+                governing.model_copy(update={"act_number": act_number}),
+                other.model_copy(update={"release_id": "conditions-later"}),
+            )
+        )
+        dataset = manifest.dataset.model_copy(update={"characteristics": releases})
+        answer = grouping_answer(
+            manifest.model_copy(update={"dataset": dataset}), request, outcome
+        )
+        named[act_number] = str(answer["tariff_notice"])
+        sourced[act_number] = cast(dict[str, object], answer["sources"])["order_number"]
+    assert sourced == expected
+    base = (
+        "Minos nie ma modyfikatorów dla dnia 05.10.2026."
+        + " To tylko punkty bazowe, nie końcowe."
+    )
+    assert named == {
+        act_number: base
+        if order is None
+        else f"{base} Według zarządzenia NFZ {order}."
+        + " Nowsze mogą zmienić punkty i zakresy."
+        for act_number, order in expected.items()
+    }
 
 
 def test_http_reuses_release_static_inputs_without_changing_answers(
@@ -535,6 +732,7 @@ def test_grouping_admission_preserves_search_capacity_and_recovers(
 
     with TestClient(create_app(grouping_bundle(tmp_path))) as client:
         monkeypatch.setattr(grouping, "evaluate", held)
+        monkeypatch.setattr(grouping, "EVALUATION_START_SECONDS", 0.2)
         with ThreadPoolExecutor(max_workers=2) as executor:
             try:
                 first = executor.submit(
@@ -564,6 +762,316 @@ def test_grouping_admission_preserves_search_capacity_and_recovers(
             assert first.result().status_code == second.result().status_code == 200
         monkeypatch.setattr(grouping, "evaluate", original)
         assert client.post("/api/v1/group", json=grouping_body()).status_code == 200
+
+
+def test_four_people_and_agents_grouping_at_once_are_all_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from minos.http import grouping
+
+    release, lock = Event(), Lock()
+    original = grouping.evaluate
+    active: list[int] = [0]
+    seen: list[int] = []
+    both = Event()
+
+    def held(*arguments: object) -> bytes:
+        with lock:
+            active[0] += 1
+            seen.append(active[0])
+            if active[0] == 2:
+                both.set()
+        try:
+            assert release.wait(5)
+            return cast(Callable[..., bytes], original)(*arguments)
+        finally:
+            with lock:
+                active[0] -= 1
+
+    def site() -> bool:
+        return client.post("/api/v1/group", json=grouping_body()).status_code == 200
+
+    def agent() -> bool:
+        call = {"name": "group_case", "arguments": {"case": case}}
+        answer = client.post(
+            "/mcp",
+            headers={
+                "Accept": "application/json, text/event-stream",
+                "Host": "minoshealth.pl",
+            },
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call},
+        )
+        result = cast(dict[str, dict[str, object]], answer.json())["result"]
+        return result.get("isError") is not True
+
+    monkeypatch.setattr(grouping, "evaluate", held)
+    case = grouping_body()["encounter"]
+    with TestClient(create_app(grouping_bundle(tmp_path))) as client:
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            try:
+                calls = [executor.submit(call) for call in (site, agent, site, agent)]
+                assert both.wait(5)
+                # Why: the other two cases have to arrive while both workers are taken.
+                time.sleep(0.3)
+            finally:
+                release.set()
+            assert [call.result() for call in calls] == [True] * 4
+    assert len(seen) == 4 and max(seen) == 2
+
+
+def _fixed_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The grouping limits on a clock the test moves, with an instant answer."""
+    from minos.http import grouping
+
+    clock = [1000.0]
+
+    def instant(*_arguments: object) -> bytes:
+        return b"{}"
+
+    monkeypatch.setattr(grouping, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(grouping, "evaluate", instant)
+    return clock
+
+
+def test_groupings_are_limited_to_a_burst_of_eight_and_six_a_second(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = _fixed_clock(monkeypatch)
+    with TestClient(create_app(grouping_bundle(tmp_path))) as client:
+
+        def answered() -> int:
+            """Cases answered until the first refusal."""
+            for count in range(20):
+                response = client.post("/api/v1/group", json=grouping_body())
+                if response.status_code != 200:
+                    assert response.status_code == 429
+                    assert response.json()["error"]["code"] == "busy"
+                    return count
+            return 20
+
+        assert answered() == 8
+        clock[0] += 1
+        assert answered() == 6
+        clock[0] += 60
+        assert answered() == 8
+
+
+async def _uploads(
+    client: httpx.AsyncClient, count: int, resume: asyncio.Event
+) -> list[asyncio.Task[httpx.Response]]:
+    """`count` uploads the API is reading, held open until `resume`."""
+    body = json.dumps(grouping_body()).encode()
+    reading: list[int] = []
+
+    async def trickle() -> AsyncIterator[bytes]:
+        yield body[:1]
+        # Why: the API asks for more only once it has admitted the case.
+        reading.append(1)
+        _ = await resume.wait()
+        yield body[1:]
+
+    tasks = [
+        asyncio.create_task(
+            client.post(
+                "/api/v1/group",
+                content=trickle(),
+                headers={"Content-Type": "application/json"},
+            )
+        )
+        for _ in range(count)
+    ]
+    for _ in range(200):
+        if len(reading) == count:
+            break
+        await asyncio.sleep(0.01)
+    assert len(reading) == count
+    return tasks
+
+
+def test_twelve_open_uploads_are_the_most_and_leave_room_for_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = _fixed_clock(monkeypatch)
+    app = create_app(grouping_bundle(tmp_path))
+
+    async def scenario() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+        ):
+            resume = asyncio.Event()
+            open_uploads = await _uploads(client, 8, resume)
+            clock[0] += 1
+            open_uploads += await _uploads(client, 4, resume)
+            assert not any(task.done() for task in open_uploads)
+            # Why: two tokens are left, so only the places can refuse this one.
+            refused = await client.post("/api/v1/group", json=grouping_body())
+            assert refused.status_code == 429
+            search = await client.post(
+                "/api/v1/search",
+                json={
+                    "system": "icd10-pl",
+                    "release_id": "icd10-synthetic-v1",
+                    "query": "E11.0",
+                },
+            )
+            assert search.status_code == 200
+            resume.set()
+            answers = await asyncio.gather(*open_uploads)
+            assert [answer.status_code for answer in answers] == [200] * 12
+            clock[0] += 60
+            again = await client.post("/api/v1/group", json=grouping_body())
+            assert again.status_code == 200
+
+    asyncio.run(scenario())
+
+
+def test_a_case_keeps_its_place_after_its_upload_until_it_is_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from minos.http import grouping
+
+    clock = _fixed_clock(monkeypatch)
+    release, evaluating = Event(), Semaphore(0)
+
+    def held(*_arguments: object) -> bytes:
+        evaluating.release()
+        assert release.wait(10)
+        return b"{}"
+
+    monkeypatch.setattr(grouping, "evaluate", held)
+    # Why: no waiting case may time out and free a place while the test looks.
+    monkeypatch.setattr(grouping, "EVALUATION_START_SECONDS", 10.0)
+    app = create_app(grouping_bundle(tmp_path))
+
+    async def scenario() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+        ):
+            sent = asyncio.Event()
+            sent.set()
+            uploaded = await _uploads(client, 8, sent)
+            clock[0] += 1
+            uploaded += await _uploads(client, 4, sent)
+            # Why: an evaluation starts only after its body has arrived.
+            for _ in range(2):
+                assert await asyncio.to_thread(evaluating.acquire, timeout=5)
+            # Why: two tokens are left, so only the places can refuse this one.
+            extra = asyncio.create_task(
+                client.post("/api/v1/group", json=grouping_body())
+            )
+            done, _ = await asyncio.wait({extra}, timeout=1.0)
+            release.set()
+            assert done == {extra}
+            assert extra.result().status_code == 429
+            answers = await asyncio.gather(*uploaded)
+            assert [answer.status_code for answer in answers] == [200] * 12
+
+    asyncio.run(scenario())
+
+
+def test_an_abandoned_case_gives_its_place_and_its_turn_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from minos.http import grouping
+
+    clock = _fixed_clock(monkeypatch)
+    release = Event()
+
+    def held(*_arguments: object) -> bytes:
+        assert release.wait(5)
+        return b"{}"
+
+    monkeypatch.setattr(grouping, "evaluate", held)
+    app = create_app(grouping_bundle(tmp_path))
+
+    async def scenario() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+        ):
+            sent = asyncio.Event()
+            sent.set()
+            working = await _uploads(client, 2, sent)
+            # Why: eighteen cases leave, more than the places, so a lost place shows.
+            for _ in range(3):
+                clock[0] += 60
+                waiting = await _uploads(client, 6, sent)
+                await asyncio.sleep(0.05)
+                assert not any(task.done() for task in waiting)
+                for task in waiting:
+                    _ = task.cancel()
+                _ = await asyncio.gather(*waiting, return_exceptions=True)
+            clock[0] += 60
+            last = await _uploads(client, 2, sent)
+            release.set()
+            answers = await asyncio.gather(*working, *last)
+            assert [answer.status_code for answer in answers] == [200] * 4
+
+    asyncio.run(scenario())
+
+
+def test_a_slow_upload_shortens_the_wait_for_a_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from minos.http import grouping
+
+    release = Event()
+
+    def held(*_arguments: object) -> bytes:
+        assert release.wait(10)
+        return b"{}"
+
+    monkeypatch.setattr(grouping, "evaluate", held)
+    monkeypatch.setattr(grouping, "EVALUATION_START_SECONDS", 1.5)
+    app = create_app(grouping_bundle(tmp_path))
+
+    async def scenario() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=transport, base_url="http://test") as client,
+        ):
+            sent, resume = asyncio.Event(), asyncio.Event()
+            sent.set()
+            working = await _uploads(client, 2, sent)
+            [slow] = await _uploads(client, 1, resume)
+            await asyncio.sleep(1.4)
+            assert not slow.done()
+            resume.set()
+            # Why: 0.1 s of the 1.5 s is left; a wait counted from the upload would last 1.5 s.
+            done, _ = await asyncio.wait({slow}, timeout=1.0)
+            release.set()
+            assert done == {slow}
+            assert slow.result().status_code == 429
+            answers = await asyncio.gather(*working)
+            assert [answer.status_code for answer in answers] == [200] * 2
+
+    asyncio.run(scenario())
+
+
+def test_the_longest_grouping_answers_before_the_edge_gives_up() -> None:
+    from minos.grouper.budget import evaluation_budget, seconds_left
+    from minos.http.grouping import EVALUATION_START_SECONDS, UPLOAD_SECONDS
+    from minos.http.reference import LEASE_WAIT_SECONDS
+
+    edge = (
+        Path(__file__).resolve().parents[2] / "scripts/build_validation_edge.py"
+    ).read_text()
+    timeout = re.search(
+        r"location = /api/v1/group \{.*?proxy_read_timeout (\d+)s", edge, re.DOTALL
+    )
+    assert timeout is not None
+    with evaluation_budget():
+        evaluation = seconds_left()
+    assert evaluation is not None
+    longest = EVALUATION_START_SECONDS + LEASE_WAIT_SECONDS + round(evaluation, 1)
+    assert longest <= int(timeout[1]) - 0.5
+    assert UPLOAD_SECONDS < EVALUATION_START_SECONDS
 
 
 def test_slow_uploads_do_not_hold_evaluation_workers(tmp_path: Path) -> None:

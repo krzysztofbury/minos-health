@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from minos.domain.grouper_rules import BasePoints, FinalPoints
-from minos.grouper.tariff import final_group_points
+from minos.grouper.tariff import final_group_points, unapplied_declarations
 
 OCTOBER = date(2026, 10, 2)
 
@@ -45,19 +45,53 @@ def points(
 @pytest.mark.parametrize(
     ("amount", "coefficients", "total"),
     [
-        (400000, ("1.2",), 480000),
-        (400000, ("1.2", "1.1"), 528000),  # multiplied, not added (528000 vs 520000)
-        (100001, ("1.025",), 102501),  # 102501.025 rounds down
-        (100001, ("1.5",), 150002),  # 150001.5 rounds half-up
+        pytest.param(400000, ("1.2",), 480000, id="one"),
+        pytest.param(400000, ("1.2", "1.1"), 520000, id="two, not 528000"),
+        pytest.param(1460000, ("1.2", "1.2"), 2044000, id="PZF13, not 2102400"),
+        pytest.param(400000, ("1.2", "0.96"), 464000, id="one below 1, not 460800"),
+        pytest.param(400000, ("0.96", "0.9"), 344000, id="both below 1, not 345600"),
+        pytest.param(400000, ("1.2", "1.17", "1.06"), 572000, id="three"),
+        pytest.param(100001, ("1.025",), 102501, id="102501.025 rounds down"),
+        pytest.param(100001, ("1.5",), 150002, id="150001.5 rounds half-up"),
+        pytest.param(3, ("1.5", "1.5"), 6, id="rounded once"),
     ],
 )
-def test_declared_coefficients_multiply_and_round_half_up_once(
+def test_declared_coefficients_add_up_and_round_half_up_once(
     amount: int, coefficients: tuple[str, ...], total: int
 ) -> None:
     mappings = [mapping(f"S{i}", value) for i, value in enumerate(coefficients)]
     declared = {f"S{i}" for i in range(len(coefficients))}
     result = points(mappings, declared, amount=amount)
     assert result.total_hundredths == total
+
+
+def test_days_above_the_limit_are_inside_the_bracket() -> None:
+    stay = BasePoints(True, "standard_value", "hospitalization", 400000, 3, 60000)
+    mappings = [mapping("17.10", "1.2"), mapping("17.18", "1.17")]
+    result = final_group_points(
+        "1a", "G01", stay, mappings, frozenset({"17.10", "17.18"}), 2, OCTOBER
+    )
+    assert result.total_hundredths == 4600 * 137
+
+
+@pytest.mark.parametrize("amount", [1460000, 100001, 3])
+@pytest.mark.parametrize(
+    ("ticked", "offered"),
+    [("1.2", "1.17"), ("1.2", "0.96"), ("0.82", "1.025"), ("1.5", "1.5")],
+)
+def test_a_possible_modifier_shows_what_declaring_it_adds_to_the_total(
+    amount: int, ticked: str, offered: str
+) -> None:
+    mappings = [mapping("S0", ticked), mapping("S1", offered)]
+    before = points(mappings, {"S0"}, amount=amount)
+    after = points(mappings, {"S0", "S1"}, amount=amount)
+    assert before.total_hundredths is not None
+    assert after.total_hundredths is not None
+    gains = {d.symbol: d.would_add_hundredths for d in before.decisions}
+    assert gains == {
+        "S0": None,
+        "S1": after.total_hundredths - before.total_hundredths,
+    }
 
 
 def test_undeclared_modifier_is_possible_with_its_own_gain_never_applied() -> None:
@@ -86,6 +120,10 @@ def test_clause_age_conditions_are_checked_from_the_encounter(
 ) -> None:
     result = points([mapping(symbol, "1.2")], {symbol}, years=years)
     assert result.decisions[0].outcome == outcome
+    assert result.decisions[0].would_add_hundredths is None
+    assert unapplied_declarations(frozenset({symbol}), result) == (
+        [] if outcome == "applied" else [symbol]
+    )
     assert result.total_hundredths == (480000 if outcome == "applied" else 400000)
 
 
@@ -99,10 +137,95 @@ def test_declared_alternatives_from_one_clause_give_no_total() -> None:
     assert "declared alternatives from one clause" in result.notes
 
 
+NETWORK_ORDER = [
+    mapping("PSZ_ONK_9", "1.1", "§7 ust. 8a"),
+    mapping("PSZ_2D02", "1.06", "§7 ust.8"),
+    mapping("17.18", "1.17"),
+]
+
+
+def test_coefficients_the_network_order_does_not_sum_give_no_total() -> None:
+    result = points(NETWORK_ORDER, {"PSZ_ONK_9", "PSZ_2D02"}, group="D02")
+    assert result.total_hundredths is None
+    assert "declared coefficients the order does not sum" in result.notes
+    child = [
+        mapping("PSZ_ONK_10", "1.15", "§7 ust. 8a"),
+        mapping("PSZ_2PZD01", "1.06", "§7 ust.8"),
+    ]
+    both = points(child, {"PSZ_ONK_10", "PSZ_2PZD01"}, group="PZD01")
+    assert both.total_hundredths is None
+
+
+def test_a_stay_with_no_total_still_lists_declared_modifiers_first() -> None:
+    mappings = [
+        mapping("17.18", "1.17"),
+        mapping("N01-N02_4", "1.1", "§ 17 ust. 19"),
+        mapping("N01-N02_1", "0.9", "§ 17 ust. 19"),
+    ]
+    result = points(mappings, {"N01-N02_1", "N01-N02_4"})
+    listed = [d.symbol for d in result.decisions]
+    assert listed == ["N01-N02_1", "N01-N02_4", "17.18"]
+
+
+def test_other_coefficients_of_the_network_order_add_up() -> None:
+    result = points(NETWORK_ORDER, {"PSZ_ONK_9", "17.18"}, group="D02")
+    assert result.total_hundredths == 508000
+
+
+def test_a_modifier_that_cannot_join_the_declared_one_shows_no_value() -> None:
+    offered = points(NETWORK_ORDER, {"PSZ_ONK_9"}, group="D02")
+    assert {d.symbol: d.would_add_hundredths for d in offered.decisions} == {
+        "PSZ_ONK_9": None,
+        "PSZ_2D02": None,
+        "17.18": 68000,
+    }
+    tiers = [
+        mapping("N01-N02_1", "0.9", "§ 17 ust. 19"),
+        mapping("N01-N02_4", "1.1", "§ 17 ust. 19"),
+    ]
+    alone = points(tiers, set())
+    assert {d.symbol: d.would_add_hundredths for d in alone.decisions} == {
+        "N01-N02_1": -40000,
+        "N01-N02_4": 40000,
+    }
+    tier = points(tiers, {"N01-N02_1"})
+    assert {d.symbol: d.would_add_hundredths for d in tier.decisions} == {
+        "N01-N02_1": None,
+        "N01-N02_4": None,
+    }
+
+
 def test_unmapped_declaration_is_noted_and_never_applied() -> None:
     result = points([mapping("M5", "1.1")], {"M14"})
     assert result.total_hundredths == 400000
     assert "declared M14 is not mapped to G01 on this date" in result.notes
+
+
+@pytest.mark.parametrize(
+    ("declared", "mapped", "applied", "noted"),
+    [
+        ({"manual-17-6a"}, "M17", ["M17"], []),
+        ({"manual-17-6a", "M17"}, "M17", ["M17"], []),
+        ({"manual-17-6a"}, "manual-17-6a", ["manual-17-6a"], []),
+        ({"M17"}, "manual-17-6a", [], ["M17"]),
+        ({"manual-17-6a"}, "M5", [], ["manual-17-6a"]),
+    ],
+)
+def test_the_former_bilateral_hernia_symbol_counts_as_its_published_one_once(
+    declared: set[str], mapped: str, applied: list[str], noted: list[str]
+) -> None:
+    result = points([mapping(mapped, "1.4")], declared, amount=406700)
+    assert [d.symbol for d in result.decisions if d.outcome == "applied"] == applied
+    assert result.total_hundredths == (569380 if applied else 406700)
+    assert list(result.notes) == [
+        f"declared {symbol} is not mapped to G01 on this date" for symbol in noted
+    ]
+    assert unapplied_declarations(frozenset(declared), result) == noted
+
+
+def test_without_a_binding_every_declaration_stays_unapplied() -> None:
+    declared = frozenset({"manual-17-6a", "M17"})
+    assert unapplied_declarations(declared, None) == ["M17", "manual-17-6a"]
 
 
 def test_food_ratio_and_known_risks_are_visible_notes() -> None:

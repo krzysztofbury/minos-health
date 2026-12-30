@@ -916,8 +916,8 @@
       advanced.href = "/jgp/" + encodeURIComponent(answer.service_date);
       group.foot.append(advanced);
       if (answer.points_label) group.foot.append(element("p", "group-message", "Punkty: " + answer.points_label + "."));
-      if (answer.ruleset && answer.ruleset.service_date_after_knowledge) {
-        group.foot.append(element("p", "group-message", "Zarządzenia NFZ sprawdzone do " + plDate(answer.ruleset.knowledge_as_of) + ". Nowsze mogą to zmienić."));
+      if (answer.ruleset && answer.ruleset.service_date_after_knowledge && answer.ruleset.order_number) {
+        group.foot.append(element("p", "group-message", "Według zarządzenia NFZ " + answer.ruleset.order_number + ". Nowsze mogą to zmienić."));
       }
     }
     if (shown === 0 && !group.extra.hidden) {

@@ -228,11 +228,25 @@ def test_a_diagnosis_day_past_the_sources_says_so() -> None:
     cast(Json, answer["source"])["service_date_after_knowledge"] = True
     panel = _panel([answer])
 
-    assert (
-        "Zarządzenia NFZ sprawdzone do 13.10.2026. Nowsze mogą to zmienić."
-        in panel.sources
+    assert "Według zarządzenia NFZ 46/2026. Nowsze mogą to zmienić." in panel.sources
+    assert "Według zarządzenia NFZ" not in panel.lead
+
+
+def test_a_day_within_the_sources_has_no_note_about_newer_orders() -> None:
+    panel = _panel([_answer([_group("A01", 100000)])])
+
+    assert "Nowsze mogą to zmienić" not in panel.sources
+
+
+def test_a_source_that_names_no_order_leaves_no_empty_note() -> None:
+    answer = _answer([_group("A01", 100000)])
+    cast(Json, answer["source"]).update(
+        service_date_after_knowledge=True, act_number="46/2026/DSOZ (tekst jednolity)"
     )
-    assert "Zarządzenia NFZ sprawdzone" not in panel.lead
+    panel = _panel([answer])
+
+    assert "Nowsze mogą to zmienić" not in panel.sources
+    assert "<p></p>" not in panel.sources
 
 
 def test_a_closed_row_names_an_age_condition_below_18_like_the_search_does() -> None:

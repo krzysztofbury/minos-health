@@ -24,6 +24,7 @@ Following paragraph 113, every valid group is reported; the provider chooses.
 | --- | --- |
 | Diagnosis list | Principal role uses the principal diagnosis, secondary role the secondary ones, unspecified roles both. Only retained diagnoses meet a list. |
 | Procedure list, ranks (75-79) | Ranks 3 and 4 meet a list. Rank 2 meets it only when the stay is under 2 days. Rank 1 never directs, so a rank-1 match is `undetermined` (whether the list is an additional condition is unreviewed). Excluded procedures never count. |
+| One code from one of several lists ("z listy dodatkowej H1 lub H2") | One requirement over the codes of all the named lists (#564). The rank and one-code rules apply to it as to a single list. |
 | `all` / `any` | Kleene AND / OR over child verdicts. |
 | One code, two requirements (134, 143) | Two required procedures (or diagnoses) in one `all` must use different codes; if only a shared code fits, the `all` is not met. E11 and N24 (different-date exception) and requirements a nested expression might reuse stay `undetermined`. |
 | Age | Completed years at admission against the threshold. Weeks and months stay `undetermined`. |
@@ -73,21 +74,27 @@ of 2026-10-07 (`decisions.md`):
 
 - Without a reviewed MODTAR binding for the service date it raises
   `ModifierBindingUnbound`; base points are never returned as final points.
-  The reviewed conditions selector binds generation 102 to every 2026 catalog
+  The reviewed conditions selector binds generation 105 to every 2026 catalog
   (see [MODTAR ingest](jgp-modifiers-ingest.md)).
 - Only modifiers mapped to the group on the service date are considered: MODTAR
-  rows as published and the section 17(6a) supplement from 2026-10-01.
+  rows as published, among them `M17` for section 17(6a) from 2026-10-01. The
+  former symbol `manual-17-6a` counts as `M17` (#537).
 - A modifier applies only when the caller declares its symbol (provider facts
   such as contract scope, tiers, DiLO, KOC, or encounter facts such as a
   bilateral operation). Clause age conditions are checked from the encounter:
   17.1 below 18, 17.10 below 3 and 17.11 from 3 to 8 completed years; an
   unknown age is `undetermined`, an age outside the clause `rejected`.
 - Mapped but undeclared modifiers are `possible`, each with the hundredths it
-  would add on its own. Declared symbols not mapped to the group are noted and
-  never applied. Two declared symbols citing one clause are alternatives and
-  give no total.
-- Applicable coefficients multiply exactly; the total is rounded half-up once to
-  0.01 point. Services from January to August carry a note that the 14/2026
+  would add to the total with the modifiers already declared (#563). Declared symbols
+  not mapped to the group are noted and never applied. Two declared symbols citing one
+  clause are alternatives and give no total. The hospital-network order bars two pairs
+  from being summed, `PSZ_ONK_9` with `PSZ_2D02` and `PSZ_ONK_10` with `PSZ_2PZD01`;
+  they give no total either. A possible modifier that would leave no total has no
+  value.
+- Several applicable coefficients add up by the order's formula,
+  `[sum(Wi) - (n - 1)] x (Wg + Wopl)`, days above the limit included
+  ([sources](decisions.md#several-coefficients-on-one-stay-2026-12-30)); the total is
+  exact and rounded half-up once to 0.01 point. Services from January to August carry a note that the 14/2026
   food-standard ratio is not computed, and the #129 group/symbol pairs carry a
   note that they follow MODTAR rather than the act.
 
@@ -112,18 +119,21 @@ attachment 9 labels (46/2026 after 102):
 - Ranking: for a 2-day child hernia, F72 (column K, 3959.00 points) ranks
   above PZF09 (no 2-day column, standard 3598.00 points, labelled
   `short_stay_column_blank`); an unbound bundle refuses final points.
-- Final points: for a 2-year-old's 5-day hernia stay with 17.10 and the 17(6a)
-  supplement declared, F72 is 4067.00 x 1.4 = 5693.80 and PZF09 is
+- Final points: for a 2-year-old's 5-day hernia stay with 17.10 and `M17`
+  (section 17(6a)) declared, F72 is 4067.00 x 1.4 = 5693.80 and PZF09 is
   3598.00 x 1.2 = 4317.60; 17.11 is rejected on age and 17.18 stays possible
   (+691.39 on F72).
-- Modifier boundary: an adult F72 hernia with 17(6a) declared is 4067.00 on
+- Several modifiers: PZF13 at age 2 with 17.10 and `17.16PZF13` (1.2 each) declared
+  is 14600.00 x 1.4 = 20440.00, on a June and on a December date.
+- Modifier boundary: an adult F72 hernia with `M17` declared is 4067.00 on
   2026-09-30 and 5693.80 on 2026-10-01.
 
 Base-point rules have their own unit tests; seven of eight deliberate
 breakages were caught, and the eighth (`<=` to `<` on the financed-stay limit)
 is equivalent at the boundary, where both give zero extra days. All nine
 deliberate breakages of the final-points rules (age bounds, declaration,
-multiplication, rounding, alternatives, notes) were caught.
+multiplication, rounding, alternatives, notes) were caught; the breakages of the
+formula that replaced multiplication are listed in pull request #567.
 
 - Death discharge: D45 (owner label grammar, see
   [conditions ingest](jgp-conditions-ingest.md)) needs principal J96.x from
@@ -132,6 +142,7 @@ multiplication, rounding, alternatives, notes) were caught.
   with death (9), invalid with an ordinary discharge and `undetermined` when
   the mode is not reported; a 10-day stay is valid either way.
 
-Real-data note: on the 46/2026 after-102 sheet, 499 of 629 `1a` groups are fully
-extracted (491 before the label grammar) and 612 have a single root. Groups using unapproved kinds stay
+Real-data note: on the 46/2026 after-102 sheet, 499 of 629 `1a` groups were fully
+extracted with the label grammar of 2026-10-07 (491 before it) and 512 are since choices
+of lists are read (#564); 612 have a single root. Groups using unapproved kinds stay
 `undetermined`; widening the subset is an owner decision per kind.

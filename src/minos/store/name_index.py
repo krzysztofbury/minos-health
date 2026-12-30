@@ -5,6 +5,7 @@ checked in full before use: a row that is missing, malformed or of another
 version refuses the bundle, and nothing is rebuilt in its place.
 """
 
+import json
 import sqlite3
 import sys
 from array import array
@@ -133,14 +134,23 @@ def load_index(
     return StoredIndex(columns, documents, owners)
 
 
-def load_words(connection: sqlite3.Connection) -> set[str]:
-    """The words of every stored index, without the rest of each index."""
+def load_words(
+    connection: sqlite3.Connection, systems: Sequence[str] | None = None
+) -> set[str]:
+    """The words of every stored index, without the rest of each index.
+
+    With `systems`, only of their dictionaries and of the JGP catalogs.
+    """
     found: set[str] = set()
     for version, size, kind, release in cast(
         list[tuple[int, int, IndexKind, str]],
         connection.execute(
             """SELECT version, length(words), kind, release_id
-            FROM name_index WHERE language='pl' ORDER BY kind, release_id"""
+            FROM name_index WHERE language='pl' AND (?1 IS NULL OR kind='catalog'
+                OR release_id IN (SELECT id FROM source_release
+                    WHERE system IN (SELECT value FROM json_each(?1))))
+            ORDER BY kind, release_id""",
+            (None if systems is None else json.dumps(systems),),
         ).fetchall(),
     ):
         if version != NAME_INDEX_VERSION:

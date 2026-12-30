@@ -56,10 +56,15 @@ address; the bar always takes its row, so nothing moves when it changes, and
 the page's bottom scroll padding keeps a field reached with Tab clear of it. Once the
 principal diagnosis, both dates, the age and a ward are filled, the result
 appears without a click and follows every change. Typing settles for 500 ms
-before a request; requests start at most once per 1.1 s with one in flight, so
-one person stays under the edge's 10 requests per 10 s per client. A `busy`
+before a request; requests start at most once per 2.2 s with one in flight, so
+one person sends at most 5 in 10 s and four people send 20 of the 30 the edge allows
+per address (#553). A `busy`
 answer is never retried behind the page's back: the page says the grouper is
-busy and offers "Spróbuj ponownie", paced like any edit. A busy code
+busy and offers "Spróbuj ponownie", paced like any edit. When Cloudflare refuses
+the address (a `429` without the API's code), the page says that too many requests
+came from this network and how many seconds to wait, from `Retry-After`, or 10
+without it. It sends nothing until then; a click or an edit in the meantime is sent
+once, when the wait ends, and the page says so. A busy code
 suggestion lookup is not retried either; the field says suggestions are
 unavailable and an exact code still works. An answer
 that arrives for facts no longer on screen is discarded. An edit dims the
@@ -163,7 +168,12 @@ a bundle without dictionaries keeps the interim choices.
 
 Modifiers are not typed. For each qualifying group the result lists the
 possible and applied modifiers returned by the rules; confirming one adds it to
-`declared_modifiers` and re-evaluates. The result lists qualifying groups first,
+`declared_modifiers` and re-evaluates. The value next to an unticked modifier
+(`would_add_hundredths`) is what ticking it adds to the total shown, negative for a
+coefficient below 1 (#563). It is `null` when no total would follow: the page then
+says that the modifier does not combine with the ticked one, or, when the ticked
+modifiers already give no total, that its value is not established ("wartość
+nieustalona"). The result lists qualifying groups first,
 then a plain-language condition checklist in catalog vernacular (list labels,
 `< 18 r.ż.`), documentation checks, other candidates with their first failing or
 unresolved condition, and technical details.
@@ -202,7 +212,10 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
   `product_catalog_unavailable`.
 - `dataset_id`, `database_sha256`, `sources`: immutable composite and component
   identities, engine and algorithm versions, source knowledge dates and tariff
-  binding identities. `sources.product_catalogs` names the release, BAW document
+  binding identities. `sources.order_number` (#535) is the NFZ order of the
+  characteristics that answered, such as `102/2026`, or `null` when their act
+  number does not name one; `tariff_notice` and the website's copied result name
+  it. `sources.product_catalogs` names the release, BAW document
   and file checksums (with `parsed=false` for a pinned legacy file whose codes
   stay unknown) of the act whose catalogs bound the preparation, or is `null`
   when the binding is unbound. A source/date mismatch fails without fallback.
@@ -232,6 +245,26 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
   points are never relabeled final. Possible/unknown modifiers and owner-approved
   tariff assumptions remain visible. Invalid groups are never ranked.
   `unapplied_declared_modifiers` exposes declarations not applied to each group.
+- `tariff_notice` (#527): a Polish sentence for `tariff_status="unbound"`, `null`
+  otherwise. It says that Minos has no modifiers for the service date and that the
+  points are base points only, and names the NFZ order in force for the date, since
+  a newer order can also change points and scopes. When no group qualifies, so that
+  `ranking` is empty, the sentence about base points is left out; candidates that
+  do not qualify still carry their `base_points`. The number is read from the
+  `act_number` of the characteristics release that answered; when that has another
+  form, the two sentences about the order are left out. The website shows the notice
+  under the points and copies it with the result, or, when no group qualifies, above
+  the candidates, where there is no result to copy; the CLI prints it.
+- `groups[].warnings` (#527): a list, empty when there is nothing to say. The one
+  code so far, `ward_scope_not_listed`, means that the group's catalog row on the
+  service date lists the scope of none of the reported wards; `wards` names them
+  and `message` is the Polish text. It never changes `status`, points or ranking,
+  because a ward code is not proof of the contract scope. Ward codes map to catalog
+  scopes through the reviewed table in `minos.domain.wards`. A code outside the
+  table gives no warning, and neither does a row without scope marks or with a
+  label the table does not know, or a group with several catalog rows in force on
+  the service date. The API warns on every candidate; the website shows the warning
+  next to valid and undetermined groups only.
 - `not_evaluated` and `underivable`: explain groups outside candidate evaluation.
   `not_evaluated` has one entry per reason with its explanation and the
   governing catalog's groups keyed by catalog. Failure to hit a directional
@@ -254,12 +287,14 @@ checks are never mixed into the trace of the actual reported encounter.
 
 - JSON body limit: 256 KiB at both edge and API, with a two-second stream read
   timeout. Compressed request bodies are unsupported.
-- Two simultaneous grouping workers, process-wide token bucket of eight with
-  two tokens per second. A token is spent before the upload; a worker is taken
-  only after the complete body arrives. No per-user/IP state in the API, so one
-  client above two requests per second can exhaust the shared bucket. Owner
-  decision 2026-10-08: per-client limits belong to a Cloudflare per-IP rate-limit
-  rule for `POST /api/v1/group`, a separate edge change required before release. The four-lease reference pool
+- Two simultaneous grouping workers, a process-wide token bucket of eight with
+  six tokens per second, and at most 12 cases in progress, from the upload to the
+  answer (#512). A token and a place are taken before the upload; a worker is taken
+  only after the complete body arrives. The upload and the wait for a worker share
+  three seconds. No per-user/IP state in the API, so one client above six requests per
+  second can exhaust the shared bucket. Owner decision 2026-10-08: per-client
+  limits belong to a Cloudflare per-IP rate-limit rule for `POST /api/v1/group`, a
+  separate edge change required before release. The four-lease reference pool
   leaves capacity for search. Busy requests receive `429` and the shared browser
   request helper uses its existing bounded recovery.
 - Whole-evaluation budget: three seconds, 200,000 cooperative work checkpoints,
@@ -330,7 +365,9 @@ Local verification on 2026-10-08:
 ### Deployed Evidence And Remaining Acceptance (reconciled 2026-10-11)
 
 #39's implementation is deployed and closed. The 2026-10-08 production check
-verified the Cloudflare per-IP rule (429 from the 11th request within 10 seconds),
+verified the Cloudflare per-IP rule (429 from the 11th request within 10 seconds;
+on 2026-12-29 it let more through before refusing, and since 2026-12-30 it allows
+30, see [API load](../validation/api-load.md#one-address-553)),
 public Tunnel POST and encounter log privacy. The
 [#156 activation receipt](https://github.com/krzysztofbury/minos-health/pull/156#issuecomment-6077733204)
 records the 2026-10-09 schema-10 release, five passing pinned-source golden cases

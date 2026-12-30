@@ -1,9 +1,11 @@
 """Write the owner-assumed MODTAR overlay into the content-addressed archive.
 
 Owner decision 2026-10-07 (docs/v0.0.1/decisions.md): MODTAR as published wins
-and binds every 2026 catalog (generation 102, then 103 from 2026-10-13, #184),
-and section 17(6a) is a separately attributed supplement the caller must declare. The overlay is deterministic:
-the same pinned XML and catalog windows always give the same bytes and digest.
+and binds every 2026 catalog (generation 102, 103 from 2026-10-13, #184, then
+104 from 2026-12-28, #537, then 105 from 2026-12-30, #559). Section 17(6a) is a
+separately attributed supplement for a generation that lacks the rule. The overlay is
+deterministic: the same pinned XML and catalog windows always give the same bytes
+and digest.
 """
 
 import argparse
@@ -17,13 +19,16 @@ from pathlib import Path
 from typing import cast, final
 
 from minos.domain.jgp_modifiers import (
+    RENAMED_SYMBOLS,
     LegalMapping,
     LegalOverlay,
     LegalProvision,
+    Mapping,
     governing_windows,
     mappings,
     reconcile_legal_overlay,
 )
+from minos.domain.reference import SourceError
 from minos.ingest.archive_source import verified_source
 from minos.ingest.jgp_modifier_binding_manifest import LegalOverlayInput
 from minos.ingest.jgp_modifiers import parse_modifiers
@@ -50,6 +55,27 @@ SECTION_17_6A = LegalProvision(
     + "4ae6874619f5330732de798fdd4e0861a4c5179a7350feff794365e322812877; "
     + "102/2026 section 4(4) starts it on 2026-10-01.",
 )
+
+
+def missing_provisions(published: tuple[Mapping, ...]) -> tuple[LegalProvision, ...]:
+    """The supplement, unless the dictionary states the same rule itself."""
+    symbol = RENAMED_SYMBOLS[SECTION_17_6A.symbol]
+    found = {mapping[2:] for mapping in published if mapping[0] == symbol}
+    if not found:
+        return (SECTION_17_6A,)
+    same = {
+        (
+            "A",
+            SECTION_17_6A.service_from.month,
+            SECTION_17_6A.service_to.month,
+            SECTION_17_6A.coefficient_text,
+            group,
+        )
+        for group in SECTION_17_6A.groups
+    }
+    if found != same:
+        raise SourceError("published section 17(6a) differs from the reviewed one")
+    return ()
 
 
 def overlay(
@@ -96,7 +122,7 @@ def overlay(
         reviewed_on,
         (EVIDENCE,),
         tuple(rows),
-        (SECTION_17_6A,),
+        missing_provisions(mappings(release)),
     )
     return reconcile_legal_overlay(release, result, catalog_windows=windows)
 

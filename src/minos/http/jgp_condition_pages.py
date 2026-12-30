@@ -3,6 +3,7 @@
 from typing import Final, NamedTuple, cast
 
 from minos.domain import jgp_conditions as c
+from minos.domain.jgp_ruleset import order_number
 from minos.domain.reference import ArtifactError
 from minos.http.pages import (
     CHEVRON_MARK,
@@ -430,12 +431,11 @@ UNDER_18_BADGE: Final = (
 )
 
 
-def horizon_text(knowledge_as_of: object) -> str:
-    """What a date before the chosen day means: later acts may not be in yet."""
-    return (
-        "Zarządzenia NFZ sprawdzone do"
-        + f" {_e(display_date(knowledge_as_of))}. Nowsze mogą to zmienić."
-    )
+def horizon_text(order: object) -> str:
+    """Which order answers a day past the review; "" when the bundle names none."""
+    if order is None:
+        return ""
+    return f"Według zarządzenia NFZ {_e(order)}. Nowsze mogą to zmienić."
 
 
 def points_pl(hundredths: int) -> str:
@@ -636,9 +636,10 @@ def _sources(answers: list[Json]) -> str:
     ]
     if not covered:
         return ""
+    note = horizon_text(order_number(cast(str, covered[0]["act_number"])))
     horizon = (
-        f"<p>{horizon_text(covered[0]['knowledge_as_of'])}</p>"
-        if any(source["service_date_after_knowledge"] for source in covered)
+        f"<p>{note}</p>"
+        if note and any(source["service_date_after_knowledge"] for source in covered)
         else ""
     )
     by_terms: dict[str, list[Json]] = {}

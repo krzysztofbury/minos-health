@@ -8,6 +8,7 @@ Values are catalog base points without modifiers; empty catalog cells read
 from collections import Counter
 from typing import Final, cast
 
+from minos.domain.jgp_ruleset import order_number
 from minos.domain.reference import ArtifactError
 from minos.domain.wards import wards_of_scope
 from minos.http.jgp_condition_pages import (
@@ -190,10 +191,24 @@ def modifiers_note(ruleset: dict[str, object]) -> str:
 
 
 def horizon_note(ruleset: dict[str, object]) -> str:
-    """Say when a later day is answered from sources checked before it."""
-    if not ruleset.get("service_date_after_knowledge"):
+    """Name the order that answers a day past the review of NFZ's acts."""
+    note = horizon_text(ruleset["order_number"])
+    if not note or not ruleset.get("service_date_after_knowledge"):
         return ""
-    return f'<p class="jgp-note">{horizon_text(ruleset["knowledge_as_of"])}</p>'
+    return f'<p class="jgp-note">{note}</p>'
+
+
+def _catalog_line(ruleset: dict[str, object]) -> str:
+    """The base act of the catalog, with the order that amended it when one is named."""
+    act = cast(str, ruleset["act_number"])
+    order = ruleset["order_number"]
+    amended = (
+        f" po zmianach {_e(order)}" if order not in (None, order_number(act)) else ""
+    )
+    return (
+        f'<p class="jgp-note">Zarządzenie {_e(act)}{amended},'
+        + f" świadczenia od {_e(display_date(ruleset['service_from']))}.</p>"
+    )
 
 
 def _head(crumbs: list[str]) -> str:
@@ -276,7 +291,7 @@ def index_page(
         '          <aside class="detail jgp-release" aria-label="Wydanie katalogu">'
         + f'<p class="jgp-points-note"><strong>{_e(BASE_POINTS_LABEL[0].upper() + BASE_POINTS_LABEL[1:])}.</strong>'
         + f" {_e(modifiers_note(ruleset))}</p>"
-        + f'<p class="jgp-note">Zarządzenie {_e(ruleset["act_number"])}, świadczenia od {_e(display_date(ruleset["service_from"]))}.</p>'
+        + _catalog_line(ruleset)
         + horizon_note(ruleset)
         + fold("Wydanie katalogu", provenance(ruleset, heading="h3"))
         + f'<p class="detail-source">{_e(LEGEND[0])}</p>'

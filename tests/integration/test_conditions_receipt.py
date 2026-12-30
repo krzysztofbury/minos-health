@@ -281,9 +281,13 @@ def test_deploy_plan_refuses_wrong_conditions_behind_a_valid_receipt(
     def release(_revision: str, _run_id: int) -> None:
         return None
 
+    def on_main(revision: str) -> list[str]:
+        return [revision]
+
     def host() -> None:
         raise AssertionError("a refused bundle must not reach the host")
 
+    monkeypatch.setattr(deploy_validation, "reviewed_source", on_main)
     monkeypatch.setattr(deploy_validation, "resolve_release", release)
     monkeypatch.setattr(deploy_validation, "Host", host)
     arguments = cast(

@@ -73,6 +73,66 @@ try {
   await send("Network.setBlockedURLs", { urls: ["*plausible.io*"] });
   await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
 
+  const modifierCase = async (released, items) => {
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    const nfz = " zarządzenia w sprawie określenia warunków zawierania i realizacji umów w rodzaju leczenie szpitalne oraz leczenie szpitalne - świadczenia wysokospecjalistyczne";
+    const other = { symbol: "17.18", source_citation: "§ 17 ust. 17" + nfz, would_add_hundredths: 69139 };
+    const bundles = [
+      [other, { symbol: "manual-17-6a", source_citation: "46/2026/DSOZ, section 17(6a)", would_add_hundredths: 162680 }],
+      [other, { symbol: "M17", source_citation: "§ 17 ust 6a" + nfz, would_add_hundredths: 162680 }],
+    ];
+    if (items) bundles[Number(released)] = items;
+    const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+      const real = window.fetch, json = value => new Response(JSON.stringify(value)), bundles = ${JSON.stringify(bundles)};
+      window.released = ${released}; window.sent = [];
+      window.fetch = async (address, options) => {
+        if (address === "/api/v1/grouping/dictionaries") return json({ specialties: { entries: [] }, discharge_modes: { entries: [] }, wards: [] });
+        if (address === "/api/v1/group") {
+          const declared = JSON.parse(options.body).declared_modifiers;
+          window.sent.push(declared);
+          const modifiers = bundles[Number(window.released)].map(item => ({ ...item, outcome: declared.includes(item.symbol) || item.symbol === "M17" && declared.includes("manual-17-6a") ? "applied" : "possible" }));
+          const excluded = modifiers.filter(item => item.excludes && declared.includes(item.excludes));
+          modifiers.forEach(item => { if (item.coefficient) item.would_add_hundredths = Math.round(406700 * (item.coefficient - 1)); });
+          const total = excluded.some(item => item.outcome === "applied") ? null : modifiers.reduce((sum, item) => sum + (item.outcome === "applied" ? item.would_add_hundredths : 0), 406700);
+          modifiers.forEach(item => { if (total === null || excluded.includes(item)) item.would_add_hundredths = null; });
+          const value = hundredths => ({ total_hundredths: hundredths, base_hundredths: hundredths, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa." });
+          const group = { catalog: "1a", group: "F72", title: "Operacje przepuklin", status: "valid", conditions: "met", catalog_row: 208, product_code: "5.51.01.0006072", base_points: value(406700), final_points: { total_hundredths: total, notes: [], modifiers }, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] };
+          return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-14", groups: [group], ranking: [{ catalog: "1a", group: "F72" }], near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 3 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-12-28" }, dataset_id: "x", database_sha256: "x" });
+        }
+        if (address !== "/api/v1/releases") return real(address, options);
+        return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
+      };
+    })()` });
+    const current = "document.querySelector('.result-lead') && !document.querySelector('.grouper-result.is-stale')";
+    const input = symbol => `document.querySelector(${jsLiteral(`input[data-symbol="${symbol}"]`)})`;
+    const set = (selector, text) => evaluate(`(() => { const field = document.querySelector(${jsLiteral(selector)}); field.value = ${jsLiteral(text)}; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    const tick = async (symbol, checked) => {
+      await evaluate(`${input(symbol)}.click()`);
+      await wait(`${current} && ${input(symbol)}.checked === ${checked}`);
+    };
+    return {
+      set, tick, input, current,
+      fill: async () => {
+        await open("/gruper");
+        await wait("!document.getElementById('group-fields').disabled");
+        for (const [selector, text] of [["#admitted", "12.12.2026"], ["#discharged", "14.12.2026"], ["#age", "51"], ["#wards input[role=combobox]", "4500"], ["#principal input", "K40.9"]]) await set(selector, text);
+        await wait(current);
+      },
+      boxes: () => evaluate("[...document.querySelectorAll('.modifier')].map(label => [label.querySelector('input').checked, label.querySelector('.modifier-name').textContent, label.querySelector('.group-help').textContent].map(part => String(part).replace(/\\u00a0/g, ' ')))"),
+      lead: () => evaluate("document.querySelector('.lead-points strong').textContent.replace(/\\u00a0/g, ' ')"),
+      sent: () => evaluate("window.sent[window.sent.length - 1]"),
+      copied: async () => {
+        await evaluate("navigator.clipboard.writeText('before').then(() => document.querySelector('#result-head .result-copy button').click())");
+        await wait("document.querySelector('#result-head .result-copy [role=status]').textContent === 'Skopiowano'");
+        return evaluate("navigator.clipboard.readText()");
+      },
+      done: async () => {
+        await send("Emulation.setFocusEmulationEnabled", { enabled: false });
+        await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+      },
+    };
+  };
+
   const checks = {
     async "empty results"() {
       const asked = "bbbqqq " + "pseudohipoparatyreoidyzm".repeat(4);
@@ -515,7 +575,7 @@ try {
           rule(5, "discharge_mode", "not_met", { parameters: { allowed_reported_codes: [9] }, observed: { discharge_mode: null } }),
         ],
       });
-      const answer = groups => ({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: groups.map(({ catalog, group }) => ({ catalog, group })), near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-10-13" }, dataset_id: "x", database_sha256: "x" });
+      const answer = groups => ({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: groups.map(({ catalog, group }) => ({ catalog, group })), near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-10-13", order_number: "102/2026" }, dataset_id: "x", database_sha256: "x" });
       const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
         const real = window.fetch, json = value => new Response(JSON.stringify(value));
         window.asked = []; window.reply = ${JSON.stringify(answer([first, group("F73", "Inne operacje przepuklin", 300000)]))};
@@ -571,7 +631,7 @@ try {
         "    - niespełniony: Tryb wypisu 9 (w przypadku: brak danych)",
         "",
         "Dzień świadczenia: 05.12.2026",
-        "Zarządzenia NFZ sprawdzone do 13.10.2026",
+        "Według zarządzenia NFZ 102/2026. Nowsze mogą to zmienić.",
         "Wynik referencyjny, nie decyzja NFZ.",
         "minoshealth.pl/gruper",
       ].join("\n");
@@ -611,13 +671,45 @@ try {
         await wait("!document.querySelector('.grouper-result.is-stale')");
         assert.equal(await evaluate(said), "", "the refusal goes when the result is current again");
       }
-      await evaluate(`window.reply = ${JSON.stringify(answer([group("F73", "Inne operacje przepuklin", 300000, { roots: [1, 2], routing_trace: { reason: "routing_allowed" }, explanations: ["Ścieżka zabiegowa."], final_points: null, trace: [rule(1, "procedure_presence", "met", { selector: { list_labels: ["F73"] } }), rule(2, "diagnosis_presence", "undetermined", { selector: { list_labels: ["F73a"] }, explanation: "Brak daty." })] })]))}; true`);
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("F73", "Inne operacje przepuklin", 300000, { roots: [1, 2], routing_trace: { reason: "routing_allowed" }, explanations: ["Ścieżka zabiegowa."], final_points: null, trace: [rule(1, "procedure_presence", "met", { selector: { list_labels: ["F73"] } }), rule(2, "diagnosis_presence", "undetermined", { selector: { list_labels: ["F73a"] }, explanation: "Brak daty." })] })]), sources: { catalog_knowledge_as_of: "2026-10-13", order_number: null } })}; true`);
       await set("#age", "55");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'F73' && !document.querySelector('.grouper-result.is-stale')");
       await evaluate(`${copy}.click()`);
       await wait(`${said} === "Skopiowano"`);
       const sole = await evaluate("navigator.clipboard.readText()");
+      assert.ok(!sole.includes("zarządzeni"), "an answer that names no order copies no note about one");
       assert.match(sole, /^Grupa JGP: F73 Inne operacje przepuklin\nPunkty: 3 000 pkt, punkty bazowe\nKatalog 1a, produkt 5\.51\.01\.0006072\nJedyna grupa, której obsługiwane warunki są spełnione\.\n\nDlaczego ta grupa:\n- spełniony: Jedna z alternatyw w źródle\n  - spełniony: Procedura z listy F73\n  - nierozstrzygnięty: Rozpoznanie z listy F73a \(Brak daty\.\)\nŚcieżka grupowania: Ścieżka zabiegowa\.\n\nDzień/);
+      const ward = text => ({ warnings: [{ code: "ward_scope_not_listed", wards: [], message: text }] }), plain = { final_points: null };
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H22", "Pierwsza", 200000, { ...plain, ...ward("Brak zakresu 1.") }), group("H23", "Druga", 100000, { ...plain, ...ward("Brak zakresu 2.") }), group("H83", "Trzecia", 90000, plain), group("H24", "Nierozstrzygnięta", 1, { ...plain, ...ward("Brak zakresu 3."), status: "undetermined" }), group("H25", "Niespełniona", 1, { ...plain, ...ward("Brak zakresu 4."), status: "invalid" })]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; window.reply.ranking.length = 3; true`);
+      await set("#age", "58");
+      await wait("document.querySelector('.result-lead .group-code').textContent === 'H22' && !document.querySelector('.grouper-result.is-stale')");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice, #group-result .candidate-notice')).map(node => [(node.closest('[data-group]') || { dataset: { group: 'lead' } }).dataset.group, node.textContent, getComputedStyle(node).borderLeftWidth !== '0px' || getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)'])"), [["lead", "Brak modyfikatorów.", true], ["lead", "Brak zakresu 1.", true], ["H22", "Brak zakresu 1.", true], ["H23", "Brak zakresu 2.", true], ["H24", "Brak zakresu 3.", false]], "each warning stands next to its group, boxed only where the group qualifies, none where conditions fail");
+      await evaluate("document.querySelector('.other-candidates').open = true");
+      for (const [name, width, height] of WIDTHS) { await size(width, height); await fits(`with notices at ${width}`); await shot(`notices-${name}`); }
+      assert.equal(await evaluate("document.getElementById('peek-text').textContent"), "H22 · 2\u00a0000\u00a0pkt, bazowe");
+      await evaluate(`${copy}.click()`);
+      await wait(`${said} === "Skopiowano"`);
+      const noticed = await evaluate("navigator.clipboard.readText()");
+      assert.match(noticed, /^Grupa JGP: H22 Pierwsza\nPunkty: 2 000 pkt, punkty bazowe\nBrak modyfikatorów\.\nBrak zakresu 1\.\nKatalog[^]*\nH23: Brak zakresu 2\.\n\nDlaczego/);
+      assert.ok(!noticed.includes("Według zarządzenia NFZ"), "the tariff notice names the order, so the copy does not repeat it");
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("HK14", "Najdłuższy tekst paska", 1234567, plain)]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; true`);
+      await set("#age", "61");
+      await wait("document.querySelector('.result-lead .group-code').textContent === 'HK14' && !document.querySelector('.grouper-result.is-stale')");
+      for (const root of ["", "20px"]) {
+        await evaluate(`document.documentElement.style.fontSize = ${jsLiteral(root)}`);
+        for (const width of [320, 360, 375, 390]) {
+          await size(width, 640);
+          assert.deepEqual(await evaluate("(() => { const text = document.getElementById('peek-text'), bar = document.getElementById('result-peek'); return [bar.checkVisibility(), text.scrollWidth <= text.clientWidth, text.scrollHeight <= text.clientHeight, bar.offsetHeight <= parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom)]; })()"), [true, true, true, true], `the whole phone bar text shows and the bar stays within the scroll padding at ${width} ${root}`);
+          if (width === 320 || width === 390) assert.equal(await evaluate("innerWidth"), width, `the page is no wider than the screen at ${width} ${root}`);
+          await shot(`peek-${width}-${root || "16px"}`);
+        }
+      }
+      await evaluate("document.documentElement.style.fontSize = ''");
+      await size(1280, 800);
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H26", "Jedyna", 100000, { ...plain, ...ward("Brak zakresu 5.") })]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; true`);
+      await set("#age", "60");
+      await wait("document.querySelector('.result-lead .group-code').textContent === 'H26' && !document.querySelector('.grouper-result.is-stale')");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice')).map(node => [Boolean(node.closest('.result-lead')), node.textContent])"), [[true, "Brak modyfikatorów."], [true, "Brak zakresu 5."]], "a sole group's warning stands once, next to the points");
       await evaluate(`window.reply = ${JSON.stringify(answer([group("F74", "Bez warunków w źródle", 100000)]))}; true`);
       await set("#age", "57");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'F74' && !document.querySelector('.grouper-result.is-stale')");
@@ -628,8 +720,140 @@ try {
       await set("#age", "56");
       await wait("document.querySelector('.result-lead.is-empty')");
       assert.equal(await evaluate(copy), null, "no group, nothing to copy");
+      assert.equal(await evaluate("document.querySelector('#group-result .group-notice')"), null, "bound modifiers, no notice");
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; true`);
+      await set("#age", "63");
+      await wait("document.querySelector('#group-result .group-notice') && !document.querySelector('.grouper-result.is-stale')");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice')).map(node => node.textContent)"), ["Brak modyfikatorów."], "without any candidate the notice still shows");
+      await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H24", "Nierozstrzygnięta", 1, { ...plain, status: "undetermined" })]), ranking: [], tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; true`);
+      await set("#age", "59");
+      await wait("document.querySelector('.result-lead.is-empty') && document.querySelector('.other-candidates') && !document.querySelector('.grouper-result.is-stale')");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice')).map(node => node.textContent)"), ["Brak modyfikatorów."], "without a qualifying group the notice stays above the candidates");
       await send("Emulation.setFocusEmulationEnabled", { enabled: false });
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    },
+    async "narrow screen"() {
+      const group = (code, points) => ({ catalog: "1a", group: code, title: "Operacje przepuklin jamy brzusznej z wszczepem, w tym wewnątrzbrzuszne i rewizyjne", status: "valid", conditions: "met", catalog_row: 208, product_code: "5.51.01.0006072", base_points: { total_hundredths: points, base_hundredths: points, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa." }, final_points: null, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] });
+      const groups = [group("F72", 406700), group("F73", 300000), group("F83", 100000)];
+      const answer = { schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: groups.map(({ catalog, group }) => ({ catalog, group })), near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-10-13", order_number: "102/2026" }, dataset_id: "x", database_sha256: "x" };
+      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+        const real = window.fetch, json = value => new Response(JSON.stringify(value));
+        window.fetch = async (address, options) => {
+          if (address === "/api/v1/grouping/dictionaries") return json({ specialties: { entries: [] }, discharge_modes: { entries: [] }, wards: [] });
+          if (address === "/api/v1/group") return json(${JSON.stringify(answer)});
+          if (address !== "/api/v1/releases") return real(address, options);
+          return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
+        };
+      })()` });
+      const root = value => evaluate(`document.documentElement.style.fontSize = ${jsLiteral(value)}`);
+      // Why: phone emulation widens innerWidth with the content, so fits() cannot see a page wider than the screen.
+      const pageWidth = () => evaluate("[innerWidth, document.documentElement.scrollWidth]");
+      const header = "['.brand', '.find-toggle', '.menu-toggle'].map(name => document.querySelector(name)).every(node => { const box = node.getBoundingClientRect(); return box.width >= 43.5 && box.left >= 0 && box.right <= document.documentElement.clientWidth; })";
+      // Why: a clipping ancestor leaves every box in place, so only a hit test shows the cut; scrollIntoView would scroll it back into view.
+      const uncut = `(node => {
+        window.scrollBy(0, node.getBoundingClientRect().top - innerHeight / 2);
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return [...range.getClientRects()].every(line => [line.left + 1, line.right - 1].every(x => [line.top + 1, line.bottom - 1].every(y => node.contains(document.elementFromPoint(x, y)))));
+      })`;
+      // Why: a pill's round ends cut through the text once it wraps, so every line's corners must lie inside the border.
+      const badgeHolds = `(() => {
+        const badge = document.querySelector(".verdict-group .badge"), box = badge.getBoundingClientRect(), range = document.createRange(), radius = Math.min(parseFloat(getComputedStyle(badge).borderTopLeftRadius), box.width / 2, box.height / 2);
+        range.selectNodeContents(badge);
+        const inside = (x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && Math.hypot(Math.max(box.left + radius - x, x - box.right + radius, 0), Math.max(box.top + radius - y, y - box.bottom + radius, 0)) <= radius;
+        return badge.checkVisibility() && badge.textContent === "Najwyższa wartość wśród spełniających grup" && [...range.getClientRects()].every(line => inside(line.left, line.top) && inside(line.right, line.top) && inside(line.left, line.bottom) && inside(line.right, line.bottom));
+      })()`;
+      for (const width of [320, 360, 375, 390]) {
+        for (const rootSize of ["", "20px"]) {
+          const where = `at ${width} ${rootSize || "16px"}`;
+          await size(width, 800);
+          await open("/gruper");
+          await wait("!document.getElementById('group-fields').disabled");
+          await root(rootSize);
+          for (const [selector, text] of [["#admitted", "01.12.2026"], ["#discharged", "05.12.2026"], ["#age", "54"], ["#wards input[role=combobox]", "4500"], ["#principal input", "K40.9"]]) {
+            await evaluate(`(() => { const input = document.querySelector(${jsLiteral(selector)}); input.value = ${jsLiteral(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+          }
+          await wait("document.querySelectorAll('.verdict-group').length === 3 && !document.querySelector('.grouper-result.is-stale')");
+          assert.deepEqual(await pageWidth(), [width, width], `a result with three valid groups is no wider than the screen ${where}`);
+          assert.equal(await evaluate(badgeHolds), true, `the whole badge text stays inside its border ${where}`);
+          assert.equal(await evaluate(`${uncut}(document.querySelector(".verdict-group .badge"))`), true, `the whole badge text shows ${where}`);
+          await evaluate("document.querySelector('.verdict-group').scrollIntoView({ block: 'center' })");
+          await shot(`narrow-result-${width}-${rootSize || "16px"}`);
+          await evaluate("window.scrollTo(0, 0)");
+          assert.equal(await evaluate(header), true, `the header controls stay on the screen at full touch size ${where}`);
+          assert.equal(await evaluate(`[...document.querySelectorAll(".brand-name, .menu-label")].filter(node => node.getBoundingClientRect().width > 1).every(${uncut})`), true, `the header words show whole ${where}`);
+          if (!rootSize) assert.deepEqual(await evaluate("[document.querySelector('.menu-label').getBoundingClientRect().width > 1, document.querySelector('.brand-name').getBoundingClientRect().height < 1.5 * parseFloat(getComputedStyle(document.querySelector('.brand-name')).lineHeight)]"), [width > 352, true], `the header looks as before at the default text size ${where}`);
+          await evaluate("document.querySelector('.menu summary').click()");
+          assert.equal(await evaluate("(() => { const box = document.querySelector('.menu-nav').getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= document.documentElement.clientWidth; })()"), true, `the open menu stays on the screen ${where}`);
+          await shot(`narrow-menu-${width}-${rootSize || "16px"}`);
+        }
+      }
+      await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    },
+    async "modifier paragraph"() {
+      const page = await modifierCase(true);
+      for (const [name, width, height] of WIDTHS) {
+        await size(width, height);
+        await page.fill();
+        assert.deepEqual((await page.boxes()).map(box => box[1]), ["Potwierdzam warunki: modyfikator 17.18", "Potwierdzam warunki: modyfikator M17 (§ 17 ust. 6a)"], `M17 alone names its paragraph at ${width}`);
+        await page.tick("17.18", true);
+        await page.tick("M17", true);
+        assert.match(await page.copied(), /^Zastosowano: modyfikator 17\.18, modyfikator M17 \(§ 17 ust\. 6a\)$/m, `the copied result names the paragraph at ${width}`);
+        await fits(`with the named paragraph at ${width}`);
+        await evaluate(`${page.input("M17")}.scrollIntoView({ block: "center" })`);
+        await shot(`modifier-paragraph-${name}`);
+      }
+      await page.done();
+    },
+    async "modifier worth"() {
+      const page = await modifierCase(true, [
+        { symbol: "PSZ_ONK_9", source_citation: "§7 ust. 8a", coefficient: 1.1 },
+        { symbol: "PSZ_2D02", source_citation: "§7 ust.8", coefficient: 1.06, excludes: "PSZ_ONK_9" },
+        { symbol: "PSZ_R", source_citation: "§7 ust.9", coefficient: 0.96 },
+      ]);
+      const worth = async () => (await page.boxes()).map(box => box[2]);
+      for (const [name, width, height] of WIDTHS) {
+        await size(width, height);
+        await page.fill();
+        assert.deepEqual(await worth(), ["wartość +406,70 pkt", "wartość +244,02 pkt", "wartość -162,68 pkt"], `each value carries one sign at ${width}`);
+        await page.tick("PSZ_ONK_9", true);
+        assert.deepEqual(await worth(), ["zastosowano", "nie łączy się z zaznaczonym modyfikatorem", "wartość -162,68 pkt"], `an excluded modifier names no value at ${width}`);
+        await fits(`with an excluded modifier at ${width}`);
+        await evaluate(`${page.input("PSZ_2D02")}.scrollIntoView({ block: "center" })`);
+        await shot(`modifier-worth-${name}`);
+        await page.tick("PSZ_2D02", true);
+        assert.deepEqual([await page.lead(), await worth()], ["nieustalone", ["zastosowano", "zastosowano", "wartość nieustalona"]], `two excluded modifiers leave no total at ${width}`);
+        await page.tick("PSZ_2D02", false);
+        await page.tick("PSZ_ONK_9", false);
+      }
+      await page.done();
+    },
+    async "former modifier symbol"() {
+      const page = await modifierCase(false);
+      for (const [name, width, height] of WIDTHS) {
+        await size(width, height);
+        await page.fill();
+        assert.equal((await page.boxes())[1][1], "Potwierdzam warunki: dopłata z § 17 ust. 6a", `the live bundle keeps its label at ${width}`);
+        await page.tick("manual-17-6a", true);
+        assert.deepEqual(await page.sent(), ["manual-17-6a"]);
+        await evaluate("window.released = true");
+        await page.set("#age", "52");
+        await wait(`${page.current} && ${page.input("M17")}?.checked`);
+        await page.tick("17.18", true);
+        await page.tick("17.18", false);
+        assert.deepEqual(await page.sent(), ["manual-17-6a"], `unticking another modifier keeps the former symbol at ${width}`);
+        assert.equal(await page.lead(), "5 693,80 pkt");
+        await page.tick("M17", false);
+        assert.equal(await page.lead(), "4 067 pkt", `unticking M17 takes the surcharge away at ${width}`);
+        assert.deepEqual(await page.sent(), []);
+        assert.deepEqual((await page.boxes())[1], ["false", "Potwierdzam warunki: modyfikator M17 (§ 17 ust. 6a)", "wartość +1 626,80 pkt"]);
+        assert.doesNotMatch(await page.copied(), /Zastosowano/, `the copied result drops M17 at ${width}`);
+        await evaluate(`${page.input("M17")}.scrollIntoView({ block: "center" })`);
+        await shot(`modifier-unticked-${name}`);
+        await page.tick("M17", true);
+        assert.deepEqual(await page.sent(), ["M17"]);
+      }
+      await page.done();
     },
   };
 

@@ -6,23 +6,31 @@ and mean age per JGP section, admission mode and stay character). The others
 name providers and stay out of scope. NFZ suppresses counts below five as
 ``<5``; a suppressed cell is a bound of one to four, and an empty cell means no
 figure, so the two are never merged.
+
+The file is read as a stream and only the current row is kept, so what an
+unexpected file can take in memory does not grow with its size (#365).
 """
 
 import hashlib
-import io
 import re
-from collections.abc import Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Context, Decimal, InvalidOperation
-from typing import BinaryIO, Literal, cast
-from xml.etree.ElementTree import Element  # nosec B405 - types only; defusedxml parses.
+from typing import BinaryIO, Literal, final
 
-from defusedxml.ElementTree import iterparse
+from defusedxml.ElementTree import XMLParser
 
 from minos.domain.reference import SourceError
-from minos.ingest.jgp_statistics_manifest import ReportPin
+from minos.ingest.jgp_statistics_manifest import (
+    MAX_GROUP_ROWS,
+    MAX_SECTION_ROWS,
+    ReportPin,
+)
 
 _NS = "{urn:schemas-microsoft-com:office:spreadsheet}"
+_WORKSHEET, _TABLE, _ROW, _CELL, _DATA = (
+    _NS + name for name in ("Worksheet", "Table", "Row", "Cell", "Data")
+)
 _MONTHS = (
     "Styczeń",
     "Luty",
@@ -55,9 +63,17 @@ _CHARACTERS = {"Zabiegowy": "procedural", "Zachowawczy": "conservative"}
 AGES = (0, 1, 12)
 _MAX_CELLS = 32
 _MAX_TEXT = 512
+# Why: the parser keeps every open tag and every distinct name of the whole file.
+_MAX_DEPTH = 32
+_MAX_NAMES = 256
+_CHUNK_BYTES = 16 * 1024
+# Why: a tag, attribute or comment is buffered whole until it ends.
+_MAX_STALLED_CHUNKS = 4
 # Every data row ends at the last column of its table's header, so a missing
 # or extra cell cannot shift a value into another month.
 _WIDTHS = {"Tabela 2": 14, "Tabela 4": 19}
+_TABLE_ROWS = {"Tabela 2": MAX_GROUP_ROWS + 4, "Tabela 4": MAX_SECTION_ROWS + 4}
+_ROW_COUNT = re.compile(r"[1-9][0-9]{0,5}")
 _INDEX = re.compile(r"[1-9][0-9]?")
 _COUNT = re.compile(r"0|[1-9][0-9]{0,8}")
 # Report values are binary floats written as text, sometimes in exponent form
@@ -119,35 +135,170 @@ def _label(month: str) -> str:
     return f"{_MONTHS[int(number) - 1]} {year}"
 
 
-def _cells(row: Element) -> tuple[dict[int, str], int]:
+@dataclass(slots=True)
+class _Cell:
+    index: str | None
+    merge: str | None
+    has_data: bool = False
+    text: str = ""
+
+
+def _cells(row: list[_Cell]) -> tuple[dict[int, str], int]:
     """Column number (1-based, as Excel numbers them) to text, and the last column."""
     cells: dict[int, str] = {}
     column = 0
-    for cell in row.findall(_NS + "Cell"):
-        index = cell.get(_NS + "Index")
-        if index is None:
+    for cell in row:
+        if cell.index is None:
             column += 1
-        elif _INDEX.fullmatch(index) is None or int(index) <= column:
+        elif _INDEX.fullmatch(cell.index) is None or int(cell.index) <= column:
             raise SourceError("monthly report cell index is invalid")
         else:
-            column = int(index)
+            column = int(cell.index)
         if column > _MAX_CELLS:
             raise SourceError("monthly report row exceeds its column bound")
-        data = cell.findall(_NS + "Data")
-        # Formatted text keeps its characters in child elements, out of .text.
-        if len(data) > 1 or any(len(item) for item in data):
-            raise SourceError("monthly report cell holds formatted or repeated data")
-        text = (data[0].text or "") if data else ""
-        if len(text) > _MAX_TEXT:
-            raise SourceError("monthly report cell exceeds its text bound")
-        if text:
-            cells[column] = text
-        merge = cell.get(_NS + "MergeAcross")
-        if merge is not None:
-            if _INDEX.fullmatch(merge) is None:
+        if cell.text:
+            cells[column] = cell.text
+        if cell.merge is not None:
+            if _INDEX.fullmatch(cell.merge) is None:
                 raise SourceError("monthly report cell merge is invalid")
-            column += int(merge)
+            column += int(cell.merge)
     return cells, column
+
+
+@final
+class _RowReader:
+    """Parser target that hands over each row of the wanted sheets and forgets it."""
+
+    def __init__(
+        self, sheets: frozenset[str], take: Callable[[str, int, list[_Cell]], None]
+    ) -> None:
+        self._sheets = sheets
+        self._take = take
+        self._path: list[str] = []
+        self._names: set[str] = set()
+        self._namespaces: set[tuple[str, str]] = set()
+        self._seen_sheets: set[str] = set()
+        self._in_sheet = False
+        self._in_table = False
+        self._sheet: str | None = None
+        self._table_rows: int | None = None
+        self._number = 0
+        self._row: list[_Cell] | None = None
+        self._row_depth = 0
+        self.events = 0
+
+    def start_ns(self, prefix: str, uri: str) -> None:
+        self.events += 1
+        self._namespaces.add((prefix, uri))
+        if len(self._namespaces) > _MAX_NAMES or len(prefix) + len(uri) > _MAX_TEXT:
+            raise SourceError("monthly report declares too many namespaces")
+
+    def start(self, tag: str, attributes: dict[str, str]) -> None:
+        self.events += 1
+        for name in (tag, *attributes):
+            if name not in self._names:
+                self._names.add(name)
+                if len(self._names) > _MAX_NAMES or len(name) > _MAX_TEXT:
+                    raise SourceError("monthly report uses too many names")
+        self._path.append(tag)
+        if len(self._path) > _MAX_DEPTH:
+            raise SourceError("monthly report exceeds its nesting bound")
+        if tag in (_WORKSHEET, _ROW) and self._row is not None:
+            raise SourceError("monthly report nests a sheet or row in a row")
+        if tag == _WORKSHEET:
+            if self._in_sheet:
+                raise SourceError("monthly report nests a worksheet")
+            sheet = attributes.get(_NS + "Name")
+            if sheet is not None and sheet in self._sheets:
+                if sheet in self._seen_sheets:
+                    raise SourceError("monthly report repeats a worksheet")
+                self._seen_sheets.add(sheet)
+            self._in_sheet, self._in_table = True, False
+            self._sheet, self._table_rows, self._number = sheet, None, 0
+        elif tag == _TABLE:
+            if self._sheet is not None and self._sheet in self._sheets:
+                if self._table_rows is not None:
+                    raise SourceError("monthly report repeats a table")
+                raw = attributes.get(_NS + "ExpandedRowCount")
+                if (
+                    raw is None
+                    or _ROW_COUNT.fullmatch(raw) is None
+                    or int(raw) > _TABLE_ROWS[self._sheet]
+                ):
+                    raise SourceError("monthly report table row count is invalid")
+                self._table_rows, self._in_table = int(raw), True
+        elif tag == _ROW:
+            if not self._in_sheet:
+                raise SourceError("monthly report places a row outside a worksheet")
+            if self._sheet in self._sheets:
+                if not self._in_table:
+                    raise SourceError("monthly report places a row outside a table")
+                self._row, self._row_depth = [], len(self._path)
+        elif self._row is not None:
+            self._start_in_row(self._row, tag, attributes)
+
+    def _start_in_row(
+        self, row: list[_Cell], tag: str, attributes: dict[str, str]
+    ) -> None:
+        inside = self._path[self._row_depth :]
+        if inside == [_CELL]:
+            if len(row) == _MAX_CELLS:
+                raise SourceError("monthly report row exceeds its column bound")
+            row.append(
+                _Cell(
+                    attributes.get(_NS + "Index"), attributes.get(_NS + "MergeAcross")
+                )
+            )
+        elif inside[:2] == [_CELL, _DATA]:
+            # Why: formatted text keeps its characters in child elements.
+            if tag != _DATA or len(inside) > 2 or row[-1].has_data:
+                raise SourceError(
+                    "monthly report cell holds formatted or repeated data"
+                )
+            row[-1].has_data = True
+
+    def data(self, text: str) -> None:
+        self.events += 1
+        if self._row and self._path[self._row_depth :] == [_CELL, _DATA]:
+            cell = self._row[-1]
+            cell.text += text
+            if len(cell.text) > _MAX_TEXT:
+                raise SourceError("monthly report cell exceeds its text bound")
+
+    def end(self, tag: str) -> None:
+        self.events += 1
+        _ = self._path.pop()
+        if tag == _WORKSHEET:
+            if self._sheet in self._sheets:
+                if self._table_rows is None:
+                    raise SourceError("monthly report sheet has no table")
+                if self._number != self._table_rows:
+                    raise SourceError("monthly report row count differs from its table")
+            self._in_sheet, self._in_table = False, False
+            self._sheet, self._table_rows = None, None
+        elif tag == _TABLE:
+            if self._sheet in self._sheets:
+                self._in_table = False
+        elif tag == _ROW:
+            self._number += 1
+            if self._row is not None and self._sheet is not None:
+                row, self._row = self._row, None
+                self._take(self._sheet, self._number, row)
+
+
+def _read_rows(source: BinaryIO, reader: _RowReader) -> None:
+    parser = XMLParser(target=reader, forbid_dtd=True)
+    seen = stalled = 0
+    try:
+        while chunk := source.read(_CHUNK_BYTES):
+            parser.feed(chunk)
+            stalled = stalled + 1 if reader.events == seen else 0
+            seen = reader.events
+            if stalled >= _MAX_STALLED_CHUNKS:
+                raise SourceError("monthly report holds an oversized tag or comment")
+        _ = parser.close()
+    except ValueError, LookupError, SyntaxError:
+        raise SourceError("monthly report is not readable SpreadsheetML") from None
 
 
 def _count(text: str | None) -> Count:
@@ -199,50 +350,32 @@ def parse_report(source: BinaryIO, pin: ReportPin) -> ReportFigures:
 
 def measure_report(source: BinaryIO, pin: ReportPin) -> MeasuredReport:
     """Parse a report whose rows are not reviewed yet; the pin's counts only bound them."""
-    content = source.read(pin.size_bytes + 1)
-    if (
-        len(content) != pin.size_bytes
-        or hashlib.sha256(content).hexdigest() != pin.sha256
-    ):
+    digest, size = hashlib.sha256(), 0
+    while size <= pin.size_bytes and (chunk := source.read(_CHUNK_BYTES)):
+        digest.update(chunk)
+        size += len(chunk)
+    if size != pin.size_bytes or digest.hexdigest() != pin.sha256:
         raise SourceError("monthly report bytes differ from the pin")
+    _ = source.seek(0)
     months = [_label(month_before(pin.month, age)) for age in AGES]
     headers: dict[str, dict[int, dict[int, str]]] = {"Tabela 2": {}, "Tabela 4": {}}
     groups: list[GroupFigure] = []
     sections: list[SectionFigure] = []
     seen_groups: set[tuple[str, str]] = set()
     seen_sections: set[tuple[str, str, str]] = set()
-    sheet: str | None = None
-    number = 0
-    try:
-        events = cast(
-            Iterator[tuple[str, Element]],
-            iterparse(io.BytesIO(content), events=("start", "end"), forbid_dtd=True),
-        )
-        for event, element in events:
-            if event == "start" and element.tag == _NS + "Worksheet":
-                sheet, number = element.get(_NS + "Name"), 0
-                continue
-            if event != "end":
-                continue
-            if element.tag == _NS + "Row":
-                number += 1
-                if sheet in headers:
-                    cells, width = _cells(element)
-                    if number <= 4:
-                        headers[sheet][number] = cells
-                    elif width != _WIDTHS[sheet]:
-                        raise SourceError("monthly report row width differs")
-                    elif sheet == "Tabela 2":
-                        _group_row(cells, pin, groups, seen_groups)
-                    else:
-                        _section_row(cells, pin, sections, seen_sections)
-                element.clear()
-            elif element.tag == _NS + "Worksheet":
-                element.clear()
-    except SourceError:
-        raise
-    except ValueError, LookupError, SyntaxError:
-        raise SourceError("monthly report is not readable SpreadsheetML") from None
+
+    def take(sheet: str, number: int, row: list[_Cell]) -> None:
+        cells, width = _cells(row)
+        if number <= 4:
+            headers[sheet][number] = cells
+        elif width != _WIDTHS[sheet]:
+            raise SourceError("monthly report row width differs")
+        elif sheet == "Tabela 2":
+            _group_row(cells, pin, groups, seen_groups)
+        else:
+            _section_row(cells, pin, sections, seen_sections)
+
+    _read_rows(source, _RowReader(frozenset(headers), take))
     group_header = {(3, 2): "Sekcja", (3, 3): "Kod produktu"}
     group_header |= {(3, 4): "Poziom szpitala w ramach ryczałtu PSZ"}
     section_header = {(3, 2): "Tryb przyjęcia", (3, 3): "Charakter hospitalizacji"}

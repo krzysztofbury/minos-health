@@ -41,12 +41,21 @@ memory; never queries, codes or bodies.
 
 - `local` runs the API and edge images on a pinned bundle in a disposable
   Compose project at the production limits (API 1 CPU, 512 MiB, no swap; edge
-  0.5 CPU, 64 MiB), at concurrency 1, 4, 8 and 16. It sets `CF-Connecting-IP` per
+  0.5 CPU, 64 MiB), at concurrency 1, 4, 8 and 16. Then four people group for 15 s,
+  one case per 1.1 s each (the page's pace until #553, kept so that runs compare), in turn on the site and through MCP,
+  while four other users send everything else (#512). It sets `CF-Connecting-IP` per
   worker to emulate distinct agents, because the edge keys the MCP limit on it.
 - `public` sends 40 requests at concurrency 1, 120 at concurrency 4, then 12
   sequential MCP calls to `https://minoshealth.pl`, and stops at the first
   transport failure or 5xx other than the API's closed deadline answers. One client cannot exceed the edge's 60 per minute
   MCP limit, so MCP fan-out under load is a local measurement only.
+
+- `address` checks the edge's limit on cases from one address (#553): four people group
+  on `https://minoshealth.pl` at the page's pace, one case per 2.2 s each, for 22 s or
+  until the first refusal; after 12 s a flood of 5 cases a second, under the API's own 6,
+  stops at its first refusal or after 60 cases. The report says whether all the people's
+  cases were answered and whether the edge refused the flood. It takes most of the
+  Gruper's room for up to 12 s, so run it at a quiet time.
 
 Bundle copies for local runs are written with `O_DIRECT`, so the container,
 not the workstation, is charged for reading the database, as on the host.
@@ -312,6 +321,136 @@ at one to three requests at a time, across pages and search, so they look like
 stalls of the host's disk, which is not confirmed.
 
 Local evidence and one production log; the released version is not measured yet.
+
+## Grouping Limits (#512)
+
+Four people grouping at once were refused as `busy` by two fixed limits: the refill
+of 2 cases a second for everyone together, and a third case refused at once while
+two were being evaluated. Neither had been measured again since a warm grouping
+became four times cheaper in #222. Now six cases a second are accepted, after the same
+burst of 8, and a case may wait for a worker: its upload and this wait share three
+seconds. Two evaluations at a time stay. At most 12 cases are in progress at once.
+
+**What the host was measured at**, from its API log on 2026-12-29 (release `eae44ca`)
+and the public runs of 2026-12-24:
+
+| | Host | 0.15 CPU here | 0.25 CPU | 0.50 CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Pool ready after a start, beside the old copy on the host | 14.5 s | 16.2 to 16.9 s | 9.4 s, 14.7 to 15.2 s beside a build | 6.9 to 7.1 s |
+| Requests a second at four users | 25 to 27 | 11 | 15 to 18 | 31 to 35 |
+| A warm case alone, evaluation | 11 to 15 ms | not comparable | 7 ms | 7 ms |
+
+So the host under four users lies between 0.25 and 0.50 of a workstation core. The
+numbers were chosen to hold at both, and 0.15 was checked as the worst case. The public
+cycle has no pages and no MCP, so its rate is only a rough match.
+
+**Choosing the rate.** Live bundle, API image of `eae44ca` with only the limits
+changed, edge in front, versions side by side. Refused cases, site and MCP together, with
+a wait of one second for a worker in every candidate (figures marked * with the final
+shared wait):
+
+| Load | CPU | Before | 4 a second | 6 a second | 8 a second |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Four people grouping beside four other users | 0.25 | 114 of 275 | 0 of 54 | 4 of 373 | 0 of 54 |
+| The same | 0.50 | 73 of 165 | 0 of 165 | 0 of 110 | 0 of 165 |
+| Four users, the tool's cycle twice more after the burst is used up | 0.50 | 42 of 68 | 12 of 68 | 0 of 68* | 0 of 68 |
+| Four users, the tool's cycle | 1.00 | 21 of 34 | not run | 6 of 34* | 0 of 34 |
+
+- Four a second runs out once the burst is used up. Eight gains nothing at the host's
+  speed; its only gain is at a full workstation core, which answers about 70 requests a
+  second against the host's 25 to 27. Should the host become that fast, measure again.
+- With no bucket the API groups about 11 cases a second at 0.25 CPU (169 in 15 s, four
+  clients, nothing else running), so six leave almost half of the processor to the rest.
+- Eight clients sending cases without a pause beside four other users, 0.25 CPU, one run
+  each: search p95 1,175 ms before, 995 ms at six*, 997 ms at eight. Before, a refused
+  client came back at once, 1,020 requests in 15 s; now it waits in line, 71 requests.
+
+**Choosing the wait.** Four people grouping, 6 a second:
+
+| CPU | Refused at once | Wait of 1 s | Upload and wait share 3 s |
+| ---: | ---: | ---: | ---: |
+| 0.25 | 8 of 55 | 4 of 373 | 0 of 108 |
+| 0.15 | not run | 9 of 116 | 0 of 72 |
+
+The shared limit was taken: a case never takes longer than with the one-second wait (6.5 s
+against the edge's 7 s), but a quick upload leaves more of it for waiting.
+
+**The result.** Two rounds of each version at each share, side by side, before and after
+in every cell, p95 in ms of the served requests of both rounds:
+
+| CPU | Load | Refused, site | Refused, MCP | Gruper | MCP `group_case` | Search | Code | JGP |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.25 | 4 users | 0 of 34, 0 of 34 | 0 of 34, 0 of 34 | 799, 700 | 509, 1,094 | 390, 398 | 303, 305 | 312, 289 |
+| 0.25 | 8 users | 0 of 34, 0 of 34 | 0 of 34, 0 of 34 | 1,002, 823 | 992, 1,207 | 714, 689 | 713, 801 | 713, 698 |
+| 0.25 | 16 users | 9 of 34, 9 of 34 | 14 of 34, 7 of 34 | 1,093, 1,202 | 1,391, 1,702 | 1,182, 1,194 | 1,084, 1,088 | 1,191, 1,090 |
+| 0.25 | 4 people grouping, 4 others | 25 of 54, 0 of 54 | 20 of 56, 0 of 55 | 598, 1,118 | 1,127, 1,143 | 407, 495 | 501, 621 | 401, 498 |
+| 0.50 | 4 users | 14 of 34, 0 of 34 | 12 of 34, 0 of 34 | 388, 418 | 586, 266 | 176, 182 | 126, 160 | 118, 184 |
+| 0.50 | 8 users | 23 of 34, 0 of 34 | 19 of 34, 0 of 34 | 327, 418 | 720, 462 | 324, 309 | 314, 330 | 331, 297 |
+| 0.50 | 16 users | 19 of 34, 0 of 34 | 21 of 34, 0 of 34 | 603, 607 | 691, 821 | 510, 586 | 583, 507 | 511, 597 |
+| 0.50 | 4 people grouping, 4 others | 24 of 54, 0 of 54 | 24 of 56, 0 of 56 | 284, 313 | 339, 441 | 179, 195 | 201, 202 | 187, 213 |
+
+- At four users, and with four people grouping, nothing was refused at either share; before,
+  up to 44% of the cases were, site and MCP together (48 of 110, four people grouping at
+  0.50 CPU). Every p95 up to four users is inside its objective. With four people
+  grouping at 0.25 CPU, search, code and JGP pages took about 90 to 120 ms longer, because
+  the API now answers the cases it used to refuse.
+- At sixteen users and 0.25 CPU overload is still refused as `busy`, 16 of 68 cases. No 5xx,
+  transport failure or OOM kill at any level, and no other route refused a request.
+- API memory after the load is 367 to 370 MiB with both versions, `/readyz` ready each time.
+- At 0.15 CPU, slower than the host was at four users, four people grouping were never refused
+  (0 of 72), but their p95 was 2.4 s on the site and 3.2 s through MCP, above the 1.5 s
+  objective. Before it was 1.4 and 1.5 s for the half that got an answer.
+
+**What a public run cannot show.** The 9 and 10 refusals of 15 cases in the public runs of
+2026-12-24 carry no API code, so the edge answered them, not this limit. They fit the
+Cloudflare rule of that time, 10 cases in 10 seconds per address, because all test users share one
+address: 5 cases passed at one user and 5 or 6 more right after. The local runs give
+every user an address of their own. People behind one hospital address still share one
+limit, whatever the API allows; it is 30 cases since 2026-12-30 ([below](#one-address-553)).
+
+The result rounds started the API at one CPU, waited for its warm-up and only then applied
+the share, to measure a warm API as visitors meet it. Other work ran on the workstation
+throughout (load 10 to 33 on 16 cores), which is why versions were always run side by side.
+Local evidence only; the released version is not measured yet.
+
+## One Address (#553)
+
+The Cloudflare rule allows 30 cases in 10 seconds per address since 2026-12-30; before, it
+allowed 10. Measured on the live site on 2026-12-30 at about 08:18 UTC, on release
+`3f57168` with the new rule, by `address` from one address with an artificial case:
+
+| Phase | Result |
+| --- | --- |
+| Four people at 2.2 s each, 23.7 s | 40 of 40 cases answered, p95 441 ms |
+| Flood of 5 cases a second | refused at case 37; 36 answered |
+
+`people_answered` and `flood_refused_by_edge` are both `true`.
+
+Before the change, on 2026-12-29, with the rule of 10 and the previous release:
+
+| Run | Result |
+| --- | --- |
+| 15 cases one after another, 4.6 s | all answered |
+| Up to 40 one after another | refused at the 21st, after 4.4 s |
+| `address`, four people at 2.2 s each | refused at the 21st, after about 11 s |
+| `address`, flood | 20 sent in 3.7 s, the last 2 refused |
+
+- The rule was documented as 10 cases in 10 seconds, but it refused later than the 11th
+  each time. Do not count on the difference.
+- A refusal is plain text (`error code: 1015`) with `Retry-After: 10`. Asked again after
+  5 s and 9 s it said 5 and 1, and a case after 10.5 s was answered, so asking during the
+  block did not extend it.
+- So the page's slower pace alone did not let four people work without a pause. The rule
+  had to allow at least 20; see the
+  [decision](../v0.0.1/decisions.md#several-people-behind-one-address-553-2026-12-29).
+
+To repeat the check on the live site:
+
+```sh
+uv run python -m scripts.measure_api_load address --output test-output/api-load-address.json
+```
+
+`people_answered` and `flood_refused_by_edge` must both be `true`.
 
 ## Host Run And Crawlers (#296)
 

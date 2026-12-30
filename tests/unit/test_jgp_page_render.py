@@ -22,6 +22,7 @@ RULESET: dict[str, object] = {
     "knowledge_as_of": "2026-10-02",
     "service_date_after_knowledge": False,
     "act_number": "46/2026/DSOZ",
+    "order_number": "102/2026",
     "published_on": "2026-07-23",
     "service_from": "2026-07-01",
     "service_evidence": "Synthetic evidence <b>",
@@ -55,13 +56,34 @@ def test_the_days_the_catalog_changes_are_named_beside_the_dates() -> None:
     assert '<ul class="jgp-quick" aria-labelledby="jgp-changes">' in bar
 
 
-def test_a_day_past_the_checked_acts_says_what_the_earlier_date_means() -> None:
+def test_a_day_past_the_checked_acts_names_the_order_it_is_answered_from() -> None:
     ruleset = {**RULESET, "service_date_after_knowledge": True}
 
     assert horizon_note(RULESET) == ""
+    assert "Według zarządzenia NFZ 102/2026. Nowsze mogą to zmienić." in horizon_note(
+        ruleset
+    )
+    assert horizon_note({**ruleset, "order_number": None}) == ""
+
+
+@pytest.mark.parametrize(
+    ("act_number", "order_number", "named"),
+    [
+        ("46/2026/DSOZ", "102/2026", "46/2026/DSOZ po zmianach 102/2026"),
+        ("103/2026/DSOZ", "103/2026", "103/2026/DSOZ"),
+        ("46/2026/DSOZ", None, "46/2026/DSOZ"),
+    ],
+)
+def test_the_catalog_line_says_which_order_amended_its_base_act(
+    act_number: str, order_number: str | None, named: str
+) -> None:
+    ruleset = {**RULESET, "act_number": act_number, "order_number": order_number}
+    page = index_page(ruleset, [], [], None, CALENDAR)
+
     assert (
-        "Zarządzenia NFZ sprawdzone do 02.10.2026. Nowsze mogą to zmienić."
-    ) in horizon_note(ruleset)
+        f'<p class="jgp-note">Zarządzenie {named}, świadczenia od 01.07.2026.</p>'
+        in page
+    )
 
 
 def test_financed_days_have_their_own_unit() -> None:

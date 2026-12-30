@@ -49,7 +49,7 @@ PROCEDURE_LIST = re.compile(
     + QUANTITY
     + r"|"
     + REPEAT
-    + r")\s+(?:wskazanie\s+|różnych\s+|z\s+)?)?(wszystkich\s+)?procedur(?:y|ę|ze)?\s+z\s+[Ll]isty\s+(?:procedur\s+|dodatkowej\s+)?("
+    + r")\s+(?:wskazanie\s+|różnych\s+|z\s+)?)?(wszystkich\s+)?procedur(?:y|ę|ze)?\s+z\s+[Ll]isty\s+(?:procedur:?\s+|dodatkowej\s+)?("
     + NAME
     + r")"
 )
@@ -60,6 +60,16 @@ DIAGNOSIS_LIST = re.compile(
     + NAME
     + r")"
 )
+OTHER_LIST: dict[str, re.Pattern[str]] = {
+    system: re.compile(
+        r"\s+(?:lub|albo)\s+(?:(?:z\s+)?[Ll]isty\s+(?:"
+        + noun
+        + r"\s+|dodatkowej\s+)?)?("
+        + NAME
+        + r")(?!\w|\.\w)"
+    )
+    for system, noun in (("icd9-pl", "procedur"), ("icd10-pl", "rozpoznań"))
+}
 BELOW_DIAGNOSIS = re.compile(
     r"rozpoznania\s+(zasadniczego|współistniejącego)\s+z poniższej listy"
     + r"(?:\s+\("
@@ -182,19 +192,33 @@ class _State:
             c.CodeSelector(tuple(dict.fromkeys(codes)), system), (row,)
         )
 
-    def named_list(self, name: str, system: c.System, row: int) -> int | None:
+    def unique_list(self, name: str, system: c.System) -> c.DirectionalList | None:
         label = "Lista Ogólna" if name == "Ogólnej" else name
         candidates = [
             item
             for item in self.sheet.lists
             if item.label == label and item.system == system
         ]
-        if len(candidates) != 1:
+        return candidates[0] if len(candidates) == 1 else None
+
+    def named_list(self, name: str, system: c.System, row: int) -> int | None:
+        item = self.unique_list(name, system)
+        if item is None:
             return None
-        item = candidates[0]
         return self.selector(
             c.ListSelector((item.identity,), system),
             tuple(dict.fromkeys((row, item.marker_row, *item.naming_rows))),
+        )
+
+    def any_list(
+        self, names: tuple[str, ...], system: c.System, row: int
+    ) -> int | None:
+        """One selector for a code from any of the named lists."""
+        targets = tuple(self.named_list(name, system, row) for name in names)
+        if len(targets) == 1:
+            return targets[0]
+        return self.selector(
+            c.UnionSelector(cast(tuple[int, ...], targets), system), (row,)
         )
 
     def declared_below(self, group: str, name: str, system: c.System, row: int) -> bool:
@@ -663,6 +687,28 @@ def _measurement_fragments(
         spans.append(match.span())
 
 
+def _list_names(
+    state: _State, text: str, match: re.Match[str], system: c.System
+) -> tuple[tuple[str, ...], int]:
+    """The lists one code may come from, and where the phrase ends.
+
+    `H1 lub H2` is a choice only for one code: two codes, or all codes, from
+    `H1 lub H2` may or may not mix the lists. That text, and a choice that names
+    a list the sheet does not have once, stays unread after the first list.
+    """
+    first: tuple[str, ...] = (match[4],)
+    end = match.end()
+    many = match[2] is not None and quantity(match[2]) != 1
+    if many or match[3] == "wszystkich ":
+        return first, end
+    names = first
+    while other := OTHER_LIST[system].match(text, end):
+        names, end = (*names, other[1]), other.end()
+    if any(state.unique_list(name, system) is None for name in names):
+        return first, match.end()
+    return names, end
+
+
 def _list_fragments(
     state: _State,
     group: str,
@@ -672,7 +718,8 @@ def _list_fragments(
     spans: list[tuple[int, int]],
 ) -> None:
     for match in PROCEDURE_LIST.finditer(text):
-        selector = state.named_list(match[4], "icd9-pl", row)
+        names, end = _list_names(state, text, match, "icd9-pl")
+        selector = state.any_list(names, "icd9-pl", row)
         if selector is None:
             result.append(state.unknown(group, row, "list_reference_unresolved"))
         elif match[3]:
@@ -715,9 +762,8 @@ def _list_fragments(
                     group, "procedure_presence", c.Presence(selector, None), (row,)
                 )
             )
-        end = match.end()
         if text[end:].startswith(" (poniższej)") and state.declared_below(
-            group, match[4], "icd9-pl", row
+            group, names[-1], "icd9-pl", row
         ):
             end += len(" (poniższej)")
         spans.append((match.start(), end))
@@ -765,7 +811,8 @@ def _diagnosis_fragments(
     for match in DIAGNOSIS_LIST.finditer(text):
         if any(a <= match.start() < b for a, b in spans):
             continue
-        selector = state.named_list(match[4], "icd10-pl", row)
+        names, end = _list_names(state, text, match, "icd10-pl")
+        selector = state.any_list(names, "icd10-pl", row)
         if selector is None:
             result.append(state.unknown(group, row, "list_reference_unresolved"))
         else:
@@ -805,7 +852,7 @@ def _diagnosis_fragments(
                         reason,
                     )
                 )
-        spans.append(match.span())
+        spans.append((match.start(), end))
 
 
 def _special_fragments(
