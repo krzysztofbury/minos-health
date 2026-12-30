@@ -803,7 +803,7 @@ try {
             window.bodies.push(stay);
             const groups = [${JSON.stringify(group("H13", "valid"))}, ${JSON.stringify(group("H88", "invalid"))}];
             if (!whole) groups[0].status = "invalid";
-            return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: whole ? [{ catalog: "1a", group: "H13" }] : [], near_misses: [], missing_codes: ${JSON.stringify(hints)}.slice(whole ? 1 : 0), missing_codes_total: whole ? 2 : 5, not_evaluated: [], limitations: [], preparation: { products: [], procedures: stay.procedures.map(item => ({ ...item, outcome: item.code !== "E11.1" && (item.code !== "E11.0" || item.performed_on) ? "retained" : "unresolved" })), secondary_diagnoses: stay.secondary_diagnoses, trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny.", sources: {}, dataset_id: "x", database_sha256: "x" });
+            return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: whole ? [{ catalog: "1a", group: "H13" }] : [], near_misses: [], missing_codes: ${JSON.stringify(hints)}.slice(whole ? 1 : 0), missing_codes_total: whole ? 2 : 5, not_evaluated: [], limitations: [], preparation: { products: [], procedures: stay.procedures.map(item => ({ ...item, outcome: item.code !== "E11.1" && (item.code !== "E11.0" || item.performed_on) ? "retained" : "unresolved" })), secondary_diagnoses: stay.secondary_diagnoses.map(item => ({ ...item, outcome: "unresolved" })), trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny.", sources: {}, dataset_id: "x", database_sha256: "x" });
           }
           if (address !== "/api/v1/releases") return real(address, options);
           return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
@@ -866,7 +866,7 @@ try {
         assert.deepEqual(await codes("#secondary"), ["E11.10"], "an empty row takes the code");
         await sent(4);
         assert.deepEqual(await evaluate("window.bodies[3].secondary_diagnoses.map(item => item.code)"), ["E11.10"]);
-        assert.match(await evaluate("document.getElementById('group-status').textContent"), /^Dodano E11\.10\. /);
+        assert.match(await evaluate("document.getElementById('group-status').textContent"), /^Dodano E11\.10\. Gotowe: /, "nothing is asked for when the hint named nothing");
         await set("#age", "67");
         await sent(5);
         assert.match(await evaluate("document.getElementById('group-status').textContent"), /^Gotowe: /, "a later result does not repeat what was added");

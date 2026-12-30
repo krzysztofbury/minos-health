@@ -28,7 +28,7 @@ def touching(first: Interval, second: Interval) -> bool:
 def merge(intervals: list[Interval]) -> tuple[Interval, ...]:
     merged: list[Interval] = []
     for start, end in sorted(intervals):
-        if merged and start <= merged[-1][1] + _DAY:
+        if merged and (start - merged[-1][1]).days <= 1:
             merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
         else:
             merged.append((start, end))

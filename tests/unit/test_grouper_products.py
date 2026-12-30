@@ -6,7 +6,7 @@ subtracts end - start from the duration (owner interpretation).
 """
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from hypothesis import given
@@ -22,6 +22,7 @@ from minos.domain.encounter import (
 )
 from minos.domain.grouper import Outcome, PreparationResult, ProductClassification
 from minos.domain.grouper_rules import ProcedurePlace
+from minos.grouper.budget import evaluation_budget
 from minos.grouper.products import ProductContext, merge, procedure_effect
 from minos.grouper.szp_2026 import procedure_place
 from tests.fixtures.grouper import algorithm, encounter, key, registry
@@ -254,6 +255,11 @@ def _intervals(draw: st.DrawFn) -> list[tuple[date, date]]:
     return [(_day(min(a, b)), _day(max(a, b))) for a, b in pairs]
 
 
+def test_only_overlapping_or_adjacent_intervals_are_joined() -> None:
+    apart = [(_day(6), _day(7)), (_day(3), _day(4)), (_day(1), _day(2))]
+    assert merge(apart) == ((_day(1), _day(4)), (_day(6), _day(7)))
+
+
 @given(_intervals(), _intervals(), st.tuples(_DAYS, _DAYS))
 def test_procedure_effect_matches_a_day_by_day_reading(
     w: list[tuple[date, date]],
@@ -308,8 +314,43 @@ def test_an_added_procedure_asks_for_the_ward_or_the_date_it_needs() -> None:
     assert _place(_dated(), late) == ProcedurePlace(_day(3), ("date",))
     early = SettlementProduct(W, _day(1), _day(3))
     assert _place(_ward_excluded(5), early) == ProcedurePlace(_day(4), ("ward", "date"))
+    # The first ward's free days are taken, so a day of the last ward is better.
+    apart = replace(
+        _dated(),
+        stays=(
+            WardStay("main", "4000", _day(1), _day(3)),
+            WardStay("icu", "4260", _day(3), _day(6)),
+            WardStay("back", "4000", _day(6), _day(10)),
+        ),
+        procedures=tuple(Procedure("00.1", _day(d), "main") for d in (1, 2)),
+    )
+    ends = (SettlementProduct(W, _day(d), _day(d)) for d in (3, 10))
+    assert _place(apart, *ends) == ProcedurePlace(_day(6), ("ward", "date"))
     last = SettlementProduct(W, _day(1), _day(9))
     assert _place(_dated(), last) == ProcedurePlace(_day(10), ("date",))
+
+
+def test_a_place_is_found_in_a_few_steps_for_the_largest_stay() -> None:
+    first, last = date(9997, 1, 1), date.max
+    taken = [last - timedelta(days=n) for n in range(1, 1_000)]
+    largest = replace(
+        encounter(),
+        admitted_on=first,
+        discharged_on=last,
+        principal_diagnosis=Diagnosis("A00"),
+        secondary_diagnoses=(),
+        stays=(
+            WardStay("icu", "4260", last, last),
+            *(WardStay(f"w{n}", "4000", first, last) for n in range(99)),
+        ),
+        procedures=tuple(Procedure("00.3", day, "w0") for day in taken),
+        settlement_products=(SettlementProduct(W, first, last - timedelta(days=1_000)),)
+        + (SettlementProduct(W, last, last),) * 2,
+        product_reporting="complete",
+    )
+    with evaluation_budget(seconds=60, steps=2_000):
+        place = procedure_place(largest, algorithm(), CLASSIFICATION)
+    assert place == ProcedurePlace(taken[-1], ("ward", "date"))
 
 
 @st.composite

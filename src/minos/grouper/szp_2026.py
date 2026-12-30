@@ -36,6 +36,7 @@ from minos.grouper.products import (
     ProductContext,
     analyse,
     free_day,
+    merge,
     procedure_effect,
     touching,
     unclassified,
@@ -446,7 +447,7 @@ def procedure_place(
     if context is None:
         return None
     for places, needs in asked:
-        days = [free_day(context, possible, taken) for possible in places]
+        days = [free_day(context, possible, taken) for possible in merge(places)]
         free = sorted(
             (day for day in days if day is not None),
             key=lambda day: (day in taken, day),

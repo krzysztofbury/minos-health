@@ -260,25 +260,27 @@ def test_a_count_uses_the_day_on_which_the_added_procedure_would_count() -> None
 
 
 def test_a_code_known_only_by_its_family_is_not_offered_with_the_listed_ones() -> None:
-    wide = [f"E{n}" for n in range(10, 30)]
+    """Many names, because a wrong answer would depend on the order of a set."""
     young = node(5, "patient_age", c.Age("lt", 18, "completed_years"))
-    group = GroupRules(
-        "1a", "G01", 1, True, (10, 11),
-        (
-            PROCEDURE_A,
-            node(2, "diagnosis_presence", c.Presence(2, "secondary")),
-            node(3, "diagnosis_presence", c.Presence(3, "secondary")),
-            young,
-            node(10, "all", c.Expression((1, 2))),
-            node(11, "all", c.Expression((3, 5))),
-        ),
-        (
-            SelectorCodes(1, frozenset({"10.1"}), ()),
-            SelectorCodes(2, frozenset(wide[:10]), tuple(wide[10:])),
-            SelectorCodes(3, frozenset(wide), ()),
-        ),
-    )  # fmt: skip
-    assert hints(group, OPERATED) == [((2,), "diagnosis", tuple(wide[:10]))]
+    for letter in "ABCDEFGHIJKLMNOP":
+        wide = [f"{letter}{n}" for n in range(10, 30)]
+        group = GroupRules(
+            "1a", "G01", 1, True, (10, 11),
+            (
+                PROCEDURE_A,
+                node(2, "diagnosis_presence", c.Presence(2, "secondary")),
+                node(3, "diagnosis_presence", c.Presence(3, "secondary")),
+                young,
+                node(10, "all", c.Expression((1, 2))),
+                node(11, "all", c.Expression((3, 5))),
+            ),
+            (
+                SelectorCodes(1, frozenset({"10.1"}), ()),
+                SelectorCodes(2, frozenset(wide[:10]), tuple(wide[10:])),
+                SelectorCodes(3, frozenset(wide), ()),
+            ),
+        )  # fmt: skip
+        assert hints(group, OPERATED) == [((2,), "diagnosis", tuple(wide[:10]))]
 
 
 CODES = ("10.1", "10.2", "20.1", "30.1", "30.2")
