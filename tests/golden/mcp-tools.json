@@ -1050,7 +1050,7 @@
         },
         "detail": {
           "default": "summary",
-          "description": "trace adds the full routing trace.",
+          "description": "trace adds the routing trace; past 256 KiB, parts are left out and counted.",
           "enum": [
             "summary",
             "trace"

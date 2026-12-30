@@ -2436,11 +2436,26 @@ never name a code; those stay as they were.
   ask to replace it.
 - **A hint also shows beside a group that already qualifies.** Hiding it there would keep
   silent about a documented procedure that was left out.
-- **Over MCP, a long list is left out rather than the whole trace.** A list of thousands of
-  codes, such as the general diagnosis list, would take `group_case` with `detail="trace"`
-  over its 256 KiB limit. Only then are codes left out, the longest list first, with their
-  number given instead; the bound, the API answer and the page are unchanged. Cutting a list
-  short was rejected, as a part of it would look like a choice made for the user.
+- **Over MCP, parts of a grouping are left out rather than the whole answer (#573).** An MCP
+  result carries its value twice, and ordinary stays have 50 to 100 candidate groups, which
+  takes `group_case` over its 256 KiB limit; a stay with a hundred diagnoses passes it even
+  without traces. Parts go in stages, the largest first within a stage and only as many as
+  needed:
+  1. code lists of hints longer than ten codes, and the node trace, routing trace, base points
+     and warnings of invalid groups;
+  2. the same parts of undetermined groups;
+  3. the preparation lists, which repeat the input;
+  4. invalid groups as a whole;
+  5. those four parts of groups that have a hint or are a near miss;
+  6. undetermined groups as a whole;
+  7. node and routing traces of qualifying groups;
+  8. short code lists, then the hints.
+
+  A qualifying group keeps its points and is never left out, nor is a group with a hint or a
+  near miss. Each part left out is counted and whole groups are named by code. The bound, the
+  API answer and the page are unchanged. Rejected: a higher limit, which an agent pays for in
+  context; dropping every trace at once, which takes away what was asked for; and cutting a
+  list short, as a part of it would look like a choice made for the user.
 - **A hint names its lists only when they hold every code it offers.** When one of the unmet
   requirements writes out bare codes (B31: 08.34 beside list B31) or uses a list the source
   does not name, the hint names no list at all. Naming the others would claim those codes.
