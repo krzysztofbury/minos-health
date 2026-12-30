@@ -278,6 +278,8 @@ same list kind as the clause's noun, ranges such as `T1-T8` expanded. Separate
 roots do not imply a conjunction. These are reference fragments, not executable
 encounter qualification. Older base-only
 bundles return `not_in_bundle`; uncovered contexts return `context_not_covered`.
+Each entry of `lists`, and the list page answer below, has a `label`: the name the
+source gives the list, or an empty string when the source does not name it.
 
 - `GET /api/v1/jgp/{service_date}/lists/{catalog}/{identity}/pages/{page}`
   returns at most 100 physical member occurrences, original code/title text,

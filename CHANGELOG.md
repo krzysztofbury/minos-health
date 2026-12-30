@@ -627,7 +627,7 @@ signed-release and deployment-acceptance gates remain #41/#27.
 ### Fixed
 
 - No reader sees `poniższa lista`, the ingest's own label for a list the source does not
-  name (Refs #576); 31 conditions of the current 1a sheet and 7 of the 1ae sheet use one.
+  name (Refs #576); 20 conditions of the current 1a sheet and 7 of the 1ae sheet use one.
   "Dlaczego ta grupa" and its copied text say "z listy źródłowej" (A56 with I64, 04.13
   and G53.0). The group page links such a list as "rozpoznania", its condition structure
   and its own page as "lista źródłowa". The grouping answer (`list_labels`, also
