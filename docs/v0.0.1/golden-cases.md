@@ -38,6 +38,8 @@ date, governing ruleset, licence, complete inputs and expected result.
 - Directional candidates and conditions: procedure and principal-diagnosis
   presence, `all` expressions, a group that no retained fact reaches
   (`not_candidate`).
+- One code from one of several lists: a hip replacement with a second procedure from
+  list H2, without one, and with the procedure of the higher group (#564).
 - Duration without exclusions.
 - Settlement products: W exclusion, inclusive end date, W outside the procedure
   date, neutral product of another catalog, the case's own JGP product, unknown

@@ -8,12 +8,18 @@ import pytest
 from pydantic import ValidationError
 
 from minos.domain import jgp_conditions as c
-from minos.domain.jgp_conditions_validation import validate_characteristics
+from minos.domain.grouper_rules import GroupRules, SelectorCodes
+from minos.domain.jgp_conditions_validation import (
+    selector_ids,
+    validate_characteristics,
+)
 from minos.domain.reference import ArtifactError, SourceError
+from minos.grouper.conditions import Facts, evaluate_group
 from minos.ingest.jgp_condition_phrases import interpret_sheet
 from minos.ingest.jgp_conditions import parse_conditions_workbook
 from minos.ingest.jgp_conditions_codec import decode_condition, encode
 from minos.ingest.jgp_conditions_manifest import ConditionsManifest
+from minos.store.grouper_bundle import CharacteristicsGraph, selector_codes
 from tests.fixtures.jgp_conditions import manifest, phrase_sheet, workbook
 
 if TYPE_CHECKING:
@@ -1054,3 +1060,190 @@ def test_procedure_title_with_a_capitalised_condition_word_is_not_consumed() -> 
     ]
     sheet = interpret_sheet(_sheet("A01", rows, [_icd9_list(1, "A01a", "A01", 6)]))
     assert all(n.status == "unsupported" for n in sheet.conditions)
+
+
+HIP: tuple[tuple[str, c.System], ...] = (
+    ("H13", "icd9-pl"),
+    ("H1", "icd9-pl"),
+    ("H2", "icd9-pl"),
+    ("H3", "icd9-pl"),
+    ("H13", "icd10-pl"),
+    ("H14", "icd10-pl"),
+)
+
+
+def _reading(text: str) -> tuple[str, c.Characteristics]:
+    """The label's only root as text: `|` joins lists of one requirement."""
+    sheet = interpret_sheet(phrase_sheet("H13", text, lists=HIP))
+    validate_characteristics(sheet)
+    nodes = {n.identity: n for n in sheet.conditions}
+    selectors = {s.identity: s.body for s in sheet.selectors}
+    labels = {item.identity: item.label for item in sheet.lists}
+
+    def names(identity: int) -> str:
+        body = selectors[identity]
+        if isinstance(body, c.UnionSelector):
+            return "|".join(names(i) for i in body.selector_ids)
+        assert isinstance(body, c.ListSelector)
+        return "|".join(labels[i] for i in body.list_ids)
+
+    def shown(identity: int) -> str:
+        node = nodes[identity]
+        if node.status == "unsupported":
+            return f"?{node.reason}"
+        payload = node.payload
+        if isinstance(payload, c.Expression):
+            return f"{node.kind}({', '.join(shown(i) for i in payload.children)})"
+        if isinstance(payload, c.Presence):
+            return f"{payload.role or 'procedure'}:{names(payload.selector_id)}"
+        if isinstance(payload, c.Count):
+            return f"{payload.required_count}x:{names(payload.selector_id)}"
+        return str(node.kind)
+
+    (root,) = sheet.groups[0].roots
+    return shown(root), sheet
+
+
+@pytest.mark.parametrize(
+    ("clause", "reading"),
+    [
+        (
+            "procedury z listy procedur H13, procedury z listy dodatkowej H1 lub H2 oraz rozpoznania zasadniczego z listy rozpoznań H13",
+            "all(procedure:H13, procedure:H1|H2, principal:H13)",
+        ),
+        (
+            "procedury z listy procedur H13 oraz procedury z listy dodatkowej H1 lub H2 lub H3",
+            "all(procedure:H13, procedure:H1|H2|H3)",
+        ),
+        (
+            "procedury z listy procedur H13 oraz procedury z listy dodatkowej H1 albo H2; wiek < 18 r.ż.",
+            "all(patient_age, procedure:H13, procedure:H1|H2)",
+        ),
+        (
+            "rozpoznania zasadniczego z listy rozpoznań H13 oraz procedury z listy procedur H13 albo listy dodatkowej H1, czas pobytu < 2 dni",
+            "all(principal:H13, procedure:H13|H1, episode_duration)",
+        ),
+        (
+            "rozpoznania współistniejącego z listy rozpoznań H13 lub z listy rozpoznań H14",
+            "secondary:H13|H14",
+        ),
+        (
+            "1 procedury z listy procedur: H1 lub H2 lub H3 oraz rozpoznania zasadniczego z listy rozpoznań H13",
+            "all(1x:H1|H2|H3, principal:H13)",
+        ),
+        (
+            "procedury z listy dodatkowej H1 lub H2 lub rozpoznania zasadniczego z listy rozpoznań H13",
+            "any(procedure:H1|H2, principal:H13)",
+        ),
+        (
+            "procedury z listy dodatkowej H1 lub listy procedur H13 (poniższej)",
+            "procedure:H1|H13",
+        ),
+    ],
+)
+def test_one_requirement_takes_a_code_from_any_of_the_named_lists(
+    clause: str, reading: str
+) -> None:
+    assert _reading("wymagane wskazanie " + clause)[0] == reading
+
+
+@pytest.mark.parametrize(
+    ("clause", "reason"),
+    [
+        ("2 procedur z listy procedur H1 lub H2", "boolean_scope_unreviewed"),
+        ("2 procedur z listy procedur: H1 lub H2", "boolean_scope_unreviewed"),
+        ("dwukrotne wskazanie procedury z listy H1 lub H2", "boolean_scope_unreviewed"),
+        ("wszystkich procedur z listy procedur H1 lub H2", "boolean_scope_unreviewed"),
+        (
+            "procedury z listy procedur H1 lub listy rozpoznań H13",
+            "boolean_scope_unreviewed",
+        ),
+        (
+            "rozpoznania zasadniczego z listy rozpoznań H13 lub listy procedur H1",
+            "boolean_scope_unreviewed",
+        ),
+        ("procedury z listy dodatkowej H1 oraz H2 lub H3", "boolean_scope_unreviewed"),
+        ("procedury z listy dodatkowej H1, H2 lub H3", "boolean_scope_unreviewed"),
+        ("procedury z listy dodatkowej H1 lub H2.1", "boolean_scope_unreviewed"),
+        ("procedury z listy dodatkowej H1 lub H2ą", "boolean_scope_unreviewed"),
+        ("procedury z listy dodatkowej H1 lub H99", "boolean_scope_unreviewed"),
+        ("procedury z listy dodatkowej H99 lub H1", "boolean_scope_unreviewed"),
+    ],
+)
+def test_an_uncertain_choice_of_lists_stays_unread(clause: str, reason: str) -> None:
+    reading, sheet = _reading("wymagane wskazanie " + clause)
+    assert reading == f"?{reason}"
+    assert not any(isinstance(s.body, c.UnionSelector) for s in sheet.selectors)
+
+
+def test_below_in_a_choice_describes_only_its_last_list() -> None:
+    # Why: H13 is printed below this label, H1 belongs to another section.
+    reading, _ = _reading("procedury z listy H13 lub listy dodatkowej H1 (poniższej)")
+    assert reading == "?boolean_scope_unreviewed"
+
+
+def test_a_choice_with_a_missing_list_still_names_the_list_it_has() -> None:
+    # Why: F43E asks for "F46 lub F47" and no sheet has F47; F46 must keep leading to it.
+    _, sheet = _reading("wymagane wskazanie procedury z listy dodatkowej H1 lub H99")
+    (fragment,) = (n for n in sheet.conditions if n.kind == "procedure_presence")
+    assert fragment.reason == "ancestor_interpretation_unsupported"
+    assert [s.body for s in sheet.selectors] == [c.ListSelector((2,), "icd9-pl")]
+
+
+def test_a_choice_of_lists_cites_the_label_and_both_lists() -> None:
+    _, sheet = _reading("wymagane wskazanie procedury z listy dodatkowej H1 lub H2")
+    union = next(s for s in sheet.selectors if isinstance(s.body, c.UnionSelector))
+    assert union.source_rows == (5,)
+    assert isinstance(union.body, c.UnionSelector)
+    parts = {s.identity: s.source_rows for s in sheet.selectors}
+    assert [parts[i] for i in union.body.selector_ids] == [(5, 8), (5, 10)]
+
+
+@pytest.mark.parametrize(
+    ("procedures", "status"),
+    [
+        (("81.512", "00.781"), "valid"),
+        (("81.512", "00.770"), "valid"),
+        (("81.512",), "invalid"),
+        (("00.781",), "invalid"),
+        (("81.512", "81.513"), "invalid"),
+    ],
+)
+def test_hip_replacement_needs_a_second_procedure_from_either_list(
+    procedures: tuple[str, ...], status: str
+) -> None:
+    _, sheet = _reading(
+        "wymagane wskazanie procedury z listy procedur H13, procedury z listy dodatkowej H1 lub H2 oraz rozpoznania zasadniczego z listy rozpoznań H13"
+    )
+    codes = ("81.512", "00.770", "00.781", "00.790", "M16.1", "M17.1")
+    graph = CharacteristicsGraph(
+        "synthetic",
+        "1a",
+        (("H13", 4, sheet.groups[0].roots),),
+        {n.identity: n for n in sheet.conditions},
+        {s.identity: s for s in sheet.selectors},
+        {
+            item.identity: frozenset({code})
+            for item, code in zip(sheet.lists, codes, strict=True)
+        },
+    )
+    used = {i for n in sheet.conditions for i in selector_ids(n.payload)}
+    rules = GroupRules(
+        "1a",
+        "H13",
+        1,
+        True,
+        sheet.groups[0].roots,
+        sheet.conditions,
+        tuple(
+            SelectorCodes(i, frozenset(selector_codes(graph, i)[0]), ()) for i in used
+        ),
+    )
+    facts = Facts(
+        ("M16.1", "retained"),
+        (),
+        tuple((code, "retained", 3) for code in procedures),
+        65,
+        5,
+    )
+    assert evaluate_group(rules, facts).status == status

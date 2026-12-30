@@ -365,6 +365,44 @@ def test_real_pinned_death_discharge_path_follows_the_label_grammar(
     assert _statuses(episode, day)["D45"] == status
 
 
+@pytest.mark.parametrize(
+    ("codes", "ranking"),
+    [
+        (("81.512",), []),
+        (("81.512", "00.781"), [("H13", 1123400)]),
+        (("81.512", "81.513"), [("H14", 1401500)]),
+        (("81.512", "00.781", "81.513"), [("H14", 1401500), ("H13", 1123400)]),
+    ],
+)
+@pytest.mark.jgp_live
+def test_real_pinned_hip_replacement_takes_its_second_procedure_from_h1_or_h2(
+    codes: tuple[str, ...], ranking: list[tuple[str, int]]
+) -> None:
+    """Attachment 9 row 9527 and catalog 1a column E, 46/2026 after 102 (#564)."""
+    day = date(2026, 12, 28)
+    admitted = day - timedelta(days=5)
+    hip = Encounter(
+        admitted,
+        day,
+        "hospitalization",
+        Diagnosis("M16.1", hospitalization_level=True),
+        (WardStay("ortho", "4580", admitted, day),),
+        procedures=tuple(Procedure(code, admitted, "ortho") for code in codes),
+        birth_date=date(1961, 3, 3),
+        product_reporting="complete",
+    )
+    with open_reference_bundle(_real_bundle()) as (connection, manifest):
+        result = evaluate_candidates(
+            connection,
+            dataset_identity(manifest.dataset),
+            hip,
+            service_date=day,
+            reporting_month=day.replace(day=1),
+        )
+        finals = final_points(connection, manifest.dataset, result, frozenset())
+    assert [(item.group, item.total_hundredths) for item in finals] == ranking
+
+
 @pytest.mark.jgp_live
 def test_real_pinned_final_points_apply_declared_modifiers_only() -> None:
     """Owner rules 2026-10-07 with MODTAR generation 104 bound. Hand-checked:

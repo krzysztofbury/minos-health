@@ -606,6 +606,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The Gruper reads conditions that take one code from one of several lists, such as
+  "procedury z listy dodatkowej H1 lub H2" (Refs #564). A simple hip replacement (M16.1
+  with 81.512 and 00.781) now gives H13, 11,234 points, where it showed no group. The
+  same wording is now read in E23G, E24G, F11E, F11F, F12, F22, G01, G11, N25, PZF02,
+  PZF05, Q42G and BU11, and in B11 for services in May and June 2026. The Gruper now
+  confirms these groups or rules them out, and their pages show the structured
+  conditions. N25 can only be ruled out, because its age limit in weeks is still not
+  evaluated. Wording that stays uncertain, such as two codes from "A lub B", is not read.
+  The change takes effect with a new data bundle.
 - The validation edge image builds again (Refs #561). It pins Alpine `musl` and
   `musl-utils` 1.2.6-r5, because Alpine 3.24 no longer serves 1.2.6-r3 and every
   publish stopped at the package layer. The new version also completes the fix for
