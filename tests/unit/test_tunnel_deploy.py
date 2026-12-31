@@ -13,6 +13,7 @@ import pytest
 from scripts import deploy_tunnel, tunnel_config, tunnel_host, validation_host
 from scripts.deploy_validation import DeployError, parse_host_answer
 from tests.fixtures.fake_docker import service_config
+from tests.fixtures.host_time import HANG_GUARD_S
 from tests.unit.test_validation_deploy import ROOT, docker_state
 from tests.unit.test_validation_deploy import site as site
 
@@ -108,7 +109,7 @@ def call(
         [sys.executable, "-", command, payload],
         input=deploy_tunnel.program(config),
         capture_output=True,
-        timeout=30,
+        timeout=HANG_GUARD_S,
         check=False,
         env={
             **os.environ,
