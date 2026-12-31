@@ -166,6 +166,13 @@ uv run mypy src tests scripts
 uv run pytest
 ```
 
+### Tests and Git
+
+A commit hook passes Git variables such as `GIT_DIR` to the tests it runs. In a linked
+worktree they would point every `git` command of a test at your repository, so
+`tests/git_environment.py` drops them before tests are collected (#549). A test that
+creates a repository needs no clearing of its own.
+
 ### Test memory
 
 Each test process, the serial run or one `-n auto` worker, must stay under

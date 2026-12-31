@@ -386,6 +386,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
   successful stop (Refs #475), as daemons before 28.3 can (moby issue 50133). It waits up to
   30 s for the container to be removed, running or not, and reports a failed `docker stop`
   with Docker's own error.
+- Tests that a commit hook runs in a linked worktree no longer change that repository
+  (Refs #549). Git passes the hook `GIT_DIR`, `GIT_INDEX_FILE` and sometimes
+  `GIT_WORK_TREE`, so tests that create their own repositories wrote to the real one:
+  its config, branches and index. The test run now drops every variable that Git lists as
+  bound to one repository before it collects a test.
 - Over MCP, `group_case` no longer answers `LIMIT` because a grouping is larger than 256 KiB
   (Refs #573), such as M16.1 with 81.512 or E10.6 alone with `detail="trace"`, or a stay with
   a hundred diagnoses in either detail. It leaves parts out instead, only as many as needed:

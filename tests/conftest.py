@@ -1,1 +1,1 @@
-pytest_plugins = ("tests.memory_guard",)
+pytest_plugins = ("tests.git_environment", "tests.memory_guard")
