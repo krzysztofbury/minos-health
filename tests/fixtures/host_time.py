@@ -3,9 +3,11 @@
 The tools bound a transition by the clock and each Docker call by a timeout.
 Under load a healthy fixture then fails like a broken release (#556). Here only
 the tool's own waits pass time, so an unhealthy container still reaches its
-limit and a slow machine reaches none.
+limit and a slow machine reaches none. Only a command that outlasts the hang
+guard moves the clock too.
 """
 
+import threading
 import time
 from typing import Protocol, cast, final
 
@@ -41,6 +43,7 @@ class _BoundedCommand(Protocol):
 
 
 class _HostModule(Protocol):
+    COMPOSE_TIMEOUT_S: float
     time: object
     run: _Run
     bounded_command: _BoundedCommand
@@ -50,6 +53,7 @@ def ignore_machine_speed(module: object) -> None:
     """Change a loaded copy of ``validation_host``, never the imported module."""
     host = cast(_HostModule, module)
     run, bounded_command = host.run, host.bounded_command
+    clock = HostClock()
 
     def patient_run(arguments: list[str], timeout_s: float) -> str:
         del timeout_s
@@ -59,8 +63,14 @@ def ignore_machine_speed(module: object) -> None:
         arguments: list[str], *, timeout_s: float | None = None
     ) -> dict[str, object]:
         del timeout_s
-        return bounded_command(arguments)
+        # Why: with a frozen clock an open output pipe would be read forever.
+        guard = threading.Timer(HANG_GUARD_S, clock.sleep, [host.COMPOSE_TIMEOUT_S])
+        guard.start()
+        try:
+            return bounded_command(arguments)
+        finally:
+            guard.cancel()
 
-    host.time = HostClock()
+    host.time = clock
     host.run = patient_run
     host.bounded_command = patient_command

@@ -14,7 +14,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import cast
 
 import pytest
@@ -32,6 +32,7 @@ from scripts.deploy_validation import (
 from scripts.processor_host import MIN_FREE_BYTES, ValidationActivator
 from scripts.render_validation_compose import Deployment
 from scripts.validation_host import HostError, swap_identities
+from tests.fixtures import host_time
 from tests.fixtures.fake_docker import service_config
 from tests.fixtures.host_time import HANG_GUARD_S, ignore_machine_speed
 
@@ -960,8 +961,11 @@ def test_a_retry_repairs_usage_ownership_after_a_failed_activation(
     before = (root / "compose.yaml").read_bytes()
     monkeypatch.setenv("PATH", f"{base / 'bin'}:{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_DOCKER_STATE", str(base / "docker-state.json"))
-    monkeypatch.setattr(
-        validation_host, "memory_available_mib", lambda: FIXTURE_MEMORY_MIB
+    module = cast(ModuleType, fixed_machine(ValidationActivator(root), monkeypatch))
+    new_layout = cast(Callable[[Path, str], object], vars(module)["Layout"])
+    activate = cast(
+        Callable[[object, dict[str, object]], dict[str, object]],
+        vars(module)["activate"],
     )
     owners: list[tuple[Path, int, int]] = []
 
@@ -972,15 +976,15 @@ def test_a_retry_repairs_usage_ownership_after_a_failed_activation(
 
     monkeypatch.setattr(os, "geteuid", lambda: 0)
     monkeypatch.setattr(os, "chown", chown)
-    layout = validation_host.Layout(root, "minos")
+    layout = new_layout(root, "minos")
     usage = root / "usage"
 
     with pytest.raises(PermissionError, match="chown refused"):
-        _ = validation_host.activate(layout, params)
+        _ = activate(layout, params)
     assert (root / "compose.yaml").read_bytes() == before
 
     usage.chmod(0o755)
-    assert validation_host.activate(layout, params)["status"] == "activated"
+    assert activate(layout, params)["status"] == "activated"
     assert owners == [(usage, 10004, 10004)] * 2
     assert stat.S_IMODE(usage.stat().st_mode) == 0o700
 
@@ -1235,7 +1239,9 @@ def test_operational_command_capture_is_bounded_and_private(
     _ = docker.write_text(f"#!{sys.executable}\n{code}\n")
     docker.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
-    monkeypatch.setattr(validation_host, "COMPOSE_TIMEOUT_S", 0.2)
+    # Why: a slow machine would reach a short limit before the output limit.
+    limit = 0.2 if mode == "timeout" else HANG_GUARD_S
+    monkeypatch.setattr(validation_host, "COMPOSE_TIMEOUT_S", limit)
     record = validation_host.bounded_command(["docker", "compose", "up"])
     assert record["status"] == mode
     assert (
@@ -1784,6 +1790,18 @@ def test_a_slow_exit_after_the_last_output_is_not_a_failed_command(
     )
 
     assert record["status"] == "completed"
+
+
+def test_a_hung_command_still_ends_in_the_in_process_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(host_time, "HANG_GUARD_S", 0.1)
+    module = fixed_machine(ValidationActivator(tmp_path), monkeypatch)
+    command = cast(Callable[..., dict[str, object]], vars(module)["bounded_command"])
+
+    record = command(["sleep", "30"])
+
+    assert record["status"] == "timeout"
 
 
 def test_a_failed_save_leaves_the_docker_stand_in_state_whole(
