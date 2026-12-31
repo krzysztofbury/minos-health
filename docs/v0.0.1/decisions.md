@@ -575,7 +575,9 @@ These owner assumptions replace the answers and unblock #35:
 - MODTAR as published wins. NFZ's settlement systems apply MODTAR, so it
   reflects what is paid. The six differences in #129 (DU58, Q16E, S21-S23,
   robotic groups under 17.18, PZA04/PZF13, PZD04A) follow the dictionary and are
-  shown as known risks next to the affected answers.
+  shown as known risks next to the affected answers. Since #571 the note appears only
+  where the difference can still be seen ([Notes Next To Final
+  Points](#notes-next-to-final-points-2026-12-31)).
 - Generation 102 (published 2026-09-24) binds every 2026 catalog from that
   knowledge date; earlier knowledge dates stay unbound. On 2026-10-13 (#184)
   generation 103 (published 2026-10-09) replaced it under the same rule, from
@@ -616,6 +618,59 @@ These owner assumptions replace the answers and unblock #35:
   (stay over 7 days OR discharge mode 9). Labels that still do not parse under
   this rule stay undetermined. A choice between named lists for one code ("z listy
   dodatkowej H1 lub H2") is one requirement over both lists (#564, below).
+
+### Modifier Conditions Checked From The Stay (2026-12-30)
+
+Source check for #571. A clause may limit a coefficient to some patients or stays. When
+the encounter carries that fact, the engine checks it, so a stay outside the clause is not
+offered the modifier and a declaration adds nothing. Facts about the hospital are still
+declared by the caller.
+
+| Modifiers | Condition on the stay | Clause | Text |
+| --- | --- | --- | --- |
+| `17.16*` | under 18 | section 17(15), annex 3d | 101/2025 (`akt.xml` 27122), 46/2026 (29617, after 102/2026: 32991) |
+| `17.12` | 18 or over; discharged after the day of admission | section 17(12) | same; 74/2026 (30966) renames the groups |
+| `M_po_*` | principal diagnosis listed for the group | section 19(7), annex 3c | 14/2026 (27978), 46/2026 (29617), 74/2026 (file 30974), 102/2026 (32982) |
+| `M_po_11` | also one of 13 ICD-9 codes | annex 3c, rows F30 and PZF13 | same |
+| `KON-P2`, `KON-JG` | the same annex 3c diagnosis | 3/2022 section 15(1) | 27188, 28150, 29685, 31384, 32918 |
+| `M11-H01` | procedure 81.541 | section 17(3)(2) | 27122, 29617; kept by 102/2026 section 4(3) |
+
+- The other age conditions of section 17 (`17.1`, `17.10`, `17.11`) were checked already.
+  The remaining clauses that MODTAR 105 cites were read for a limit by age or diagnosis:
+  section 17, 130/2024 section 7, 3/2022 sections 15 and 18, and 2/2022 sections 13(14)
+  and 14. None was found.
+- Annex 3c gives the same diagnoses in each text above. The annex first issued with
+  101/2025 lacks its last rows (`M_po_16`, `M_po_18` to `M_po_20`); 14/2026 restores them
+  as an obvious error. The one in 74/2026 lacks the C18-C20 row, which 102/2026 gives again
+  for services from 1 July 2026. MODTAR keeps these symbols all year, so one list holds.
+- Annex 3c writes F30 and PZF13 with 13 ICD-9 codes. Annex 18 names the other 29 codes of
+  F30's list for the hospitals' minimum of large colon operations. The two lists share no
+  code and together are the whole list, so the 13 say which stays the coefficient covers.
+  3/2022 section 15(1) refers to annex 3c only for diagnoses and the count, so `KON-JG`
+  is not limited to the 13.
+- A listed code counts when grouping retains it. An excluded one does not, and an
+  unresolved one leaves the modifier `undetermined`.
+- Section 17(8) speaks of the contract mode for `M14`. That is a fact about the contract,
+  so it stays with the caller.
+
+### Notes Next To Final Points (2026-12-31)
+
+Found while building #571. `final_points.notes` reaches the Gruper card, the copied result,
+the API, MCP and the command line, and held English working notes with issue numbers.
+
+- The notes are Polish at their source, so every channel says the same. The field stays a
+  list of strings.
+- A declared modifier that MODTAR does not give the group is named as not counted. Two
+  declared modifiers that give no total are explained. Services until August name the
+  food-standard correction of 14/2026 section 2, which Minos does not count.
+- A pair that MODTAR gives and the order does not plainly give (`M5` with Q16E, `17.1`
+  with S21 to S23) is named while the modifier is possible or applied. The other
+  differences of #129 get no note. Generation 105 gives `17.10` and `17.11` to PZA04 and
+  PZF13 all year and to PZD04A from July, inside the order's range PZA01-PZL13. Where
+  MODTAR gives no modifier (DU58 with `M5`, the robotic groups with `17.18`, PZD04A until
+  June) there is nothing to tick.
+- Undetermined base points carry no note: the points already read as undetermined, with
+  their reason.
 
 ### Several Coefficients On One Stay (2026-12-30)
 
@@ -660,8 +715,10 @@ the hospital itself: a count, a share or a waiting time. Contract scope, referen
 patient age and the kind of operation give no line of their own. A line that exists does
 name the patient's side of its clause where the page would otherwise invite a tick for a
 stay the clause does not raise: under 18 for `17.16*`, 18 or over for `17.12`, and the
-listed principal diagnosis for `M_po_*`, `KON-P2` and `KON-JG`. The engine checks none of
-these for those symbols, so it still offers the box.
+listed principal diagnosis for `M_po_*`, `KON-P2` and `KON-JG`. Since #571 the engine also
+checks these from the encounter
+([Modifier Conditions Checked From The Stay](#modifier-conditions-checked-from-the-stay-2026-12-30)),
+so the box appears only for a stay that meets them.
 
 | Modifiers | Condition read in | Text |
 | --- | --- | --- |

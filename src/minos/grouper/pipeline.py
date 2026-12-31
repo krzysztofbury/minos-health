@@ -47,6 +47,7 @@ from minos.grouper.budget import checkpoint, evaluation_budget, seconds_left
 from minos.grouper.candidates import derive
 from minos.grouper.conditions import evaluate_group, facts_from
 from minos.grouper.missing_codes import stay_missing_codes
+from minos.grouper.modifier_conditions import modifier_facts
 from minos.grouper.near_misses import near_misses
 from minos.grouper.points import base_points
 from minos.grouper.registry import EngineBinding, EngineRegistry
@@ -328,6 +329,7 @@ def evaluate_candidates(
         evaluations,
         points,
         tuple((evaluation.catalog, evaluation.group) for evaluation, _ in valid),
+        stay,
         near_misses=tuple(
             miss
             for item, evaluation in zip(chosen, evaluations, strict=True)
@@ -375,6 +377,7 @@ def final_points(
         (c.catalog, c.group): p
         for c, p in zip(result.candidates.candidates, result.points, strict=True)
     }
+    facts = modifier_facts(result.candidates.preparation, result.stay)
     answers: list[FinalPoints] = []
     for catalog, group in result.ranking:
         checkpoint()
@@ -392,7 +395,7 @@ def final_points(
                 points[(catalog, group)],
                 mappings,
                 declared,
-                result.candidates.preparation.completed_years,
+                facts,
                 sources.service_date,
             )
         )

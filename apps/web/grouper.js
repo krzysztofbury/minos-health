@@ -32,7 +32,7 @@
   var SHORT_STAY = { same_day_discharge: "wypis w dniu przyjęcia", one_day_stay: "1 dzień", two_day_stay: "2 dni" };
   // Why: a short stay pays less than the group's full value, so the points say which value they are and name the full one.
   function basis(group) {
-    var base = group.base_points, text = group.final_points ? (declared.length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe";
+    var base = group.base_points, text = group.final_points ? (applied(group).length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe";
     if (base.reason !== "short_stay_value" || !Number.isSafeInteger(base.standard_hundredths) || base.standard_hundredths === base.total_hundredths) return text;
     return "krótki pobyt (" + (SHORT_STAY[base.measure] || "skrócony") + "), " + text + "; pełna wartość " + points(base.standard_hundredths);
   }
@@ -913,7 +913,8 @@
     var added = addedCode && data.preparation.procedures.concat(data.preparation.secondary_diagnoses).filter(function (fact) { return fact.code === addedCode; })[0];
     if (added) status.textContent = "Dodano " + addedCode + ". " + (addedNeeds.length && added.outcome === "unresolved" ? "Podaj też " + addedNeeds.map(function (need) { return NEEDED[need]; }).join(" i ") + " wykonania tej procedury. " : "") + finalStatus;
     addedCode = "";
-    if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? "punktów z potwierdzonymi modyfikatorami." : "punktów bazowych."), "group-help"));
+    var counted = valid.some(function (group) { return applied(group).length; }) ? "punktów z potwierdzonymi modyfikatorami." : "punktów bez modyfikatorów.";
+    if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? counted : "punktów bazowych."), "group-help"));
     if (!n && data.tariff_notice) warn(answer, [data.tariff_notice]);
     if (data.preparation.products.length) {
       var reported = el("section", undefined, "product-effects"), plist = el("ul");

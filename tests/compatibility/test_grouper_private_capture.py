@@ -746,3 +746,61 @@ def test_real_pinned_2027_rows_warn_general_surgery_and_lack_modifiers(
         if outcome.result.unlisted_wards[(catalog, group)]
     } == warned
     assert outcome.tariff_bound is (day.year == 2026)
+
+
+@pytest.mark.parametrize(
+    ("group", "symbol", "diagnosis", "procedures", "age", "days", "month", "applied"),
+    [
+        ("Q41", "17.16Q41", "I70.2", ("39.500",), 17, 5, 12, True),
+        ("Q41", "17.16Q41", "I70.2", ("39.500",), 18, 5, 12, False),
+        ("Q41", "17.16Q41", "I70.2", ("39.500",), 66, 5, 12, False),
+        ("BU19G", "17.12", "H25.1", ("13.194", "13.713"), 18, 1, 12, True),
+        ("BU19G", "17.12", "H25.1", ("13.194", "13.713"), 17, 1, 12, False),
+        ("B19G", "17.12", "H25.1", ("13.194", "13.713"), 66, 1, 6, True),
+        ("B19G", "17.12", "H25.1", ("13.194", "13.713"), 66, 0, 6, False),
+        ("F30", "M_po_11", "C18.7", ("45.74",), 66, 5, 12, True),
+        ("F30", "M_po_11", "K57.3", ("45.74",), 66, 5, 12, False),
+        ("F30", "M_po_11", "C18.7", ("45.731",), 66, 5, 12, False),
+        ("F30", "KON-JG", "C18.7", ("45.731",), 66, 5, 12, True),
+        ("F30", "KON-JG", "K57.3", ("45.731",), 66, 5, 12, False),
+        ("H01", "M11-H01", "M17.1", ("81.541",), 66, 5, 12, True),
+        ("H01", "M11-H01", "M17.1", ("81.56",), 66, 5, 12, False),
+        ("F30", "17.18", "K57.3", ("45.731",), 66, 5, 12, True),
+    ],
+)
+@pytest.mark.jgp_live
+def test_real_pinned_modifier_applies_only_to_a_stay_its_clause_covers(
+    group: str,
+    symbol: str,
+    diagnosis: str,
+    procedures: tuple[str, ...],
+    age: int,
+    days: int,
+    month: int,
+    applied: bool,
+) -> None:
+    """46/2026 section 17(3), (12), (15) and 19(7) with annex 3c, 3/2022 section
+    15(1) (#571). A declared modifier outside its clause leaves the base points."""
+    day = date(2026, month, 15)
+    admitted = day - timedelta(days=days)
+    stay = Encounter(
+        admitted,
+        day,
+        "hospitalization",
+        Diagnosis(diagnosis, hospitalization_level=True),
+        (WardStay("ward", "4500", admitted, day),),
+        procedures=tuple(Procedure(code, admitted, "ward") for code in procedures),
+        age_completed_years=age,
+        product_reporting="complete",
+    )
+    with open_reference_bundle(_real_bundle()) as (connection, manifest):
+        outcome = group_request(
+            connection,
+            manifest.dataset,
+            GroupingRequest(stay, day, day.replace(day=1), frozenset({symbol})),
+        )
+    assert isinstance(outcome, GroupingOutcome)
+    final = next(f for f in outcome.finals if f.group == group)
+    [decision] = [d for d in final.decisions if d.symbol == symbol]
+    assert decision.outcome == ("applied" if applied else "rejected")
+    assert (final.total_hundredths != final.base.total_hundredths) == applied

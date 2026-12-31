@@ -81,9 +81,17 @@ of 2026-10-07 (`decisions.md`):
   former symbol `manual-17-6a` counts as `M17` (#537).
 - A modifier applies only when the caller declares its symbol (provider facts
   such as contract scope, tiers, DiLO, KOC, or encounter facts such as a
-  bilateral operation). Clause age conditions are checked from the encounter:
-  17.1 below 18, 17.10 below 3 and 17.11 from 3 to 8 completed years; an
-  unknown age is `undetermined`, an age outside the clause `rejected`.
+  bilateral operation). Conditions the clause sets for the stay itself are checked
+  from the encounter (#571,
+  [sources](decisions.md#modifier-conditions-checked-from-the-stay-2026-12-30)): an
+  unknown fact is `undetermined`, a stay outside the clause `rejected`, and neither adds
+  points when declared.
+  - Age in completed years: 17.1 and every `17.16*` below 18, 17.10 below 3, 17.11
+    from 3 to 8, 17.12 from 18.
+  - Stay: 17.12 needs a discharge after the day of admission.
+  - Principal diagnosis: `M_po_*`, `KON-P2` and `KON-JG` need one listed in annex 3c.
+  - Procedure: `M_po_11` needs one of the 13 that annex 3c names for F30 and PZF13, and
+    `M11-H01` needs 81.541.
 - Mapped but undeclared modifiers are `possible`, each with the hundredths it
   would add to the total with the modifiers already declared (#563). Declared symbols
   not mapped to the group are noted and never applied. Two declared symbols citing one
@@ -94,9 +102,13 @@ of 2026-10-07 (`decisions.md`):
 - Several applicable coefficients add up by the order's formula,
   `[sum(Wi) - (n - 1)] x (Wg + Wopl)`, days above the limit included
   ([sources](decisions.md#several-coefficients-on-one-stay-2026-12-30)); the total is
-  exact and rounded half-up once to 0.01 point. Services from January to August carry a note that the 14/2026
-  food-standard ratio is not computed, and the #129 group/symbol pairs carry a
-  note that they follow MODTAR rather than the act.
+  exact and rounded half-up once to 0.01 point.
+- Notes next to the points are Polish (#571,
+  [sources](decisions.md#notes-next-to-final-points-2026-12-31)): the 14/2026
+  food-standard correction for services until August, a declared modifier that MODTAR
+  does not give the group, two declared modifiers that give no total, and the pairs
+  that only MODTAR gives (`M5` with Q16E, `17.1` with S21 to S23) while they are
+  possible or applied.
 
 ## Evidence
 

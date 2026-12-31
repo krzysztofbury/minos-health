@@ -19,20 +19,12 @@ from minos.domain.grouper_rules import (
     ModifierOutcome,
 )
 from minos.domain.jgp_modifiers import current_symbol
+from minos.grouper.modifier_conditions import ModifierFacts, unmet_condition
 
-# Patient conditions stated by the clause itself (46/2026 section 17).
-AGE_BOUNDS: dict[str, tuple[int, int]] = {
-    "17.1": (0, 17),  # 17(1): "poniżej 18 r.ż."
-    "17.10": (0, 2),  # 17(10): "do ukończenia 3 r.ż."
-    "17.11": (3, 8),  # 17(11): "od rozpoczęcia 4. r.ż. do ukończenia 9. r.ż."
-}
-# #129 differences answered by assumption; shown next to affected answers.
-KNOWN_RISKS: dict[tuple[str, str], str] = {
-    **{("M5", g): "#129: M5 for this group follows MODTAR, not the act" for g in ("DU58", "Q16E")},
-    **{("17.1", g): "#129: 17.1 for this group follows MODTAR" for g in ("S21", "S22", "S23")},
-    **{("17.18", g): "#129: 17.18 for this group follows MODTAR" for g in ("F45R", "L31R", "M22R")},
-    **{(s, g): f"#129: {s} for this group follows MODTAR" for s in ("17.10", "17.11") for g in ("PZA04", "PZF13", "PZD04A")},
-}  # fmt: skip
+# Why: the dictionary gives these pairs and the order does not plainly (#129); its other differences are settled by generation 105 or leave no modifier to warn about.
+DICTIONARY_ONLY = frozenset(
+    {("M5", "Q16E"), ("17.1", "S21"), ("17.1", "S22"), ("17.1", "S23")}
+)
 ONE_MILLIONTHS = 1_000_000
 # Why: annex 3a of 130/2024/DSOZ (footnote on items 9 and 10, D02 and PZD01) bars summing them with items 7 and 18 of annex 3.
 NOT_SUMMED = (
@@ -41,8 +33,8 @@ NOT_SUMMED = (
 )
 FOOD_RATIO_END = date(2026, 8, 31)
 FOOD_RATIO_NOTE = (
-    "14/2026 section 2 food-standard ratio may apply to January-August services; "
-    + "not computed (owner decision 2026-10-07)"
+    "Punkty nie uwzględniają korekty dla szpitala, który nie spełniał standardu "
+    + "żywienia (zarządzenie 14/2026, świadczenia od stycznia do sierpnia 2026)."
 )
 
 
@@ -54,10 +46,16 @@ def _conflict(applied: list[ModifierDecision]) -> str | None:
     """Why the applied modifiers have no common total, if they have none."""
     citations = {d.source_citation for d in applied}
     if len(citations) != len(applied):
-        return "declared alternatives from one clause"
+        return (
+            "Dwa z zadeklarowanych modyfikatorów to warianty z jednego przepisu i nie "
+            + "łączą się, więc punktów nie ustalono."
+        )
     symbols = {d.symbol for d in applied}
     if any(pair <= symbols for pair in NOT_SUMMED):
-        return "declared coefficients the order does not sum"
+        return (
+            "Zarządzenie nie pozwala sumować dwóch z zadeklarowanych modyfikatorów, "
+            + "więc punktów nie ustalono."
+        )
     return None
 
 
@@ -83,7 +81,7 @@ def _with_gain(
 
 
 def _decide(
-    mapping: dict[str, object], declared: frozenset[str], years: int | None
+    mapping: dict[str, object], declared: frozenset[str], facts: ModifierFacts
 ) -> ModifierDecision:
     symbol = str(mapping["symbol"])
     coefficient = int(str(mapping["coefficient_millionths"]))
@@ -97,12 +95,9 @@ def _decide(
             symbol, provenance, citation, coefficient, outcome, reason
         )
 
-    bounds = AGE_BOUNDS.get(symbol)
-    if bounds is not None:
-        if years is None:
-            return decision("undetermined", "patient_age_unknown")
-        if not bounds[0] <= years <= bounds[1]:
-            return decision("rejected", "patient_age_outside_clause")
+    unmet = unmet_condition(symbol, facts)
+    if unmet is not None:
+        return decision(*unmet)
     if symbol in declared:
         return decision("applied", "declared")
     return decision("possible", "not_declared")
@@ -125,22 +120,22 @@ def final_group_points(
     base: BasePoints,
     mappings: list[dict[str, object]],
     declared: frozenset[str],
-    years: int | None,
+    facts: ModifierFacts,
     service_date: date,
 ) -> FinalPoints:
+    if not base.determined or base.base_hundredths is None:
+        return FinalPoints(catalog, group, base, (), None, ())
     notes: list[str] = []
     if service_date <= FOOD_RATIO_END:
         notes.append(FOOD_RATIO_NOTE)
-    if not base.determined or base.base_hundredths is None:
-        return FinalPoints(
-            catalog, group, base, (), None, (*notes, "base points undetermined")
-        )
     amount = base.total_hundredths or 0
     mapped = {str(m["symbol"]) for m in mappings}
     declared = frozenset(current_symbol(symbol, mapped) for symbol in declared)
-    decided = [_decide(m, declared, years) for m in mappings]
+    decided = [_decide(m, declared, facts) for m in mappings]
     for symbol in sorted(declared - mapped):
-        notes.append(f"declared {symbol} is not mapped to {group} on this date")
+        notes.append(
+            f"Nie doliczono modyfikatora {symbol}: nie dotyczy grupy {group} w tym dniu."
+        )
     applied = [d for d in decided if d.outcome == "applied"]
     decisions = [_with_gain(d, amount, applied) for d in decided]
     listed = tuple(sorted(decisions, key=lambda d: (d.outcome, d.symbol)))
@@ -148,9 +143,12 @@ def final_group_points(
     if conflict is not None:
         return FinalPoints(catalog, group, base, listed, None, (*notes, conflict))
     for decision in decisions:
-        risk = KNOWN_RISKS.get((decision.symbol, group))
-        if risk is not None:
-            notes.append(risk)
+        usable = decision.outcome in ("possible", "applied")
+        if usable and (decision.symbol, group) in DICTIONARY_ONLY:
+            notes.append(
+                f"Modyfikator {decision.symbol} dla grupy {group} wynika ze słownika "
+                + "NFZ (MODTAR), a nie wprost z zarządzenia."
+            )
     return FinalPoints(
         catalog, group, base, listed, _total(amount, applied), tuple(notes)
     )

@@ -645,6 +645,19 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The Gruper no longer offers a modifier for a stay that its NFZ clause leaves out
+  (Refs #571). Ticking one added points that NFZ does not pay, such as 20% for
+  `17.16Q41` at age 66. It now checks the age for `17.16*` (under 18) and `17.12` (18 or
+  over, and not a same-day stay), the principal diagnosis for `M_po_*`, `KON-P2` and
+  `KON-JG`, and the procedure for `M_po_11` (13 colon operations) and `M11-H01` (81.541).
+  A declared modifier outside its clause is reported as rejected, with the reason, and
+  adds nothing. The other modifiers, groups and base points are unchanged. Website, API,
+  MCP and command line share the change.
+- The notes next to the points are Polish and carry no issue numbers (Refs #571), on the
+  website, in the copied result, the API, MCP and command line. Notes that warned of
+  nothing are gone, such as the one on PZF13 and `17.10`. The website says "z
+  potwierdzonymi modyfikatorami" only where a modifier counts: before, it also said so
+  after a later change of the case left out or rejected the ticked one.
 - No reader sees `poniższa lista`, the ingest's own label for a list the source does not
   name (Refs #576); 20 conditions of the current 1a sheet and 7 of the 1ae sheet use one.
   "Dlaczego ta grupa" and its copied text say "z listy źródłowej" (A56 with I64, 04.13

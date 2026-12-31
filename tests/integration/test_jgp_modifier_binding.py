@@ -29,12 +29,16 @@ from tests.unit.test_jgp_modifiers import XML, overlay_for_source
 
 
 def binding_dataset(
-    root: Path, *, conflict: bool = False, published: bool = False
+    root: Path,
+    *,
+    conflict: bool = False,
+    published: bool = False,
+    symbol: str = "M17",
 ) -> DatasetManifest:
-    """`published` names the October clause M17 in the dictionary, as generation
-    104 does, and carries no supplement."""
+    """`published` names the October clause `symbol` in the dictionary, as generation
+    104 does with M17, and carries no supplement."""
     base = catalog_manifest(root)
-    clause = "M17" if published else "M6a"
+    clause = symbol if published else "M6a"
     modifier = stage_modifiers(
         root, XML.replace(b"A02", b"PZD02").replace(b"M6a", clause.encode())
     )

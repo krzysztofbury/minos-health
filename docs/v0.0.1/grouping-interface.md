@@ -173,7 +173,9 @@ possible and applied modifiers returned by the rules; confirming one adds it to
 coefficient below 1 (#563). It is `null` when no total would follow: the page then
 says that the modifier does not combine with the ticked one, or, when the ticked
 modifiers already give no total, that its value is not established ("wartość
-nieustalona"). A modifier that depends on the hospital's own numbers has one line with
+nieustalona"). The points say "z potwierdzonymi modyfikatorami" only for a group where a
+modifier is applied: a tick that a later change of the case leaves out or rejects reads
+"bez modyfikatorów", on the page and in the copied result (#571). A modifier that depends on the hospital's own numbers has one line with
 its condition, for M6 the 90 primary total hip replacements in the previous year (#565);
 `hospital.js` holds the texts, for service dates in 2026 only
 ([sources](decisions.md#hospital-conditions-and-own-coefficient-2026-12-30)).

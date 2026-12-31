@@ -5,9 +5,14 @@ from datetime import date
 import pytest
 
 from minos.domain.grouper_rules import BasePoints, FinalPoints
+from minos.grouper.modifier_conditions import ModifierFacts
 from minos.grouper.tariff import final_group_points, unapplied_declarations
 
 OCTOBER = date(2026, 10, 2)
+
+
+def facts(years: int | None = 40) -> ModifierFacts:
+    return ModifierFacts(years, ("K57.3", "retained"), (), False)
 
 
 def base(hundredths: int = 400000) -> BasePoints:
@@ -38,7 +43,7 @@ def points(
     group: str = "G01",
 ) -> FinalPoints:
     return final_group_points(
-        "1a", group, base(amount), mappings, frozenset(declared), years, day
+        "1a", group, base(amount), mappings, frozenset(declared), facts(years), day
     )
 
 
@@ -69,7 +74,7 @@ def test_days_above_the_limit_are_inside_the_bracket() -> None:
     stay = BasePoints(True, "standard_value", "hospitalization", 400000, 3, 60000)
     mappings = [mapping("17.10", "1.2"), mapping("17.18", "1.17")]
     result = final_group_points(
-        "1a", "G01", stay, mappings, frozenset({"17.10", "17.18"}), 2, OCTOBER
+        "1a", "G01", stay, mappings, frozenset({"17.10", "17.18"}), facts(2), OCTOBER
     )
     assert result.total_hundredths == 4600 * 137
 
@@ -127,6 +132,22 @@ def test_clause_age_conditions_are_checked_from_the_encounter(
     assert result.total_hundredths == (480000 if outcome == "applied" else 400000)
 
 
+def test_a_modifier_outside_its_clause_adds_nothing_when_declared() -> None:
+    mappings = [mapping("17.16Q33", "1.2"), mapping("M_po_11", "1.25")]
+    declared = {"17.16Q33", "M_po_11"}
+    result = points(mappings, declared, years=66, group="Q33")
+    assert result.total_hundredths == 400000
+    assert [
+        (d.outcome, d.reason, d.would_add_hundredths) for d in result.decisions
+    ] == [
+        ("rejected", "patient_age_outside_clause", None),
+        ("rejected", "principal_diagnosis_outside_clause", None),
+    ]
+    assert unapplied_declarations(frozenset(declared), result) == sorted(declared)
+    child = points(mappings, {"17.16Q33"}, years=17, group="Q33")
+    assert child.total_hundredths == 480000
+
+
 def test_declared_alternatives_from_one_clause_give_no_total() -> None:
     tiers = [
         mapping("N01-N02_1", "0.9", "§ 17 ust. 19"),
@@ -134,7 +155,10 @@ def test_declared_alternatives_from_one_clause_give_no_total() -> None:
     ]
     result = points(tiers, {"N01-N02_1", "N01-N02_4"})
     assert result.total_hundredths is None
-    assert "declared alternatives from one clause" in result.notes
+    assert result.notes == (
+        "Dwa z zadeklarowanych modyfikatorów to warianty z jednego przepisu i nie "
+        + "łączą się, więc punktów nie ustalono.",
+    )
 
 
 NETWORK_ORDER = [
@@ -147,7 +171,10 @@ NETWORK_ORDER = [
 def test_coefficients_the_network_order_does_not_sum_give_no_total() -> None:
     result = points(NETWORK_ORDER, {"PSZ_ONK_9", "PSZ_2D02"}, group="D02")
     assert result.total_hundredths is None
-    assert "declared coefficients the order does not sum" in result.notes
+    assert result.notes == (
+        "Zarządzenie nie pozwala sumować dwóch z zadeklarowanych modyfikatorów, "
+        + "więc punktów nie ustalono.",
+    )
     child = [
         mapping("PSZ_ONK_10", "1.15", "§7 ust. 8a"),
         mapping("PSZ_2PZD01", "1.06", "§7 ust.8"),
@@ -198,7 +225,9 @@ def test_a_modifier_that_cannot_join_the_declared_one_shows_no_value() -> None:
 def test_unmapped_declaration_is_noted_and_never_applied() -> None:
     result = points([mapping("M5", "1.1")], {"M14"})
     assert result.total_hundredths == 400000
-    assert "declared M14 is not mapped to G01 on this date" in result.notes
+    assert result.notes == (
+        "Nie doliczono modyfikatora M14: nie dotyczy grupy G01 w tym dniu.",
+    )
 
 
 @pytest.mark.parametrize(
@@ -218,7 +247,8 @@ def test_the_former_bilateral_hernia_symbol_counts_as_its_published_one_once(
     assert [d.symbol for d in result.decisions if d.outcome == "applied"] == applied
     assert result.total_hundredths == (569380 if applied else 406700)
     assert list(result.notes) == [
-        f"declared {symbol} is not mapped to G01 on this date" for symbol in noted
+        f"Nie doliczono modyfikatora {symbol}: nie dotyczy grupy G01 w tym dniu."
+        for symbol in noted
     ]
     assert unapplied_declarations(frozenset(declared), result) == noted
 
@@ -228,12 +258,66 @@ def test_without_a_binding_every_declaration_stays_unapplied() -> None:
     assert unapplied_declarations(declared, None) == ["M17", "manual-17-6a"]
 
 
-def test_food_ratio_and_known_risks_are_visible_notes() -> None:
-    august = points([], set(), day=date(2026, 8, 31))
-    assert any("food-standard ratio" in note for note in august.notes)
-    assert not any("food" in note for note in points([], set()).notes)
-    risky = points([mapping("M5", "1.1")], set(), group="DU58")
-    assert any(note.startswith("#129") for note in risky.notes)
+FOOD_NOTE = (
+    "Punkty nie uwzględniają korekty dla szpitala, który nie spełniał standardu "
+    + "żywienia (zarządzenie 14/2026, świadczenia od stycznia do sierpnia 2026)."
+)
+
+
+@pytest.mark.parametrize(
+    ("day", "notes"),
+    [
+        pytest.param(date(2026, 8, 31), (FOOD_NOTE,), id="August"),
+        pytest.param(date(2026, 9, 1), (), id="September"),
+    ],
+)
+def test_the_food_standard_correction_is_named_until_august(
+    day: date, notes: tuple[str, ...]
+) -> None:
+    assert points([], set(), day=day).notes == notes
+
+
+@pytest.mark.parametrize("ticked", [False, True], ids=["offered", "declared"])
+@pytest.mark.parametrize(
+    ("symbol", "group"),
+    [("M5", "Q16E"), ("17.1", "S21"), ("17.1", "S22"), ("17.1", "S23")],
+)
+def test_a_pair_only_the_dictionary_gives_is_named(
+    symbol: str, group: str, ticked: bool
+) -> None:
+    result = points(
+        [mapping(symbol, "1.1")],
+        {symbol} if ticked else set(),
+        years=10,
+        group=group,
+    )
+    assert result.notes == (
+        f"Modyfikator {symbol} dla grupy {group} wynika ze słownika NFZ (MODTAR), "
+        + "a nie wprost z zarządzenia.",
+    )
+
+
+@pytest.mark.parametrize("years", [18, None], ids=["adult", "unknown age"])
+def test_a_pair_the_stay_cannot_use_is_not_named(years: int | None) -> None:
+    result = points([mapping("17.1", "1.2")], set(), years=years, group="S21")
+    assert result.notes == ()
+
+
+@pytest.mark.parametrize(
+    ("symbol", "group"),
+    [
+        ("17.10", "PZF13"),
+        ("17.11", "PZA04"),
+        ("17.10", "PZD04A"),
+        ("M5", "DU58"),
+        ("17.18", "F45R"),
+    ],
+)
+def test_a_pair_the_dictionary_and_the_order_no_longer_differ_on_is_not_named(
+    symbol: str, group: str
+) -> None:
+    result = points([mapping(symbol, "1.2")], {symbol}, years=2, group=group)
+    assert result.notes == ()
 
 
 def test_undetermined_base_points_give_no_final_total() -> None:
@@ -243,7 +327,8 @@ def test_undetermined_base_points_give_no_final_total() -> None:
         BasePoints(False, "duration_unresolved"),
         [mapping("M5", "1.1")],
         frozenset({"M5"}),
-        40,
-        OCTOBER,
+        facts(),
+        date(2026, 8, 31),
     )
     assert result.total_hundredths is None
+    assert result.notes == ()

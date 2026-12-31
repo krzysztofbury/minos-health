@@ -64,7 +64,7 @@ def facts_from(
     )
 
 
-def _in_family(code: str, families: tuple[str, ...]) -> bool:
+def in_family(code: str, families: tuple[str, ...]) -> bool:
     return any(code == f or code.startswith(f + ".") for f in families)
 
 
@@ -88,7 +88,7 @@ def _diagnosis(role: c.Role | None, selector: SelectorCodes, facts: Facts) -> _L
         return "met", "list_member", matched
     possible = any(
         (outcome == "unresolved" and code in selector.codes)
-        or (outcome != "excluded" and _in_family(code, selector.families))
+        or (outcome != "excluded" and in_family(code, selector.families))
         for code, outcome in pool
     )
     if possible:
@@ -102,7 +102,7 @@ def _procedure(selector: SelectorCodes, facts: Facts) -> _Leaf:
     for code, outcome, rank in facts.procedures:
         checkpoint()
         listed = code in selector.codes
-        if not listed and not _in_family(code, selector.families):
+        if not listed and not in_family(code, selector.families):
             continue
         if outcome == "excluded":
             continue
@@ -213,7 +213,7 @@ def _count(payload: c.Count, selector: SelectorCodes, facts: Facts) -> _Leaf:
     for (code, outcome, rank), day in zip(facts.procedures, dates, strict=True):
         listed = code in selector.codes
         if outcome == "excluded" or (
-            not listed and not _in_family(code, selector.families)
+            not listed and not in_family(code, selector.families)
         ):
             continue
         short = facts.days is not None and facts.days <= 1

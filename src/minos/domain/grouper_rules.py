@@ -146,6 +146,7 @@ class GroupingResult:
     # Valid groups by base points, highest first (paragraph 113: the
     # provider chooses; the first is the highest value, not "the" answer).
     ranking: tuple[tuple[Catalog, str], ...]
+    stay: StayFacts
     scope: Literal["base_points_without_modifiers"] = "base_points_without_modifiers"
     near_misses: tuple[NearMiss, ...] = ()
     missing_codes: tuple[MissingCodes, ...] = ()

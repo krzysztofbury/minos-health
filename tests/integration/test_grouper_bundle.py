@@ -25,6 +25,7 @@ from minos.domain.grouper_rules import (
     GroupEvaluation,
     GroupingResult,
     ModifierBindingUnbound,
+    StayFacts,
 )
 from minos.domain.grouping_request import GroupingOutcome, GroupingRequest
 from minos.grouper.pipeline import (
@@ -297,6 +298,7 @@ def _valid_a01(service_date: date, catalog: str) -> GroupingResult:
         (evaluation,),
         (BasePoints(True, "standard_value", "hospitalization", 100000),),
         (("1a", "A01"),),
+        StayFacts("hospitalization", False, 4),
     )
 
 
@@ -369,3 +371,52 @@ def test_an_answer_reports_the_former_symbol_applied_as_the_published_one(
     assert group["unapplied_declared_modifiers"] == (
         [] if applied else ["manual-17-6a"]
     )
+
+
+@pytest.mark.parametrize(
+    ("symbol", "years", "same_day", "explanation"),
+    [
+        ("17.16A01", 17, False, None),
+        ("17.16A01", 18, False, "Wiek nie spełnia warunku modyfikatora."),
+        ("17.12", 40, False, None),
+        ("17.12", 40, True, "Modyfikator dotyczy pobytu dłuższego niż jeden dzień."),
+        ("M_po_9", 40, False, "Rozpoznanie zasadnicze nie spełnia"),
+        ("M11-H01", 40, False, "Żadna procedura nie spełnia"),
+    ],
+)
+def test_an_answer_says_why_a_declared_modifier_does_not_cover_the_stay(
+    tmp_path: Path, symbol: str, years: int, same_day: bool, explanation: str | None
+) -> None:
+    manifest = binding_dataset(tmp_path, published=True, symbol=symbol)
+    bundle = tmp_path / "bound"
+    _ = build_reference_artifact(manifest, tmp_path, bundle)
+    day = date(2026, 10, 1)
+    declared = frozenset({symbol})
+    stay = replace(encounter(), birth_date=None, age_completed_years=years)
+    with open_reference_bundle(bundle) as (connection, opened):
+        catalog = cast(str, resolve_ruleset(connection, day, None)["release_id"])
+        result = _valid_a01(day, catalog)
+        result = replace(
+            result,
+            candidates=replace(
+                result.candidates, preparation=registry().execute(key(), stay)
+            ),
+            stay=replace(result.stay, same_day=same_day),
+        )
+        finals = final_points(connection, opened.dataset, result, declared)
+        answer = grouping_answer(
+            opened,
+            GroupingRequest(stay, day, day, declared),
+            GroupingOutcome(result, finals, True, {}, {}),
+        )
+    [group] = cast(list[dict[str, object]], answer["groups"])
+    final = cast(dict[str, object], group["final_points"])
+    modifiers = cast(list[dict[str, object]], final["modifiers"])
+    [found] = [m for m in modifiers if m["symbol"] == symbol]
+    if explanation is None:
+        assert (found["outcome"], final["total_hundredths"]) == ("applied", 110000)
+        assert group["unapplied_declared_modifiers"] == []
+    else:
+        assert (found["outcome"], final["total_hundredths"]) == ("rejected", 100000)
+        assert str(found["explanation"]).startswith(explanation)
+        assert group["unapplied_declared_modifiers"] == [symbol]
