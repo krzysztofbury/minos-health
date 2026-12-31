@@ -828,6 +828,85 @@ try {
       }
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     },
+    async "page width"() {
+      await open("/jgp");
+      const day = await evaluate("document.querySelector('.jgp-scopes a[href*=\"/zakres/\"]').getAttribute('href').split('/zakres/')[0]");
+      const long = "Cystoureteroskopia wewnątrzprześwitowa radioimmunoterapia";
+      const beside = "Pierwotna wymiana stawu";
+      // Why: phone emulation widens innerWidth with the content, so fits() cannot see a page wider than the screen.
+      const pageWidth = () => evaluate("[innerWidth, document.documentElement.scrollWidth]");
+      const name = (selector, text) => evaluate(`document.querySelectorAll(${jsLiteral(selector)}).forEach(node => { node.textContent = ${jsLiteral(text)}; })`);
+      const whole = selector => evaluate(`[...document.querySelectorAll(${jsLiteral(selector)})].flatMap(node => {
+        const words = [];
+        const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        for (let text; (text = texts.nextNode());) for (const word of text.data.matchAll(/[\\p{L}\\p{N}\\u00a0.]+/gu)) {
+          const range = document.createRange();
+          range.setStart(text, word.index); range.setEnd(text, word.index + word[0].length);
+          if (new Set([...range.getClientRects()].map(line => Math.round(line.top))).size > 1) words.push(word[0]);
+        }
+        return words;
+      })`);
+      const below = (row, chip, label) => evaluate(`[...new Set([...document.querySelectorAll(${jsLiteral(row)})].filter(node => node.checkVisibility() && node.querySelector(${jsLiteral(chip)}) && node.querySelector(${jsLiteral(label)})).map(node => node.querySelector(${jsLiteral(label)}).getBoundingClientRect().top >= node.querySelector(${jsLiteral(chip)}).getBoundingClientRect().bottom))]`);
+      const table = `<div class="fold-body jgp-statistics"><div class="table-scroll"><table class="jgp-statistics-levels"><tbody><tr><td>SZPITAL PULMONOLOGICZNY</td><td>38\u00a0144</td><td>301\u00a0002\u00a0962</td></tr></tbody></table></div><div class="table-scroll"><table class="jgp-statistics-months"><tbody><tr><td>10.2026</td><td>7\u00a0983</td><td>66\u00a0528\u00a0248</td><td>10.2026 (dane wstępne)</td></tr></tbody></table></div></div>`;
+      const pages = {
+        "/": {},
+        "/slowniki": {},
+        "/slowniki/icd-10": { labels: ".tree-label", rows: [".tree-text", ".code-chip", ".tree-label"] },
+        "/slowniki/icd-9": { labels: ".tree-label", rows: [".tree-text", ".code-chip", ".tree-label"] },
+        "/slowniki/icd-9/AA": { labels: ".code-link .result-label", rows: [".code-link", ".code-chip", ".result-label"], widest: 320 },
+        "/jgp": { labels: ".jgp-name" },
+        "/jgp/H21": { extra: table },
+        [`${day}/listy/1a/1/1`]: { source: ".jgp-source-list li > span:not(.code-chip, .badge, .jgp-rows)" },
+        "/zrodla": {},
+        "/regulamin": {},
+        "/polityka-prywatnosci": {},
+        "/dla-agentow": {},
+        "/gruper": {},
+      };
+      for (const [route, { labels, rows, extra, source, widest = 390 }] of Object.entries(pages)) {
+        await size(320, 800);
+        await open(route);
+        if (labels) await wait(`document.querySelector(${jsLiteral(labels)})`);
+        if (route === "/zrodla") await wait("document.querySelector('.graph .node-name')");
+        await evaluate("document.querySelectorAll('main details').forEach(node => { node.open = true; })");
+        if (extra) await evaluate(`document.querySelector(".answer-main").insertAdjacentHTML("beforeend", ${jsLiteral(extra)})`);
+        for (const width of [320, 360, 390]) {
+          await size(width, 800);
+          for (const rootSize of ["", "20px"]) {
+            const where = `${route} at ${width} ${rootSize || "16px"}`;
+            await evaluate(`document.documentElement.style.fontSize = ${jsLiteral(rootSize)}`);
+            if (labels) await name(labels, long);
+            assert.deepEqual(await pageWidth(), [width, width], `no wider than the screen: ${where}`);
+            if (rows) {
+              await name(labels, beside);
+              assert.deepEqual(await below(...rows), [Boolean(rootSize) && width <= widest], `a code stands above its name only with larger text and no room beside it: ${where}`);
+            }
+            if (route === "/") assert.deepEqual(await whole(".start-link"), [], `the shortcuts keep words whole: ${where}`);
+            if (route === "/zrodla") {
+              assert.deepEqual(await evaluate("[...document.querySelectorAll('.graph-node')].filter(node => node.checkVisibility()).flatMap(node => [...node.querySelectorAll('.node-name, .node-status')].filter(label => { const range = document.createRange(); range.selectNodeContents(label.lastChild); return [...range.getClientRects()].some(line => line.right > node.getBoundingClientRect().right); }).map(label => label.textContent))"), [], `no label leaves its box: ${where}`);
+              assert.deepEqual(await whole(".node-name"), [], `every step keeps its name whole: ${where}`);
+            }
+            if (route === "/dla-agentow") assert.deepEqual(await whole(".mcp-table th"), [], `the headings of the tool tables keep words whole: ${where}`);
+            if (extra) {
+              assert.deepEqual(await whole(".jgp-statistics td + td, .jgp-statistics-months td"), [], `numbers and dates of the statistics stay whole: ${where}`);
+              assert.equal(await evaluate("(() => { const box = document.querySelector('.jgp-statistics-levels').parentElement; return box.scrollWidth <= box.clientWidth; })()"), true, `the hospital levels show every column: ${where}`);
+            }
+            if (source) {
+              await name(source, "Operacja prostej przepukliny pachwinowej (wszczep)");
+              assert.equal(await evaluate(`[...document.querySelectorAll(".jgp-source-list li")].every(row => {
+                const parts = [...row.children].map(node => {
+                  const range = document.createRange();
+                  range.selectNodeContents(node);
+                  return range.getBoundingClientRect();
+                });
+                return parts.every((part, at) => parts.slice(at + 1).every(other => part.right <= other.left || other.right <= part.left || part.bottom <= other.top || other.bottom <= part.top));
+              })`), true, `the code, name, mark and row number stay apart: ${where}`);
+            }
+            if (width === 320 && rootSize) await shot(`page-width-${route.split("/").join("-")}`);
+          }
+        }
+      }
+    },
     async "missing code"() {
       const value = { total_hundredths: 1123400, base_hundredths: 1123400, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa." };
       const group = (code, status) => ({ catalog: "1a", group: code, title: "Endoprotezoplastyka pierwotna całkowita biodra", status, conditions: status === "valid" ? "met" : "not_met", catalog_row: 208, product_code: null, base_points: value, final_points: null, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] });
@@ -991,6 +1070,18 @@ try {
         assert.match(await hint("principal"), /^Pasują do 81\.512 .* Enter zaznacza/, "a screen reader hears the same");
         await fits(`with fitting codes at ${width}`);
         await shot(`fitting-${name}`);
+        if (width === 320) {
+          for (const phone of [320, 360, 390]) {
+            await size(phone, height);
+            for (const rootSize of ["", "20px"]) {
+              await evaluate(`document.documentElement.style.fontSize = ${jsLiteral(rootSize)}`);
+              assert.deepEqual(await evaluate("[...new Set([...document.querySelectorAll('.suggestions:not([hidden]) [role=option]')].map(row => row.querySelector('.suggestion-label').getBoundingClientRect().top >= row.querySelector('.code-chip').getBoundingClientRect().bottom))]"), [Boolean(rootSize)], `a code stands above its name only with larger text at ${phone} ${rootSize || "16px"}`);
+            }
+            if (phone === 320) await shot("fitting-narrow-20px");
+          }
+          await evaluate("document.documentElement.style.fontSize = ''");
+          await size(width, height);
+        }
         await key("ArrowDown");
         assert.equal(await evaluate(`document.getElementById(${field("principal")}.getAttribute("aria-activedescendant")).querySelector(".code-chip").textContent`), "M16.0", "the down arrow marks the first code");
         await key("ArrowUp");
