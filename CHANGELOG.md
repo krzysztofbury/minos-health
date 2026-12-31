@@ -47,6 +47,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
   capture, an older watcher does not start at all, and RSK and BAW stop with it. The API
   and edge cannot go back past this change from then on either.
 
+- The Gruper explains the modifiers that depend on a hospital's own numbers (Refs #565): next
+  to M6 it says that the hospital did at least 90 primary total hip replacements in the
+  previous year. An optional field at each qualifying group takes the hospital's own
+  coefficient, from 0.5 to 2, and shows the catalog points and the points with it separately,
+  marked as given by the user. The value stays on the page: it is not sent or saved. With the
+  field empty every result is as before. The API, MCP and command line do not change.
 - The Gruper says when it has no modifiers for the service date (Refs #527), as for
   every date from 2027-01-01: the points are base points only, and NFZ orders newer
   than the one it names, the order in force for that date, may change points and
@@ -355,6 +361,19 @@ signed-release and deployment-acceptance gates remain #41/#27.
   `CC BY-NC-SA 3.0 IGO`, attribution, source links, the missing NFZ licence and
   the rule on RSK content and paid features stay; no source pin, code or rule
   changes. A test keeps the word out of the manifests.
+
+### Fixed
+
+- Over MCP, `group_case` no longer answers `LIMIT` because a grouping is larger than 256 KiB
+  (Refs #573), such as M16.1 with 81.512 or E10.6 alone with `detail="trace"`, or a stay with
+  a hundred diagnoses in either detail. It leaves parts out instead, only as many as needed:
+  first the long parts of groups that did not qualify, then the preparation lists with their
+  reasons and outcomes, and only then whole groups and the trace of groups that decide. The
+  ten highest-ranked groups are never left out, and with `detail="trace"` neither are groups
+  with a hint or a near miss; `summary` shows neither of the two. Each part is counted as
+  `<name>_omitted`, groups left out are named by code in `groups_omitted_codes`, and
+  `omitted_note` says where to read a group and its code lists. The limit, `/api/v1/group`
+  and the page are unchanged.
 
 ### Added
 

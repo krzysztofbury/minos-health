@@ -173,7 +173,20 @@ possible and applied modifiers returned by the rules; confirming one adds it to
 coefficient below 1 (#563). It is `null` when no total would follow: the page then
 says that the modifier does not combine with the ticked one, or, when the ticked
 modifiers already give no total, that its value is not established ("wartość
-nieustalona"). The result lists qualifying groups first,
+nieustalona"). A modifier that depends on the hospital's own numbers has one line with
+its condition, for M6 the 90 primary total hip replacements in the previous year (#565);
+`hospital.js` holds the texts, for service dates in 2026 only
+([sources](decisions.md#hospital-conditions-and-own-coefficient-2026-12-30)).
+
+Each qualifying group also has an optional field for the hospital's own coefficient, 0.5
+to 2 with up to four decimal places (#565). Under it the page shows the catalog points,
+the points with that coefficient, and that the user gave it. The page counts them itself:
+the value is in no request, address or browser storage, "Wyczyść przypadek" and leaving
+the page forget it, and the leading points, the order of groups and the API answer do not
+change. It joins the ticked modifiers by the order's formula. A copied result names it as
+given by the user. With modifiers that have no common total the points read "nieustalone".
+
+The result lists qualifying groups first,
 then a plain-language condition checklist in catalog vernacular (list labels,
 `< 18 r.ż.`), a missing code, documentation checks, other candidates with their first failing or
 unresolved condition, and technical details.

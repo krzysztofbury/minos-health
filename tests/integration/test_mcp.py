@@ -16,6 +16,7 @@ from minos.domain.grouper_rules import MissingCodes
 from minos.http import mcp
 from minos.http.app import create_app
 from minos.http.mcp_docs import EXAMPLES, catalog
+from tests.fixtures.grouping_cuts import assert_every_cut_is_named
 from tests.fixtures.grouping_interface import grouping_body, grouping_bundle
 from tests.integration.test_icd11_reference import icd11_bundle
 from tests.integration.test_jgp_condition_consumers import consumer_bundle
@@ -400,32 +401,77 @@ def test_a_long_hint_list_is_left_out_of_a_trace_instead_of_failing(
     assert "codes_omitted" not in kept
 
 
+def _api_answer(client: TestClient) -> Json:
+    return cast(Json, client.post("/api/v1/group", json=grouping_body()).json())
+
+
+def _bytes_of(client: TestClient, detail: str) -> int:
+    case = cast(Json, grouping_body()["encounter"])
+    answered = _rpc(
+        client,
+        "tools/call",
+        {"name": "group_case", "arguments": {"case": case, "detail": detail}},
+    )
+    return len(
+        CallToolResult.model_validate(answered).model_dump_json(by_alias=True).encode()
+    )
+
+
+@pytest.mark.parametrize("detail", ["summary", "trace"])
+def test_a_grouping_over_the_bound_names_what_it_leaves_out(
+    grouping: TestClient, monkeypatch: pytest.MonkeyPatch, detail: str
+) -> None:
+    _hinted(monkeypatch)
+    case = cast(Json, grouping_body()["encounter"])
+    arguments: Json = {"case": case, "detail": detail}
+    _, whole = _call(grouping, "group_case", arguments)
+    bare = _bytes_of(grouping, detail)
+    monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", bare)
+    assert _call(grouping, "group_case", arguments) == (False, whole)
+    monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", bare - 1)
+
+    error, answer = _call(grouping, "group_case", arguments)
+
+    assert not error
+    assert "omitted_note" in answer
+    assert answer != whole
+    assert _bytes_of(grouping, detail) <= bare - 1
+    assert answer.pop("notice") == whole.pop("notice")
+    assert_every_cut_is_named(answer, whole)
+
+
 def test_a_hint_never_makes_a_trace_that_fits_without_it_a_limit(
     grouping: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _hinted(monkeypatch)
-    case = cast(Json, grouping_body()["encounter"])
-    arguments: Json = {"case": case, "detail": "trace"}
-    answered = _rpc(
-        grouping, "tools/call", {"name": "group_case", "arguments": arguments}
-    )
-    bare = len(
-        CallToolResult.model_validate(answered).model_dump_json(by_alias=True).encode()
-    )
-    monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", bare)
-    assert not _trace(grouping)[0]
-    monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", bare - 1)
-    assert _trace(grouping) == (True, {"error": {"code": "LIMIT"}})
+    bare = _bytes_of(grouping, "trace")
     _hinted(monkeypatch, _SHORT_HINT, _LONG_HINT)
+    api = _api_answer(grouping)
     monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", bare + 100)
 
     error, answer = _trace(grouping)
 
     assert not error
-    assert (answer["missing_codes"], answer["missing_codes_total"]) == ([], 2)
-
+    short, long = cast(list[Json], answer["missing_codes"])
+    assert cast(list[Json], short["codes"])[0]["code"] == "A01"
+    assert long["codes_omitted"] == 5000
+    assert answer.pop("notice")
+    assert_every_cut_is_named(answer, api)
     monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", 512)
     assert _trace(grouping) == (True, {"error": {"code": "LIMIT"}})
+
+
+def test_only_a_grouping_leaves_parts_out(
+    reference: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    arguments: Json = {"catalog": "1a", "section": 1, "service_date": "2026-07-15"}
+    _, section = _call(reference, "browse_jgp_catalog", arguments)
+    assert section["groups"]
+    monkeypatch.setattr(mcp, "MAX_RESULT_BYTES", len(json.dumps(section)) * 2 - 1)
+
+    error, payload = _call(reference, "browse_jgp_catalog", arguments)
+
+    assert (error, payload) == (True, {"error": {"code": "LIMIT"}})
 
 
 def test_logs_never_carry_tool_arguments(
@@ -551,3 +597,79 @@ def test_icd9_codes_resolve_in_the_hierarchy_the_tree_browses(
     assert cast(Json, listing["parent"])["code"] == "A"
     children = [child["code"] for child in cast(list[Json], listing["children"])]
     assert children and all(str(child).startswith("A") for child in children)
+
+
+def _real_stay(
+    principal: str, procedures: tuple[str, ...] = (), department: str = "4000"
+) -> Json:
+    days: Json = {"admitted_on": "2026-12-10", "discharged_on": "2026-12-15"}
+    return {
+        **days,
+        "hospitalization_type": "hospitalization",
+        "age_completed_years": 66,
+        "principal_diagnosis": {"code": principal, "hospitalization_level": True},
+        "stays": [{**days, "identifier": "s1", "department": department}],
+        "procedures": [
+            {"code": code, "performed_on": "2026-12-12", "stay_id": "s1"}
+            for code in procedures
+        ],
+        "product_reporting": "complete",
+    }
+
+
+@pytest.mark.jgp_live
+@pytest.mark.parametrize(
+    "case",
+    [
+        _real_stay("M16.1", ("81.512",), "4580"),
+        _real_stay("E10.6"),
+        _real_stay("N18.8", ("39.951",), "4130"),
+        _real_stay("T84.1", ("81.581", "82.22", "86.71", "83.43"), "4580"),
+        _real_stay("C18.7", ("45.74",), "4500"),
+    ],
+    ids=["M16.1", "E10.6", "N18.8", "T84.1", "C18.7"],
+)
+def test_an_ordinary_real_stay_gets_a_trace_under_the_limit(case: Json) -> None:
+    bundle = os.environ.get("MINOS_GROUPER_BUNDLE")
+    if not bundle:
+        pytest.skip("real pinned conditions bundle opt-in is not configured")
+    with TestClient(create_app(Path(bundle))) as client:
+        api = cast(
+            Json,
+            client.post(
+                "/api/v1/group",
+                json={
+                    "schema_version": 1,
+                    "encounter": case,
+                    "service_date": "2026-12-15",
+                    "reporting_month": "2026-12-01",
+                    "declared_modifiers": [],
+                },
+            ).json(),
+        )
+        result = _rpc(
+            client,
+            "tools/call",
+            {"name": "group_case", "arguments": {"case": case, "detail": "trace"}},
+        )
+
+    assert not result.get("isError"), result["structuredContent"]
+    encoded = CallToolResult.model_validate(result).model_dump_json(by_alias=True)
+    assert len(encoded.encode()) <= 256 * 1024
+    answer = cast(Json, result["structuredContent"])
+    assert answer.pop("notice")
+    assert_every_cut_is_named(answer, api)
+    groups = cast(list[Json], answer["groups"])
+    assert any(group["trace"] for group in groups)
+    hinted = {hint["group"] for hint in cast(list[Json], api["missing_codes"])}
+    decided = {group["group"] for group in cast(list[Json], api["ranking"])} | hinted
+    assert all(group["trace"] for group in groups if group["group"] in decided)
+    if cast(Json, case["principal_diagnosis"])["code"] == "M16.1":
+        h13 = next(
+            hint
+            for hint in cast(list[Json], answer["missing_codes"])
+            if hint["group"] == "H13"
+        )
+        assert [code["code"] for code in cast(list[Json], h13["codes"])] == [
+            f"00.78{digit}" for digit in range(1, 6)
+        ]

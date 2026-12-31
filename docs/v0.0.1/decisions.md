@@ -653,6 +653,57 @@ Coefficients of other orders:
 A possible modifier shows what declaring it would add to the total with the modifiers
 already declared, not what it adds alone. It shows no value when no total would follow.
 
+### Hospital Conditions And Own Coefficient (2026-12-30)
+
+Source check for #565. A modifier gets a line on the page when its condition is a number of
+the hospital itself: a count, a share or a waiting time. Contract scope, reference level,
+patient age and the kind of operation give no line of their own. A line that exists does
+name the patient's side of its clause where the page would otherwise invite a tick for a
+stay the clause does not raise: under 18 for `17.16*`, 18 or over for `17.12`, and the
+listed principal diagnosis for `M_po_*`, `KON-P2` and `KON-JG`. The engine checks none of
+these for those symbols, so it still offers the box.
+
+| Modifiers | Condition read in | Text |
+| --- | --- | --- |
+| `M6`, `M7`, `M11-H01`, `M8` | section 17(3) | 101/2025 (`akt.xml` 27122), 46/2026 (29617) |
+| `M9` | section 17(4) | same |
+| `M14` | section 17(8) | same; 74/2026 (30966) renames B11 to BU11 |
+| `17.12` | section 17(12)-(14) | same; 74/2026 renames the groups |
+| `17.16*` | section 17(15) | same |
+| `M16` | section 17(16) | same; 74/2026 renames three groups |
+| `N01-N03_*` | section 17(19)-(21) | 101/2025, 46/2026, until June |
+| `N01-N02_*` | section 17(19)-(20) | 74/2026, from July |
+| `M_po_*` | section 19(7), annex 3c | 14/2026 (27978), 46/2026, 74/2026 (file 30974), 102/2026 (32982) |
+| `KON-P2`, `KON-JG` | section 15(1), the same annex 3c | 3/2022 (27188, 28150, 29685, 31384, 32918) |
+| `KOS_3` | section 14(1)-(3) | 2/2022 (25868, 28341, 33232) |
+| `PSZ_ONK_*` | section 7(8a) and annex 3a | 130/2024 (25899, 28807, 29352, 31445, 33265) |
+
+101/2025 was also read after 1/2026 and 32/2026, which change none of these clauses.
+102/2026 section 4(3) keeps section 17(3), (4), (8), (19) and (20) until the first quality
+indicators are published in 2027. The counts and shares are the same in every text for 2026
+except as below, so one line per modifier holds for the whole year. From 2027 annex 3f sets
+other limits, so the page shows no line for a service date outside 2026: a later table may
+reuse a symbol.
+
+- Section 17(21) asked for 2% growth of the anaesthesia share, unless it had reached
+  40% in the quarter before the one counted. 74/2026 repeals it from July and 102/2026 does not
+  keep it, so the `N01-N02_*` lines have no growth condition.
+- The annex 3c that 74/2026 publishes has no C18-C20 row: F30, PZF13 and F45R follow the
+  ovary row. 102/2026 replaces the annex for services from 1 July 2026 and gives C18-C20
+  with 75 again, so 75 holds all year.
+- Until June annex 3a of the network order gives only the case limit, and section 7(8a)
+  names the oncology and nationwide hospitals. From July the annex says both.
+- Section 17(19) speaks of births "drogami natury z zastosowaniem znieczulenia". The
+  sentence can be read as naming the providers or the births it raises, so the lines state
+  only the hospital's share.
+- Section 17(16) lists its two points without a conjunction. The line joins them with "a",
+  as MODTAR cites points 1 and 2 together.
+- The hospital's own coefficient joins the ticked modifiers by the formula above. The order
+  does not say which MODTAR modifier a quality coefficient replaces, so the page cannot
+  exclude one: it warns that a ticked coefficient typed again counts twice.
+- The page counts the points, not the API. The value then needs no field in the public
+  contract and never leaves the browser.
+
 ### Grouping Near Misses, Payload And Abuse Limits (2026-10-08)
 
 Owner decisions while reviewing the #39/#36 grouping interface:
@@ -2436,11 +2487,32 @@ never name a code; those stay as they were.
   ask to replace it.
 - **A hint also shows beside a group that already qualifies.** Hiding it there would keep
   silent about a documented procedure that was left out.
-- **Over MCP, a long list is left out rather than the whole trace.** A list of thousands of
-  codes, such as the general diagnosis list, would take `group_case` with `detail="trace"`
-  over its 256 KiB limit. Only then are codes left out, the longest list first, with their
-  number given instead; the bound, the API answer and the page are unchanged. Cutting a list
-  short was rejected, as a part of it would look like a choice made for the user.
+- **Over MCP, parts of a grouping are left out rather than the whole answer (#573).** An MCP
+  result carries its value twice, and ordinary stays have 50 to 100 candidate groups, which
+  takes `group_case` over its 256 KiB limit; a stay with a hundred diagnoses passes it even
+  without traces. Parts go in stages, only as many as needed, the largest first within a stage
+  of groups that did not qualify:
+  1. code lists of hints longer than ten codes, and the node trace, routing trace, base points
+     and warnings of invalid groups;
+  2. the same parts of undetermined groups;
+  3. the preparation lists: the Gruper's reasons about the stay, its wards, and its diagnoses,
+     procedures and products with what the Gruper made of them;
+  4. invalid groups as a whole;
+  5. those four parts of groups that have a hint or are a near miss;
+  6. undetermined groups as a whole;
+  7. node and routing traces of qualifying groups ranked below the tenth, then those groups
+     as a whole, the lowest-ranked first;
+  8. node and routing traces of the ten highest-ranked groups, the lowest-ranked first;
+  9. short code lists, then the hints.
+
+  The ten highest-ranked groups are never left out, and with `detail="trace"` neither are
+  groups with a hint or a near miss. `summary` shows neither hints nor near misses, so there
+  they are left out like any other group. A group that stays keeps its final points. Each part
+  left out is counted and whole groups are named by code. `omitted_note` names tools for a
+  group and its code lists, not for the preparation lists, which `/api/v1/group` answers
+  whole. The bound, the API answer and the page are unchanged. Rejected: a higher limit, which
+  an agent pays for in context; dropping every trace at once, which takes away what was asked
+  for; and cutting a list short, as a part of it would look like a choice made for the user.
 - **A hint names its lists only when they hold every code it offers.** An unmet requirement
   is left out when another one alone already offers all of its codes; of two that offer the
   same codes, the first is kept. When a requirement that is kept writes out bare codes (B31:

@@ -6,8 +6,9 @@ the pages. Tools only read; nothing a caller sends is stored, and request logs
 name the route and status, never the arguments. Calls are counted per day by
 registered tool name, without arguments or a caller (#463). Errors are closed codes
 without input echo, a result above the byte bound is `LIMIT` instead of a
-silent cut, and generated schema titles are dropped to keep the catalog small
-(practices from librus-mcp's MCP_CONTRACT.md).
+silent cut (a grouping first leaves parts out and counts them, #573), and generated
+schema titles are dropped to keep the catalog small (practices from librus-mcp's
+MCP_CONTRACT.md).
 """
 
 import asyncio
@@ -45,6 +46,7 @@ from mcp.types import (
 from mcp.types import Tool as MCPTool
 from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema
 
+from minos.http.mcp_fit import shorter_grouping
 from minos.http.mcp_usage import UsageCounter
 from minos.http.reference import CapacityError, ReferencePool
 from minos.ingest.encounter import EncounterInput
@@ -429,7 +431,7 @@ class MinosServer(MCPServer[None]):
             # The SDK repeats structured output as indented text in model
             # context; keep the same JSON value, compactly.
             result = _carrying(result, structured)
-        fitting = _fitting(result)
+        fitting = _fitting(name, result)
         return _error("LIMIT") if fitting is None else fitting
 
 
@@ -448,29 +450,20 @@ def _fits(result: CallToolResult) -> bool:
     return len(result.model_dump_json(by_alias=True).encode()) <= MAX_RESULT_BYTES
 
 
-def _fitting(result: CallToolResult) -> CallToolResult | None:
-    """The result within the bound, leaving out hint codes of a grouping if needed.
+def _fitting(name: str, result: CallToolResult) -> CallToolResult | None:
+    """The result within the bound; a grouping leaves named parts out to get there.
 
-    The longest code list goes first, then the hints themselves. None when the result
-    is too large even without them.
+    None when another tool's result is too large, or a grouping still is without them.
     """
     if _fits(result):
         return result
-    answer = _obj(cast(object, result.structured_content))
-    hints = _objects(answer.get("missing_codes"))
-    # Why: a result too large without any hint is refused after one more serialization, not one per hint.
-    if not hints or not _fits(_carrying(result, {**answer, "missing_codes": []})):
+    if name != "group_case":
         return None
-    while True:
-        longest = max(hints, key=lambda hint: len(_objects(hint.get("codes"))))
-        if count := len(_objects(longest.get("codes"))):
-            without: Json = {**longest, "codes": [], "codes_omitted": count}
-            hints = [without if hint is longest else hint for hint in hints]
-        else:
-            hints = []
-        shorter = _carrying(result, {**answer, "missing_codes": hints})
-        if _fits(shorter):
-            return shorter
+    shorter = shorter_grouping(
+        _obj(cast(object, result.structured_content)),
+        lambda answer: _fits(_carrying(result, answer)),
+    )
+    return None if shorter is None else _carrying(result, shorter)
 
 
 def compact_jgp_lists(jgp: Json) -> Json:
@@ -773,8 +766,9 @@ and a grouper (Gruper) for the supported JGP SZP rules.
 - Licences: ICD-10 PL CC BY-NC-SA 3.0 IGO; ICD-11 PL CC BY-ND
   4.0 and WHO ICD-11 CC BY-ND 3.0 IGO (codes, titles and WHO URIs verbatim);
   NFZ materials as published. Each result names its release and source.
-- Limits: results up to 256 KiB (`LIMIT` above), a per-client request rate,
-  and `BUSY` when the service is at capacity; retry later.
+- Limits: results up to 256 KiB (`LIMIT` above; group_case instead leaves
+  parts out and counts them), a per-client request rate, and `BUSY` when the
+  service is at capacity; retry later.
 """
 
 
@@ -1220,7 +1214,9 @@ class _Tools:
         ] = (),
         detail: Annotated[
             Literal["summary", "trace"],
-            Field(description="trace adds the full routing trace."),
+            Field(
+                description="trace adds the routing trace; past 256 KiB, parts are left out and counted."
+            ),
         ] = "summary",
     ) -> Document:
         """Group one anonymised hospital stay with the Minos Gruper (JGP SZP, supported rule subset): candidate groups with reasons, ranking, base and final points, preparation and limitations. Build case from get_case_dictionaries and codes confirmed with get_code. Send clinical facts only, never names, PESEL or addresses; nothing is stored. Reference, not an NFZ decision."""
