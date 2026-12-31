@@ -295,9 +295,13 @@ def _removed_afterwards(container: str) -> Generator[None]:
     try:
         yield
     except BaseException as error:
-        stopped = _stop(container)
-        if stopped.returncode != 0:
-            error.add_note(f"docker stop also failed: {stopped.stderr.strip()}")
+        try:
+            stopped = _stop(container)
+        except subprocess.TimeoutExpired as hung:
+            error.add_note(f"docker stop also failed: {hung}")
+        else:
+            if stopped.returncode != 0:
+                error.add_note(f"docker stop also failed: {stopped.stderr.strip()}")
         raise
     stopped = _stop(container)
     assert stopped.returncode == 0, f"docker stop failed: {stopped.stderr.strip()}"
@@ -346,13 +350,21 @@ class _FakeDocker:
     """A container that `docker ps` goes on listing for some seconds after stop."""
 
     def __init__(
-        self, *, listed_s: float, state: str = "running", stop_error: str = ""
+        self,
+        *,
+        listed_s: float,
+        state: str = "running",
+        stop_error: str = "",
+        stop_hangs: bool = False,
+        ps_error: str = "",
     ) -> None:
         self.listed_s = listed_s
         self.state = state
         self.stop_error = stop_error
+        self.stop_hangs = stop_hangs
+        self.ps_error = ps_error
         self.now = 0.0
-        self.stops = 0
+        self.stopped: list[list[str]] = []
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(subprocess, "run", self.run)
@@ -363,16 +375,24 @@ class _FakeDocker:
         self.now += seconds
 
     def run(
-        self, command: list[str], **_options: object
+        self, command: list[str], *, check: bool, **_options: object
     ) -> subprocess.CompletedProcess[str]:
         if command[1] == "stop":
-            self.stops += 1
+            self.stopped.append(command[2:])
+            if self.stop_hangs:
+                raise subprocess.TimeoutExpired(command, 30)
             code = 1 if self.stop_error else 0
             return subprocess.CompletedProcess(command, code, "", self.stop_error)
-        visible = self.now < self.listed_s and (
-            self.state == "running" or "--all" in command
+        if self.ps_error:
+            if check:
+                raise subprocess.CalledProcessError(1, command, "", self.ps_error)
+            return subprocess.CompletedProcess(command, 1, "", self.ps_error)
+        visible = (
+            self.now < self.listed_s
+            and command[command.index("--filter") + 1] == "name=edge"
+            and (self.state == "running" or "--all" in command)
         )
-        listing = f"{command[4].removeprefix('name=')} {self.state}\n"
+        listing = f"edge {self.state}\n"
         return subprocess.CompletedProcess(command, 0, listing if visible else "", "")
 
 
@@ -388,7 +408,7 @@ def test_a_container_that_takes_a_moment_to_disappear_passes(
     with _removed_afterwards("edge"):
         pass
 
-    assert docker.stops == 1
+    assert docker.stopped == [["edge"]]
     assert listed_s <= docker.now < listed_s + 0.2
 
 
@@ -421,14 +441,40 @@ def test_a_failed_docker_stop_is_reported_with_its_own_error(
         pass
 
 
+def test_a_failed_docker_ps_does_not_pass_as_removed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    docker = _FakeDocker(listed_s=float("inf"), ps_error="daemon not reachable\n")
+    docker.install(monkeypatch)
+
+    with (
+        pytest.raises(subprocess.CalledProcessError),
+        _removed_afterwards("edge"),
+    ):
+        pass
+
+
 @pytest.mark.parametrize(
-    ("stop_error", "notes"),
-    [("", []), ("no such container\n", ["docker stop also failed: no such container"])],
+    ("stop_error", "stop_hangs", "notes"),
+    [
+        ("", False, []),
+        ("no such container\n", False, ["no such container"]),
+        (
+            "",
+            True,
+            ["Command '['docker', 'stop', 'edge']' timed out after 30 seconds"],
+        ),
+    ],
 )
 def test_a_failed_check_stays_the_error_and_still_stops_the_container(
-    monkeypatch: pytest.MonkeyPatch, stop_error: str, notes: list[str]
+    monkeypatch: pytest.MonkeyPatch,
+    stop_error: str,
+    stop_hangs: bool,
+    notes: list[str],
 ) -> None:
-    docker = _FakeDocker(listed_s=float("inf"), stop_error=stop_error)
+    docker = _FakeDocker(
+        listed_s=float("inf"), stop_error=stop_error, stop_hangs=stop_hangs
+    )
     docker.install(monkeypatch)
 
     with (
@@ -437,5 +483,20 @@ def test_a_failed_check_stays_the_error_and_still_stops_the_container(
     ):
         raise AssertionError("edge served the wrong page")
 
-    assert docker.stops == 1
-    assert getattr(raised.value, "__notes__", []) == notes
+    assert docker.stopped == [["edge"]]
+    assert getattr(raised.value, "__notes__", []) == [
+        f"docker stop also failed: {note}" for note in notes
+    ]
+
+
+@pytest.mark.parametrize("interruption", [KeyboardInterrupt, pytest.fail.Exception])
+def test_an_interrupted_check_still_stops_the_container(
+    monkeypatch: pytest.MonkeyPatch, interruption: type[BaseException]
+) -> None:
+    docker = _FakeDocker(listed_s=float("inf"))
+    docker.install(monkeypatch)
+
+    with pytest.raises(interruption), _removed_afterwards("edge"):
+        raise interruption
+
+    assert docker.stopped == [["edge"]]
