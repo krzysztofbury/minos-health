@@ -96,9 +96,6 @@ def _commit(directory: Path, name: str, content: str) -> str:
 @pytest.fixture
 def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Repository:
     """A checkout of the second of four commits, fetched before the last two."""
-    # Why: a commit hook in a linked worktree sets these, and Git would use the real repository.
-    for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"):
-        monkeypatch.delenv(name, raising=False)
     for name in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{name}_NAME", "Fixture")
         monkeypatch.setenv(f"GIT_{name}_EMAIL", "fixture@example.invalid")
