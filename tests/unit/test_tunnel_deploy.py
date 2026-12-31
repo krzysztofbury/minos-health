@@ -434,7 +434,7 @@ def test_plan_binds_the_digest_to_the_pin_on_remote_main(
     assert pinned is not None
     head = "a" * 40
 
-    def run(arguments: list[str]) -> str:
+    def run(arguments: list[str], **_: object) -> str:
         if arguments[1] == "ls-remote":
             return ("b" * 40 if changed == "main" else head) + "\trefs/heads/main\n"
         if arguments[1] == "show":
@@ -503,7 +503,7 @@ def test_plan_takes_revision_and_image_from_remote_main(
     tunnel_id = "11111111-2222-3333-4444-555555555555"
     template = "tunnel: {{ cloudflared_tunnel_id }}\n"
 
-    def run(arguments: list[str]) -> str:
+    def run(arguments: list[str], **_: object) -> str:
         if arguments[1] == "ls-remote":
             return head + "\trefs/heads/main\n"
         if arguments[1] == "show":

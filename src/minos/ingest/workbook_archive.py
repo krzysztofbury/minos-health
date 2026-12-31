@@ -24,6 +24,7 @@ class WorkbookLimits:
     max_xml_elements: int = 750_000
     max_xml_depth: int = 32
     max_text_characters: int = 65_536
+    max_shared_formula_characters: int = 256
     max_rows: int = 20_000
     max_columns: int = 300
     max_nodes: int = 100_000
@@ -40,6 +41,7 @@ class WorkbookLimits:
                 self.max_xml_elements,
                 self.max_xml_depth,
                 self.max_text_characters,
+                self.max_shared_formula_characters,
                 self.max_rows,
                 self.max_columns,
                 self.max_nodes,
@@ -49,6 +51,18 @@ class WorkbookLimits:
 
 
 DEFAULT_WORKBOOK_LIMITS = WorkbookLimits()
+
+_MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_SPREADSHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml."
+_STANDARD_PATHS = {
+    _SPREADSHEET + "sheet.main+xml": "/xl/workbook.xml",
+    _SPREADSHEET + "template.main+xml": "/xl/workbook.xml",
+    _SPREADSHEET + "sharedStrings+xml": "/xl/sharedStrings.xml",
+}
+# Why: the space keeps this mark apart from every XML element name.
+_SHARED_FORMULA = "shared f"
+# Why: XML may start with a byte-order mark, blanks and UTF-16 zero bytes.
+_BEFORE_XML = b"\x00\t\n\r \xef\xbb\xbf\xfe\xff"
 
 
 @dataclass(frozen=True)
@@ -132,9 +146,10 @@ def _central_directory(source: BinaryIO, limits: WorkbookLimits) -> int:
 
 @final
 class _XmlGuard:
-    def __init__(self, limits: WorkbookLimits, part: str) -> None:
+    def __init__(self, limits: WorkbookLimits, part: str, *, document: bool) -> None:
         self.limits = limits
         self.part = part
+        self.document = document
         self.elements = 0
         self.text: list[int] = []
         self.namespaces = 0
@@ -143,7 +158,7 @@ class _XmlGuard:
         self.current_row: int | None = None
         self.current_column = 0
         self.merges: list[str] = []
-        self.in_link = False
+        self.open: list[str] = []
         self.parser = expat.ParserCreate(namespace_separator="}")
         self.parser.StartElementHandler = self.start
         self.parser.EndElementHandler = self.end
@@ -195,14 +210,29 @@ class _XmlGuard:
             for word in ("macroenabled", "vba", "activex", "oleobject")
         ):
             _fail("active workbook content is unsupported")
+        element = name.rsplit("}", 1)[-1]
+        # Why: openpyxl reads a chart part again for each drawing anchor that names it.
+        if (
+            not self.document
+            and element == "chart"
+            and self.open[-1:] == ["graphicData"]
+        ):
+            _fail("drawing names a chart")
         if self.part.startswith("xl/worksheets/"):
-            self._coordinate(name.rsplit("}", 1)[-1], attributes)
+            self._coordinate(element, attributes)
+            if element == "f" and attributes.get("t") == "shared":
+                element = _SHARED_FORMULA
+        self.open.append(element)
         self.text.append(0)
 
     def _coordinate(self, name: str, attributes: dict[str, str]) -> None:
+        parent = self.open[-1] if self.open else ""
         # Why: openpyxl lets a child element such as ref override the bounded attribute.
-        if self.in_link:
+        if parent == "hyperlink":
             _fail("worksheet hyperlink has a child element")
+        # Why: openpyxl loads every child of a row as a cell, whatever its name.
+        if parent == "row" and name != "c":
+            _fail("worksheet row has a child other than a cell")
         if name == "row":
             raw = attributes.get("r", "")
             if (
@@ -234,7 +264,6 @@ class _XmlGuard:
             self.merges.append(self._range(attributes.get("ref", "")))
         elif name == "hyperlink":
             _ = self._range(attributes.get("ref", ""))
-            self.in_link = True
 
     def _range(self, reference: str) -> str:
         """Refuse a merge or link range past the limits, which a reader would fill."""
@@ -248,14 +277,17 @@ class _XmlGuard:
                 _fail("worksheet merge or link range exceeds limit or is invalid")
         return reference
 
-    def end(self, name: str) -> None:
-        if self.part.startswith("xl/worksheets/"):
-            element = name.rsplit("}", 1)[-1]
-            if element == "row":
-                self.current_row = None
-            elif element == "hyperlink":
-                self.in_link = False
-        _ = self.text.pop()
+    def end(self, _name: str) -> None:
+        length = self.text.pop()
+        element = self.open.pop()
+        if element == "row":
+            self.current_row = None
+        # Why: openpyxl writes a shared formula out again in every cell using it.
+        if (
+            element == _SHARED_FORMULA
+            and length > self.limits.max_shared_formula_characters
+        ):
+            _fail("shared formula exceeds limit")
 
     def characters(self, value: str) -> None:
         if self.text:
@@ -310,11 +342,13 @@ def _preflight_office(
             layouts: dict[str, WorksheetLayout] = {}
             for entry in entries:
                 guard = (
-                    _XmlGuard(limits, entry.filename)
+                    _XmlGuard(limits, entry.filename, document=document)
                     if entry.filename.endswith((".xml", ".rels"))
                     else None
                 )
                 consumed = 0
+                # Why: openpyxl follows a relationship to any entry and parses XML.
+                blank = True
                 with archive.open(entry) as stream:
                     while chunk := stream.read(16 * 1024):
                         consumed += len(chunk)
@@ -327,6 +361,11 @@ def _preflight_office(
                             if b"\x00" in chunk:
                                 _fail("XML encoding is unsupported")
                             _ = guard.parser.Parse(chunk, False)
+                        elif blank:
+                            start = chunk.lstrip(_BEFORE_XML)
+                            if start.startswith(b"<"):
+                                _fail("binary part holds XML")
+                            blank = not start
                 if consumed != entry.file_size:
                     _fail("expanded entry is truncated")
                 if guard is not None:
@@ -340,7 +379,10 @@ def _preflight_office(
                         layouts[entry.filename] = WorksheetLayout(
                             guard.rows, guard.columns, tuple(guard.merges)
                         )
-            selected = {} if document else _worksheet_layouts(archive, layouts)
+            selected: dict[str, WorksheetLayout] = {}
+            if not document:
+                selected = _worksheet_layouts(archive, layouts)
+                _check_relationship_targets(archive)
         _ = source.seek(0)
         return selected
     except (
@@ -355,12 +397,47 @@ def _preflight_office(
         raise SourceError("workbook ZIP/XML preflight failed") from None
 
 
+def _check_content_types(archive: ZipFile) -> None:
+    """Refuse a package that names another workbook or shared-strings part."""
+    for entry in fromstring(archive.read("[Content_Types].xml")):
+        # Why: openpyxl lets a child element override the attribute of the same name.
+        if len(entry):
+            _fail("content type has a child element")
+        standard = _STANDARD_PATHS.get(entry.attrib.get("ContentType", ""))
+        if standard is not None and entry.attrib.get("PartName", standard) != standard:
+            _fail("main part is not at its standard path")
+
+
+def _check_relationship_targets(archive: ZipFile) -> None:
+    """Refuse two relationships of one part that openpyxl resolves to one entry."""
+    from openpyxl.packaging.relationship import get_dependents
+
+    for part in archive.namelist():
+        if not part.endswith(".rels"):
+            continue
+        # Why: openpyxl's own parser, as a child element can override the target.
+        try:
+            targets = [relation.Target for relation in get_dependents(archive, part)]
+        except AttributeError:
+            _fail("relationships cannot be read")
+        # Why: openpyxl reads a drawing or pivot table again for each relationship.
+        if len(set(targets)) != len(targets):
+            _fail("part has two relationships to one entry")
+
+
 def _worksheet_layouts(
     archive: ZipFile, layouts: dict[str, WorksheetLayout]
 ) -> dict[str, WorksheetLayout]:
+    _check_content_types(archive)
     relationships = fromstring(archive.read("xl/_rels/workbook.xml.rels"))
     targets: dict[str, tuple[str, str]] = {}
     for relation in relationships:
+        # Why: openpyxl lets a child element such as Target override the checked attribute.
+        if len(relation):
+            _fail("relationship has a child element")
+        # Why: openpyxl lets type replace the checked Type.
+        if "type" in relation.attrib:
+            _fail("relationship has a type shorthand")
         identity = relation.attrib.get("Id", "")
         if not identity or identity in targets:
             _fail("workbook relationship identities conflict")
@@ -370,10 +447,17 @@ def _worksheet_layouts(
             relation.attrib.get("Type", ""),
         )
     workbook = fromstring(archive.read("xl/workbook.xml"))
+    # Why: openpyxl reads the last sheets element of any namespace, and all its children.
+    sheet_lists = [item for item in workbook if item.tag.rsplit("}", 1)[-1] == "sheets"]
+    if len(sheet_lists) != 1:
+        _fail("must have one sheet list")
+    # Why: openpyxl reads every pivot cache and its records again for each sheet.
+    if any(item.tag.rsplit("}", 1)[-1] == "pivotCaches" for item in workbook):
+        _fail("has a pivot cache")
     result: dict[str, WorksheetLayout] = {}
-    for sheet in workbook.findall(
-        "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}sheets/{http://schemas.openxmlformats.org/spreadsheetml/2006/main}sheet"
-    ):
+    for sheet in sheet_lists[0]:
+        if sheet.tag != _MAIN + "sheet" or len(sheet):
+            _fail("sheet list has an unsupported element")
         title = sheet.attrib.get("name", "")
         identity = sheet.attrib.get(
             "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id",
@@ -390,7 +474,8 @@ def _worksheet_layouts(
             or len(result) >= 16
         ):
             _fail("worksheet identities or relationships conflict")
-        result[title] = layouts[relationship[0]]
+        # Why: popped, so a second sheet cannot make a reader load the part again.
+        result[title] = layouts.pop(relationship[0])
     if not result:
         _fail("workbook has no worksheets")
     return result

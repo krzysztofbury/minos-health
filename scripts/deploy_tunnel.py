@@ -20,6 +20,7 @@ from scripts.deploy_validation import (
     Host,
     IngressReady,
     get,
+    main_head,
     run,
 )
 
@@ -76,11 +77,13 @@ sys.exit(common.main(sys.argv))
 
 
 def remote_main() -> str:
-    return run(["git", "ls-remote", "origin", "refs/heads/main"]).split()[0]
+    # Why: another branch's name need not be UTF-8, and it must not stop the release.
+    listed = run(["git", "ls-remote", "origin", "refs/heads/main"], errors="replace")
+    return main_head(listed)
 
 
 def template(revision: str, path: str = TEMPLATE) -> str:
-    _ = run(["git", "fetch", "--quiet", "origin", "main"])
+    _ = run(["git", "fetch", "--quiet", "origin", "refs/heads/main"])
     return run(["git", "show", f"{revision}:{path}"])
 
 
