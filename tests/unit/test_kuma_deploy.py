@@ -333,7 +333,7 @@ def test_plan_binds_the_digest_to_the_site_pin_on_remote_main(
     assert len(found) == 1
     head = "a" * 40
 
-    def run(arguments: list[str]) -> str:
+    def run(arguments: list[str], **_: object) -> str:
         if arguments[1] == "ls-remote":
             return head + "\trefs/heads/main\n"
         if arguments[1] == "show":
