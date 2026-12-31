@@ -171,8 +171,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
   checks. It also refuses a `type` shorthand on a workbook relationship and a shared
   formula over 256 characters, which the reader writes out again in every cell using it.
   The product catalog and ICD-11 map readers no longer take the row width from the size a
-  sheet declares, which could exhaust memory or cut rows short. All workbooks in use
-  pass and the built database is unchanged.
+  sheet declares, which could exhaust memory or cut rows short. It also refuses what let
+  a small file make the loader read one part over and over: two sheets on one worksheet
+  part, two relationships of one part to one entry, a chart in a drawing and a pivot
+  cache. One drawing that several sheets name is still read once for each, at most 16
+  times. All workbooks in use pass and the built database is unchanged.
 - A monthly JGP report is compared with the newest figures held for the same month a year
   earlier, and they may differ by 0.97 to 1.10 (Refs #365, owner's decision). Before, it
   was 0.97 to 1.03 against that month's own first report.

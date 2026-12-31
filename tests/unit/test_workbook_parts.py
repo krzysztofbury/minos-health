@@ -1,13 +1,19 @@
 """The preflight checks the same parts, sheets and cells as the loader reads (#544)."""
 
 from io import BytesIO
+from typing import cast
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from openpyxl import Workbook
+from openpyxl.chart import BarChart
 
 from minos.domain.reference import SourceError
-from minos.ingest.workbook_archive import WorkbookLimits, preflight_workbook
+from minos.ingest.workbook_archive import (
+    WorkbookLimits,
+    preflight_docx,
+    preflight_workbook,
+)
 
 LIMITS = WorkbookLimits(max_rows=20, max_columns=28)
 SHEET = "xl/worksheets/sheet1.xml"
@@ -228,3 +234,160 @@ def test_xml_under_a_binary_name_is_refused(name: str, body: bytes) -> None:
 )
 def test_binary_content_under_a_binary_name_is_accepted(body: bytes) -> None:
     _ = preflight_workbook(_entry("xl/printerSettings/printerSettings1.bin", body))
+
+
+@pytest.mark.parametrize(
+    "target",
+    [None, "/xl/worksheets/sheet1.xml", "worksheets/sheet1.xml"],
+    ids=["same-id", "second-id", "second-id-relative"],
+)
+def test_two_sheets_on_one_worksheet_part_are_refused(target: str | None) -> None:
+    identity = "rId1" if target is None else "rId9"
+    entry = f'<sheet xmlns:r="{OFFICE}" name="Again" sheetId="2" r:id="{identity}"/>'
+    output = _workbook(WORKBOOK, "</sheets>", entry + "</sheets>")
+    if target is not None:
+        relation = f'<Relationship Id="rId9" Type="{OFFICE}/worksheet" '
+        with ZipFile(output) as source:
+            body = source.read(RELATIONSHIPS).decode()
+        output = _replaced(
+            output,
+            RELATIONSHIPS,
+            body.replace(
+                "</Relationships>", relation + f'Target="{target}"/></Relationships>'
+            ),
+        )
+    with pytest.raises(SourceError, match="worksheet identities or relationships"):
+        _ = preflight_workbook(output)
+
+
+def test_two_sheets_on_their_own_parts_are_accepted() -> None:
+    book, output = Workbook(), BytesIO()
+    _ = cast("object", book.create_sheet("Second"))
+    book.save(output)
+    assert len(preflight_workbook(output)) == 2
+
+
+def _replaced(workbook: BytesIO, part: str, body: str) -> BytesIO:
+    output = BytesIO()
+    with ZipFile(workbook) as source, ZipFile(output, "w", ZIP_DEFLATED) as target:
+        for name in source.namelist():
+            target.writestr(name, body if name == part else source.read(name))
+    return output
+
+
+def _relationships(*targets: str, child: str = "") -> bytes:
+    rows = "".join(
+        f'<Relationship Id="rId{number}" Type="{OFFICE}/drawing" Target="{target}">'
+        + f"{child}</Relationship>"
+        for number, target in enumerate(targets, 1)
+    )
+    namespace = "http://schemas.openxmlformats.org/package/2006/relationships"
+    return f'<Relationships xmlns="{namespace}">{rows}</Relationships>'.encode()
+
+
+SHEET_RELATIONSHIPS = "xl/worksheets/_rels/sheet1.xml.rels"
+DRAWING = "../drawings/drawing1.xml"
+
+
+@pytest.mark.parametrize(
+    "second",
+    [DRAWING, "/xl/drawings/drawing1.xml", "../drawings/./drawing1.xml"],
+    ids=["repeated", "absolute", "dotted"],
+)
+def test_two_relationships_of_one_part_to_one_entry_are_refused(second: str) -> None:
+    body = _relationships(DRAWING, second)
+    with pytest.raises(SourceError, match="two relationships to one entry"):
+        _ = preflight_workbook(_entry(SHEET_RELATIONSHIPS, body))
+
+
+def test_relationships_to_different_entries_are_accepted() -> None:
+    body = _relationships(DRAWING, "../drawings/drawing2.xml")
+    _ = preflight_workbook(_entry(SHEET_RELATIONSHIPS, body))
+
+
+def test_two_parts_may_each_name_the_same_entry() -> None:
+    output = _entry(SHEET_RELATIONSHIPS, _relationships(DRAWING))
+    with ZipFile(output, "a") as target:
+        target.writestr("xl/worksheets/_rels/sheet2.xml.rels", _relationships(DRAWING))
+    _ = preflight_workbook(output)
+
+
+def test_a_target_in_a_child_element_is_the_one_compared() -> None:
+    body = _relationships("a.xml", "b.xml", child=f"<Target>{DRAWING}</Target>")
+    with pytest.raises(SourceError, match="two relationships to one entry"):
+        _ = preflight_workbook(_entry(SHEET_RELATIONSHIPS, body))
+
+
+def test_relationships_that_the_reader_cannot_parse_are_refused() -> None:
+    body = _relationships(DRAWING, child="<to_tree/>")
+    with pytest.raises(SourceError, match="relationships cannot be read"):
+        _ = preflight_workbook(_entry(SHEET_RELATIONSHIPS, body))
+
+
+def _drawing(reference: str, parent: str = "a:graphicData") -> bytes:
+    return (
+        '<wsDr xmlns="http://schemas.openxmlformats.org/drawingml/2006/'
+        + 'spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/'
+        + 'drawingml/2006/main" xmlns:c="http://schemas.openxmlformats.org/'
+        + f'drawingml/2006/chart" xmlns:r="{OFFICE}"><{parent}>{reference}'
+        + f"</{parent}></wsDr>"
+    ).encode()
+
+
+@pytest.mark.parametrize("name", ["xl/drawings/drawing1.xml", "xl/other.xml"])
+@pytest.mark.parametrize(
+    "reference",
+    [
+        '<c:chart r:id="rId1"/>',
+        '<c:chart id="rId1"/>',
+        "<chart><id>rId1</id></chart>",
+    ],
+    ids=["namespaced", "bare", "child"],
+)
+def test_a_chart_named_in_a_drawing_is_refused(name: str, reference: str) -> None:
+    with pytest.raises(SourceError, match="drawing names a chart"):
+        _ = preflight_workbook(_entry(name, _drawing(reference)))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _drawing('<c:chart r:id="rId1"/>', parent="c:chartSpace"),
+        _drawing('<a:tbl r:id="rId1"/>'),
+    ],
+    ids=["chart-part", "other-graphic"],
+)
+def test_other_drawing_content_is_accepted(body: bytes) -> None:
+    _ = preflight_workbook(_entry("xl/drawings/drawing1.xml", body))
+
+
+def test_a_workbook_saved_with_a_chart_is_refused() -> None:
+    book, output = Workbook(), BytesIO()
+    book.worksheets[0].add_chart(BarChart(), "B2")
+    book.save(output)
+    with pytest.raises(SourceError, match="drawing names a chart"):
+        _ = preflight_workbook(output)
+
+
+def test_a_word_document_is_not_held_to_the_workbook_rules() -> None:
+    output = BytesIO()
+    with ZipFile(output, "w") as target:
+        target.writestr("word/document.xml", _drawing('<c:chart r:id="rId1"/>'))
+        target.writestr("[Content_Types].xml", "<Types/>")
+        target.writestr(
+            "_rels/.rels", _relationships("word/document.xml", "word/document.xml")
+        )
+    preflight_docx(output)
+
+
+@pytest.mark.parametrize(
+    "caches",
+    [
+        f'<pivotCaches><pivotCache xmlns:r="{OFFICE}" cacheId="1" r:id="rId9"/>'
+        + "</pivotCaches>",
+        '<x:pivotCaches xmlns:x="urn:x"/>',
+    ],
+    ids=["one-cache", "other-namespace"],
+)
+def test_a_workbook_with_a_pivot_cache_is_refused(caches: str) -> None:
+    _refuse("has a pivot cache", WORKBOOK, "</sheets>", "</sheets>" + caches)

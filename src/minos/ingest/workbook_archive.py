@@ -146,9 +146,10 @@ def _central_directory(source: BinaryIO, limits: WorkbookLimits) -> int:
 
 @final
 class _XmlGuard:
-    def __init__(self, limits: WorkbookLimits, part: str) -> None:
+    def __init__(self, limits: WorkbookLimits, part: str, *, document: bool) -> None:
         self.limits = limits
         self.part = part
+        self.document = document
         self.elements = 0
         self.text: list[int] = []
         self.namespaces = 0
@@ -209,12 +210,19 @@ class _XmlGuard:
             for word in ("macroenabled", "vba", "activex", "oleobject")
         ):
             _fail("active workbook content is unsupported")
+        element = name.rsplit("}", 1)[-1]
+        # Why: openpyxl reads a chart part again for each drawing anchor that names it.
+        if (
+            not self.document
+            and element == "chart"
+            and self.open[-1:] == ["graphicData"]
+        ):
+            _fail("drawing names a chart")
         if self.part.startswith("xl/worksheets/"):
-            element = name.rsplit("}", 1)[-1]
             self._coordinate(element, attributes)
             if element == "f" and attributes.get("t") == "shared":
                 element = _SHARED_FORMULA
-            self.open.append(element)
+        self.open.append(element)
         self.text.append(0)
 
     def _coordinate(self, name: str, attributes: dict[str, str]) -> None:
@@ -271,16 +279,15 @@ class _XmlGuard:
 
     def end(self, _name: str) -> None:
         length = self.text.pop()
-        if self.part.startswith("xl/worksheets/"):
-            element = self.open.pop()
-            if element == "row":
-                self.current_row = None
-            # Why: openpyxl writes a shared formula out again in every cell using it.
-            if (
-                element == _SHARED_FORMULA
-                and length > self.limits.max_shared_formula_characters
-            ):
-                _fail("shared formula exceeds limit")
+        element = self.open.pop()
+        if element == "row":
+            self.current_row = None
+        # Why: openpyxl writes a shared formula out again in every cell using it.
+        if (
+            element == _SHARED_FORMULA
+            and length > self.limits.max_shared_formula_characters
+        ):
+            _fail("shared formula exceeds limit")
 
     def characters(self, value: str) -> None:
         if self.text:
@@ -335,7 +342,7 @@ def _preflight_office(
             layouts: dict[str, WorksheetLayout] = {}
             for entry in entries:
                 guard = (
-                    _XmlGuard(limits, entry.filename)
+                    _XmlGuard(limits, entry.filename, document=document)
                     if entry.filename.endswith((".xml", ".rels"))
                     else None
                 )
@@ -372,7 +379,10 @@ def _preflight_office(
                         layouts[entry.filename] = WorksheetLayout(
                             guard.rows, guard.columns, tuple(guard.merges)
                         )
-            selected = {} if document else _worksheet_layouts(archive, layouts)
+            selected: dict[str, WorksheetLayout] = {}
+            if not document:
+                selected = _worksheet_layouts(archive, layouts)
+                _check_relationship_targets(archive)
         _ = source.seek(0)
         return selected
     except (
@@ -396,6 +406,23 @@ def _check_content_types(archive: ZipFile) -> None:
         standard = _STANDARD_PATHS.get(entry.attrib.get("ContentType", ""))
         if standard is not None and entry.attrib.get("PartName", standard) != standard:
             _fail("main part is not at its standard path")
+
+
+def _check_relationship_targets(archive: ZipFile) -> None:
+    """Refuse two relationships of one part that openpyxl resolves to one entry."""
+    from openpyxl.packaging.relationship import get_dependents
+
+    for part in archive.namelist():
+        if not part.endswith(".rels"):
+            continue
+        # Why: openpyxl's own parser, as a child element can override the target.
+        try:
+            targets = [relation.Target for relation in get_dependents(archive, part)]
+        except AttributeError:
+            _fail("relationships cannot be read")
+        # Why: openpyxl reads a drawing or pivot table again for each relationship.
+        if len(set(targets)) != len(targets):
+            _fail("part has two relationships to one entry")
 
 
 def _worksheet_layouts(
@@ -424,6 +451,9 @@ def _worksheet_layouts(
     sheet_lists = [item for item in workbook if item.tag.rsplit("}", 1)[-1] == "sheets"]
     if len(sheet_lists) != 1:
         _fail("must have one sheet list")
+    # Why: openpyxl reads every pivot cache and its records again for each sheet.
+    if any(item.tag.rsplit("}", 1)[-1] == "pivotCaches" for item in workbook):
+        _fail("has a pivot cache")
     result: dict[str, WorksheetLayout] = {}
     for sheet in sheet_lists[0]:
         if sheet.tag != _MAIN + "sheet" or len(sheet):
@@ -444,7 +474,8 @@ def _worksheet_layouts(
             or len(result) >= 16
         ):
             _fail("worksheet identities or relationships conflict")
-        result[title] = layouts[relationship[0]]
+        # Why: popped, so a second sheet cannot make a reader load the part again.
+        result[title] = layouts.pop(relationship[0])
     if not result:
         _fail("workbook has no worksheets")
     return result
