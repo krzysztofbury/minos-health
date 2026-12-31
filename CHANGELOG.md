@@ -382,6 +382,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The real-Nginx route test no longer fails because Docker still lists its container after a
+  successful stop (Refs #475), as daemons before 28.3 can (moby issue 50133). It waits up to
+  30 s for the container to be removed, running or not, and reports a failed `docker stop`
+  with Docker's own error.
 - Tests that a commit hook runs in a linked worktree no longer change that repository
   (Refs #549). Git passes the hook `GIT_DIR`, `GIT_INDEX_FILE` and sometimes
   `GIT_WORK_TREE`, so tests that create their own repositories wrote to the real one:

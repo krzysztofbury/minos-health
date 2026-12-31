@@ -3,7 +3,10 @@ import json
 import shutil
 import subprocess
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import final
 from uuid import uuid4
 
 import pytest
@@ -19,6 +22,7 @@ _NGINX_IMAGE = (
     "docker.io/nginxinc/nginx-unprivileged@sha256:"
     "b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e"
 )
+_REMOVAL_LIMIT_S = 30.0
 
 
 def test_nginx_exposes_only_the_exact_public_projection_endpoint() -> None:
@@ -144,7 +148,7 @@ def test_pinned_nginx_serves_only_canonical_public_route(tmp_path: Path) -> None
     status = b'{"format_version":1,"generated_at":"2026-12-15T04:00:31.000Z"}'
     StatusProjectionWriter(public_root).write(status)
     container = f"minos-public-nginx-test-{uuid4().hex}"
-    try:
+    with _removed_afterwards(container):
         started = subprocess.run(
             [
                 "docker",
@@ -252,22 +256,6 @@ def test_pinned_nginx_serves_only_canonical_public_route(tmp_path: Path) -> None
         assert _curl(port, "/api/v1/provenance/rsk", "minoshealth.com").endswith(
             "STATUS:404"
         )
-    finally:
-        _ = subprocess.run(
-            ["docker", "stop", container],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-    remaining = subprocess.run(
-        ["docker", "ps", "--filter", f"name={container}", "--format", "{{.Names}}"],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert remaining.stdout.strip() == ""
 
 
 def _wait_for_nginx(port: int) -> None:
@@ -300,3 +288,215 @@ def _curl(port: int, path: str, host: str, *, timeout: int = 5) -> str:
         timeout=timeout,
     )
     return completed.stdout
+
+
+@contextmanager
+def _removed_afterwards(container: str) -> Generator[None]:
+    try:
+        yield
+    except BaseException as error:
+        try:
+            stopped = _stop(container)
+        except subprocess.TimeoutExpired as hung:
+            error.add_note(f"docker stop also failed: {hung}")
+        else:
+            if stopped.returncode != 0:
+                error.add_note(f"docker stop also failed: {stopped.stderr.strip()}")
+        raise
+    stopped = _stop(container)
+    assert stopped.returncode == 0, f"docker stop failed: {stopped.stderr.strip()}"
+    _wait_until_removed(container)
+
+
+def _stop(container: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["docker", "stop", container],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def _wait_until_removed(container: str) -> None:
+    # Why: Docker before 28.3 can answer a stop before ps sees it (moby#50133).
+    deadline = time.monotonic() + _REMOVAL_LIMIT_S
+    while True:
+        listed = subprocess.run(
+            [
+                "docker",
+                "ps",
+                "--all",
+                "--filter",
+                f"name={container}",
+                "--format",
+                "{{.Names}} {{.State}}",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout.strip()
+        if not listed:
+            return
+        assert time.monotonic() < deadline, (
+            f"container left behind {_REMOVAL_LIMIT_S:g} s after docker stop: {listed}"
+        )
+        time.sleep(0.1)
+
+
+@final
+class _FakeDocker:
+    """A container that `docker ps` goes on listing for some seconds after stop."""
+
+    def __init__(
+        self,
+        *,
+        listed_s: float,
+        state: str = "running",
+        stop_error: str = "",
+        stop_hangs: bool = False,
+        ps_error: str = "",
+    ) -> None:
+        self.listed_s = listed_s
+        self.state = state
+        self.stop_error = stop_error
+        self.stop_hangs = stop_hangs
+        self.ps_error = ps_error
+        self.now = 0.0
+        self.stopped: list[list[str]] = []
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(subprocess, "run", self.run)
+        monkeypatch.setattr(time, "monotonic", lambda: self.now)
+        monkeypatch.setattr(time, "sleep", self.sleep)
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    def run(
+        self, command: list[str], *, check: bool, **_options: object
+    ) -> subprocess.CompletedProcess[str]:
+        if command[1] == "stop":
+            self.stopped.append(command[2:])
+            if self.stop_hangs:
+                raise subprocess.TimeoutExpired(command, 30)
+            code = 1 if self.stop_error else 0
+            return subprocess.CompletedProcess(command, code, "", self.stop_error)
+        if self.ps_error:
+            if check:
+                raise subprocess.CalledProcessError(1, command, "", self.ps_error)
+            return subprocess.CompletedProcess(command, 1, "", self.ps_error)
+        visible = (
+            self.now < self.listed_s
+            and command[command.index("--filter") + 1] == "name=edge"
+            and (self.state == "running" or "--all" in command)
+        )
+        listing = f"edge {self.state}\n"
+        return subprocess.CompletedProcess(command, 0, listing if visible else "", "")
+
+
+@pytest.mark.parametrize(
+    ("state", "listed_s"), [("running", 0.0), ("running", 2.0), ("dead", 29.0)]
+)
+def test_a_container_that_takes_a_moment_to_disappear_passes(
+    monkeypatch: pytest.MonkeyPatch, state: str, listed_s: float
+) -> None:
+    docker = _FakeDocker(listed_s=listed_s, state=state)
+    docker.install(monkeypatch)
+
+    with _removed_afterwards("edge"):
+        pass
+
+    assert docker.stopped == [["edge"]]
+    assert listed_s <= docker.now < listed_s + 0.2
+
+
+@pytest.mark.parametrize("state", ["running", "exited"])
+def test_a_container_left_behind_fails_within_the_limit(
+    monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    docker = _FakeDocker(listed_s=float("inf"), state=state)
+    docker.install(monkeypatch)
+
+    with (
+        pytest.raises(AssertionError, match=f"left behind 30 s.*edge {state}"),
+        _removed_afterwards("edge"),
+    ):
+        pass
+
+    assert 30.0 <= docker.now < 30.2
+
+
+def test_a_failed_docker_stop_is_reported_with_its_own_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    docker = _FakeDocker(listed_s=float("inf"), stop_error="permission denied\n")
+    docker.install(monkeypatch)
+
+    with (
+        pytest.raises(AssertionError, match="docker stop failed: permission denied"),
+        _removed_afterwards("edge"),
+    ):
+        pass
+
+
+def test_a_failed_docker_ps_does_not_pass_as_removed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    docker = _FakeDocker(listed_s=float("inf"), ps_error="daemon not reachable\n")
+    docker.install(monkeypatch)
+
+    with (
+        pytest.raises(subprocess.CalledProcessError),
+        _removed_afterwards("edge"),
+    ):
+        pass
+
+
+@pytest.mark.parametrize(
+    ("stop_error", "stop_hangs", "notes"),
+    [
+        ("", False, []),
+        ("no such container\n", False, ["no such container"]),
+        (
+            "",
+            True,
+            ["Command '['docker', 'stop', 'edge']' timed out after 30 seconds"],
+        ),
+    ],
+)
+def test_a_failed_check_stays_the_error_and_still_stops_the_container(
+    monkeypatch: pytest.MonkeyPatch,
+    stop_error: str,
+    stop_hangs: bool,
+    notes: list[str],
+) -> None:
+    docker = _FakeDocker(
+        listed_s=float("inf"), stop_error=stop_error, stop_hangs=stop_hangs
+    )
+    docker.install(monkeypatch)
+
+    with (
+        pytest.raises(AssertionError, match="edge served the wrong page") as raised,
+        _removed_afterwards("edge"),
+    ):
+        raise AssertionError("edge served the wrong page")
+
+    assert docker.stopped == [["edge"]]
+    assert getattr(raised.value, "__notes__", []) == [
+        f"docker stop also failed: {note}" for note in notes
+    ]
+
+
+@pytest.mark.parametrize("interruption", [KeyboardInterrupt, pytest.fail.Exception])
+def test_an_interrupted_check_still_stops_the_container(
+    monkeypatch: pytest.MonkeyPatch, interruption: type[BaseException]
+) -> None:
+    docker = _FakeDocker(listed_s=float("inf"))
+    docker.install(monkeypatch)
+
+    with pytest.raises(interruption), _removed_afterwards("edge"):
+        raise interruption
+
+    assert docker.stopped == [["edge"]]
