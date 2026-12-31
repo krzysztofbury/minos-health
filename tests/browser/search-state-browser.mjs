@@ -1,16 +1,16 @@
 /* Why: queries never leave this check; it reports check names, counts and widths only. */
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
 import { jsLiteral } from "./js-literal.mjs";
 import { launchChrome } from "./launch-chrome.mjs";
+import { recordAnalytics } from "./record-analytics.mjs";
 
 const [, , executable, url, output, query = "kolonoskopia"] = process.argv;
 const [, , , , , , second = "przepuklina pachwinowa", childCode = "45.23", bigCode = "87.031"] = process.argv;
 assert.ok(executable && url && output, "Usage: node search-state-browser.mjs CHROMIUM URL OUTPUT [NAME [SECOND_NAME [CODE_WITH_CHILDREN [CODE_WITH_OVER_20_GROUPS]]]]");
 assert.ok([query, second].every(text => text.length > 0 && text.length <= 120) && query !== second);
-const analytics = await readFile(new URL("../../infra/ansible/files/plausible-init.js", import.meta.url), "utf8");
 const origin = new URL(url);
 assert.equal(origin.protocol, "http:", "This check is local-only");
 assert.equal(origin.hostname, "minoshealth.pl");
@@ -127,6 +127,7 @@ try {
   const stored = () => evaluate(`localStorage.getItem(${JSON.stringify(WARD_KEY)})`);
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
   await send("Network.setBlockedURLs", { urls: ["*plausible.io*"] });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: recordAnalytics });
   // Why: DOMContentLoaded follows the deferred page script, so this is the ward the page decided before any answer could paint.
   await send("Page.addScriptToEvaluateOnNewDocument", { source: 'document.addEventListener("DOMContentLoaded", () => { const select = document.querySelector("#ward-select"); window.__wardAtLoad = select ? [select.value, document.querySelector("#ward-clear").hidden] : null; window.__wardsBuilt = select ? [...select.options].map(option => option.value).filter(Boolean) : []; });' });
 
@@ -358,9 +359,8 @@ try {
   }
   await open(home + "#" + new URLSearchParams({ q: query }).toString());
   await wait(settled);
-  const sent = await evaluate(analytics + String.raw`;
- window.plausible.o.transformRequest({ n: "pageview", u: location.href, d: "minoshealth.pl", r: document.referrer, p: {} })`);
-  assert.deepEqual(sent, { n: "pageview", u: "https://minoshealth.pl/", d: "minoshealth.pl", r: null }, "analytics receives the page path without the fragment");
+  const sent = await evaluate('window.analyticsSent.filter(payload => payload.n === "pageview")');
+  assert.deepEqual(sent, [{ n: "pageview", v: 37, u: "https://minoshealth.pl/", d: "minoshealth.pl", r: null }], "analytics receives the page path without the fragment");
   const encoded = [query, second].flatMap(text => [text, encodeURIComponent(text), new URLSearchParams({ q: text }).toString().slice(2)]);
   const served = requests.filter(request => !request.url.startsWith("data:"));
   assert.ok(served.every(request => request.urlFragment === undefined || (request.method === "GET" && new URL(request.url).pathname === "/")), "only the page navigation itself carries a fragment, which browsers never send");

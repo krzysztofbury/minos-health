@@ -23,10 +23,7 @@ from scripts.build_site import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-ANALYTICS_SCRIPTS = [
-    "/plausible-init.js",
-    "https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js",
-]
+ANALYTICS_SCRIPT = '<script type="module" src="/plausible-init.js"></script>'
 
 
 class Metadata(HTMLParser):
@@ -241,7 +238,7 @@ def test_the_opinion_email_carries_two_questions_and_nothing_about_the_visit() -
 
 
 def test_the_opinion_box_uses_exactly_the_events_analytics_lets_through() -> None:
-    script = (ROOT / "infra/ansible/files/plausible-init.js").read_text()
+    script = (ROOT / "apps/web/plausible-init.js").read_text()
     allowed = cast(list[str], re.findall(r'"(Opinia: [^"]+)"', script))
     assert len(allowed) == len(set(allowed)) == 7
     for name, page in _every_page().items():
@@ -291,15 +288,24 @@ def test_every_page_template_loads_analytics_once_in_the_head() -> None:
     )
     for name, page in pages.items():
         head = page.split("</head>")[0]
-        loaded = [
-            source
-            for source in cast(
-                list[str], re.findall(r'<script[^>]* src="([^"]+)"', page)
-            )
-            if "plausible" in source
-        ]
-        assert loaded == ANALYTICS_SCRIPTS, name
-        assert all(source in head for source in ANALYTICS_SCRIPTS), name
+        assert page.count("plausible-init.js") == head.count(ANALYTICS_SCRIPT) == 1, (
+            name
+        )
+
+
+def test_every_script_comes_from_our_own_site() -> None:
+    for name, page in _every_page().items():
+        sources = cast(list[str], re.findall(r'<script[^>]* src="([^"]+)"', page))
+        assert sources, name
+        assert all(re.match(r"/[^/]", source) for source in sources), name
+    config = (ROOT / "infra/ansible/files/edge-nginx.conf").read_text()
+    policies = cast(
+        list[str], re.findall(r'Content-Security-Policy "([^"]+)" always', config)
+    )
+    assert len(policies) == 1
+    directives = dict(item.strip().split(" ", 1) for item in policies[0].split(";"))
+    assert directives["script-src"] == "'self'"
+    assert directives["connect-src"] == "'self' https://plausible.io"
 
 
 def test_the_footer_links_the_data_versions_and_never_states_one_itself() -> None:
@@ -421,7 +427,12 @@ def test_page_script_suite(suite: str) -> None:
     if node is None:
         pytest.skip("Node is required for the page script suite")
     completed = subprocess.run(
-        [node, "--test", f"tests/js/{suite}.test.mjs"],
+        [
+            node,
+            "--experimental-vm-modules",
+            "--test",
+            f"tests/js/{suite}.test.mjs",
+        ],
         cwd=ROOT,
         check=False,
         capture_output=True,

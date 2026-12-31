@@ -17,8 +17,8 @@ again at 390 px with every computed font size doubled (text-only 200% zoom), and
 with JavaScript on at 1440 and 390 px. That was 102 checks; #459 added four
 routes, making 126. Each requires the expected status, a `<main>` and an `<h1>`,
 no horizontal overflow, no text clipped past the viewport outside a deliberate
-scroll container, no console error, both Plausible tags in the head (#459) and
-no script from outside the site and Plausible. Since #464 every visible link in
+scroll container, no console error, the Plausible tag in the head (#459) and
+no script from outside the site (since #473 the Plausible copy is our own). Since #464 every visible link in
 `<main>` must also take keyboard focus. Pages load one at a time with no
 typed queries, so the sweep is safe against production:
 
@@ -100,7 +100,8 @@ Logging, Email Address Obfuscation and Rocket Loader off, the same managed and
 zone rulesets, and the retention control is unavailable on Free (HTTP 405).
 Zaraz is on with auto-inject but holds no tools, and the live home, sources and
 code pages carry no Zaraz or Cloudflare analytics script and no `nel` or
-`report-to` header; the CSP allows only same-origin scripts and Plausible.
+`report-to` header; the CSP then allowed only same-origin scripts and
+Plausible, and since #473 only same-origin scripts.
 
 On 2026-10-31, at the owner's request (#296), a Cache Rule on the `.pl` zone made
 `/slowniki/*` requests without a query string eligible for caching, with edge and

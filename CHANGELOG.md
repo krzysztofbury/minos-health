@@ -67,6 +67,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- Every page runs a fixed copy of Plausible's script from our own site (Refs #473). Before,
+  the script came from `plausible.io` without a pinned version, also on the Gruper. The copy
+  is Plausible's published package `@plausible-analytics/tracker` 0.4.7, unchanged; a check
+  fails when the served file differs from it, and the content security policy no longer
+  allows scripts from `plausible.io`. What is sent stays the same: page views, engagement and
+  opinion events matched the old script's in a browser comparison.
 - The list in "Brakuje jednego kodu" opens by itself (Refs #580): focus, a click or the down
   arrow in the empty search shows the codes by number, all of them up to 100, else the first
   100, and a line on top of the list says so. Before, nothing showed until something was typed. Password managers are asked to leave

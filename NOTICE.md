@@ -112,8 +112,13 @@ travel with the wheel and standalone builds. Upstream terms:
 
 ## Vendored JavaScript
 
-The website vendors MiniSearch 7.2.0 (MIT), unmodified, with its license in
-`apps/web/vendor/minisearch-LICENSE.txt`.
+The website vendors two libraries, unmodified. Their full licenses are also in
+the served files:
+
+- MiniSearch 7.2.0 (MIT), with its license in
+  `apps/web/vendor/minisearch-LICENSE.txt`;
+- `@plausible-analytics/tracker` 0.4.7 (MIT, Copyright 2020 Plausible Insights
+  OÜ), with its license in `apps/web/vendor/plausible-tracker-LICENSE.txt`.
 
 ## Web Fonts
 
