@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import tomllib
 from collections.abc import Callable
 from copy import deepcopy
@@ -1792,12 +1793,22 @@ def test_a_slow_exit_after_the_last_output_is_not_a_failed_command(
     assert record["status"] == "completed"
 
 
+@pytest.mark.parametrize("late_start_s", [0.0, 0.3])
 def test_a_hung_command_still_ends_in_the_in_process_host(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, late_start_s: float
 ) -> None:
     monkeypatch.setattr(host_time, "HANG_GUARD_S", 0.1)
     module = fixed_machine(ValidationActivator(tmp_path), monkeypatch)
     command = cast(Callable[..., dict[str, object]], vars(module)["bounded_command"])
+    clock = cast(host_time.HostClock, vars(module)["time"])
+    read, delays = clock.monotonic, iter([late_start_s])
+
+    def read_late() -> float:
+        # Why: a loaded machine can start the command after the first jump.
+        time.sleep(next(delays, 0))
+        return read()
+
+    monkeypatch.setattr(clock, "monotonic", read_late)
 
     record = command(["sleep", "30"])
 

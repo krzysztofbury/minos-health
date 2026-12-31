@@ -63,13 +63,21 @@ def ignore_machine_speed(module: object) -> None:
         arguments: list[str], *, timeout_s: float | None = None
     ) -> dict[str, object]:
         del timeout_s
+        finished = threading.Event()
+
+        def end_hung_command() -> None:
+            # Why: repeats, as a jump before the command reads the clock ends nothing.
+            while not finished.wait(HANG_GUARD_S):
+                clock.sleep(host.COMPOSE_TIMEOUT_S)
+
         # Why: with a frozen clock an open output pipe would be read forever.
-        guard = threading.Timer(HANG_GUARD_S, clock.sleep, [host.COMPOSE_TIMEOUT_S])
+        guard = threading.Thread(target=end_hung_command)
         guard.start()
         try:
             return bounded_command(arguments)
         finally:
-            guard.cancel()
+            finished.set()
+            guard.join()
 
     host.time = clock
     host.run = patient_run
