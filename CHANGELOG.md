@@ -389,6 +389,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
   A stand-in `docker` call that is killed no longer damages its state, and a test of the output
   limit no longer expires its time limit first. The Kuma, tunnel and watcher release tests keep
   the tools' time limits and only get a longer guard against a hang.
+- The tunnel and Kuma releases read remote `main` only from the ref named exactly
+  `refs/heads/main`, and refuse when there is none (Refs #550). Before, they took the first
+  line of `git ls-remote`, where a branch such as `a/refs/heads/main` comes first. They also
+  fetch the branch by that full name, so a tag named `main` is no longer fetched instead. No
+  release tool stops with a traceback any more because another branch listed with `main` has
+  a name that is not UTF-8.
 - A test now fails when any of the nine load size limits of the stored name index is removed
   or changed (Refs #494); only the limit on `lemma_words` had one. The limits are unchanged.
   The commit-hook test now writes only the `GIT_` variables it reads to its temporary folder,
