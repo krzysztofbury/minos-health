@@ -586,7 +586,7 @@ try {
           if (address === "/api/v1/grouping/dictionaries") return json({ specialties: { entries: [{ code: "4500", name: "Oddział chirurgiczny ogólny", derived: false, section: "Oddziały szpitalne" }] }, discharge_modes: { entries: [] }, wards: [] });
           if (address === "/api/v1/group") {
             const confirmed = JSON.parse(options.body).declared_modifiers;
-            window.reply.groups.forEach(group => group.final_points && group.final_points.modifiers.forEach(item => { item.outcome = confirmed.includes(item.symbol) ? "applied" : "possible"; }));
+            window.reply.groups.forEach(group => group.final_points && group.final_points.modifiers.forEach(item => { item.outcome = window.refused ? "rejected" : confirmed.includes(item.symbol) ? "applied" : "possible"; }));
             return json(window.reply);
           }
           if (address !== "/api/v1/releases") return real(address, options);
@@ -607,14 +607,18 @@ try {
         return [broken, opacity];
       })()`), [[], 1], `whole words at full strength ${where}`);
       const set = (selector, text) => evaluate(`(() => { const input = document.querySelector(${jsLiteral(selector)}); input.value = ${jsLiteral(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+      const saidToCount = () => evaluate("[[...document.querySelectorAll('#group-answer > p')].map(node => node.textContent).find(text => text.startsWith('Kolejność')), ...[...document.querySelectorAll('.verdict-group')].map(card => card.querySelector('.verdict-points .group-help').textContent)]");
+      const bare = ["Kolejność według punktów bez modyfikatorów.", "bez modyfikatorów", "bez modyfikatorów"];
       const fill = async () => {
         await open("/gruper");
         await wait("!document.getElementById('group-fields').disabled");
         assert.equal(await evaluate(copy), null, "nothing to copy before a result");
         for (const [selector, text] of [["#admitted", "01.12.2026"], ["#discharged", "05.12.2026"], ["#age", "54"], ["#wards input[role=combobox]", "4500"], ["#principal input", "K40.9"]]) await set(selector, text);
         await wait(current);
+        assert.deepEqual(await saidToCount(), bare, "with nothing ticked no points claim a modifier");
         await evaluate(`${box}.click()`);
         await wait(`${current} && ${box}.checked && document.querySelector('.lead-basis').textContent === "z potwierdzonymi modyfikatorami"`);
+        assert.deepEqual(await saidToCount(), ["Kolejność według punktów z potwierdzonymi modyfikatorami.", "z potwierdzonymi modyfikatorami", "bez modyfikatorów"], "a tick claims a modifier only for the group that counts it");
       };
       const wanted = [
         `Grupa JGP: F72 ${title}`,
@@ -673,6 +677,16 @@ try {
         await wait("!document.querySelector('.grouper-result.is-stale')");
         assert.equal(await evaluate(said), "", "the refusal goes when the result is current again");
       }
+      await evaluate("window.refused = true");
+      await set("#age", "53");
+      await wait(`${current} && !${box}`);
+      assert.deepEqual([await evaluate("document.querySelector('.lead-basis').textContent"), ...await saidToCount()], ["bez modyfikatorów", ...bare], "a ticked modifier the next answer rejects is no longer claimed");
+      await evaluate(`${copy}.click()`);
+      await wait(`${said} === "Skopiowano"`);
+      const dropped = await evaluate("navigator.clipboard.readText()");
+      assert.match(dropped, /\nPunkty: 4 123,50 pkt, bez modyfikatorów; bazowe 4 067 pkt\n/);
+      assert.ok(!dropped.includes("potwierdzonymi") && !dropped.includes("Zastosowano"), "nor in the copied result");
+      await evaluate("window.refused = false");
       await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("F73", "Inne operacje przepuklin", 300000, { roots: [1, 2], routing_trace: { reason: "routing_allowed" }, explanations: ["Ścieżka zabiegowa."], final_points: null, trace: [rule(1, "procedure_presence", "met", { selector: { list_labels: ["F73"] } }), rule(2, "diagnosis_presence", "undetermined", { selector: { list_labels: ["Lista Ogólna"] }, explanation: "Brak daty." })] })]), sources: { catalog_knowledge_as_of: "2026-10-13", order_number: null } })}; true`);
       await set("#age", "55");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'F73' && !document.querySelector('.grouper-result.is-stale')");
