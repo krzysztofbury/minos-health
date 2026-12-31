@@ -145,8 +145,10 @@ def stage_product_catalogs(root: Path, document: int) -> list[dict[str, object]]
     ]
 
 
-def grouping_bundle(root: Path, *, products: bool = False) -> Path:
-    source = consumer_bundle(root)
+def grouping_bundle(
+    root: Path, *, products: bool = False, unnamed_list: bool = False
+) -> Path:
+    source = consumer_bundle(root, unnamed_list=unnamed_list)
     manifest = read_artifact_manifest(source).dataset
     notice = stage_komunikat(root, "icd9-czs-synthetic-v1")
     manifest = DatasetManifest.model_validate_json(

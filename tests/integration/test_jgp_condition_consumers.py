@@ -50,6 +50,12 @@ UNINTERPRETED_ROWS = (
 )
 
 
+UNNAMED_CLAUSE = (
+    "wymagane wskazanie procedury z listy procedur A01"
+    " oraz rozpoznania współistniejącego z poniższej listy"
+)
+
+
 def consumer_bundle(
     root: Path,
     *,
@@ -58,10 +64,14 @@ def consumer_bundle(
     title_only: bool = False,
     many_groups: bool = False,
     uninterpreted_groups: bool = False,
+    unnamed_list: bool = False,
 ) -> Path:
     base = conditions_manifest(root)
     characteristics = base.characteristics[0]
-    if unsupported or long_list or title_only or many_groups or uninterpreted_groups:
+    edited = (
+        unsupported or long_list or title_only or many_groups or uninterpreted_groups
+    )
+    if edited or unnamed_list:
 
         def edit(sheet: Worksheet) -> None:
             if sheet.title != "Charakterystyka 1a":
@@ -70,6 +80,9 @@ def consumer_bundle(
                 sheet.append(("A", "A01", "Unreviewed allocation requirement"))
             if title_only:
                 sheet["C5"] = None
+            if unnamed_list:
+                # Why: A56 declares its diagnosis list this way, so the reader finds no name for it.
+                sheet["C5"] = UNNAMED_CLAUSE
             if uninterpreted_groups:
                 for extra in UNINTERPRETED_ROWS:
                     sheet.append(extra)
@@ -240,6 +253,31 @@ def test_http_exposes_source_traced_rules_and_dated_list_pages(tmp_path: Path) -
             client.get("/api/v1/jgp/2026-07-01/lists/1a/2/pages/1?x=1").status_code
             == 400
         )
+
+
+def test_no_page_or_answer_prints_the_label_of_a_list_the_source_leaves_unnamed(
+    tmp_path: Path,
+) -> None:
+    with TestClient(create_app(consumer_bundle(tmp_path, unnamed_list=True))) as client:
+        group = client.get("/api/v1/jgp/2026-07-01/groups/A01")
+        lists = cast(
+            list[dict[str, object]],
+            cast(dict[str, object], group.json()["conditions"])["lists"],
+        )
+        [unnamed] = [item["id"] for item in lists if item["label"] == ""]
+        assert [item["label"] for item in lists if item["label"]] == ["A01"]
+        listing = client.get(f"/api/v1/jgp/2026-07-01/lists/1a/{unnamed}/pages/1")
+        assert listing.json()["label"] == ""
+        page = client.get("/jgp/2026-07-01/A01").text
+        members = client.get(f"/jgp/2026-07-01/listy/1a/{unnamed}/1").text
+    href = f'href="/jgp/2026-07-01/listy/1a/{unnamed}/1"'
+    assert f"<a {href}>rozpoznania (lista źródłowa)</a>" in page
+    assert f"<a {href}>lista źródłowa (3 pozycje źródłowe)</a>" in page
+    assert ">procedury A01</a>" in page
+    assert "<h1>Lista źródłowa - katalog 1a</h1>" in members
+    assert "<title>Lista źródłowa na " in members
+    for text in (group.text, listing.text, page, members):
+        assert "poniższa lista" not in text
 
 
 def test_one_unsupported_root_hides_every_structured_rule_but_not_source_membership(

@@ -252,7 +252,8 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
 - `trace`: all consulted condition nodes, deterministically ordered by identity.
   Each event includes its source rows, parameters, matched codes, observed
   scalars/count, selector/list identities, directional list labels
-  (`list_labels`, aligned with `list_ids`) and indexes into prepared facts.
+  (`list_labels`, aligned with `list_ids`; an empty string for a list the source does
+  not name) and indexes into prepared facts.
   Shared subexpressions are represented once; expressions refer to child IDs.
 - `preparation`: preserved fact occurrences, ranks, exclusions, age, ward-adjusted
   duration, and source-linked preparation events with readable explanations.
@@ -302,11 +303,13 @@ hundredths; coefficients are millionths. Unknown values remain JSON `null`.
 - `missing_codes` (#566): the hints of at most three groups. A group that a procedure or a
   diagnosis would each complete has two, one after the other, and either is enough. Each
   has the group, `kind` (`procedure` or `diagnosis`, always a secondary one), `lists`
-  (source labels, alternatives; empty when any of the unmet requirements writes out bare
-  codes, as B31 does, or uses a list the source does not name, as A56 does, since naming
-  the other lists would claim those codes), the unmet trace `nodes` and `codes` in code order with
-  their Polish `title` (`null` when the dictionary in force lacks the code). `needs` lists
-  what has to be reported with an added procedure before it counts: `ward`, `date`, both or
+  (source labels, alternatives). An unmet requirement is left out when another one alone
+  already offers all of its codes (of two that offer the same codes, the one with the
+  lower node identity is kept); `lists` is empty when a requirement that is kept writes out
+  bare codes, as B31 does, or uses a list the source does not name, as A56 does, since
+  naming the other lists would claim those codes. A hint also has the unmet trace `nodes`
+  and `codes` in code order with their Polish `title` (`null` when the dictionary in force
+  lacks the code). `needs` lists what has to be reported with an added procedure before it counts: `ward`, `date`, both or
   nothing. With one ward the procedure belongs to it. A code is listed only when adding it,
   with those facts for at least one ward or day of the stay, makes the whole group valid on
   reevaluation, routing included; a procedure that no ward or day of the stay would let

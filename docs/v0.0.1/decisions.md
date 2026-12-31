@@ -2513,10 +2513,11 @@ never name a code; those stay as they were.
   whole. The bound, the API answer and the page are unchanged. Rejected: a higher limit, which
   an agent pays for in context; dropping every trace at once, which takes away what was asked
   for; and cutting a list short, as a part of it would look like a choice made for the user.
-- **A hint names its lists only when they hold every code it offers.** When one of the unmet
-  requirements writes out bare codes (B31: 08.34 beside list B31) or uses a list the source
-  does not name, the hint names no list at all. Naming the others would claim those codes.
-  The owner decided this on 2026-12-30.
+- **A hint names its lists only when they hold every code it offers.** An unmet requirement
+  is left out when another one alone already offers all of its codes; of two that offer the
+  same codes, the first is kept. When a requirement that is kept writes out bare codes (B31:
+  08.34 beside list B31) or uses a list the source does not name, the hint names no list at
+  all. Naming the others would claim those codes. The owner decided this on 2026-12-30.
 
 ## Open Gates
 

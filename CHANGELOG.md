@@ -645,6 +645,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- No reader sees `poniższa lista`, the ingest's own label for a list the source does not
+  name (Refs #576); 20 conditions of the current 1a sheet and 7 of the 1ae sheet use one.
+  "Dlaczego ta grupa" and its copied text say "z listy źródłowej" (A56 with I64, 04.13
+  and G53.0). The group page links such a list as "rozpoznania (lista źródłowa)", its
+  condition structure and its own page as "lista źródłowa". The grouping answer
+  (`list_labels`, also `minos group --json` and MCP) and the JGP group and list answers
+  (`label`) give an empty string; `compare_jgp_group` names such a list by its system
+  alone. Named lists read as before.
 - The watcher image builds again (Refs #574). It pins Alpine `sqlite-libs` 3.54.1-r2,
   because Alpine 3.23 no longer serves 3.54.1-r1 and the build stopped at the package
   layer. Alpine's r2 also backports the fixes for CVE-2026-154739 and CVE-2026-154740.

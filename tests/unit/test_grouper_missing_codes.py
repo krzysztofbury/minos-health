@@ -188,9 +188,7 @@ def test_a_hint_names_each_list_of_the_missing_requirement_once() -> None:
     assert [m.lists for m in found] == [("H1", "H2")]
 
 
-@pytest.mark.parametrize(
-    "labels", [("poniższa lista",), ("H8", "poniższa lista"), ("H8", "")]
-)
+@pytest.mark.parametrize("labels", [("",), ("H8", "")])
 def test_a_list_the_source_leaves_unnamed_leaves_the_hint_without_a_list_name(
     labels: tuple[str, ...],
 ) -> None:

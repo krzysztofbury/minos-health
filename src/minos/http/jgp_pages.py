@@ -724,7 +724,8 @@ def directional_list_page(answer: dict[str, object]) -> str:
     source = cast(dict[str, object], answer["source"])
     day, catalog = cast(str, source["service_date"]), cast(str, source["catalog"])
     identity, page = cast(int, answer["id"]), cast(int, answer["page"])
-    title = f"Lista {_e(answer['label'])} - katalog {_e(catalog)}"
+    name = f"Lista {answer['label'] or 'źródłowa'}"
+    title = f"{_e(name)} - katalog {_e(catalog)}"
     rows = "".join(
         "<li>"
         + code_link(
@@ -768,7 +769,7 @@ def directional_list_page(answer: dict[str, object]) -> str:
         + "</div>"
     )
     return _jgp_page(
-        title=f"Lista {answer['label']} na {display_date(day)} - Minos Health",
+        title=f"{name} na {display_date(day)} - Minos Health",
         description=f"Jawna lista załącznika 9 dla świadczeń z {display_date(day)}.",
         path=f"/jgp/{day}/listy/{catalog}/{identity}/{page}",
         content=content,
