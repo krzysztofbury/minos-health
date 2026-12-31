@@ -55,7 +55,7 @@ try {
     await send("Page.navigate", { url: origin + route });
     await wait(`location.pathname === ${jsLiteral(route.split("#")[0])} && document.readyState === 'complete' && document.fonts.status === 'loaded' && ${stylesheetsApplied}`);
   };
-  const size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
+  const size = (width, height, mobile = width < 500) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
   const key = async (name, options = {}) => {
     const code = KEYS[name] ?? name.toUpperCase().charCodeAt(0);
     const text = name === "Enter" ? "\r" : name.length === 1 ? name : undefined;
@@ -860,7 +860,7 @@ try {
         "/slowniki/icd-9/88": { into: ".answer-main", extra: nested },
         "/jgp": { labels: ".jgp-name", dated: true },
         "/jgp/H21": { into: ".answer-main", extra: table, dated: true },
-        [`${day}/listy/1a/1/1`]: { source: ".jgp-source-list li > span:not(.code-chip, .badge, .jgp-rows)", widths: [320, 340, 360, 390] },
+        [`${day}/listy/1a/1/1`]: { source: ".jgp-source-list li > span:not(.code-chip, .badge, .jgp-rows)", widths: [320, 340, 360, 390, 768] },
         "/zrodla": { widths: [320, 344, 355, 360, 390] },
         "/regulamin": {},
         "/polityka-prywatnosci": {},
@@ -875,7 +875,7 @@ try {
         await evaluate("document.querySelectorAll('main details').forEach(node => { node.open = true; })");
         if (extra) await evaluate(`document.querySelector(${jsLiteral(into)}).insertAdjacentHTML("beforeend", ${jsLiteral(extra)})`);
         for (const width of widths) {
-          await size(width, 800);
+          await size(width, 800, width < 800);
           for (const rootSize of ["", "20px"]) {
             const where = `${route} at ${width} ${rootSize || "16px"}`;
             await evaluate(`document.documentElement.style.fontSize = ${jsLiteral(rootSize)}`);
@@ -921,7 +921,15 @@ try {
               assert.deepEqual(await evaluate("[...new Set([...document.querySelectorAll('.jgp-source-list li')].map(row => row.querySelector('.jgp-rows').getBoundingClientRect().top < row.querySelector('.code-chip').getBoundingClientRect().bottom))]"), [true], `the row number stays on the line of the code: ${where}`);
               const atRight = () => evaluate("[...document.querySelectorAll('.jgp-source-list li')].every(row => Math.abs(row.querySelector('.jgp-rows').getBoundingClientRect().right - row.getBoundingClientRect().right) < 1)");
               assert.equal(await atRight(), true, `row numbers end at the right edge: ${where}`);
+              if (width === 768) assert.equal(await evaluate(`[...document.querySelectorAll(".jgp-source-list .badge")].every(mark => {
+                const range = document.createRange();
+                range.selectNodeContents(mark);
+                const style = getComputedStyle(mark);
+                const lines = new Set([...range.getClientRects()].map(line => Math.round(line.top))).size;
+                return lines === 1 && mark.getBoundingClientRect().width - range.getBoundingClientRect().width <= parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 1;
+              })`), true, `a mark stays on one line, only as wide as its text: ${where}`);
               if (width === 320) assert.equal(await starts(".jgp-source-list :is(.code-chip, .badge)"), 1, `marks stand under the codes: ${where}`);
+              if (width === 320) assert.equal(await evaluate("[...document.querySelectorAll('.jgp-source-list .badge')].every(mark => mark.getBoundingClientRect().width >= mark.parentElement.getBoundingClientRect().width - 1)"), true, `a wrapped mark takes the whole row on the narrowest phone: ${where}`);
               if (width > 320 && !rootSize) assert.equal(await starts(`.jgp-source-list li:first-child > :is(span:not(.code-chip, .badge, .jgp-rows), .badge)`), 1, `names and marks start at one edge: ${where}`);
               await name(source, unbroken);
               assert.deepEqual(await pageWidth(), [width, width], `an endless name breaks: ${where}`);

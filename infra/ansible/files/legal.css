@@ -1176,11 +1176,11 @@ details[open] > summary > .chevron { transform: rotate(45deg); }
 .jgp-source-list li > :first-child { flex: none; min-width: 5rem; }
 .jgp-source-list li > span:not(.code-chip, .badge, .jgp-rows) { flex: 1 1 min-content; min-width: 0; }
 .jgp-source-list .jgp-rows { margin-left: auto; white-space: nowrap; }
-.jgp-source-list .badge { order: 1; margin-left: 5.6rem; white-space: normal; }
+.jgp-source-list .badge { order: 1; flex-shrink: 0; max-width: calc(100% - 5.6rem); margin: 0 100% 0 5.6rem; white-space: normal; }
 @container codes (max-width: 16rem) {
   .jgp-source-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.6rem; }
   .jgp-source-list li > :not(:first-child, .jgp-rows) { grid-row: 2; grid-column: 1 / -1; }
-  .jgp-source-list li > .badge { grid-row: 3; margin-left: 0; }
+  .jgp-source-list li > .badge { grid-row: 3; max-width: 100%; margin: 0; }
 }
 .jgp-source-list .code-chip { min-width: 0; }
 .jgp-release .fold { margin-top: 0.5rem; }
