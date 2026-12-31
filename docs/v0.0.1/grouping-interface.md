@@ -221,12 +221,12 @@ answer fails, the field works as before. The order is a
 
 The codes come from `POST /api/v1/grouping/fitting-codes`, with `service_date` (today in Poland
 when absent) and either `principal_diagnosis` or `procedures` (1 to 50, the first 50 of a stay).
-The answer has the `characteristics_release_id` in force on that day, `total`, and up to 1,000
-`codes` in order, each with `title`, `matches` (how many of the given codes it fits) and
-`specific` (false for a code known only from long lists, which is marked in a search but not
-offered before typing). A date without characteristics gets 422 `no_ruleset_for_date`. The
-request body holds the codes, so no address or log does. The page asks once per set of codes
-and service date.
+The answer has the `characteristics_release_id` in force on that day and every fitting code in
+`codes`, in order, each with `title` (null for a code without one in the dictionary), `matches`
+(how many of the given codes it fits) and `specific` (false for a code known only from long
+lists, which is marked in a search but not offered before typing). A date without
+characteristics gets 422 `no_ruleset_for_date`. The request body holds the codes, so no address
+or log does. The page asks once per set of codes and service date.
 
 "Kopiuj wynik" under the leading group copies that result as plain text (#519): group
 code and name, points and what they include, applied modifiers and notes, the catalog

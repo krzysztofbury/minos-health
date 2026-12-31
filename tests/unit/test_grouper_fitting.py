@@ -1,13 +1,22 @@
 """The other half of a stay is ordered by how narrow a condition names it."""
 
-from collections.abc import Sequence
+import sqlite3
+from collections.abc import Collection, Sequence
+from contextlib import closing
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from minos.domain import jgp_conditions as c
-from minos.grouper.fitting import JoinedLists, joined_lists, rank_fitting
+from minos.grouper import fitting
+from minos.grouper.fitting import (
+    FittingSources,
+    JoinedLists,
+    joined_lists,
+    rank_fitting,
+)
+from minos.grouper.pipeline import PreparedSources
 from minos.store.grouper_bundle import CharacteristicsGraph, index_from_graph
 
 
@@ -160,3 +169,32 @@ def test_the_order_in_which_procedures_were_entered_changes_nothing(
     assert rank_fitting([sheet], "diagnosis", known) == rank_fitting(
         [sheet], "diagnosis", sorted(known)
     )
+
+
+def test_kept_titles_belong_to_one_act_and_one_dictionary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later act names codes that the titles kept for an earlier one lack."""
+    read: list[str] = []
+
+    def titled(_: object, dictionary: str, codes: Collection[str]) -> dict[str, str]:
+        read.append(dictionary)
+        return {code: f"{dictionary} {code}" for code in codes}
+
+    monkeypatch.setattr(fitting, "code_titles", titled)
+    first = [[lists("A01", ("K50.0",), "10.1")]]
+    later = [[lists("A01", ("K50.0",), "10.1")], [lists("A02", ("K51.0",), "10.2")]]
+    with closing(sqlite3.connect(":memory:")) as connection:
+        kept = FittingSources(PreparedSources())
+        for _ in range(2):
+            assert kept.titles(connection, "act-1", "icd10", "diagnosis", first) == {
+                "K50.0": "icd10 K50.0"
+            }
+            assert kept.titles(connection, "act-1", "icd9", "procedure", first) == {
+                "10.1": "icd9 10.1"
+            }
+            assert kept.titles(connection, "act-2", "icd10", "diagnosis", later) == {
+                "K50.0": "icd10 K50.0",
+                "K51.0": "icd10 K51.0",
+            }
+    assert read == ["icd10", "icd9", "icd10"]

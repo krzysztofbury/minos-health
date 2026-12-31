@@ -21,7 +21,6 @@ from minos.store.grouper_rules import code_titles
 from minos.store.search_jgp import selected_manifest
 
 MAX_KNOWN_CODES = 50
-MAX_FITTING_CODES = 1_000
 # Why: a list of hundreds of codes says nothing about one of them, so its codes only mark what the user searches for.
 SPECIFIC_CODES = 100
 # Why: ten subcodes of one disease would push every other fitting disease out of the first eight.
@@ -54,13 +53,10 @@ class FittingCode:
 
 @dataclass(frozen=True)
 class FittingCodes:
-    """`total` also counts what lies past MAX_FITTING_CODES."""
-
     kind: FactKind
     service_date: date
     characteristics_release_id: str
     codes: tuple[FittingCode, ...]
-    total: int
 
 
 type _Leaf = tuple[FactKind, frozenset[str]]
@@ -170,11 +166,12 @@ def rank_fitting(
 
 @final
 class FittingSources:
-    """The joined lists of one verified bundle, built from its sheets on first use."""
+    """The joined lists of one verified bundle and their titles, built on first use."""
 
     def __init__(self, prepared: PreparedSources) -> None:
         self._prepared = prepared
         self._joined: dict[tuple[str, Catalog], tuple[JoinedLists, ...]] = {}
+        self._titles: dict[tuple[str, str], dict[str, str]] = {}
 
     def sheet(
         self, connection: sqlite3.Connection, release: str, catalog: Catalog
@@ -186,6 +183,26 @@ class FittingSources:
                 *self._prepared.sheet(connection, release, catalog)
             )
         return self._joined[key]
+
+    def titles(
+        self,
+        connection: sqlite3.Connection,
+        release: str,
+        dictionary: str,
+        kind: FactKind,
+        sheets: Iterable[Sequence[JoinedLists]],
+    ) -> dict[str, str]:
+        """Titles of every code of `kind` that the sheets of `release` name."""
+        key = (release, dictionary)
+        if key not in self._titles:
+            named = {
+                code
+                for sheet in sheets
+                for item in sheet
+                for code in item.sides(kind)[0]
+            }
+            self._titles[key] = code_titles(connection, dictionary, named)
+        return self._titles[key]
 
 
 def fitting_codes(
@@ -202,20 +219,18 @@ def fitting_codes(
         raise NoRulesetForDate("no characteristics govern the service date")
     release = manifest.release_id
     catalogs: tuple[Catalog, ...] = ("1a", "1ae")
-    ranked = rank_fitting(
-        [
-            sources.sheet(connection, release, catalog)
-            for catalog in catalogs
-            if catalog in manifest.sheets
-        ],
-        kind,
-        tuple(dict.fromkeys(known)),
-    )
-    shown = ranked[:MAX_FITTING_CODES]
-    titles = code_titles(
+    sheets = [
+        sources.sheet(connection, release, catalog)
+        for catalog in catalogs
+        if catalog in manifest.sheets
+    ]
+    ranked = rank_fitting(sheets, kind, tuple(dict.fromkeys(known)))
+    titles = sources.titles(
         connection,
+        release,
         manifest.icd10_release_id if kind == "diagnosis" else manifest.icd9_release_id,
-        [item.code for item in shown],
+        kind,
+        sheets,
     )
     return FittingCodes(
         kind,
@@ -223,7 +238,6 @@ def fitting_codes(
         release,
         tuple(
             FittingCode(item.code, item.matches, item.specific, titles.get(item.code))
-            for item in shown
+            for item in ranked
         ),
-        len(ranked),
     )

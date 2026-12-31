@@ -81,7 +81,6 @@ def find_fitting(
             }
             for item in found.codes
         ],
-        "total": found.total,
         "explanation": FITTING_NOTICE,
     }
 

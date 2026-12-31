@@ -46,7 +46,6 @@ def test_each_half_of_a_stay_offers_the_other(client: TestClient) -> None:
         DAY,
     )
     assert codes(answer)[0] == ("E11.0", "Wariant zerowy")
-    assert answer["total"] == len(codes(answer))
     assert "To nie zalecenie" in cast(str, answer["explanation"])
     assert ("100.01", None) in codes(cast(dict[str, object], procedures.json()))
 
@@ -80,16 +79,26 @@ def test_the_service_date_decides_whose_characteristics_answer(
 def test_a_code_no_group_links_gives_an_empty_answer(client: TestClient) -> None:
     answer = client.post(ROUTE, json={"service_date": DAY, "procedures": ["99.99"]})
     assert answer.status_code == 200
-    assert (answer.json()["codes"], answer.json()["total"]) == ([], 0)
+    assert answer.json()["codes"] == []
 
 
-def test_a_long_answer_is_cut_and_says_how_many_there_are(
+def test_a_long_answer_names_every_fitting_code_with_its_title(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(fitting, "MAX_FITTING_CODES", 1)
+    """87.440 fits 3,995 diagnoses; one left out would look unfitting in a search."""
+    ranked = tuple(
+        fitting.FittingCode(code, 1, specific=False)
+        for code in (*(f"X{number:05}" for number in range(5_000)), "E11.0")
+    )
+
+    def rank(*_: object) -> tuple[fitting.FittingCode, ...]:
+        return ranked
+
+    monkeypatch.setattr(fitting, "rank_fitting", rank)
     asked = client.post(ROUTE, json={"service_date": DAY, "procedures": ["100.01"]})
-    answer = cast(dict[str, object], asked.json())
-    assert len(codes(answer)) == 1 < cast(int, answer["total"])
+    answer = codes(cast(dict[str, object], asked.json()))
+    assert len(answer) == 5_001
+    assert answer[-1] == ("E11.0", "Wariant zerowy")
 
 
 @pytest.mark.parametrize(

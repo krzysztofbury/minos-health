@@ -795,6 +795,10 @@ automatic choice, an order by points and any claim about what is used most often
   about one of them, so those codes are only marked in a search. For K40.9 nothing opens.
 - **Known limit.** The order knows the lists, not medicine: for the knee replacement 81.543 it
   offers rheumatoid arthritis (M05, M06) before M17.
+- **The answer names every fitting code, with no limit of its own.** 14% of the linked
+  procedures fit more than 1,000 diagnoses. A code cut from the answer would stand in a search
+  without its mark and read as one that does not fit. The size is bounded by the dictionary:
+  the largest answer measured was 471 KB, 72 KB compressed.
 - **A route of its own**, not a field of the search answer: the ordinary search stays as it
   was, and never waits for the fits.
 

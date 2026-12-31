@@ -952,7 +952,7 @@ try {
         const real = window.fetch, json = (value, status = 200) => new Response(JSON.stringify(value), { status });
         const fit = (code, title, matches = 1, specific = true) => ({ code, title, matches, specific });
         const fractures = [fit("S72.0", "Złamanie szyjki kości udowej"), fit("S72.1", "Złamanie przezkrętarzowe")];
-        window.hip = [fit("M16.0", "Pierwotna, obustronna koksartroza"), fit("M16.1", "Inne pierwotne koksartrozy"), fit("S79.8", "Inny uraz: złamanie uda", 1, false), ...fractures, fit("X00.0", null), ...Array.from({ length: 8 }, (_, at) => fit("M87." + at, "Martwica " + at))];
+        window.hip = [fit("M16.0", "Pierwotna, obustronna koksartroza"), fit("M16.1", "Inne pierwotne koksartrozy"), fit("S79.8", "Inny uraz: złamanie uda", 1, false), ...fractures, fit("X00.0", null), ...Array.from({ length: 8 }, (_, at) => fit("M87." + at, "Martwica " + at)), ...Array.from({ length: 1500 }, (_, at) => fit("Z" + at, "Pozycja " + at, 1, false)), fit("K56.6", "Niedrożność jelit", 1, false)];
         window.asked = []; window.searched = 0; window.found = [{ code: "M16.1", label: "Inne pierwotne koksartrozy" }, { code: "S02.0", label: "Złamanie kości sklepienia czaszki" }, { code: "S72.1", label: "Złamanie przezkrętarzowe" }, { code: "S12.0", label: "Złamanie pierwszego kręgu szyjnego" }];
         window.fetch = async (address, options) => {
           if (address === "/api/v1/grouping/dictionaries") return json({ specialties: { entries: [] }, discharge_modes: { entries: [] }, wards: [] });
@@ -1009,6 +1009,15 @@ try {
         await put(field("principal"), "martwica ");
         await wait(`${rows}.at(-1) === "S02.0"`);
         assert.equal((await evaluate(rows)).filter(row => row.startsWith("M87")).length, 7, "and no place stays empty for them");
+        await evaluate("window.found = [{ code: 'S02.0', label: 'Inne' }, { code: 'X00.0', label: 'Tytuł z wyszukiwarki' }, { code: 'K56.6', label: 'Niedrożność jelit' }]; true");
+        await put(field("principal"), "niedro");
+        await wait(`${rows}.length === 3`);
+        assert.deepEqual(await evaluate(rows), ["K56.6 pasuje do 81.512", "X00.0 pasuje do 81.512", "S02.0"], "a fitting code far down a long answer, or without a title in it, is marked and leads when the search finds it");
+        assert.match(await evaluate(`document.querySelectorAll(".suggestions:not([hidden]) [role=option]")[1].textContent`), /Tytuł z wyszukiwarki/, "a code without a title in the answer takes the one of the search");
+        await evaluate("window.found = [{ code: 'S02.0', label: 'Martwica' }]; true");
+        await put(field("principal"), "x00");
+        await wait(`${rows}.at(-1) === "S02.0"`);
+        assert.deepEqual(await evaluate(rows), ["S02.0"], "a code without any title is not offered");
         await evaluate("window.down = true; true");
         await put(field("principal"), "przezkr");
         await wait(`${rows}.join() === "S72.1 pasuje do 81.512"`);

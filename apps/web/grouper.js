@@ -382,12 +382,11 @@
     if (kind === "principal") body.procedures = known; else body.principal_diagnosis = known[0];
     body = JSON.stringify(body);
     if (kept && kept.key === body && !(kept.failed && again)) return kept;
-    kept = fitting[kind] = { key: body, known: known, codes: [], byCode: new Map(), failed: false, ready: null };
+    kept = fitting[kind] = { key: body, known: known, codes: [], failed: false, ready: null };
     kept.ready = window.MinosRequest("/api/v1/grouping/fitting-codes", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", body: body }, { retry: false }).then(function (data) {
       data.codes.forEach(function (entry, at) {
-        if (!entry.title) return;
-        var hit = { code: entry.code, label: entry.title, matches: entry.matches, specific: entry.specific, place: at, folded: " " + fold(entry.code + " " + entry.title).replace(/[^a-z0-9.]+/g, " ") };
-        kept.codes.push(hit); kept.byCode.set(hit.code, hit);
+        var hit = { code: entry.code, label: entry.title || "", matches: entry.matches, specific: entry.specific, place: at, folded: " " + fold(entry.code + " " + (entry.title || "")).replace(/[^a-z0-9.]+/g, " ") };
+        kept.codes.push(hit);
       });
     }).catch(function () { kept.failed = true; });
     return kept;
@@ -398,13 +397,13 @@
   }
   // Why: fitting codes lead, yet a search must still reach the code from the documentation when no group links it, so other matches keep room.
   function fittingFirst(fits, query, hits) {
-    var words = fold(query).replace(/[^a-z0-9.]+/g, " ").trim(), found = new Set(hits.map(function (hit) { return hit.code; }));
+    var words = fold(query).replace(/[^a-z0-9.]+/g, " ").trim(), found = new Map(hits.map(function (hit) { return [hit.code, hit.label]; }));
     var parts = words.split(" ").filter(Boolean);
-    var own = fits.codes.filter(function (hit) { return found.has(hit.code) || (parts.length && parts.every(function (word) { return hit.folded.indexOf(" " + word) >= 0; })); });
+    var own = fits.codes.filter(function (hit) { return found.has(hit.code) || (hit.label && parts.length && parts.every(function (word) { return hit.folded.indexOf(" " + word) >= 0; })); });
     function leads(hit) { return words && (hit.folded.indexOf(" " + words) === 0 || hit.folded.indexOf(" " + fold(hit.code) + " " + words) === 0) ? 0 : 1; }
     own.sort(function (a, b) { return leads(a) - leads(b) || a.place - b.place; });
     var others = reportable(hits).filter(function (hit) { return !own.some(function (other) { return other.code.indexOf(hit.code) === 0; }); });
-    own = own.slice(0, MATCHES_SHOWN - Math.min(OTHERS_SHOWN, others.length)).map(function (hit) { return { code: hit.code, label: hit.label, fits: fitText(fits, hit) }; });
+    own = own.slice(0, MATCHES_SHOWN - Math.min(OTHERS_SHOWN, others.length)).map(function (hit) { return { code: hit.code, label: hit.label || found.get(hit.code), fits: fitText(fits, hit) }; });
     return own.concat(others).slice(0, MATCHES_SHOWN);
   }
   function icdSearch(system, placeholder, kind) {
@@ -415,7 +414,7 @@
         var fits = fittingFor(kind, true);
         if (fits) fits.ready.then(function () {
           var used = entered([principal].concat(secondary, procedures)), one = fits.known.length === 1;
-          var hits = fits.codes.filter(function (hit) { return hit.specific && used.indexOf(hit.code) < 0; }).slice(0, MATCHES_SHOWN).map(function (hit) { return { code: hit.code, label: hit.label, fits: one ? "" : fitText(fits, hit) }; });
+          var hits = fits.codes.filter(function (hit) { return hit.label && hit.specific && used.indexOf(hit.code) < 0; }).slice(0, MATCHES_SHOWN).map(function (hit) { return { code: hit.code, label: hit.label, fits: one ? "" : fitText(fits, hit) }; });
           var said = (one ? "Pasują do " + fits.known[0] : "Pasują do podanych procedur") + " według warunków grup NFZ. To nie zalecenie: wpisz kod z dokumentacji.";
           if (hits.length && fitting[kind] === fits) show(hits, "", said);
         });
