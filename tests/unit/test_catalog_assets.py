@@ -60,14 +60,18 @@ def test_a_missing_served_file_fails_the_check(copy: Path) -> None:
         build_catalog_assets.main()
 
 
+@pytest.mark.parametrize(
+    "name",
+    [build_catalog_assets.ASSETS[1].library, build_catalog_assets.ASSETS[1].license],
+)
 def test_a_rebuild_refuses_an_unreviewed_tracker_and_keeps_the_served_file(
-    copy: Path, monkeypatch: pytest.MonkeyPatch
+    copy: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     monkeypatch.setattr("sys.argv", ["build_catalog_assets.py"])
     tracker = build_catalog_assets.ASSETS[1]
     served = (copy / tracker.output).read_bytes()
-    library = copy / "apps/web/vendor" / tracker.library
-    _ = library.write_bytes(library.read_bytes() + b"fetch('https://example.org');")
-    with pytest.raises(SystemExit, match=tracker.library):
+    vendored = copy / "apps/web/vendor" / name
+    _ = vendored.write_bytes(vendored.read_bytes() + b"fetch('https://example.org');")
+    with pytest.raises(SystemExit, match=name):
         build_catalog_assets.main()
     assert (copy / tracker.output).read_bytes() == served
