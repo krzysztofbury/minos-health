@@ -12,6 +12,7 @@ repos:
       - id: check-symlinks
       - id: detect-private-key
       - id: end-of-file-fixer
+        exclude: ^apps/web/vendor/
       - id: forbid-submodules
       - id: mixed-line-ending
       - id: no-commit-to-branch
