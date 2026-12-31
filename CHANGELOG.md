@@ -391,6 +391,13 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The tests that activate or roll back a reference release or a data update no longer depend on
+  machine speed (Refs #556). They ran a healthy stand-in release against real time limits, such
+  as 60 s to retire the old API, and reported a failed activation or rollback when one expired.
+  Now only the tool's own waits pass time in them; the tools and their limits are unchanged.
+  A stand-in `docker` call that is killed no longer damages its state, and a test of the output
+  limit no longer expires its time limit first. The Kuma, tunnel and watcher release tests keep
+  the tools' time limits and only get a longer guard against a hang.
 - A test now fails when any of the nine load size limits of the stored name index is removed
   or changed (Refs #494); only the limit on `lemma_words` had one. The limits are unchanged.
   The commit-hook test now writes only the `GIT_` variables it reads to its temporary folder,

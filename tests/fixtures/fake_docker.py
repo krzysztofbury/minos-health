@@ -22,7 +22,10 @@ def load() -> dict[str, object]:
 
 
 def save(state: dict[str, object]) -> None:
-    _ = state_path().write_text(json.dumps(state, indent=2, sort_keys=True))
+    # Why: a call killed mid-write would leave a state no later call can read.
+    partial = state_path().with_suffix(".partial")
+    _ = partial.write_text(json.dumps(state, indent=2, sort_keys=True))
+    os.replace(partial, state_path())
 
 
 def image_id(state: dict[str, object], reference: str) -> str:
