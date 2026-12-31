@@ -20,19 +20,22 @@
   var KINDS = { diagnosis_presence: 1, procedure_presence: 1, procedure_count: 1, patient_age: 1, episode_duration: 1, discharge_mode: 1, all: 1, any: 1 };
   var FACT = { completed_years: "wiek", duration_days: "czas pobytu", discharge_mode: "tryb wypisu" };
   var MODES = { hospitalization: "hospitalizacja", planned: "hospitalizacja planowa", one_day: "leczenie jednego dnia" };
-  var hospital = window.MinosHospital, ownCoefficients = {}, ownTimer = 0;
+  var hospital = window.MinosHospital, ownCoefficients = {}, ownTimer = 0, ownHeard = "";
   var PRODUCT_CLASS = { W: "wyłączony z grupowania (katalog 1w): pominięto procedury z jego okresu", Wpartial: "wyłączony z grupowania (katalog 1w), bez obu dat: procedury z możliwego okresu są nierozstrzygnięte", neutral: "nie wpływa na grupowanie", unknown: "nie ustalono w odczytanych katalogach aktu: wpływ nierozstrzygnięty" };
 
   function el(tag, text, cls) { var node = document.createElement(tag); if (text !== undefined && text !== null) node.textContent = text; if (cls) node.className = cls; return node; }
+  // Why: writing the same text again would drop what the user has selected in it.
+  function put(node, text) { if (node.textContent !== text) node.textContent = text; }
   function byId(id) { return document.getElementById(id); }
   function value(id) { return byId(id).value.trim(); }
   function radio(name) { var checked = form.querySelector("input[name='" + name + "']:checked"); return checked ? checked.value : ""; }
   var plural = window.MinosPlural;
   function points(n) { return window.MinosPoints(n) || "nieustalone"; }
   var SHORT_STAY = { same_day_discharge: "wypis w dniu przyjęcia", one_day_stay: "1 dzień", two_day_stay: "2 dni" };
+  function declaredText(group) { return group.final_points ? (applied(group).length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe"; }
   // Why: a short stay pays less than the group's full value, so the points say which value they are and name the full one.
-  function basis(group) {
-    var base = group.base_points, text = group.final_points ? (applied(group).length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe";
+  function stayText(group, text) {
+    var base = group.base_points;
     if (base.reason !== "short_stay_value" || !Number.isSafeInteger(base.standard_hundredths) || base.standard_hundredths === base.total_hundredths) return text;
     return "krótki pobyt (" + (SHORT_STAY[base.measure] || "skrócony") + "), " + text + "; pełna wartość " + points(base.standard_hundredths);
   }
@@ -716,45 +719,69 @@
   }
   function ownKey(group) { return group.catalog + "/" + group.group; }
   function ownCoefficient(group) { return hospital.coefficient(ownCoefficients[ownKey(group)] || ""); }
-  function ownText(group) { return "Ze współczynnikiem szpitala " + ownCoefficients[ownKey(group)].trim().replace(".", ","); }
+  function ownWrong(group) { return !!(ownCoefficients[ownKey(group)] || "").trim() && ownCoefficient(group) === null; }
+  // Why: the summary, the card, the phone bar and the copied text read the same counted value, so no place shows a number of its own.
+  function counted(group, valid) {
+    var own = ownCoefficient(group), some = valid.some(function (other) { return ownCoefficient(other) !== null; });
+    if (own === null) return { own: null, bare: some, total: worth(group), basis: stayText(group, declaredText(group) + (some ? ", bez Twojego współczynnika" : "")) };
+    var total = hospital.total(group, own), value = hospital.written(own), ticked = applied(group);
+    if (total === null) return { own: value, total: total, basis: stayText(group, declaredText(group) + ", Twój współczynnik " + value + " niepoliczony") };
+    var times = ticked.length ? hospital.written(hospital.factor(group, own)) + " (" + ticked.map(function (m) { return modifierName(m).replace(/^modyfikator /, "") + " " + hospital.written(m.coefficient_millionths); }).join(", ") + " i Twój współczynnik " + value + ")" : "Twój współczynnik " + value;
+    return { own: value, total: total, basis: stayText(group, points(group.base_points.total_hundredths) + " z katalogu × " + times) };
+  }
   // Why: one polite live region that is always on the page, filled a moment after the field is left so it does not talk over what takes the focus.
   function ownSay(text) {
-    var region = byId("own-said"); clearTimeout(ownTimer); region.textContent = "";
+    var region = byId("own-said"); clearTimeout(ownTimer); region.textContent = ""; ownHeard = "";
     if (text) ownTimer = setTimeout(function () {
       region.textContent = text;
-      ownTimer = setTimeout(function () { region.textContent = ""; }, SAID_MS);
+      ownTimer = setTimeout(function () { region.textContent = ""; ownHeard = ""; }, SAID_MS);
     }, SETTLE_MS);
   }
-  function ownField(parent, group, several, typing) {
-    var key = ownKey(group), f = field(parent, "Współczynnik Twojego szpitala dla grupy " + group.group, { optional: true }), input = el("input"), told = el("dl", undefined, "own-points");
+  function sayResult(group, valid) {
+    var now = counted(group, valid); if (now.own === null) { ownSay(""); return; }
+    ownSay(group.group + ": " + points(now.total) + ", " + now.basis + "."); ownHeard = ownKey(group);
+  }
+  function ownField(parent, group, valid, typing, repaint) {
+    var key = ownKey(group), f = field(parent, "Współczynnik Twojego szpitala dla grupy " + group.group, { optional: true }), input = el("input"), offer = el("div", undefined, "own-offer"), passed = "";
     var listed = group.final_points && group.final_points.modifiers.some(function (m) { return m.outcome === "possible" || m.outcome === "applied"; });
-    var hint = el("p", "Liczba od 0,5 do 2, np. 1,2. Zostaje na tej stronie: nie wysyłamy jej ani nie zapisujemy." + (listed ? " Nie wpisuj współczynnika zaznaczonego wyżej, bo policzy się dwa razy." : "") + (several ? " Nie zmienia kolejności grup." : ""), "field-hint");
+    var hint = el("p", "Liczba od 0,5 do 2, np. 1,2. Zostaje na tej stronie: nie wysyłamy jej ani nie zapisujemy." + (listed ? " Nie wpisuj współczynnika zaznaczonego wyżej, bo policzy się dwa razy." : ""), "field-hint");
     f.wrap.classList.add("own-coefficient"); hint.id = f.id + "-hint"; f.wrap.insertBefore(hint, f.error);
-    input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 8; input.autocomplete = "off"; input.placeholder = "np. 1,2"; notLogin(input); input.dataset.own = key; input.value = ownCoefficients[key] || "";
+    input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 8; input.autocomplete = "off"; input.placeholder = "np. 1,2"; notLogin(input); input.dataset.own = key;
     f.error.hidden = false; f.error.textContent = "Wpisz liczbę od 0,5 do 2, najwyżej 4 cyfry po przecinku, np. 1,2.";
-    told.setAttribute("aria-live", "polite"); f.control.append(input); f.wrap.insertBefore(told, f.error);
+    f.control.append(input); f.wrap.append(offer);
     function mark(left) {
-      var wrong = left && !!input.value.trim() && ownCoefficient(group) === null;
+      var wrong = left && ownWrong(group);
       // Why: the unseen error keeps its line, so showing it on the way out of the field does not move what is being pressed.
       f.error.classList.toggle("is-reserved", !wrong);
       input.setAttribute("aria-invalid", String(wrong)); input.setAttribute("aria-describedby", hint.id + (wrong ? " " + f.error.id : ""));
       return wrong;
     }
-    function count() {
-      var own = ownCoefficient(group);
-      told.replaceChildren();
-      if (own === null) return;
-      [["Punkty z katalogu", points(group.base_points.total_hundredths)], [ownText(group) + (applied(group).length ? " i zaznaczonymi modyfikatorami" : ""), points(hospital.total(group, own))]].forEach(function (row) {
-        var pair = el("div"); pair.append(el("dt", row[0]), el("dd", row[1])); told.append(pair);
-      });
-      var origin = el("div"); origin.append(el("dt", "Źródło współczynnika"), el("dd", "podany przez użytkownika")); told.append(origin);
+    function others() { var own = ownCoefficient(group); return own === null ? [] : valid.filter(function (other) { return other !== group && ownCoefficient(other) !== own; }); }
+    // Why: the value is copied, not linked, so a later edit is offered again instead of changing another group unseen.
+    function pass() {
+      var rest = others(), value = hospital.written(ownCoefficient(group)), named = rest.length > 1 ? "pozostałych grup" : rest[0].group;
+      rest.forEach(function (other) { ownCoefficients[ownKey(other)] = value; });
+      passed = "Wpisano " + value + " także dla " + named + "."; ownSay(""); repaint(offer); offer.firstElementChild.focus({ preventScroll: true });
+    }
+    function paint() {
+      var rest = others();
+      if (input.value !== (ownCoefficients[key] || "")) { input.value = ownCoefficients[key] || ""; mark(true); }
+      if (rest.length) passed = "";
+      var text = passed || (rest.length ? "Użyj " + hospital.written(ownCoefficient(group)) + " także dla " + (rest.length > 1 ? "pozostałych grup" : rest[0].group) : "");
+      if (offer.textContent === text) return;
+      offer.replaceChildren();
+      if (passed) { var said = el("p", text, "own-passed"); said.tabIndex = -1; offer.append(said); }
+      else if (text) button(offer, text, "button button-quiet", pass);
     }
     // Why: Chrome also fires change and blur on a focused field that a new answer removes, so it is left only if it is still on the page after the event.
-    function leave() { queueMicrotask(function () { if (input.isConnected && mark(true)) ownSay(f.label.textContent + ": " + f.error.textContent); }); }
-    input.addEventListener("input", function () { ownCoefficients[key] = input.value; ownSay(""); mark(false); count(); });
+    function leave() { queueMicrotask(function () { if (input.isConnected && mark(true)) ownSay(f.label.textContent + ": " + f.error.textContent); if (input.isConnected) repaint(input); }); }
+    input.addEventListener("input", function () {
+      ownCoefficients[key] = input.value; passed = ""; mark(false); repaint(input); sayResult(group, valid);
+    });
     input.addEventListener("change", leave);
     input.addEventListener("blur", leave);
-    mark(typing !== key); count();
+    input.value = ownCoefficients[key] || ""; mark(typing !== key);
+    return { paint: paint, typed: function () { return f.error.classList.contains("is-reserved"); } };
   }
   function modifierBox(parent, group, day) {
     var list = group.final_points ? group.final_points.modifiers.filter(function (m) { return m.outcome === "possible" || m.outcome === "applied"; }) : [];
@@ -798,17 +825,22 @@
   function warn(parent, texts) { texts.forEach(function (text) { parent.append(el("p", text, "group-notice")); }); }
   function applied(group) { return group.final_points ? group.final_points.modifiers.filter(function (m) { return m.outcome === "applied"; }) : []; }
   function worth(group) { return (group.final_points || group.base_points).total_hundredths; }
-  function ownLines(group) { var own = ownCoefficient(group); return own === null ? [] : [ownText(group) + " (podany przez użytkownika): " + points(hospital.total(group, own))]; }
+  function copiedPoints(group, valid) {
+    var now = counted(group, valid), given = "współczynnikiem szpitala " + now.own + " podanym przez użytkownika";
+    if (now.own === null) return points(now.total) + ", " + stayText(group, declaredText(group) + (now.bare ? ", bez współczynnika szpitala" : ""));
+    return points(now.total) + ", " + (now.total === null ? now.basis.replace("Twój współczynnik", "współczynnik szpitala") : applied(group).length ? declaredText(group) + " i " + given : "ze " + given);
+  }
   function resultText(data, valid, note) {
-    var top = valid[0], confirmed = applied(top);
+    var top = valid[0], confirmed = applied(top), own = counted(top, valid).own !== null, bare = points(top.base_points.total_hundredths);
     var lines = ["Grupa JGP: " + top.group + " " + top.title,
-      "Punkty: " + points(worth(top)) + ", " + basis(top) + (worth(top) !== top.base_points.total_hundredths ? "; bazowe " + points(top.base_points.total_hundredths) : "")];
+      "Punkty: " + copiedPoints(top, valid) + (!own && worth(top) !== top.base_points.total_hundredths ? "; bazowe " + bare : "")];
+    if (own) lines.push("Punkty z katalogu: " + bare + ", " + stayText(top, "bez modyfikatorów"));
     if (data.tariff_notice) lines.push(data.tariff_notice);
-    lines = lines.concat(warningTexts(top), ownLines(top));
+    lines = lines.concat(warningTexts(top));
     if (confirmed.length) lines.push("Zastosowano: " + confirmed.map(modifierName).join(", "));
     lines = lines.concat(top.final_points ? top.final_points.notes : [], "Katalog " + top.catalog + (top.product_code ? ", produkt " + top.product_code : ""), note);
-    if (valid.length > 1) lines.push("Inne możliwe grupy: " + valid.slice(1).map(function (group) { return group.group + " " + group.title + " (" + points(worth(group)) + ")"; }).join("; "));
-    valid.slice(1).forEach(function (group) { warningTexts(group).concat(ownLines(group)).forEach(function (text) { lines.push(group.group + ": " + text); }); });
+    if (valid.length > 1) lines.push("Inne możliwe grupy: " + valid.slice(1).map(function (group) { var now = counted(group, valid); return group.group + " " + group.title + " (" + (now.own === null ? points(now.total) + (now.bare ? ", bez współczynnika szpitala" : "") : copiedPoints(group, valid)) + ")"; }).join("; "));
+    valid.slice(1).forEach(function (group) { warningTexts(group).forEach(function (text) { lines.push(group.group + ": " + text); }); });
     lines = lines.concat("", "Dlaczego ta grupa:", reasonLines(top));
     if (routingNote(top)) lines.push(routingNote(top));
     lines.push("", "Dzień świadczenia: " + pl(data.service_date));
@@ -900,28 +932,50 @@
     }
     var order = data.ranking.map(function (r) { return r.catalog + "/" + r.group; });
     var groups = data.groups.slice(), valid = order.map(function (key) { return groups.filter(function (g) { return g.catalog + "/" + g.group === key; })[0]; }).filter(Boolean);
-    var n = valid.length, top = valid[0];
+    var n = valid.length, top = valid[0], paints = [], fieldsOf = new Map();
+    // Why: the numbers stand above the field being typed in, so the page scrolls by what a longer line pushes and the field stays under the eyes.
+    function repaint(anchor) {
+      var before = anchor && anchor.getBoundingClientRect().top;
+      paints.forEach(function (paint) { paint(); });
+      var moved = anchor ? anchor.getBoundingClientRect().top - before : 0;
+      if (moved && result.scrollHeight > result.clientHeight && getComputedStyle(result).overflowY === "auto") { result.scrollTop += moved; moved = anchor.getBoundingClientRect().top - before; }
+      if (moved) window.scrollBy({ top: moved, behavior: "instant" });
+    }
     painted = n ? "result" : "none";
     var lead = el("div", undefined, "result-lead" + (n ? "" : " is-empty"));
     if (top) {
-      var note = n > 1 ? "Najwyższa wartość z " + n + " spełniających grup; wybór należy do świadczeniodawcy." : "Jedyna grupa, której obsługiwane warunki są spełnione.";
-      var amount = el("p", undefined, "lead-points"); amount.append(el("strong", points(worth(top))), el("span", basis(top), "lead-basis"));
-      var name = el("p", undefined, "lead-group"); name.append(el("span", top.group, "group-code"), el("span", top.title, "lead-title"));
-      lead.append(amount);
-      if (data.tariff_notice) warn(lead, [data.tariff_notice]);
-      lead.append(name);
-      warn(lead, warningTexts(top));
+      var note = n > 1 ? n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " warunki. Wybór należy do świadczeniodawcy." : "Jedyna grupa, której obsługiwane warunki są spełnione.";
+      if (data.tariff_notice && n > 1) warn(lead, [data.tariff_notice]);
+      var rows = n > 1 ? el("ul", undefined, "lead-rows") : null;
+      valid.forEach(function (group) {
+        var row = rows ? el("li", undefined, "lead-row") : lead, amount = el("p", undefined, "lead-points"), number = el("strong"), based = el("span", undefined, "lead-basis"), skipped = el("p", "Twój współczynnik pominięty: popraw wartość.", "lead-skipped");
+        var name = el("p", undefined, "lead-group"), title = el("span", group.title, "lead-title"); name.append(el("span", group.group, "group-code"), title); amount.append(number, based);
+        if (rows) { row.dataset.group = group.group; title.title = group.title; row.append(name, amount, skipped); rows.append(row); }
+        else { row.append(amount, skipped); if (data.tariff_notice) warn(row, [data.tariff_notice]); row.append(name); warn(row, warningTexts(group)); }
+        paints.push(function () {
+          var now = counted(group, valid), own = fieldsOf.get(group);
+          put(number, points(now.total)); put(based, now.basis); skipped.hidden = !ownWrong(group) || own.typed();
+        });
+      });
+      if (rows) lead.append(rows);
       lead.append(el("p", note, "lead-note"));
-      if (navigator.clipboard) lead.append(copyRow(function () { return resultText(data, valid, note); }));
+      if (navigator.clipboard) lead.append(copyRow(function () { return resultText(data, valid, note.replace(". Wybór", "; wybór")); }));
     } else lead.append(el("p", "Żadna grupa nie spełnia obsługiwanych warunków", "lead-none"), el("p", "Brak grupy w tej ocenie nie dowodzi braku możliwej grupy. Sprawdź kandydatów poniżej.", "lead-note"));
     head.replaceChildren(lead);
-    peek(resultPeek = top ? top.group + " · " + points(worth(top)) + (data.tariff_notice ? ", bazowe" : "") : "Brak grupy");
+    paints.push(function () {
+      var now = top && counted(top, valid);
+      resultPeek = top ? top.group + " · " + points(now.total) + (now.own !== null && now.total !== null ? " z Twoim współczynnikiem" : (data.tariff_notice ? ", bazowe" : "") + (now.bare ? ", bez Twojego współczynnika" : "")) : "Brak grupy";
+      if (!result.classList.contains("is-stale")) peek(resultPeek);
+    });
     finalStatus = status.textContent = n ? "Gotowe: " + n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " obsługiwane warunki." : "Gotowe: żadna grupa nie spełnia obsługiwanych warunków.";
     var added = addedCode && data.preparation.procedures.concat(data.preparation.secondary_diagnoses).filter(function (fact) { return fact.code === addedCode; })[0];
     if (added) status.textContent = "Dodano " + addedCode + ". " + (addedNeeds.length && added.outcome === "unresolved" ? "Podaj też " + addedNeeds.map(function (need) { return NEEDED[need]; }).join(" i ") + " wykonania tej procedury. " : "") + finalStatus;
     addedCode = "";
-    var counted = valid.some(function (group) { return applied(group).length; }) ? "punktów z potwierdzonymi modyfikatorami." : "punktów bez modyfikatorów.";
-    if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? counted : "punktów bazowych."), "group-help"));
+    var ranked = valid.some(function (group) { return applied(group).length; }) ? "punktów z potwierdzonymi modyfikatorami." : "punktów bez modyfikatorów.";
+    if (n) {
+      var ordering = el("p", undefined, "group-help"); answer.append(ordering);
+      paints.push(function () { put(ordering, "Kolejność według " + (data.tariff_status === "bound" ? ranked : "punktów bazowych.") + (n > 1 && valid.some(function (group) { return ownCoefficient(group) !== null; }) ? " Twój współczynnik jej nie zmienia." : "")); });
+    }
     if (!n && data.tariff_notice) warn(answer, [data.tariff_notice]);
     if (data.preparation.products.length) {
       var reported = el("section", undefined, "product-effects"), plist = el("ul");
@@ -950,18 +1004,23 @@
       if (n === 1) { card.classList.add("is-sole"); name2.append(catalog); if (based) name2.append(based); top2.append(name2); }
       else {
         name2.append(el("span", group.group, "group-code"), el("span", group.title, "group-title"), catalog);
-        worth2.append(el("strong", points(worth(group))), el("span", basis(group), "group-help"));
+        var number = el("strong"), said = el("span", undefined, "group-help"); worth2.append(number, said);
         if (based) worth2.append(based);
         top2.append(name2, worth2);
+        paints.push(function () { var now = counted(group, valid); put(number, points(now.total)); put(said, now.basis); });
       }
+      if (based) paints.push(function () { based.hidden = counted(group, valid).own !== null; });
       card.append(top2);
-      if (index === 0 && n > 1) card.append(el("p", "Najwyższa wartość wśród spełniających grup", "badge"));
       if (n > 1) warn(card, warningTexts(group));
       if (group.final_points) group.final_points.notes.forEach(function (note) { card.append(el("p", note, "group-help")); });
-      modifierBox(card, group, data.service_date); ownField(card, group, n > 1, typing);
+      modifierBox(card, group, data.service_date);
+      var own = ownField(card, group, valid, typing, repaint); fieldsOf.set(group, own); paints.push(own.paint);
       explain(card, group, index === 0);
       answer.append(card);
     });
+    repaint();
+    // Why: a sentence about the answer before this one would read out points that no longer stand.
+    if (ownHeard) { var heard = valid.filter(function (group) { return ownKey(group) === ownHeard && ownHeard === typing; })[0]; if (heard) sayResult(heard, valid); else ownSay(""); }
     missingBox(data, groups);
     if (data.near_misses.length) {
       var checks = el("section", undefined, "doc-checks");

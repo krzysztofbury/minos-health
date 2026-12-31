@@ -626,7 +626,7 @@ try {
         "Zastosowano: modyfikator 17.18",
         "Uwaga do punktów.",
         "Katalog 1a, produkt 5.51.01.0006072",
-        "Najwyższa wartość z 2 spełniających grup; wybór należy do świadczeniodawcy.",
+        "2 grupy spełniają warunki; wybór należy do świadczeniodawcy.",
         "Inne możliwe grupy: F73 Inne operacje przepuklin (3 000 pkt)",
         "",
         "Dlaczego ta grupa:",
@@ -668,7 +668,7 @@ try {
         await evaluate(`navigator.clipboard.writeText("before").then(() => ${copy}.click())`);
         await wait(`${said} === "Nie skopiowano, wynik nieaktualny."`);
         assert.equal(await evaluate("navigator.clipboard.readText()"), "before", "an outdated result is never copied");
-        await wait("getComputedStyle(document.querySelector('.result-lead .lead-points')).opacity === '0.5'");
+        await wait("getComputedStyle(document.querySelector('.result-lead .lead-rows')).opacity === '0.5'");
         await new Promise(resolve => setTimeout(resolve, 3200));
         assert.equal(await evaluate(said), "Nie skopiowano, wynik nieaktualny.", "an earlier copy does not clear the refusal");
         await readable(`after an outdated copy at ${width}`);
@@ -694,6 +694,9 @@ try {
       await evaluate(`${lower}.click()`);
       await wait(`${current} && ${lower}.checked`);
       assert.deepEqual(await saidToCount(), ["Kolejność według punktów z potwierdzonymi modyfikatorami.", "bez modyfikatorów", "z potwierdzonymi modyfikatorami"], "a lower group that counts a modifier is named above the cards");
+      const own = "document.querySelector('.verdict-group[data-group=F72] input[data-own]')";
+      await evaluate(`${own}.value = "1,2"; ${own}.dispatchEvent(new Event("input", { bubbles: true })); window.kept = window.reply; true`);
+      assert.match(await evaluate("document.querySelector('.lead-row').textContent"), /Twój współczynnik 1,2$|Twój współczynnik 1,2Twój/);
       await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("F73", "Inne operacje przepuklin", 300000, { roots: [1, 2], routing_trace: { reason: "routing_allowed" }, explanations: ["Ścieżka zabiegowa."], final_points: null, trace: [rule(1, "procedure_presence", "met", { selector: { list_labels: ["F73"] } }), rule(2, "diagnosis_presence", "undetermined", { selector: { list_labels: ["Lista Ogólna"] }, explanation: "Brak daty." })] })]), sources: { catalog_knowledge_as_of: "2026-10-13", order_number: null } })}; true`);
       await set("#age", "55");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'F73' && !document.querySelector('.grouper-result.is-stale')");
@@ -702,6 +705,11 @@ try {
       const sole = await evaluate("navigator.clipboard.readText()");
       assert.ok(!sole.includes("zarządzeni"), "an answer that names no order copies no note about one");
       assert.match(sole, /^Grupa JGP: F73 Inne operacje przepuklin\nPunkty: 3 000 pkt, punkty bazowe\nKatalog 1a, produkt 5\.51\.01\.0006072\nJedyna grupa, której obsługiwane warunki są spełnione\.\n\nDlaczego ta grupa:\n- spełniony: Jedna z alternatyw w źródle\n  - spełniony: Procedura z listy F73\n  - nierozstrzygnięty: Rozpoznanie z listy ogólnej \(Brak daty\.\)\nŚcieżka grupowania: Ścieżka zabiegowa\.\n\nDzień/);
+      assert.ok(!sole.includes("współczynnik") && !(await evaluate("document.getElementById('group-result').innerText")).includes("Twój współczynnik"), "the value of a group that no longer fits is not counted, copied or offered");
+      await evaluate("window.reply = window.kept; true");
+      await set("#age", "62");
+      await wait(`${own} && !document.querySelector('.grouper-result.is-stale')`);
+      assert.deepEqual(await evaluate(`[${own}.value, document.querySelector('.own-offer').textContent]`), ["1,2", "Użyj 1,2 także dla F73"], "it returns with its group");
       const unnamed = (node, labels) => rule(node, "diagnosis_presence", "met", { parameters: { role: "secondary" }, selector: { list_labels: labels }, matched_codes: ["G53.0"] });
       await evaluate(`window.reply = ${JSON.stringify(answer([group("A56", "Nazwa", 300000, { final_points: null, roots: [1], trace: [rule(1, "all", "met", { parameters: { children: [2, 3] } }), unnamed(2, [""]), unnamed(3, ["H8", ""])] })]))}; true`);
       await set("#age", "56");
@@ -715,7 +723,7 @@ try {
       await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H22", "Pierwsza", 200000, { ...plain, ...ward("Brak zakresu 1.") }), group("H23", "Druga", 100000, { ...plain, ...ward("Brak zakresu 2.") }), group("H83", "Trzecia", 90000, plain), group("H24", "Nierozstrzygnięta", 1, { ...plain, ...ward("Brak zakresu 3."), status: "undetermined" }), group("H25", "Niespełniona", 1, { ...plain, ...ward("Brak zakresu 4."), status: "invalid" })]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; window.reply.ranking.length = 3; true`);
       await set("#age", "58");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'H22' && !document.querySelector('.grouper-result.is-stale')");
-      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice, #group-result .candidate-notice')).map(node => [(node.closest('[data-group]') || { dataset: { group: 'lead' } }).dataset.group, node.textContent, getComputedStyle(node).borderLeftWidth !== '0px' || getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)'])"), [["lead", "Brak modyfikatorów.", true], ["lead", "Brak zakresu 1.", true], ["H22", "Brak zakresu 1.", true], ["H23", "Brak zakresu 2.", true], ["H24", "Brak zakresu 3.", false]], "each warning stands next to its group, boxed only where the group qualifies, none where conditions fail");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#group-result .group-notice, #group-result .candidate-notice')).map(node => [(node.closest('[data-group]') || { dataset: { group: 'lead' } }).dataset.group, node.textContent, getComputedStyle(node).borderLeftWidth !== '0px' || getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)'])"), [["lead", "Brak modyfikatorów.", true], ["H22", "Brak zakresu 1.", true], ["H23", "Brak zakresu 2.", true], ["H24", "Brak zakresu 3.", false]], "each warning stands next to its group, boxed only where the group qualifies, none where conditions fail");
       await evaluate("document.querySelector('.other-candidates').open = true");
       for (const [name, width, height] of WIDTHS) { await size(width, height); await fits(`with notices at ${width}`); await shot(`notices-${name}`); }
       assert.equal(await evaluate("document.getElementById('peek-text').textContent"), "H22 · 2\u00a0000\u00a0pkt, bazowe");
@@ -766,7 +774,8 @@ try {
     },
     async "narrow screen"() {
       const group = (code, points) => ({ catalog: "1a", group: code, title: "Operacje przepuklin jamy brzusznej z wszczepem, w tym wewnątrzbrzuszne i rewizyjne", status: "valid", conditions: "met", catalog_row: 208, product_code: "5.51.01.0006072", base_points: { total_hundredths: points, base_hundredths: points, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa." }, final_points: null, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] });
-      const groups = [group("F72", 406700), group("F73", 300000), group("F83", 100000)];
+      const groups = [group("F72", 98765432), group("F73", 406700), group("F83", 300000), group("F84", 200000), group("F85", 100000)];
+      groups.forEach(item => Object.assign(item.base_points, { reason: "short_stay_value", measure: "same_day_discharge", standard_hundredths: 99999999 }));
       const answer = { schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-05", groups, ranking: groups.map(({ catalog, group }) => ({ catalog, group })), near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-10-13", order_number: "102/2026" }, dataset_id: "x", database_sha256: "x" };
       const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
         const real = window.fetch, json = value => new Response(JSON.stringify(value));
@@ -788,13 +797,6 @@ try {
         range.selectNodeContents(node);
         return [...range.getClientRects()].every(line => [line.left + 1, line.right - 1].every(x => [line.top + 1, line.bottom - 1].every(y => node.contains(document.elementFromPoint(x, y)))));
       })`;
-      // Why: a pill's round ends cut through the text once it wraps, so every line's corners must lie inside the border.
-      const badgeHolds = `(() => {
-        const badge = document.querySelector(".verdict-group .badge"), box = badge.getBoundingClientRect(), range = document.createRange(), radius = Math.min(parseFloat(getComputedStyle(badge).borderTopLeftRadius), box.width / 2, box.height / 2);
-        range.selectNodeContents(badge);
-        const inside = (x, y) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && Math.hypot(Math.max(box.left + radius - x, x - box.right + radius, 0), Math.max(box.top + radius - y, y - box.bottom + radius, 0)) <= radius;
-        return badge.checkVisibility() && badge.textContent === "Najwyższa wartość wśród spełniających grup" && [...range.getClientRects()].every(line => inside(line.left, line.top) && inside(line.right, line.top) && inside(line.left, line.bottom) && inside(line.right, line.bottom));
-      })()`;
       for (const width of [320, 360, 375, 390]) {
         for (const rootSize of ["", "20px"]) {
           const where = `at ${width} ${rootSize || "16px"}`;
@@ -805,10 +807,12 @@ try {
           for (const [selector, text] of [["#admitted", "01.12.2026"], ["#discharged", "05.12.2026"], ["#age", "54"], ["#wards input[role=combobox]", "4500"], ["#principal input", "K40.9"]]) {
             await evaluate(`(() => { const input = document.querySelector(${jsLiteral(selector)}); input.value = ${jsLiteral(text)}; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); })()`);
           }
-          await wait("document.querySelectorAll('.verdict-group').length === 3 && !document.querySelector('.grouper-result.is-stale')");
-          assert.deepEqual(await pageWidth(), [width, width], `a result with three valid groups is no wider than the screen ${where}`);
-          assert.equal(await evaluate(badgeHolds), true, `the whole badge text stays inside its border ${where}`);
-          assert.equal(await evaluate(`${uncut}(document.querySelector(".verdict-group .badge"))`), true, `the whole badge text shows ${where}`);
+          await wait("document.querySelectorAll('.verdict-group').length === 5 && !document.querySelector('.grouper-result.is-stale')");
+          assert.deepEqual(await pageWidth(), [width, width], `a result with five valid groups is no wider than the screen ${where}`);
+          await evaluate(`(() => { const own = document.querySelector("input[data-own]"); own.value = "1,9999"; own.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector(".own-offer button").click(); })()`);
+          assert.deepEqual(await evaluate("[document.querySelector('.lead-points').textContent.replace(/\\u00a0/g, ' '), document.querySelector('.own-offer').textContent, [...document.querySelectorAll('.lead-basis')].filter(node => node.textContent.includes('współczynnik 1,9999; pełna')).length]"), ["1 975 209,87 pktkrótki pobyt (wypis w dniu przyjęcia), 987 654,32 pkt z katalogu × Twój współczynnik 1,9999; pełna wartość 999 999,99 pkt", "Wpisano 1,9999 także dla pozostałych grup.", 5], `the longest numbers carry the value to every group ${where}`);
+          assert.deepEqual(await pageWidth(), [width, width], `nor with the longest numbers ${where}`);
+          assert.equal(await evaluate(`[...document.querySelectorAll(".lead-row strong, .lead-row .lead-basis, .lead-note, .verdict-points strong, .verdict-points .group-help, .own-passed")].every(${uncut})`), true, `every number and its basis show whole ${where}`);
           await evaluate("document.querySelector('.verdict-group').scrollIntoView({ block: 'center' })");
           await shot(`narrow-result-${width}-${rootSize || "16px"}`);
           await evaluate("window.scrollTo(0, 0)");
@@ -1010,6 +1014,11 @@ try {
         await shot(`modifier-worth-${name}`);
         await page.tick("PSZ_2D02", true);
         assert.deepEqual([await page.lead(), await worth()], ["nieustalone", ["zastosowano", "zastosowano", "wartość nieustalona"]], `two excluded modifiers leave no total at ${width}`);
+        await page.set("input[data-own]", "0,87");
+        const basis = "z potwierdzonymi modyfikatorami, Twój współczynnik 0,87 niepoliczony";
+        assert.deepEqual([await page.lead(), await evaluate("document.querySelector('.lead-basis').textContent")], ["nieustalone", basis], `without a total the own coefficient is named as not counted at ${width}`);
+        assert.match(await page.copied(), /^Punkty: nieustalone, z potwierdzonymi modyfikatorami, współczynnik szpitala 0,87 niepoliczony$/m);
+        await page.set("input[data-own]", "");
         await page.tick("PSZ_2D02", false);
         await page.tick("PSZ_ONK_9", false);
       }
@@ -1024,9 +1033,19 @@ try {
         { symbol: "M_po_19", source_citation: "§19 ust.7", coefficient: 1.25 },
       ], [other]);
       const card = code => `document.querySelector('.verdict-group[data-group="${code}"]')`, own = code => `${card(code)}.querySelector('input[data-own]')`;
-      const told = code => evaluate(`[...${card(code)}.querySelectorAll('.own-points > div')].map(row => [...row.children].map(part => part.textContent.replace(/\\u00a0/g, ' ')))`);
+      const plain = text => text.replace(/\u00a0/g, " "), all = async selector => (await evaluate(`[...document.querySelectorAll(${jsLiteral(selector)})].map(node => node.textContent)`)).map(plain);
+      const rows = async () => {
+        const read = await evaluate("[['.lead-row', '.lead-points strong', '.lead-basis'], ['.verdict-group', '.verdict-points strong', '.verdict-points .group-help']].map(([part, number, basis]) => [...document.querySelectorAll(part)].map(row => [row.dataset.group, row.querySelector(number).textContent, row.querySelector(basis).textContent]))");
+        const [summary, cards] = read.map(part => part.map(row => row.map(plain)));
+        assert.deepEqual(cards, summary, "the card shows the same pair as the summary");
+        return summary;
+      };
+      const offers = () => all(".own-offer > *"), ordering = async () => (await all("#group-answer > .group-help"))[0], bar = async () => (await all("#peek-text"))[0], skipped = () => evaluate("[...document.querySelectorAll('.lead-row')].filter(row => row.querySelector('.lead-skipped').checkVisibility()).map(row => row.dataset.group)");
       const type = async (code, text) => { await evaluate(`${own(code)}.focus(); ${own(code)}.select()`); await send("Input.insertText", { text }); };
-      const source = ["Źródło współczynnika", "podany przez użytkownika"];
+      const rest = () => new Promise(resolve => setTimeout(resolve, 800));
+      const errors = "[...document.querySelectorAll('.own-coefficient .field-error')].filter(node => node.checkVisibility({ visibilityProperty: true })).map(node => node.textContent)";
+      const announced = async () => plain(await evaluate("document.querySelector('#own-said[aria-live=polite]')?.textContent"));
+      const nothing = [["F72", "4 067 pkt", "bez modyfikatorów"], ["F73", "3 000 pkt", "punkty bazowe"]], spare = ["F73", "3 000 pkt", "punkty bazowe, bez Twojego współczynnika"];
       for (const [name, width, height] of WIDTHS) {
         await size(width, height);
         await page.fill();
@@ -1034,42 +1053,52 @@ try {
           null, "W poprzednim roku szpital wykonał co najmniej 90 pierwotnych całkowitych alloplastyk stawu biodrowego.",
           "Karta DiLO i rozpoznanie zasadnicze C70, C71, C75.1, C75.3, D32, D33.0-D33.4, D35.2 lub D35.4, a w poprzednim roku szpital wykonał co najmniej 150 takich zabiegów.",
         ], `only a modifier of the hospital's numbers names its condition at ${width}`);
-        assert.deepEqual([await evaluate(`${own("F72")}.value`), await told("F72"), await told("F73"), await page.lead()], ["", [], [], "4 067 pkt"], `an empty field changes nothing at ${width}`);
-        const errors = "[...document.querySelectorAll('.own-coefficient .field-error')].filter(node => node.checkVisibility({ visibilityProperty: true })).map(node => node.textContent)";
-        const announced = () => evaluate("document.querySelector('#own-said[aria-live=polite]')?.textContent");
-        const rest = () => new Promise(resolve => setTimeout(resolve, 800));
-        assert.deepEqual([await evaluate(errors), await announced()], [[], ""], `an empty field is no error at ${width}`);
+        assert.deepEqual([await rows(), await offers(), await skipped(), await bar(), await evaluate(errors), await announced()], [nothing, [], [], "F72 · 4 067 pkt", [], ""], `an empty field changes nothing at ${width}`);
+        assert.doesNotMatch(await evaluate("document.getElementById('group-result').textContent"), /Najwyższa/, "nothing claims the highest value");
+        assert.deepEqual([(await all(".lead-note"))[0], await ordering()], ["2 grupy spełniają warunki. Wybór należy do świadczeniodawcy.", "Kolejność według punktów bez modyfikatorów."]);
         const asked = await evaluate("window.sent.length");
-        await type("F72", "1,3");
-        assert.deepEqual(await told("F72"), [["Punkty z katalogu", "4 067 pkt"], ["Ze współczynnikiem szpitala 1,3", "5 287,10 pkt"], source], `both values stand apart at ${width}`);
-        assert.deepEqual([await told("F73"), await page.lead(), await evaluate("window.sent.length")], [[], "4 067 pkt", asked], `one group only, and nothing is sent at ${width}`);
-        await evaluate(`${own("F72")}.scrollIntoView({ block: "center" })`);
-        assert.ok(await evaluate(`${own("F72")}.getBoundingClientRect().height >= 44`), `room for a finger at ${width}`);
+        await evaluate(`${own("F72")}.focus(); ${own("F72")}.scrollIntoView({ block: "center" }); window.top0 = ${own("F72")}.getBoundingClientRect().top`);
+        const drift = [], heard = [];
+        for (const letter of "0,87") { await key(letter); drift.push(await evaluate(`Math.abs(${own("F72")}.getBoundingClientRect().top - window.top0)`)); heard.push(await announced()); }
+        assert.ok(drift.every(by => by <= 1), `the field stays where it is while its number is typed at ${width}: ${drift}`);
+        assert.deepEqual(heard, ["", "", "", ""], "nothing is read out on a keystroke");
+        assert.deepEqual([await rows(), await offers(), await bar(), await ordering(), await evaluate("window.sent.length")], [[["F72", "3 538,29 pkt", "4 067 pkt z katalogu × Twój współczynnik 0,87"], spare], ["Użyj 0,87 także dla F73"], "F72 · 3 538,29 pkt z Twoim współczynnikiem", "Kolejność według punktów bez modyfikatorów. Twój współczynnik jej nie zmienia.", asked], `the result carries the coefficient everywhere, and nothing is sent at ${width}`);
+        await wait("document.getElementById('own-said').textContent");
+        assert.equal(await announced(), "F72: 3 538,29 pkt, 4 067 pkt z katalogu × Twój współczynnik 0,87.", `one sentence once typing settles at ${width}`);
+        assert.ok(await evaluate(`${own("F72")}.getBoundingClientRect().height >= 44 && document.querySelector('.own-offer button').getBoundingClientRect().height >= 44`), `room for a finger at ${width}`);
+        assert.ok(await evaluate("(() => { const bar = document.getElementById('result-peek'); return !bar.checkVisibility() || bar.offsetHeight <= parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom); })()"), `the longer bar stays within the scroll padding at ${width}`);
         await fits(`with a hospital coefficient at ${width}`);
         await shot(`hospital-coefficient-${name}`);
-        const worth = `${card("F72")}.querySelector('.own-points > div:nth-child(2) dd')`;
-        await evaluate(`window.row = ${worth}; true`);
-        await key("Tab");
-        await rest();
-        assert.deepEqual([await evaluate(errors), await announced()], [[], ""], `a value in range is no error after leaving at ${width}`);
-        assert.equal(await evaluate("window.row.isConnected"), true, `leaving the field does not paint the points again at ${width}`);
-        await evaluate(`${own("F72")}.focus(); ${worth}.scrollIntoView({ block: "center" })`);
-        const [from, to, line] = await evaluate(`(() => { const box = ${worth}.getBoundingClientRect(); return [box.left + 1, box.right - 1, box.top + box.height / 2]; })()`);
+        assert.deepEqual((await page.copied()).split("\n").filter(line => /pkt|warunki;/.test(line)), ["Punkty: 3 538,29 pkt, ze współczynnikiem szpitala 0,87 podanym przez użytkownika", "Punkty z katalogu: 4 067 pkt, bez modyfikatorów", "2 grupy spełniają warunki; wybór należy do świadczeniodawcy.", "Inne możliwe grupy: F73 Inne operacje przepuklin (3 000 pkt, bez współczynnika szpitala)"], `the copied result says whose coefficient it is at ${width}`);
+        await type("F72", "1,");
+        assert.deepEqual((await rows())[0], ["F72", "4 067 pkt", "4 067 pkt z katalogu × Twój współczynnik 1"], `a trailing comma keeps the number at ${width}`);
+        await type("F72", "0,6");
+        assert.deepEqual((await rows()).map(row => row.slice(0, 2)), [["F72", "2 440,20 pkt"], ["F73", "3 000 pkt"]], `a typed value never reorders the groups at ${width}`);
+        await evaluate("document.querySelector('.own-offer button').click()");
+        assert.deepEqual([await rows(), await offers(), await evaluate(`${own("F73")}.value`), await evaluate("document.activeElement.textContent")], [[["F72", "2 440,20 pkt", "4 067 pkt z katalogu × Twój współczynnik 0,6"], ["F73", "1 800 pkt", "3 000 pkt z katalogu × Twój współczynnik 0,6"]], ["Wpisano 0,6 także dla F73."], "0,6", "Wpisano 0,6 także dla F73."], `one press passes the value on and says so at ${width}`);
+        await shot(`hospital-coefficient-both-${name}`);
+        await type("F73", "0,7");
+        assert.deepEqual(await offers(), ["Użyj 0,6 także dla F73", "Użyj 0,7 także dla F72"], `an edit in the other group takes "Wpisano" back at ${width}`);
+        await type("F73", "0,6");
+        await type("F72", "1,3");
+        assert.deepEqual([(await rows())[1][1], await offers()], ["1 800 pkt", ["Użyj 1,3 także dla F73", "Użyj 0,6 także dla F72"]], `the value is copied, not linked, and a later edit is offered again at ${width}`);
+        const number = "document.querySelector('.lead-row strong')";
+        await evaluate(`${number}.scrollIntoView({ block: "center" })`);
+        const [from, to, line] = await evaluate(`(() => { const box = ${number}.getBoundingClientRect(); return [box.left + 1, box.right - 1, box.top + box.height / 2]; })()`);
         for (const [type, at] of [["mousePressed", from], ["mouseMoved", to], ["mouseReleased", to]]) await send("Input.dispatchMouseEvent", { type, x: at, y: line, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
-        assert.equal(await evaluate("getSelection().toString().replace(/\\u00a0/g, ' ')"), "5 287,10 pkt", `the first drag from the field selects the points at ${width}`);
+        assert.equal(plain(await evaluate("getSelection().toString()")), "5 287,10 pkt", `the first drag from the field selects the points at ${width}`);
         await evaluate("getSelection().removeAllRanges()");
         await page.tick("M6", true);
         assert.equal(await evaluate(`document.activeElement === ${page.input("M6")}`), true, `the answer to a tick gives the focus back to its box at ${width}`);
-        assert.deepEqual([await evaluate(`${own("F72")}.value`), await told("F72")], ["1,3", [["Punkty z katalogu", "4 067 pkt"], ["Ze współczynnikiem szpitala 1,3 i zaznaczonymi modyfikatorami", "6 100,50 pkt"], source]], `the coefficient joins a ticked modifier at ${width}`);
-        await type("F73", "0.8");
-        assert.deepEqual(await told("F73"), [["Punkty z katalogu", "3 000 pkt"], ["Ze współczynnikiem szpitala 0,8", "2 400 pkt"], source], `a group without modifiers at ${width}`);
-        const copied = (await page.copied()).split("\n");
-        const others = copied.findIndex(line => line.startsWith("Inne możliwe grupy:")), named = lines => lines.filter(line => line.includes("współczynnikiem"));
-        assert.deepEqual([named(copied.slice(0, others)), named(copied.slice(others))], [["Ze współczynnikiem szpitala 1,3 (podany przez użytkownika): 6 100,50 pkt"], ["F73: Ze współczynnikiem szpitala 0,8 (podany przez użytkownika): 2 400 pkt"]], `the copied result names the source beside its own group at ${width}`);
+        assert.deepEqual([await evaluate(`${own("F72")}.value`), (await rows())[0]], ["1,3", ["F72", "6 100,50 pkt", "4 067 pkt z katalogu × 1,5 (M6 1,2 i Twój współczynnik 1,3)"]], `the coefficient joins a ticked modifier at ${width}`);
+        const both = await page.copied();
+        assert.match(both, /^Punkty: 6 100,50 pkt, z potwierdzonymi modyfikatorami i współczynnikiem szpitala 1,3 podanym przez użytkownika\nPunkty z katalogu: 4 067 pkt, bez modyfikatorów$/m);
+        assert.match(both, /F73 Inne operacje przepuklin \(1 800 pkt, ze współczynnikiem szpitala 0,6 podanym przez użytkownika\)$/m);
         await type("F72", "3");
         const error = `document.getElementById(${own("F72")}.id + "-error")`;
         const shown = `${error}.checkVisibility({ visibilityProperty: true })`, invalid = `[${own("F72")}.getAttribute("aria-invalid"), ${own("F72")}.getAttribute("aria-describedby").includes(${error}.id)]`;
-        assert.deepEqual([await evaluate(shown), await evaluate(invalid), await told("F72")], [false, ["false", false], []], `no scolding while typing at ${width}`);
+        const ticked = ["F72", "4 880,40 pkt", "z potwierdzonymi modyfikatorami, bez Twojego współczynnika"];
+        assert.deepEqual([await evaluate(shown), await evaluate(invalid), (await rows())[0], await skipped()], [false, ["false", false], ticked, []], `no scolding while typing at ${width}`);
         const why = `document.querySelector('.verdict-group[data-group="F72"] .explain')`;
         await evaluate(`${why}.scrollIntoView({ block: "center" })`);
         const [x, y, open] = await evaluate(`(() => { const box = ${why}.querySelector('summary').getBoundingClientRect(); return [box.x + 20, box.y + box.height / 2, ${why}.open]; })()`);
@@ -1077,7 +1106,7 @@ try {
         assert.equal(await evaluate(`${why}.open`), !open, `the first click after a refused value works at ${width}`);
         const refusal = "Wpisz liczbę od 0,5 do 2, najwyżej 4 cyfry po przecinku, np. 1,2.";
         const spoken = `Współczynnik Twojego szpitala dla grupy F72 (opcjonalnie): ${refusal}`;
-        assert.deepEqual([await evaluate(shown), await evaluate(`${error}.textContent`), await evaluate(invalid)], [true, refusal, ["true", true]], `a value out of range is named at ${width}`);
+        assert.deepEqual([await evaluate(shown), await evaluate(`${error}.textContent`), await evaluate(invalid), await skipped(), await offers()], [true, refusal, ["true", true], ["F72"], ["Użyj 0,6 także dla F72"]], `a value out of range is named, left out and not offered at ${width}`);
         await wait("document.getElementById('own-said').textContent");
         assert.equal(await announced(), spoken, `a refused value is announced at ${width}`);
         if (name === "desktop") {
@@ -1090,12 +1119,12 @@ try {
           assert.equal(await announced(), spoken, `an earlier announcement does not cut a later one short at ${width}`);
           await wait("!document.getElementById('own-said').textContent");
         }
-        assert.ok(!(await page.copied()).includes("szpitala 3"), `a refused value is not copied at ${width}`);
+        assert.match(await page.copied(), /^Punkty: 4 880,40 pkt, z potwierdzonymi modyfikatorami, bez współczynnika szpitala; bazowe 4 067 pkt$/m, `a refused value is not copied at ${width}`);
         await type("F72", "1,23456");
         assert.equal(await announced(), "", `typing again takes the announcement back at ${width}`);
-        assert.deepEqual([await evaluate(shown), await evaluate(invalid)], [false, ["false", false]], `typing again takes the error back at ${width}`);
+        assert.deepEqual([await evaluate(shown), await evaluate(invalid), await skipped()], [false, ["false", false], []], `typing again takes the error back at ${width}`);
         await key("Enter");
-        assert.deepEqual([await evaluate(shown), await evaluate(`${error}.textContent`), await told("F72")], [true, refusal, []], `too many decimals are explained on Enter at ${width}`);
+        assert.deepEqual([await evaluate(shown), await evaluate(`${error}.textContent`), (await rows())[0]], [true, refusal, ticked], `too many decimals are explained on Enter at ${width}`);
         const hold = () => evaluate("window.gate = new Promise(release => { window.release = release; }); true");
         const release = async () => { await evaluate("window.release(); window.gate = undefined"); await wait(`${page.current} && !window.held.isConnected`); };
         await hold();
@@ -1104,7 +1133,7 @@ try {
         await evaluate(`window.held = ${own("F72")}`);
         await release();
         await rest();
-        assert.deepEqual([await evaluate(errors), await announced()], [[], ""], `a rebuilt field is not left while it is typed in at ${width}`);
+        assert.deepEqual([await evaluate(errors), await skipped(), await announced()], [[], [], ""], `a rebuilt field is not left while it is typed in at ${width}`);
         await key("Tab");
         assert.deepEqual(await evaluate(errors), [refusal], `a rebuilt field names a refused value when left at ${width}`);
         await wait("document.getElementById('own-said').textContent");
@@ -1133,7 +1162,7 @@ try {
         assert.equal(await announced(), "", `a cleared case announces nothing at ${width}`);
         for (const [selector, text] of [["#admitted", "12.12.2026"], ["#discharged", "14.12.2026"], ["#age", "51"], ["#wards input[role=combobox]", "4500"], ["#principal input", "K40.9"]]) await page.set(selector, text);
         await wait(page.current);
-        assert.deepEqual([await evaluate(`${own("F72")}.value + ${own("F73")}.value`), await told("F72")], ["", []], `a cleared case forgets the value at ${width}`);
+        assert.deepEqual([await evaluate(`${own("F72")}.value + ${own("F73")}.value`), await rows()], ["", nothing], `a cleared case forgets the value at ${width}`);
       }
       await page.done();
     },

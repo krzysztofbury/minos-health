@@ -181,12 +181,18 @@ its condition, for M6 the 90 primary total hip replacements in the previous year
 ([sources](decisions.md#hospital-conditions-and-own-coefficient-2026-12-30)).
 
 Each qualifying group also has an optional field for the hospital's own coefficient, 0.5
-to 2 with up to four decimal places (#565). Under it the page shows the catalog points,
-the points with that coefficient, and that the user gave it. The page counts them itself:
-the value is in no request, address or browser storage, "Wyczyść przypadek" and leaving
-the page forget it, and the leading points, the order of groups and the API answer do not
-change. It joins the ticked modifiers by the order's formula. A copied result names it as
-given by the user. With modifiers that have no common total the points read "nieustalone".
+to 2 with up to four decimal places (#565). The result number then includes it wherever
+the number stands (#580): in the summary, the card, the phone bar and the copied text. A line
+under the number always says what it holds, "14 015 pkt z katalogu × Twój współczynnik 0,87",
+and a group without a value beside one that has it says "bez Twojego współczynnika". The
+summary has one row per qualifying group in the server's order, which a typed value never
+changes, as the line above the cards says. Nothing names a highest group. One press offers
+the value to the other qualifying groups; it is copied, not linked, and offered again after a
+later edit. A value out of range counts as not typed. The page counts the points itself: the
+value is in no request, address or browser storage, "Wyczyść przypadek" and leaving the page
+forget it, and the API answer does not change. It joins the ticked modifiers by the order's
+formula. A copied result names it as given by the user and gives the catalog points beside
+it. With modifiers that have no common total the points read "nieustalone".
 
 The result lists qualifying groups first,
 then a plain-language condition checklist in catalog vernacular (list labels,

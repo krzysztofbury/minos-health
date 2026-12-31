@@ -46,17 +46,20 @@
     return typeof found === "string" ? found : found[group] || "";
   }
   function coefficient(text) {
-    var parts = /^(\d)(?:[.,](\d{1,4}))?$/.exec(text.trim());
+    var parts = /^(\d)(?:[.,](\d{0,4}))?$/.exec(text.trim());
     if (!parts) return null;
     var value = Number(parts[1]) * MILLION + Number((parts[2] || "").padEnd(6, "0"));
     return value >= LOWEST && value <= HIGHEST ? value : null;
   }
+  function factor(group, own) {
+    return (group.final_points ? group.final_points.modifiers : []).reduce(function (sum, m) { return m.outcome === "applied" ? sum + m.coefficient_millionths - MILLION : sum; }, own);
+  }
+  function written(millionths) { return String(millionths / MILLION).replace(".", ","); }
   // Why: 46/2026/DSOZ section 26(22) adds coefficients, [sum(Wi) - (n - 1)] x (Wg + Wopl), rounded half up once like tariff.py; BigInt keeps the product exact.
   function total(group, own) {
     var base = group.base_points.total_hundredths, final = group.final_points;
     if (!Number.isSafeInteger(base) || final && final.total_hundredths === null) return null;
-    var factor = (final ? final.modifiers : []).reduce(function (sum, m) { return m.outcome === "applied" ? sum + m.coefficient_millionths - MILLION : sum; }, own);
-    return Number((BigInt(base) * BigInt(factor) * 2n + BigInt(MILLION)) / BigInt(2 * MILLION));
+    return Number((BigInt(base) * BigInt(factor(group, own)) * 2n + BigInt(MILLION)) / BigInt(2 * MILLION));
   }
-  window.MinosHospital = { condition: condition, coefficient: coefficient, total: total };
+  window.MinosHospital = { condition: condition, coefficient: coefficient, factor: factor, written: written, total: total };
 })();

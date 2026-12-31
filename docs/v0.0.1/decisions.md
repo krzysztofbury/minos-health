@@ -761,6 +761,20 @@ reuse a symbol.
 - The page counts the points, not the API. The value then needs no field in the public
   contract and never leaves the browser.
 
+Changed by the owner in #580 (2026-12-31). #565 kept the leading points at the catalog result
+and showed the points with the coefficient in rows under the field. The owner typed 0,87 and
+read the unchanged number beside "Kopiuj wynik" as the result, and could not compare H13.
+
+- **The result number includes all the user declared**, the own coefficient too, and never
+  stands without the line that names its parts. The rows under the field are gone.
+- **The order still never follows a typed value.** The groups keep the server's order, and
+  "Najwyższa wartość" and the tint of the first card are gone: a typed value can make them
+  untrue, and they nudge.
+- **The value is passed to other groups by a press, and copied.** Linked fields would change
+  the result of a group the user is not looking at.
+- **A group's own warning stands in its card only** when several groups qualify, so the
+  summary stays one short row per group.
+
 ### Grouping Near Misses, Payload And Abuse Limits (2026-10-08)
 
 Owner decisions while reviewing the #39/#36 grouping interface:
