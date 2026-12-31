@@ -12,6 +12,7 @@ import pytest
 from scripts import deploy_kuma, kuma_host, validation_host
 from scripts.deploy_validation import DeployError, parse_host_answer
 from tests.fixtures.fake_docker import service_config
+from tests.fixtures.host_time import HANG_GUARD_S
 from tests.unit.test_tunnel_deploy import tunnel as tunnel
 from tests.unit.test_validation_deploy import ROOT, docker_state
 from tests.unit.test_validation_deploy import site as site
@@ -79,7 +80,7 @@ def call(site: Site, command: str, values: dict[str, object]) -> dict[str, objec
         [sys.executable, "-", command, payload],
         input=deploy_kuma.program(),
         capture_output=True,
-        timeout=30,
+        timeout=HANG_GUARD_S,
         check=False,
         env={
             **os.environ,

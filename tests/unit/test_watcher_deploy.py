@@ -11,6 +11,7 @@ import pytest
 
 from scripts import deploy_watcher, validation_host, watcher_host
 from scripts.deploy_validation import HOST_PROGRAM, DeployError, parse_host_answer
+from tests.fixtures.host_time import HANG_GUARD_S
 from tests.unit.test_validation_deploy import (
     NEW_REVISION,
     STALE_WATCHER,
@@ -82,7 +83,7 @@ def call(
         [sys.executable, "-", command, payload],
         input=deploy_watcher.program() if program is None else program,
         capture_output=True,
-        timeout=30,
+        timeout=HANG_GUARD_S,
         check=False,
         env={
             **os.environ,
