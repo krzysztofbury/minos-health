@@ -264,6 +264,7 @@ Default resource ceilings:
 | Per-entry expansion ratio | 100 |
 | Total XML elements / depth | 750,000 / 32 |
 | Element text / attribute value | 65,536 characters |
+| Shared formula text | 256 characters |
 | Eager shared strings / other eager XML | 8 MiB / 1 MiB |
 | Style elements | 10,000 |
 | Worksheet rows / columns | 20,000 / 300 |
@@ -274,7 +275,32 @@ Actual bounded XML coordinates, not declared dimensions, define reader iteration
 Duplicate, out-of-order or row-conflicting cell coordinates fail preflight instead
 of letting the reader discard data. A test-first probe reproduced that missing
 guard, followed by passing adversarial and private-capture checks. Underreported
-and Excel-maximum dimensions cannot truncate results or expand reader iteration.
+and Excel-maximum dimensions cannot truncate results or expand reader iteration:
+every read-only reader resets the declared dimension before it reads.
+
+The reader must also open what was checked (#544). Preflight refuses a workbook or
+shared-strings part that `[Content_Types].xml` names at another path; a child element
+in a content type, workbook relationship or sheet entry, which openpyxl can read
+instead of the checked attribute; a `type` attribute on a workbook relationship,
+which openpyxl reads instead of `Type`; a missing or second sheet list, or an entry
+in it that is not a `sheet`; and a row child that is not a `c` cell. It also refuses
+a shared formula over 256 characters, because openpyxl writes the formula out again
+in every cell that uses it. A `.bin` or `.emf` entry that starts as XML is refused
+too: the XML checks follow the entry name, but openpyxl follows a relationship to any
+entry and parses it, whatever type the relationship declares.
+
+openpyxl also reads a part again each time something names it, so a small file could
+use up the memory or the time of a build. Preflight refuses a second sheet on the same
+worksheet part; two relationships of one `.rels` part that openpyxl's own parser
+resolves to one entry, or a list that parser cannot read; a `chart` element inside
+`graphicData`, which is how a drawing names a chart; and a `pivotCaches` list, whose
+caches openpyxl reads again for every sheet. A workbook with a chart or a pivot cache
+is therefore refused.
+
+This does not make every repeated read impossible. One drawing that several sheets
+name is read once for each of them, at most 16 times. openpyxl skips a drawing's
+pictures only while Pillow is not installed; with it, every anchor would load its
+picture again.
 
 The reviewed manifest selects the exact filename and exact sheet identity via
 `source_file_id: "icd-9_pl_cm_v_5.90.xlsx#ICD-9_PL "`. Its filename version must
