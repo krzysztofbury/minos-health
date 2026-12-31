@@ -90,7 +90,10 @@ def parse_icd11_map(source: BinaryIO, pin: Icd11MapFile) -> tuple[MapRow, ...]:
         source, read_only=True, data_only=False, keep_links=False
     )
     try:
-        rows = book[sheet_name].iter_rows(max_row=layout.rows, values_only=True)
+        sheet = book[sheet_name]
+        # Why: openpyxl pads every row to the declared size, which is not checked.
+        sheet.reset_dimensions()
+        rows = sheet.iter_rows(max_row=layout.rows, values_only=True)
         header = next(rows, None)
         expected = _HEADERS[pin.kind]
         if header is None or tuple(header[: len(expected)]) != expected:
