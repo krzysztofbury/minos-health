@@ -163,6 +163,7 @@ def run(
     stdin: bytes | None = None,
     environment: dict[str, str] | None = None,
     directory: Path | None = None,
+    errors: str = "strict",
 ) -> str:
     try:
         completed = subprocess.run(
@@ -179,7 +180,7 @@ def run(
     if completed.returncode != 0:
         detail = " ".join(completed.stderr.decode(errors="replace").split())[-400:]
         raise DeployError(f"{' '.join(arguments[:3])} failed: {detail}")
-    return completed.stdout.decode()
+    return completed.stdout.decode(errors=errors)
 
 
 @final
@@ -334,16 +335,27 @@ def jgp_sample(bundle: Path) -> tuple[str, str, str] | None:
     return horizon.isoformat(), row[0], cast(str, ruleset["release_id"])
 
 
-def reviewed_source(revision: str) -> list[str]:
-    """The history of remote main, once ``revision`` is on it and is the tool's own.
-
-    Newest first, and only commits that were once the newest of main."""
-    listed = run(["git", "ls-remote", "origin", "refs/heads/main"], directory=ROOT)
+def main_head(listed: str) -> str:
+    """The commit of the ref named exactly ``refs/heads/main`` in ``git ls-remote`` output."""
     # Why: branch names can end like main's and hold Unicode breaks, never a tab or newline.
     refs = (line.partition("\t") for line in listed.split("\n"))
     head = next((sha for sha, _, name in refs if name == "refs/heads/main"), None)
     if head is None:
         raise DeployError("remote main is not readable")
+    return head
+
+
+def reviewed_source(revision: str) -> list[str]:
+    """The history of remote main, once ``revision`` is on it and is the tool's own.
+
+    Newest first, and only commits that were once the newest of main."""
+    # Why: another branch's name need not be UTF-8, and it must not stop the release.
+    listed = run(
+        ["git", "ls-remote", "origin", "refs/heads/main"],
+        directory=ROOT,
+        errors="replace",
+    )
+    head = main_head(listed)
     _ = run(["git", "fetch", "--quiet", "origin", "refs/heads/main"], directory=ROOT)
     history = run(["git", "rev-list", "--first-parent", head], directory=ROOT).split()
     if revision not in history:

@@ -7,11 +7,12 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 from typing import NamedTuple, cast, final
 
 import pytest
 
-from scripts import deploy_validation, deploy_watcher
+from scripts import deploy_kuma, deploy_tunnel, deploy_validation, deploy_watcher
 from scripts.deploy_validation import DeployError
 from tests.unit.test_validation_deploy import (
     NEW_API,
@@ -600,3 +601,85 @@ def test_a_watcher_plan_names_its_revision(
 
     assert "plan needs --revision" in capsys.readouterr().out
     assert host.calls == []
+
+
+@pytest.fixture
+def newest_tool(
+    repository: _Repository,
+    github: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> _Repository:
+    """For the tunnel and Kuma tools, which run Git where they are started."""
+    monkeypatch.chdir(repository.checkout)
+    newest = repository.main[-1]
+    github("unused", {}, published=newest, checked=newest)
+    return repository
+
+
+@pytest.mark.parametrize("branch", [_DECOY, _FORGED_LINE], ids=["suffix", "forged"])
+def test_the_newest_commit_is_read_from_main_and_not_a_branch_named_like_it(
+    newest_tool: _Repository, branch: str
+) -> None:
+    unmerged, newest = newest_tool.unmerged, newest_tool.main[-1]
+    _decoy_main(newest_tool, unmerged, branch.format(unmerged))
+
+    assert deploy_tunnel.remote_main() == newest
+    with pytest.raises(DeployError, match="not current remote main"):
+        deploy_tunnel.reviewed(unmerged, "branch", "docs/branch.md")
+    deploy_tunnel.reviewed(newest, "four", "docs/guide.md")
+
+
+@pytest.mark.parametrize("module", [deploy_tunnel, deploy_kuma], ids=["tunnel", "kuma"])
+@pytest.mark.parametrize(
+    "decoy", [None, f"refs/heads/{_DECOY}", "refs/tags/x/refs/heads/main"]
+)
+def test_a_plan_without_a_ref_named_exactly_main_is_refused(
+    newest_tool: _Repository,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    module: ModuleType,
+    decoy: str | None,
+) -> None:
+    upstream = newest_tool.upstream
+    if decoy:
+        _ = _git(upstream, "update-ref", decoy, newest_tool.main[0])
+    _ = _git(upstream, "branch", "--move", "main", "renamed")
+    host = _Host(newest_tool.main[0])
+    monkeypatch.setattr(module, "Host", lambda: host)
+    path = tmp_path / "plan.json"
+    monkeypatch.setattr(sys, "argv", ["tool", "plan", "--plan", str(path)])
+
+    with pytest.raises(SystemExit):
+        cast(Callable[[], None], module.main)()
+
+    answer = cast(dict[str, object], json.loads(capsys.readouterr().out))
+    assert answer["error"] == "remote main is not readable"
+    assert host.calls == []
+    assert not path.exists()
+
+
+def test_a_tag_named_main_is_not_fetched_in_place_of_the_branch(
+    newest_tool: _Repository,
+) -> None:
+    old, newest = newest_tool.main[0], newest_tool.main[-1]
+    _ = _git(newest_tool.upstream, "update-ref", "refs/tags/main", old)
+
+    assert deploy_tunnel.template(newest, "docs/guide.md") == "four"
+
+
+def test_a_branch_name_that_is_not_utf8_does_not_stop_a_release(
+    newest_tool: _Repository, validation: Tool, tmp_path: Path
+) -> None:
+    try:
+        (tmp_path / os.fsdecode(b"\xff")).touch()
+    except OSError:
+        pytest.skip("the file system refuses a name that is not UTF-8")
+    newest = newest_tool.main[-1]
+    ref = os.fsdecode(b"refs/heads/\xff/refs/heads/main")
+    _ = _git(newest_tool.upstream, "update-ref", ref, newest_tool.main[0])
+
+    assert deploy_tunnel.remote_main() == newest
+    host = _Host(newest_tool.main[0])
+    validation("plan", newest, host)
+    assert host.calls == ["inspect"]

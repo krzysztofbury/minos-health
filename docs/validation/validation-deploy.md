@@ -285,7 +285,8 @@ and, for the watcher, its own successful CI run on `main`.
   ```
 
 `rollback` checks none of this, as before. `deploy_tunnel` and `deploy_kuma` still need the
-newest commit of `main`, because they compare a pin with the file there.
+newest commit of `main`, because they compare a pin with the file there. They too read it
+only from the ref named exactly `refs/heads/main`.
 
 ### Release That Reads Only Schema 14 (#497)
 
