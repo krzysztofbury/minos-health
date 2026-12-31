@@ -830,7 +830,8 @@ try {
     },
     async "page width"() {
       await open("/jgp");
-      const day = await evaluate("document.querySelector('.jgp-scopes a[href*=\"/zakres/\"]').getAttribute('href').split('/zakres/')[0]");
+      const scope = await evaluate("document.querySelector('.jgp-scopes a[href*=\"/zakres/\"]').getAttribute('href')");
+      const day = scope.split("/zakres/")[0];
       const long = "Cystoureteroskopia wewnątrzprześwitowa radioimmunoterapia";
       const beside = "Pierwotna wymiana stawu";
       // Why: phone emulation widens innerWidth with the content, so fits() cannot see a page wider than the screen.
@@ -849,17 +850,40 @@ try {
       const starts = selector => evaluate(`new Set([...document.querySelectorAll(${jsLiteral(selector)})].map(node => Math.round(node.getBoundingClientRect().left))).size`);
       const unbroken = "Pneumonoultramicroscopicsilicovolcanoconiosis".repeat(2);
       const below = (row, chip, label) => evaluate(`[...new Set([...document.querySelectorAll(${jsLiteral(row)})].filter(node => node.checkVisibility() && node.querySelector(${jsLiteral(chip)}) && node.querySelector(${jsLiteral(label)})).map(node => node.querySelector(${jsLiteral(label)}).getBoundingClientRect().top >= node.querySelector(${jsLiteral(chip)}).getBoundingClientRect().bottom))]`);
-      const table = `<div class="fold-body jgp-statistics"><div class="table-scroll"><table class="jgp-statistics-levels"><tbody><tr><td>SZPITAL PULMONOLOGICZNY</td><td>38\u00a0144</td><td>301\u00a0002\u00a0962</td></tr></tbody></table></div><div class="table-scroll"><table class="jgp-statistics-months"><tbody><tr><td>10.2026</td><td>7\u00a0983</td><td>66\u00a0528\u00a0248</td><td>10.2026 (dane wstępne)</td></tr></tbody></table></div></div>`;
+      const table = `<div class="fold-body jgp-statistics"><div class="table-scroll"><table class="jgp-statistics-levels"><caption>Według poziomu szpitala (PSZ), od 11.2024 do 10.2025 (12 mies.)</caption><thead><tr><th>Poziom</th><th>Hospitalizacje</th><th>Punkty (pkt)</th></tr></thead><tbody><tr><td>SZPITAL PULMONOLOGICZNY</td><td>38\u00a0144</td><td>301\u00a0002\u00a0962</td></tr></tbody></table></div><div class="table-scroll"><table class="jgp-statistics-months"><thead><tr><th>Miesiąc</th><th>Hospitalizacje</th><th>Punkty (pkt)</th><th>Raport</th></tr></thead><tbody><tr><td>10.2026</td><td>7\u00a0983</td><td>66\u00a0528\u00a0248</td><td>10.2026 (dane wstępne)</td></tr></tbody></table></div></div>`;
       const nested = `<div class="fold-body" id="nested"><ul class="code-list"><li class="code-block"><span class="result-label">Nowotwory</span><ul class="code-list"><li class="code-block"><span class="result-label">Nowotwory krwi</span><ul class="code-list"><li><a class="code-link" href="/"><span class="code-chip">2A20</span> <span class="result-label">Nowotwory mieloproliferacyjne przewlekłe</span></a></li><li><a class="code-link" href="/"><span class="code-chip">2A21.0Z</span> <span class="result-label">Nowe guzy</span></a></li></ul></li></ul></li></ul></div>`;
+      const cues = async where => {
+        const boxes = await evaluate("[...document.querySelectorAll('.table-scroll')].flatMap((box, at) => box.checkVisibility() && box.scrollWidth > box.clientWidth ? [at] : [])");
+        assert.ok(boxes.length > 0, `a table scrolls: ${where}`);
+        for (const at of boxes) {
+          const strip = async (side, scrolled) => {
+            const clip = await evaluate(`(() => {
+              const box = document.querySelectorAll('.table-scroll')[${at}];
+              box.firstElementChild.style.visibility = "hidden";
+              box.scrollLeft = ${scrolled ? "box.scrollWidth" : 0};
+              const { left, right, top } = box.getBoundingClientRect();
+              return { x: Math.round({ left, middle: (left + right) / 2, right: right - 4 }["${side}"] + scrollX), y: Math.round(top + scrollY + 20), width: 4, height: 4, scale: 1 };
+            })()`);
+            return (await send("Page.captureScreenshot", { format: "png", clip, captureBeyondViewport: true })).data;
+          };
+          const plain = await strip("middle", false);
+          assert.equal(await strip("left", false), plain, `no shadow at the start of table ${at}: ${where}`);
+          assert.notEqual(await strip("right", false), plain, `a shadow shows that table ${at} goes on: ${where}`);
+          assert.equal(await strip("right", true), plain, `no shadow at the end of table ${at}: ${where}`);
+          assert.notEqual(await strip("left", true), plain, `a shadow shows where table ${at} came from: ${where}`);
+          await evaluate(`(() => { const box = document.querySelectorAll('.table-scroll')[${at}]; box.scrollLeft = 0; box.firstElementChild.style.visibility = ""; })()`);
+        }
+      };
       const pages = {
         "/": {},
         "/slowniki": {},
         "/slowniki/icd-10": { labels: ".tree-label", rows: [".tree-text", ".code-chip", ".tree-label"] },
         "/slowniki/icd-9": { labels: ".tree-label", rows: [".tree-text", ".code-chip", ".tree-label"] },
         "/slowniki/icd-9/AA": { labels: ".code-link .result-label", rows: [".code-link", ".code-chip", ".result-label"], widest: 320 },
-        "/slowniki/icd-9/88": { into: ".answer-main", extra: nested },
+        "/slowniki/icd-9/88": { into: ".answer-main", extra: nested, titled: true },
         "/jgp": { labels: ".jgp-name", dated: true },
-        "/jgp/H21": { into: ".answer-main", extra: table, dated: true },
+        [scope]: { chosen: true },
+        "/jgp/H21": { into: ".answer-main", extra: table, dated: true, titled: true },
         [`${day}/listy/1a/1/1`]: { source: ".jgp-source-list li > span:not(.code-chip, .badge, .jgp-rows)", widths: [320, 340, 360, 390, 768] },
         "/zrodla": { widths: [320, 344, 355, 360, 390] },
         "/regulamin": {},
@@ -867,7 +891,7 @@ try {
         "/dla-agentow": {},
         "/gruper": { dated: true },
       };
-      for (const [route, { labels, rows, into, extra, source, dated, widest = 390, widths = [320, 360, 390] }] of Object.entries(pages)) {
+      for (const [route, { labels, rows, into, extra, source, dated, titled, chosen, widest = 390, widths = [320, 360, 390] }] of Object.entries(pages)) {
         await size(320, 800);
         await open(route);
         if (labels) await wait(`document.querySelector(${jsLiteral(labels)})`);
@@ -885,16 +909,32 @@ try {
               await name(labels, beside);
               assert.deepEqual(await below(...rows), [Boolean(rootSize) && width <= widest], `a code stands above its name only with larger text and no room beside it: ${where}`);
             }
+            if (titled) {
+              const title = await evaluate("document.querySelector('.answer-title h1').textContent");
+              await name(".answer-title h1", unbroken);
+              assert.deepEqual(await pageWidth(), [width, width], `an endless title breaks: ${where}`);
+              await name(".answer-title h1", title);
+            }
+            if (chosen) {
+              await name("#jgp-scope-value", "neonatologia/neonatologia-drugi p.ref./neonatologia-trzeci p. ref.");
+              assert.deepEqual(await pageWidth(), [width, width], `the chosen scope wraps: ${where}`);
+            }
+            if (route === "/jgp") assert.equal(await evaluate("[...document.querySelectorAll('.jgp-row')].filter(row => row.checkVisibility()).every(row => { const [chip, label, points] = ['.code-chip', '.jgp-name', '.jgp-points, .jgp-absent'].map(part => row.querySelector(part).getBoundingClientRect()); return points.top < chip.bottom || (chip.bottom <= label.top && label.bottom <= points.top); })"), true, `points without room beside the code stand below the name: ${where}`);
             if (route === "/") assert.deepEqual(await whole(".start-link"), [], `the shortcuts keep words whole: ${where}`);
             if (route === "/zrodla") {
               assert.deepEqual(await evaluate("[...document.querySelectorAll('.graph-node')].filter(node => node.checkVisibility()).flatMap(node => [...node.querySelectorAll('.node-name, .node-status')].filter(label => { const range = document.createRange(); range.selectNodeContents(label.lastChild); return [...range.getClientRects()].some(line => line.right > node.getBoundingClientRect().right); }).map(label => label.textContent))"), [], `no label leaves its box: ${where}`);
               if (!rootSize) assert.equal(await evaluate("parseFloat(getComputedStyle(document.querySelector('.node-name')).fontSize) > 12"), true, `the default text size keeps the steps as large as before: ${where}`);
-              assert.deepEqual(await whole(".node-name"), [], `every step keeps its name whole: ${where}`);
+              assert.deepEqual(await whole(".node-name, .node-status"), [], `every step keeps its name and status whole: ${where}`);
+              if (rootSize) assert.equal(await evaluate("[['.node-status:not(.is-path)', 14.9], ['.node-status.is-path', 11.9]].every(([label, least]) => parseFloat(getComputedStyle(document.querySelector(label)).fontSize) > least)"), true, `larger text enlarges the labels of the graph: ${where}`);
             }
             if (route === "/dla-agentow") assert.deepEqual(await whole(".mcp-table th"), [], `the headings of the tool tables keep words whole: ${where}`);
+            if (route === "/dla-agentow" && width === 320 && rootSize) {
+              assert.equal(await evaluate("[...document.querySelectorAll('.table-scroll')].every(node => node.tabIndex === 0 && node.getAttribute('role') === 'region' && node.getAttribute('aria-label'))"), true, `every table box takes the focus and has a name: ${where}`);
+              await cues(where);
+            }
             if (extra === nested) {
               assert.deepEqual(await whole("#nested .result-label"), [], `names in a nested code list stay whole: ${where}`);
-              assert.equal(await evaluate("(() => { const [chip, label] = document.querySelector('#nested li:last-child > .code-link').children; return label.getBoundingClientRect().top >= chip.getBoundingClientRect().bottom; })()"), Boolean(rootSize) && width === 320, `a short nested name stands beside its code where there is room: ${where}`);
+              assert.equal(await evaluate("(() => { const [chip, label] = document.querySelector('#nested li:last-child > .code-link').children; return label.getBoundingClientRect().top >= chip.getBoundingClientRect().bottom; })()"), Boolean(rootSize), `a short nested name stands beside its code where there is room: ${where}`);
               if (width === 390 && !rootSize) {
                 assert.equal(await starts("#nested .code-link .result-label"), 1, `nested names start at one edge: ${where}`);
                 assert.equal(await evaluate("[...document.querySelectorAll('#nested .code-link')].every(({ children: [chip, label] }) => label.getBoundingClientRect().left - chip.getBoundingClientRect().right > 5)"), true, `a gap parts a nested code from its name: ${where}`);
@@ -913,8 +953,11 @@ try {
               await wait("!document.querySelector('.picker')?.checkVisibility()");
             }
             if (extra === table) {
-              assert.deepEqual(await whole(".jgp-statistics td + td, .jgp-statistics-months td"), [], `numbers and dates of the statistics stay whole: ${where}`);
-              assert.equal(await evaluate("(() => { const box = document.querySelector('.jgp-statistics-levels').parentElement; return box.scrollWidth <= box.clientWidth; })()"), true, `the hospital levels show every column: ${where}`);
+              if (width === 320 && rootSize) await cues(where);
+              assert.equal(await evaluate("(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('.jgp-statistics-levels caption')); return range.getBoundingClientRect().right <= document.querySelector('.jgp-statistics-levels').parentElement.getBoundingClientRect().right; })()"), true, `the caption of the hospital levels stays in view: ${where}`);
+              assert.deepEqual(await whole(".jgp-statistics-levels th, .jgp-statistics-months th"), [], `the headings of the statistics stay whole: ${where}`);
+              assert.deepEqual(await whole(".jgp-statistics td"), [], `numbers, dates and hospital levels of the statistics stay whole: ${where}`);
+              if (!rootSize && width >= 360) assert.equal(await evaluate("[...document.querySelectorAll('.jgp-statistics-levels')].every(({ parentElement: box }) => box.scrollWidth <= box.clientWidth)"), true, `the hospital levels show every column: ${where}`);
             }
             if (source) {
               await name(source, "Przeszczep kostny");
