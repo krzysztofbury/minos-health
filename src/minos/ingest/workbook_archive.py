@@ -61,6 +61,8 @@ _STANDARD_PATHS = {
 }
 # Why: the space keeps this mark apart from every XML element name.
 _SHARED_FORMULA = "shared f"
+# Why: XML may start with a byte-order mark, blanks and UTF-16 zero bytes.
+_BEFORE_XML = b"\x00\t\n\r \xef\xbb\xbf\xfe\xff"
 
 
 @dataclass(frozen=True)
@@ -338,6 +340,8 @@ def _preflight_office(
                     else None
                 )
                 consumed = 0
+                # Why: openpyxl follows a relationship to any entry and parses XML.
+                blank = True
                 with archive.open(entry) as stream:
                     while chunk := stream.read(16 * 1024):
                         consumed += len(chunk)
@@ -350,6 +354,11 @@ def _preflight_office(
                             if b"\x00" in chunk:
                                 _fail("XML encoding is unsupported")
                             _ = guard.parser.Parse(chunk, False)
+                        elif blank:
+                            start = chunk.lstrip(_BEFORE_XML)
+                            if start.startswith(b"<"):
+                                _fail("binary part holds XML")
+                            blank = not start
                 if consumed != entry.file_size:
                     _fail("expanded entry is truncated")
                 if guard is not None:

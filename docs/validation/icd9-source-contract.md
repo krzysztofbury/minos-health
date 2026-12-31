@@ -285,7 +285,9 @@ instead of the checked attribute; a `type` attribute on a workbook relationship,
 which openpyxl reads instead of `Type`; a missing or second sheet list, or an entry
 in it that is not a `sheet`; and a row child that is not a `c` cell. It also refuses
 a shared formula over 256 characters, because openpyxl writes the formula out again
-in every cell that uses it.
+in every cell that uses it. A `.bin` or `.emf` entry that starts as XML is refused
+too: the XML checks follow the entry name, but openpyxl follows a relationship to any
+entry and parses it, whatever type the relationship declares.
 
 The reviewed manifest selects the exact filename and exact sheet identity via
 `source_file_id: "icd-9_pl_cm_v_5.90.xlsx#ICD-9_PL "`. Its filename version must

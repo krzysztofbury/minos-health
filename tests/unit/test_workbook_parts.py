@@ -187,3 +187,44 @@ def test_a_row_marked_as_shared_is_still_checked_as_a_row() -> None:
 def test_the_shared_formula_limit_must_be_positive() -> None:
     with pytest.raises(ValueError, match="must be positive"):
         _ = WorkbookLimits(max_shared_formula_characters=0)
+
+
+def _entry(name: str, body: bytes) -> BytesIO:
+    """The workbook with one more entry, stored so that no ratio limit is met."""
+    output = _workbook()
+    with ZipFile(output, "a") as target:
+        target.writestr(name, body)
+    return output
+
+
+@pytest.mark.parametrize(
+    "name", ["xl/printerSettings/printerSettings1.bin", "docProps/thumbnail.emf"]
+)
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"<a/>",
+        "<a/>".encode("utf-8-sig"),
+        "<a/>".encode("utf-16"),
+        "\n<a/>".encode("utf-16-be"),
+        b" \t\r\n" * 5000 + b"<a/>",
+    ],
+    ids=["plain", "utf-8-mark", "utf-16-mark", "utf-16-be", "long-blank-start"],
+)
+def test_xml_under_a_binary_name_is_refused(name: str, body: bytes) -> None:
+    with pytest.raises(SourceError, match="binary part holds XML"):
+        _ = preflight_workbook(_entry(name, body))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Printer".encode("utf-16-le") + bytes(64),
+        b"\x01\x00\x00\x00<a/>",
+        b"\x01" * 16 * 1024 + b"<a/>",
+        b"",
+    ],
+    ids=["printer-settings", "metafile", "later-chunk", "empty"],
+)
+def test_binary_content_under_a_binary_name_is_accepted(body: bytes) -> None:
+    _ = preflight_workbook(_entry("xl/printerSettings/printerSettings1.bin", body))

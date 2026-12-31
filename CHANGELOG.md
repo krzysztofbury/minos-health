@@ -166,10 +166,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - The same check now refuses workbooks whose loader would read a part, sheet or cell the
   size limits never saw (Refs #544): a workbook or shared-strings part named at another
   path, a child element that replaces a checked part name, relationship target or sheet
-  identity, a sheet list with other or repeated elements, and a row child that is not a
-  cell. It also refuses a `type` shorthand on a workbook relationship and a shared formula
-  over 256 characters, which the reader writes out again in every cell using it. The
-  product catalog and ICD-11 map readers no longer take the row width from the size a
+  identity, a sheet list with other or repeated elements, a row child that is not a
+  cell, and XML stored under a binary part name (`.bin`, `.emf`), which skipped the XML
+  checks. It also refuses a `type` shorthand on a workbook relationship and a shared
+  formula over 256 characters, which the reader writes out again in every cell using it.
+  The product catalog and ICD-11 map readers no longer take the row width from the size a
   sheet declares, which could exhaust memory or cut rows short. All workbooks in use
   pass and the built database is unchanged.
 - A monthly JGP report is compared with the newest figures held for the same month a year
