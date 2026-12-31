@@ -224,6 +224,15 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .modifier > span { display: grid; }
 .modifier-name { font-weight: 600; }
 .modifier .group-help { margin: 0; }
+.modifier-needs { font-size: var(--text-sm); }
+.own-coefficient { margin-block: 1rem 0; }
+.own-coefficient .control { max-width: 9rem; }
+.own-coefficient .field-error.is-reserved { visibility: hidden; }
+.own-points { margin: 0; font-size: var(--text-sm); }
+.own-points:empty { margin-top: -0.35rem; }
+.own-points > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; padding-block: 0.35rem; border-bottom: 1px solid var(--line); }
+.own-points dt { min-width: 0; overflow-wrap: anywhere; }
+.own-points dd { margin: 0 0 0 auto; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .rule-tree, .rule-tree ul { margin: 0.25rem 0; padding: 0; list-style: none; }
 .rule-tree ul { margin-left: 0.7rem; padding-left: 1rem; border-left: 2px solid var(--line); }
 .rule-line { display: grid; grid-template-columns: 1.7rem minmax(0, 1fr); column-gap: 0.35rem; padding-block: 0.35rem; }
