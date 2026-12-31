@@ -456,6 +456,7 @@ def render_page(page: Page, mode: Mode) -> str:
             scripts += '    <script defer src="/request.js"></script>\n'
         if page.script == "/grouper.js":
             scripts += '    <script defer src="/datepicker.js"></script>\n'
+            scripts += '    <script defer src="/hospital.js"></script>\n'
         scripts += f'    <script defer src="{page.script}"></script>\n'
     rendered = _fill(
         layout,
@@ -607,6 +608,7 @@ def render_site(mode: Mode) -> dict[str, bytes]:
             "dictionary.js",
             "jgp.js",
             "grouper.js",
+            "hospital.js",
             "opinion.js",
             "site.js",
         ):

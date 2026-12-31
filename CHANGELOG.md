@@ -47,6 +47,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
   capture, an older watcher does not start at all, and RSK and BAW stop with it. The API
   and edge cannot go back past this change from then on either.
 
+- The Gruper explains the modifiers that depend on a hospital's own numbers (Refs #565): next
+  to M6 it says that the hospital did at least 90 primary total hip replacements in the
+  previous year. An optional field at each qualifying group takes the hospital's own
+  coefficient, from 0.5 to 2, and shows the catalog points and the points with it separately,
+  marked as given by the user. The value stays on the page: it is not sent or saved. With the
+  field empty every result is as before. The API, MCP and command line do not change.
 - The Gruper says when it has no modifiers for the service date (Refs #527), as for
   every date from 2027-01-01: the points are base points only, and NFZ orders newer
   than the one it names, the order in force for that date, may change points and
