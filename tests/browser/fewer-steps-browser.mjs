@@ -73,7 +73,7 @@ try {
   await send("Network.setBlockedURLs", { urls: ["*plausible.io*"] });
   await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
 
-  const modifierCase = async (released, items, others = []) => {
+  const modifierCase = async (released, items, others = [], missing = []) => {
     await send("Emulation.setFocusEmulationEnabled", { enabled: true });
     const nfz = " zarządzenia w sprawie określenia warunków zawierania i realizacji umów w rodzaju leczenie szpitalne oraz leczenie szpitalne - świadczenia wysokospecjalistyczne";
     const other = { symbol: "17.18", source_citation: "§ 17 ust. 17" + nfz, would_add_hundredths: 69139 };
@@ -99,7 +99,7 @@ try {
           const others = ${JSON.stringify(others)};
           const value = hundredths => ({ total_hundredths: hundredths, base_hundredths: hundredths, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość katalogowa." });
           const group = { catalog: "1a", group: "F72", title: "Operacje przepuklin", status: "valid", conditions: "met", catalog_row: 208, product_code: "5.51.01.0006072", base_points: value(406700), final_points: { total_hundredths: total, notes: [], modifiers }, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] };
-          return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-14", groups: [group, ...others], ranking: [group, ...others].map(({ catalog, group: code }) => ({ catalog, group: code })), near_misses: [], not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 3 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-12-28" }, dataset_id: "x", database_sha256: "x" });
+          return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: "2026-12-14", groups: [group, ...others], ranking: [group, ...others].map(({ catalog, group: code }) => ({ catalog, group: code })), near_misses: [], missing_codes: ${JSON.stringify(missing)}, missing_codes_total: ${missing.length}, not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], trace: [], ward_adjusted_days: 3 }, disclaimer: "Wynik referencyjny, nie decyzja NFZ.", sources: { catalog_knowledge_as_of: "2026-12-28" }, dataset_id: "x", database_sha256: "x" });
         }
         if (address !== "/api/v1/releases") return real(address, options);
         return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
@@ -941,6 +941,41 @@ try {
         assert.deepEqual((await codes("#procedures")).slice(-2), ["", "E11.2"], "a code never takes over a ward picked for something else");
       }
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    },
+    async "missing code list"() {
+      const listed = (count, name) => Array.from({ length: count }, (_, at) => ({ code: `${name}.${String(at).padStart(4, "0")}`, title: `Pozycja ${at}` }));
+      const page = await modifierCase(true, [], [], [["H14", listed(48, "00")], ["L81", listed(2749, "N1")]].map(([group, codes]) => ({ catalog: "1a", group, kind: group === "H14" ? "procedure" : "diagnosis", nodes: [1], lists: [], codes, needs: [], explanation: "Dodaj kod tylko z dokumentacji." })));
+      const field = at => `document.querySelectorAll('.missing-box input[role=combobox]')[${at}]`, rows = "[...document.querySelectorAll('.missing-box [role=option] .code-chip')].map(chip => chip.textContent)";
+      for (const [name, width, height] of [WIDTHS[0], WIDTHS[2]]) {
+        await size(width, height);
+        await page.fill();
+        await evaluate(`${field(0)}.focus()`);
+        const all = await evaluate(rows);
+        assert.deepEqual([all.length, all], [48, [...all].sort()], `an empty list search offers the whole list by number at ${width}`);
+        assert.equal(await evaluate("(() => { const list = document.querySelector('.missing-box .suggestions:not([hidden])').getBoundingClientRect(); return list.height >= 132 && list.top >= document.querySelector('.site-header').getBoundingClientRect().bottom && list.bottom <= innerHeight; })()"), true, `the open list stays on the screen at ${width}`);
+        await fits(`with the open list at ${width}`);
+        await shot(`missing-list-${name}`);
+        await key("ArrowUp");
+        assert.equal(await evaluate(`(() => { const row = document.getElementById(${field(0)}.getAttribute("aria-activedescendant")), box = row.getBoundingClientRect(), list = row.parentElement.getBoundingClientRect(); return row.querySelector(".code-chip").textContent === "00.0047" && box.top >= list.top - 1 && box.bottom <= list.bottom + 1; })()`), true, `the last code is in reach of the keyboard at ${width}`);
+        await key("Escape");
+        assert.deepEqual(await evaluate(rows), [], "Escape closes the list");
+        await key("ArrowDown");
+        assert.equal((await evaluate(rows)).length, 48, `the down arrow opens an empty search at ${width}`);
+        await key("Escape");
+        const at = await evaluate(`(() => { const box = ${field(0)}.getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()`);
+        for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, button: "left", clickCount: 1, ...at });
+        assert.equal((await evaluate(rows)).length, 48, `a click opens an empty search at ${width}`);
+        await send("Input.insertText", { text: "pozycja 47" });
+        await wait(`${rows}.length === 1`);
+        await evaluate(`${field(0)}.select()`);
+        await key("Backspace");
+        assert.equal((await evaluate(rows)).length, 48, `a search emptied again offers the whole list at ${width}`);
+        await evaluate(`${field(1)}.focus()`);
+        assert.equal((await evaluate(rows)).length, 100, `a very long list offers its first codes at ${width}`);
+        assert.match(await evaluate(`${field(1)}.closest(".field").querySelector(".field-hint").textContent`), /^Pokazuję pierwsze 100 z 2749 kodów\. Wpisz fragment nazwy lub kod, aby zawęzić\./, "and says that typing narrows it");
+      }
+      assert.deepEqual(await evaluate("[...document.querySelectorAll('.grouper input[role=combobox], .grouper input[data-own]')].filter(input => !input.hasAttribute('data-1p-ignore')).map(input => input.id)"), [], "a password manager is asked to stay out of the code and coefficient fields");
+      await page.done();
     },
     async "modifier paragraph"() {
       const page = await modifierCase(true);

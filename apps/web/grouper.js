@@ -3,7 +3,7 @@
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
   var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8, TIP_GAP_PX = 8, TIP_GRACE_MS = 150;
-  var FEW_CODES = 10, MATCHES_SHOWN = 8, NEEDED = { ward: "oddział", date: "datę" };
+  var FEW_CODES = 10, MATCHES_SHOWN = 8, BROWSED_CODES = 100, NEEDED = { ward: "oddział", date: "datę" };
   // Why: Cloudflare counts a whole hospital behind one address together, so a person sends at most 5 cases in 10 s, and a refused page sends nothing until the block of 10 s ends.
   var SETTLE_MS = 500, SPACING_MS = 2200, BLOCK_S = 10, COPIED_MS = 3000, SAID_MS = 5000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
@@ -38,6 +38,9 @@
   }
   function button(parent, text, cls, callback) { var node = el("button", text, cls); node.type = "button"; node.addEventListener("click", callback); parent.append(node); return node; }
   function chip(text, cls) { return el("span", text, "code-chip" + (cls ? " " + cls : "")); }
+
+  // Why: password managers read a search field in a form as a login and cover it with their icon.
+  function notLogin(input) { ["data-1p-ignore", "data-bwignore"].forEach(function (name) { input.setAttribute(name, ""); }); input.setAttribute("data-lpignore", "true"); input.setAttribute("data-form-type", "other"); }
 
   /* Dates are typed as DD.MM.RRRR whatever the browser language; the API receives ISO (datepicker.js). */
   var DATES = window.MinosDates, iso = DATES.iso, isoMonth = DATES.isoMonth, pl = DATES.pl, plMonth = DATES.plMonth, mask = DATES.mask;
@@ -258,7 +261,7 @@
     top.append(title); row.append(top);
     var grid = el("div", undefined, "field-grid field-grid-3 fact-details"); row.append(grid);
     var f = field(grid, "Kod produktu", { tip: "Kod produktu rozliczeniowego z raportu, np. 5.52.01.0001363. Rodzaj produktu ustalamy według katalogów aktu obowiązującego w dniu świadczenia." });
-    var input = el("input"); input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 15; input.placeholder = "5.00.00.0000000"; input.autocomplete = "off"; input.spellcheck = false; f.control.append(input);
+    var input = el("input"); input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 15; input.placeholder = "5.00.00.0000000"; input.autocomplete = "off"; input.spellcheck = false; notLogin(input); f.control.append(input);
     var item = { row: row, title: title, code: input, start: dateField(grid, "Początek", true), end: dateField(grid, "Koniec", true) };
     button(top, "Usuń", "link-button", function () { products.splice(products.indexOf(item), 1); row.remove(); renumberProducts(); refresh(0); byId("add-product").focus(); });
     products.push(item); renumberProducts(); byId("products").append(row);
@@ -270,7 +273,7 @@
     var f = field(parent, title, { tip: settings.tip, control: "search-box" }), input = el("input"), list = el("ul", undefined, "suggestions");
     var hint = el("p", settings.idle, "field-hint"); hint.id = f.id + "-hint"; hint.setAttribute("aria-live", "polite");
     var id = "list-" + (++nextId), active = -1, options = [], request = null, delay = 0, generation = 0, state = { label: "" }, moved = false;
-    input.type = "text"; input.maxLength = 120; input.spellcheck = false; input.autocomplete = "off"; input.setAttribute("autocorrect", "off"); input.setAttribute("autocapitalize", "none"); input.id = f.id; input.placeholder = settings.placeholder || "";
+    input.type = "text"; input.maxLength = 120; input.spellcheck = false; input.autocomplete = "off"; input.setAttribute("autocorrect", "off"); input.setAttribute("autocapitalize", "none"); input.id = f.id; input.placeholder = settings.placeholder || ""; notLogin(input);
     input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", id); input.setAttribute("aria-describedby", hint.id);
     list.id = id; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", title); list.hidden = true;
     f.control.append(input, list); f.wrap.insertBefore(hint, f.error);
@@ -314,7 +317,9 @@
     }
     function reopen() {
       var query = input.value.trim();
-      if (!list.hidden || !window.MinosSuggestable(query)) return;
+      if (!list.hidden) return;
+      if (!query && settings.browse) { settings.browse(show); return; }
+      if (!window.MinosSuggestable(query)) return;
       clearTimeout(delay); if (request) request.abort(); request = null;
       // Why: a held key or repeated focus must not become a request burst, so a known answer is reused, empty ones too, and a retry waits for the settle delay.
       if (last.key === keyFor(query) && !last.failed) show(last.hits, last.note); else run(query, settings.delay);
@@ -322,13 +327,14 @@
     input.addEventListener("input", function () {
       close(); state.label = ""; hint.textContent = settings.idle;
       var query = input.value.trim();
-      if (!query) return;
+      if (!query) { reopen(); return; }
       var exact = settings.exact ? settings.exact(query) : null;
       if (exact) { state.label = exact.label; hint.textContent = exact.hint; }
       if (window.MinosSuggestable(query)) run(query, settings.delay);
     });
     // Why: a field left with unresolved text still asks for a suggestion, so coming back to it offers them again.
     input.addEventListener("focus", function () { if (!state.label) reopen(); });
+    input.addEventListener("click", function () { if (!state.label) reopen(); });
     input.addEventListener("keydown", function (event) {
       if (event.key === "Escape") { if (options.length) event.preventDefault(); close(); return; }
       if (event.key === "ArrowDown" && !options.length && !event.isComposing) { event.preventDefault(); if (!event.repeat) reopen(); return; }
@@ -724,7 +730,7 @@
     var listed = group.final_points && group.final_points.modifiers.some(function (m) { return m.outcome === "possible" || m.outcome === "applied"; });
     var hint = el("p", "Liczba od 0,5 do 2, np. 1,2. Zostaje na tej stronie: nie wysyłamy jej ani nie zapisujemy." + (listed ? " Nie wpisuj współczynnika zaznaczonego wyżej, bo policzy się dwa razy." : "") + (several ? " Nie zmienia kolejności grup." : ""), "field-hint");
     f.wrap.classList.add("own-coefficient"); hint.id = f.id + "-hint"; f.wrap.insertBefore(hint, f.error);
-    input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 8; input.autocomplete = "off"; input.placeholder = "np. 1,2"; input.dataset.own = key; input.value = ownCoefficients[key] || "";
+    input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 8; input.autocomplete = "off"; input.placeholder = "np. 1,2"; notLogin(input); input.dataset.own = key; input.value = ownCoefficients[key] || "";
     f.error.hidden = false; f.error.textContent = "Wpisz liczbę od 0,5 do 2, najwyżej 4 cyfry po przecinku, np. 1,2.";
     told.setAttribute("aria-live", "polite"); f.control.append(input); f.wrap.insertBefore(told, f.error);
     function mark(left) {
@@ -835,6 +841,7 @@
     var entries = hint.codes.map(function (entry) { return { code: entry.code, title: entry.title, folded: fold(entry.code + " " + (entry.title || "")) }; });
     var idle = "Wpisz fragment nazwy lub kod.";
     return {
+      browse: function (show) { show(entries.slice(0, BROWSED_CODES), entries.length > BROWSED_CODES ? "Pokazuję pierwsze " + BROWSED_CODES + " z " + entries.length + " kodów. Wpisz fragment nazwy lub kod, aby zawęzić." : "Cała lista według numerów. Możesz też wpisać fragment nazwy lub kod."); },
       placeholder: "nazwa albo kod", idle: idle, empty: "Na tej liście nie ma takiej pozycji.", failed: "", delay: 60,
       lookup: function (query, done) {
         var words = fold(query).split(/\s+/), hits = entries.filter(function (entry) { return words.every(function (word) { return entry.folded.indexOf(word) >= 0; }); });

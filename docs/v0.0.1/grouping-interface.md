@@ -197,7 +197,8 @@ When one procedure or secondary diagnosis is all that a group lacks, "Brakuje je
 kodu" names the group and the source lists (#566): for M16.1 with 81.512, H13 needs a
 procedure from list H1 or H2, 00.781 to 00.785 with their names. Up to ten codes are
 listed, each a button; a longer list is a search within that list, by parts of the name or
-code. One press puts the code in the stay as an ordinary row, without a date (an empty row
+code. The empty search opens on focus, a click or ArrowDown (#580) with the list in code
+order: all of it up to 100 codes, else the first 100 and a line that typing narrows it. One press puts the code in the stay as an ordinary row, without a date (an empty row
 is used first), focus moves to the result, which is counted again, and the status names the
 code added. When the added procedure does not count yet, the status also asks for what is
 missing: "Podaj też oddział wykonania tej procedury." A hint whose facts are no longer on

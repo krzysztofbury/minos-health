@@ -67,6 +67,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The list in "Brakuje jednego kodu" opens by itself (Refs #580): focus, a click or the down
+  arrow in the empty search shows the codes by number, all of them up to 100, else the first
+  100. Before, nothing showed until something was typed. Password managers are asked to leave
+  the code and coefficient fields of the Gruper alone.
 - Updated the Python dependencies (Refs #572): at run time `fastapi` 0.169.0, `mcp`
   2.4.1, `httpx2` 2.18.2, `boto3` 1.45.8, `botocore` 1.45.10 and `apscheduler` 3.11.4, and
   in development `basedpyright`, `hypothesis` and three type stub packages. An MCP request
