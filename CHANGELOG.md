@@ -382,6 +382,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- A test now fails when any of the nine load size limits of the stored name index is removed
+  or changed (Refs #494); only the limit on `lemma_words` had one. The limits are unchanged.
+  The commit-hook test now writes only the `GIT_` variables it reads to its temporary folder,
+  not the whole environment with any tokens in it.
 - The real-Nginx route test no longer fails because Docker still lists its container after a
   successful stop (Refs #475), as daemons before 28.3 can (moby issue 50133). It waits up to
   30 s for the container to be removed, running or not, and reports a failed `docker stop`
