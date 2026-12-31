@@ -7,7 +7,7 @@ from datetime import date
 from typing import cast
 
 from minos.domain.grouper_candidates import Catalog
-from minos.domain.grouper_rules import GroupRules, SelectorCodes
+from minos.domain.grouper_rules import GroupRules, SelectorCodes, reader_label
 from minos.domain.jgp_conditions_validation import selector_ids
 from minos.domain.reference import QueryLimitError
 from minos.store.grouper_bundle import CharacteristicsGraph, owned_nodes, selector_codes
@@ -112,7 +112,10 @@ def group_rules(
                     tuple(sorted(families)),
                     tuple(sorted(lists)),
                     tuple(sorted(source_rows)),
-                    tuple(graph.labels.get(item, "") for item in sorted(lists)),
+                    tuple(
+                        reader_label(graph.labels.get(item, ""))
+                        for item in sorted(lists)
+                    ),
                 )
             )
         result.append(

@@ -20,6 +20,13 @@ from minos.domain.wards import Ward
 MAX_GROUP_NODES = 512
 type Verdict = Literal["met", "not_met", "undetermined"]
 type Status = Literal["valid", "invalid", "undetermined"]
+# Why: ingest gives this to a list the source does not name, and no reader may take it for a name.
+UNNAMED_LIST = "poniższa lista"
+
+
+def reader_label(label: str) -> str:
+    """A list label as a reader may see it: empty when the source names no list."""
+    return "" if label == UNNAMED_LIST else label
 
 
 @dataclass(frozen=True)
@@ -30,7 +37,7 @@ class SelectorCodes:
     families: tuple[str, ...]
     list_ids: tuple[int, ...] = ()
     source_rows: tuple[int, ...] = ()
-    # Source labels aligned with `list_ids`; empty when a label is unknown.
+    # Source labels aligned with `list_ids`; empty when the source gives no name.
     list_labels: tuple[str, ...] = ()
 
 

@@ -634,7 +634,9 @@
   function listName(label) { return label === "Lista Ogólna" ? "ogólnej" : label; }
   function lists(event) {
     var s = event.selector; if (!s) return "";
-    var labels = (s.list_labels || []).filter(Boolean).map(listName);
+    // Why: naming only some of the lists of a condition would claim the codes of the others.
+    if ((s.list_labels || []).indexOf("") >= 0) return "z listy źródłowej";
+    var labels = (s.list_labels || []).map(listName);
     if (labels.length) return (labels.length > 1 ? "z list " : "z listy ") + labels.join(", ");
     if (s.explicit_codes && s.explicit_codes.length) return "spośród kodów " + s.explicit_codes.slice(0, 6).join(", ") + (s.explicit_codes.length > 6 ? " i innych" : "");
     if (s.families && s.families.length) return "z rodzin " + s.families.join(", ");

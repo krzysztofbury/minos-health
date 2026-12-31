@@ -702,6 +702,15 @@ try {
       const sole = await evaluate("navigator.clipboard.readText()");
       assert.ok(!sole.includes("zarządzeni"), "an answer that names no order copies no note about one");
       assert.match(sole, /^Grupa JGP: F73 Inne operacje przepuklin\nPunkty: 3 000 pkt, punkty bazowe\nKatalog 1a, produkt 5\.51\.01\.0006072\nJedyna grupa, której obsługiwane warunki są spełnione\.\n\nDlaczego ta grupa:\n- spełniony: Jedna z alternatyw w źródle\n  - spełniony: Procedura z listy F73\n  - nierozstrzygnięty: Rozpoznanie z listy ogólnej \(Brak daty\.\)\nŚcieżka grupowania: Ścieżka zabiegowa\.\n\nDzień/);
+      const unnamed = (node, labels) => rule(node, "diagnosis_presence", "met", { parameters: { role: "secondary" }, selector: { list_labels: labels }, matched_codes: ["G53.0"] });
+      await evaluate(`window.reply = ${JSON.stringify(answer([group("A56", "Nazwa", 300000, { final_points: null, roots: [1], trace: [rule(1, "all", "met", { parameters: { children: [2, 3] } }), unnamed(2, [""]), unnamed(3, ["H8", ""])] })]))}; true`);
+      await set("#age", "56");
+      await wait("document.querySelector('.result-lead .group-code').textContent === 'A56' && !document.querySelector('.grouper-result.is-stale')");
+      await evaluate(`${copy}.click()`);
+      await wait(`${said} === "Skopiowano"`);
+      const nameless = "Rozpoznanie współistniejące z listy źródłowej";
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.result-lead ~ * .rule-text, #group-result .rule-text')).map(node => node.textContent).filter(text => text.startsWith('Rozpoznanie')).slice(0, 2)"), [nameless, nameless], "one list without a name leaves the condition without any list name");
+      assert.ok((await evaluate("navigator.clipboard.readText()")).includes(`  - spełniony: ${nameless} (w przypadku: G53.0)\n  - spełniony: ${nameless} (w przypadku: G53.0)\n`), "the copied reasons are the painted ones");
       const ward = text => ({ warnings: [{ code: "ward_scope_not_listed", wards: [], message: text }] }), plain = { final_points: null };
       await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("H22", "Pierwsza", 200000, { ...plain, ...ward("Brak zakresu 1.") }), group("H23", "Druga", 100000, { ...plain, ...ward("Brak zakresu 2.") }), group("H83", "Trzecia", 90000, plain), group("H24", "Nierozstrzygnięta", 1, { ...plain, ...ward("Brak zakresu 3."), status: "undetermined" }), group("H25", "Niespełniona", 1, { ...plain, ...ward("Brak zakresu 4."), status: "invalid" })]), tariff_status: "unbound", tariff_notice: "Brak modyfikatorów." })}; window.reply.ranking.length = 3; true`);
       await set("#age", "58");

@@ -119,6 +119,51 @@ def test_one_missing_list_names_its_codes_and_adding_one_completes_the_group(
     assert (complete["missing_codes"], complete["missing_codes_total"]) == ([], 0)
 
 
+def test_a_list_the_source_leaves_unnamed_reaches_no_reader_of_a_grouping(
+    tmp_path: Path,
+) -> None:
+    """A56: the ingest calls such a list "poniższa lista", which is not its name."""
+    from minos.cli.grouping_output import human_output
+
+    bundle = grouping_bundle(tmp_path, unnamed_list=True)
+    body = grouping_body()
+    cast(dict[str, object], body["encounter"])["secondary_diagnoses"] = [
+        {"code": "E11.0", "hospitalization_level": True}
+    ]
+    with TestClient(create_app(bundle)) as client:
+        response = client.post("/api/v1/group", json=body)
+    process = subprocess.run(
+        [
+            str(Path(sys.executable).with_name("minos")),
+            "group",
+            "--data",
+            str(bundle),
+            "--json",
+        ],
+        input=json.dumps(body),
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert response.status_code == 200, response.text
+    answer = cast(dict[str, object], response.json())
+    [group] = [
+        g
+        for g in cast(list[dict[str, object]], answer["groups"])
+        if g["group"] == "A01"
+    ]
+    assert group["status"] == "valid"
+    named = {
+        event["kind"]: cast(dict[str, object], event["selector"])["list_labels"]
+        for event in cast(list[dict[str, object]], group["trace"])
+        if event["selector"] is not None
+    }
+    assert named == {"procedure_presence": ["A01"], "diagnosis_presence": [""]}
+    assert json.loads(process.stdout) == answer
+    for text in (response.text, process.stdout, human_output(answer)):
+        assert "poniższa lista" not in text
+
+
 EXCLUDED_WARD = {"department": "0010", "service_code": "4"}
 
 

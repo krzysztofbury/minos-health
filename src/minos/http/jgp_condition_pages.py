@@ -109,7 +109,7 @@ def _selector_links(answer: Json, current: bool) -> dict[int, str]:
         if item["kind"] == "list":
             result[identity] = ", ".join(
                 f'<a href="/jgp/{_e(day)}/listy/{_e(catalog)}/{i}/1">'
-                + f"{_e(lists[i]['label'])} ({source_positions(cast(int, lists[i]['occurrences']))})</a>"
+                + f"{_e(lists[i]['label'] or 'lista źródłowa')} ({source_positions(cast(int, lists[i]['occurrences']))})</a>"
                 for i in cast(list[int], body["list_ids"])
             )
         elif item["kind"] == "codes":
@@ -358,7 +358,11 @@ def _list_links(answer: Json) -> str:
     names = {"icd9-pl": "procedury", "icd10-pl": "rozpoznania"}
     links = [
         f'<li><a href="/jgp/{_e(day)}/listy/{_e(catalog)}/{_e(item["id"])}/1">'
-        + f"{_e(names.get(cast(str, item['system']), item['system']))} {_e(item['label'])}</a>"
+        + _e(
+            f"{names.get(cast(str, item['system']), item['system'])} "
+            + f"{item['label'] or '(lista źródłowa)'}"
+        )
+        + "</a>"
         + f' <span class="jgp-rows">{cast(int, item["occurrences"])} poz.</span></li>'
         for item in cast(list[Json], answer["lists"])
     ]
