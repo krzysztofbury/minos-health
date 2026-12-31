@@ -687,6 +687,13 @@ try {
       assert.match(dropped, /\nPunkty: 4 123,50 pkt, bez modyfikatorów; bazowe 4 067 pkt\n/);
       assert.ok(!dropped.includes("potwierdzonymi") && !dropped.includes("Zastosowano"), "nor in the copied result");
       await evaluate("window.refused = false");
+      await evaluate(`window.reply.groups[0].final_points.modifiers = []; window.reply.groups[1].final_points.modifiers = [{ symbol: "M5", outcome: "possible", source_citation: "", would_add_hundredths: 1 }]; true`);
+      await set("#age", "52");
+      const lower = "document.querySelector('input[data-symbol=\"M5\"]')";
+      await wait(`${current} && ${lower}`);
+      await evaluate(`${lower}.click()`);
+      await wait(`${current} && ${lower}.checked`);
+      assert.deepEqual(await saidToCount(), ["Kolejność według punktów z potwierdzonymi modyfikatorami.", "bez modyfikatorów", "z potwierdzonymi modyfikatorami"], "a lower group that counts a modifier is named above the cards");
       await evaluate(`window.reply = ${JSON.stringify({ ...answer([group("F73", "Inne operacje przepuklin", 300000, { roots: [1, 2], routing_trace: { reason: "routing_allowed" }, explanations: ["Ścieżka zabiegowa."], final_points: null, trace: [rule(1, "procedure_presence", "met", { selector: { list_labels: ["F73"] } }), rule(2, "diagnosis_presence", "undetermined", { selector: { list_labels: ["Lista Ogólna"] }, explanation: "Brak daty." })] })]), sources: { catalog_knowledge_as_of: "2026-10-13", order_number: null } })}; true`);
       await set("#age", "55");
       await wait("document.querySelector('.result-lead .group-code').textContent === 'F73' && !document.querySelector('.grouper-result.is-stale')");

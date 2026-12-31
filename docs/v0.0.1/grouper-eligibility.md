@@ -105,9 +105,10 @@ of 2026-10-07 (`decisions.md`):
   exact and rounded half-up once to 0.01 point.
 - Notes next to the points are Polish (#571,
   [sources](decisions.md#notes-next-to-final-points-2026-12-31)): the 14/2026
-  food-standard correction for services until August, a declared modifier that is not
-  counted, two declared modifiers that give no total, and the pairs that only MODTAR
-  gives (`M5` with Q16E, `17.1` with S21 to S23) while they are possible or applied.
+  food-standard correction for services until August, a declared modifier that MODTAR
+  does not give the group, two declared modifiers that give no total, and the pairs
+  that only MODTAR gives (`M5` with Q16E, `17.1` with S21 to S23) while they are
+  possible or applied.
 
 ## Evidence
 
