@@ -9,6 +9,7 @@ import pytest
 from minos.domain.reference import SourceError
 from minos.ingest.product_catalogs import parse_product_catalog
 from minos.ingest.product_catalogs_manifest import ProductCatalogFile
+from tests.fixtures.workbook_dimension import declare_dimension
 
 HEADER = "Kod produktu rozliczeniowego"
 A, B = "5.52.01.0000001", "5.52.01.0000002"
@@ -67,6 +68,12 @@ def test_only_the_reviewed_code_column_defines_members() -> None:
         (A, "Pierwszy", 5),
         (B, "Drugi", 8),
     ]
+
+
+def test_the_declared_sheet_size_does_not_change_what_is_read() -> None:
+    content = declare_dimension(_layout([1, None, A, "Pierwszy"]), "A1:A1")
+    [entry] = parse_product_catalog(BytesIO(content), _pin(content, 1, 1))
+    assert (entry.code, entry.name, entry.row) == (A, "Pierwszy", 5)
 
 
 @pytest.mark.parametrize(

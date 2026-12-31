@@ -167,7 +167,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
   size limits never saw (Refs #544): a workbook or shared-strings part named at another
   path, a child element that replaces a checked part name, relationship target or sheet
   identity, a sheet list with other or repeated elements, and a row child that is not a
-  cell. All workbooks in use pass and the built database is unchanged.
+  cell. It also refuses a `type` shorthand on a workbook relationship and a shared formula
+  over 256 characters, which the reader writes out again in every cell using it. The
+  product catalog and ICD-11 map readers no longer take the row width from the size a
+  sheet declares, which could exhaust memory or cut rows short. All workbooks in use
+  pass and the built database is unchanged.
 - A monthly JGP report is compared with the newest figures held for the same month a year
   earlier, and they may differ by 0.97 to 1.10 (Refs #365, owner's decision). Before, it
   was 0.97 to 1.03 against that month's own first report.

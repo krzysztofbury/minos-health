@@ -58,6 +58,8 @@ def parse_product_catalog(
             source, read_only=True, data_only=False, keep_links=False
         )
         sheet = book[pin.worksheet]
+        # Why: openpyxl pads every row to the declared size, which is not checked.
+        sheet.reset_dimensions()
         rows = list(
             sheet.iter_rows(max_row=layouts[pin.worksheet].rows, values_only=True)
         )

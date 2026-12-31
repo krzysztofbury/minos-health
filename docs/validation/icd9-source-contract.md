@@ -264,6 +264,7 @@ Default resource ceilings:
 | Per-entry expansion ratio | 100 |
 | Total XML elements / depth | 750,000 / 32 |
 | Element text / attribute value | 65,536 characters |
+| Shared formula text | 256 characters |
 | Eager shared strings / other eager XML | 8 MiB / 1 MiB |
 | Style elements | 10,000 |
 | Worksheet rows / columns | 20,000 / 300 |
@@ -274,13 +275,17 @@ Actual bounded XML coordinates, not declared dimensions, define reader iteration
 Duplicate, out-of-order or row-conflicting cell coordinates fail preflight instead
 of letting the reader discard data. A test-first probe reproduced that missing
 guard, followed by passing adversarial and private-capture checks. Underreported
-and Excel-maximum dimensions cannot truncate results or expand reader iteration.
+and Excel-maximum dimensions cannot truncate results or expand reader iteration:
+every read-only reader resets the declared dimension before it reads.
 
 The reader must also open what was checked (#544). Preflight refuses a workbook or
 shared-strings part that `[Content_Types].xml` names at another path; a child element
 in a content type, workbook relationship or sheet entry, which openpyxl can read
-instead of the checked attribute; a missing or second sheet list, or an entry in it
-that is not a `sheet`; and a row child that is not a `c` cell.
+instead of the checked attribute; a `type` attribute on a workbook relationship,
+which openpyxl reads instead of `Type`; a missing or second sheet list, or an entry
+in it that is not a `sheet`; and a row child that is not a `c` cell. It also refuses
+a shared formula over 256 characters, because openpyxl writes the formula out again
+in every cell that uses it.
 
 The reviewed manifest selects the exact filename and exact sheet identity via
 `source_file_id: "icd-9_pl_cm_v_5.90.xlsx#ICD-9_PL "`. Its filename version must

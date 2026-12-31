@@ -146,3 +146,44 @@ def test_a_sheet_with_a_child_element_is_refused() -> None:
         'r:id="rId1" /></sheets>',
         'r:id="rId1"><id>rId9</id></sheet></sheets>',
     )
+
+
+def test_a_workbook_relationship_with_a_type_shorthand_is_refused() -> None:
+    _refuse(
+        "relationship has a type shorthand",
+        RELATIONSHIPS,
+        'Id="rId1" />',
+        'Id="rId1" type="chartsheet" />',
+    )
+
+
+def _formula(attributes: str, characters: int) -> BytesIO:
+    """Row 3 holds one formula of so many characters."""
+    cell = f'<c r="A3"><f{attributes}>{"1" * characters}</f></c>'
+    return _workbook(SHEET, "</sheetData>", f'<row r="3">{cell}</row></sheetData>')
+
+
+def test_a_shared_formula_past_its_limit_is_refused() -> None:
+    shared = ' t="shared" si="0" ref="A3:A20"'
+    _ = preflight_workbook(_formula(shared, 256))
+    with pytest.raises(SourceError, match="shared formula exceeds limit"):
+        _ = preflight_workbook(_formula(shared, 257))
+
+
+@pytest.mark.parametrize("attributes", ["", ' t="array" ref="A3"'])
+def test_a_long_formula_that_is_not_shared_is_accepted(attributes: str) -> None:
+    _ = preflight_workbook(_formula(attributes, 257))
+
+
+def test_a_row_marked_as_shared_is_still_checked_as_a_row() -> None:
+    _refuse(
+        "row has a child other than a cell",
+        SHEET,
+        "</row></sheetData>",
+        '</row><row r="3" t="shared"><x r="AH3"/></row></sheetData>',
+    )
+
+
+def test_the_shared_formula_limit_must_be_positive() -> None:
+    with pytest.raises(ValueError, match="must be positive"):
+        _ = WorkbookLimits(max_shared_formula_characters=0)

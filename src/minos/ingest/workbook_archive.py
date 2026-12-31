@@ -24,6 +24,7 @@ class WorkbookLimits:
     max_xml_elements: int = 750_000
     max_xml_depth: int = 32
     max_text_characters: int = 65_536
+    max_shared_formula_characters: int = 256
     max_rows: int = 20_000
     max_columns: int = 300
     max_nodes: int = 100_000
@@ -40,6 +41,7 @@ class WorkbookLimits:
                 self.max_xml_elements,
                 self.max_xml_depth,
                 self.max_text_characters,
+                self.max_shared_formula_characters,
                 self.max_rows,
                 self.max_columns,
                 self.max_nodes,
@@ -57,6 +59,8 @@ _STANDARD_PATHS = {
     _SPREADSHEET + "template.main+xml": "/xl/workbook.xml",
     _SPREADSHEET + "sharedStrings+xml": "/xl/sharedStrings.xml",
 }
+# Why: the space keeps this mark apart from every XML element name.
+_SHARED_FORMULA = "shared f"
 
 
 @dataclass(frozen=True)
@@ -206,6 +210,8 @@ class _XmlGuard:
         if self.part.startswith("xl/worksheets/"):
             element = name.rsplit("}", 1)[-1]
             self._coordinate(element, attributes)
+            if element == "f" and attributes.get("t") == "shared":
+                element = _SHARED_FORMULA
             self.open.append(element)
         self.text.append(0)
 
@@ -262,10 +268,17 @@ class _XmlGuard:
         return reference
 
     def end(self, _name: str) -> None:
+        length = self.text.pop()
         if self.part.startswith("xl/worksheets/"):
-            if self.open.pop() == "row":
+            element = self.open.pop()
+            if element == "row":
                 self.current_row = None
-        _ = self.text.pop()
+            # Why: openpyxl writes a shared formula out again in every cell using it.
+            if (
+                element == _SHARED_FORMULA
+                and length > self.limits.max_shared_formula_characters
+            ):
+                _fail("shared formula exceeds limit")
 
     def characters(self, value: str) -> None:
         if self.text:
@@ -386,6 +399,9 @@ def _worksheet_layouts(
         # Why: openpyxl lets a child element such as Target override the checked attribute.
         if len(relation):
             _fail("relationship has a child element")
+        # Why: openpyxl lets type replace the checked Type.
+        if "type" in relation.attrib:
+            _fail("relationship has a type shorthand")
         identity = relation.attrib.get("Id", "")
         if not identity or identity in targets:
             _fail("workbook relationship identities conflict")
