@@ -67,6 +67,24 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The list in "Brakuje jednego kodu" opens by itself (Refs #580): focus, a click or the down
+  arrow in the empty search shows the codes by number, all of them up to 100, else the first
+  100, and a line on top of the list says so. Before, nothing showed until something was typed. Password managers are asked to leave
+  the code and coefficient fields of the Gruper alone.
+- The Gruper offers codes that fit the other half of the stay (Refs #580). With 81.512
+  entered, the empty principal diagnosis opens with M16.0, M16.1 and S72.0 among eight codes;
+  with M16.1 the empty procedure opens with 81.512. In a typed search the fitting codes come
+  first and say "pasuje do 81.512", and other matches stay. The order follows how narrow the
+  group's lists are, never points, and nothing is chosen for the user. A new route,
+  `POST /api/v1/grouping/fitting-codes`, answers from the characteristics in force on the
+  service date. It has a limit of its own for all visitors together, so it cannot take search
+  or grouping down; past it the field works as before.
+- The result of the Gruper includes the hospital's own coefficient (Refs #580). With 0.87 on
+  H14, the summary, the card, the phone bar and the copied text read 12,193.05 points, and a
+  line under the number says "14 015 pkt z katalogu × Twój współczynnik 0,87". Before, the
+  leading number stayed at the catalog points. The summary shows every qualifying group in a
+  row of its own, and one press uses the value for the others too. The order of the groups
+  does not follow the typed value, and no group is called the highest any more.
 - Updated the Python dependencies (Refs #572): at run time `fastapi` 0.169.0, `mcp`
   2.4.1, `httpx2` 2.18.2, `boto3` 1.45.8, `botocore` 1.45.10 and `apscheduler` 3.11.4, and
   in development `basedpyright`, `hypothesis` and three type stub packages. An MCP request

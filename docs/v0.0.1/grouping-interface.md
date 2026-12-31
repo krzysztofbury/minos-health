@@ -181,12 +181,18 @@ its condition, for M6 the 90 primary total hip replacements in the previous year
 ([sources](decisions.md#hospital-conditions-and-own-coefficient-2026-12-30)).
 
 Each qualifying group also has an optional field for the hospital's own coefficient, 0.5
-to 2 with up to four decimal places (#565). Under it the page shows the catalog points,
-the points with that coefficient, and that the user gave it. The page counts them itself:
-the value is in no request, address or browser storage, "Wyczyść przypadek" and leaving
-the page forget it, and the leading points, the order of groups and the API answer do not
-change. It joins the ticked modifiers by the order's formula. A copied result names it as
-given by the user. With modifiers that have no common total the points read "nieustalone".
+to 2 with up to four decimal places (#565). The result number then includes it wherever
+the number stands (#580): in the summary, the card, the phone bar and the copied text. A line
+under the number always says what it holds, "14 015 pkt z katalogu × Twój współczynnik 0,87",
+and a group without a value beside one that has it says "bez Twojego współczynnika". The
+summary has one row per qualifying group in the server's order, which a typed value never
+changes, as the line above the cards says. Nothing names a highest group. One press offers
+the value to the other qualifying groups; it is copied, not linked, and offered again after a
+later edit. A value out of range counts as not typed. The page counts the points itself: the
+value is in no request, address or browser storage, "Wyczyść przypadek" and leaving the page
+forget it, and the API answer does not change. It joins the ticked modifiers by the order's
+formula. A copied result names it as given by the user and gives the catalog points beside
+it. With modifiers that have no common total the points read "nieustalone".
 
 The result lists qualifying groups first,
 then a plain-language condition checklist in catalog vernacular (list labels,
@@ -197,11 +203,37 @@ When one procedure or secondary diagnosis is all that a group lacks, "Brakuje je
 kodu" names the group and the source lists (#566): for M16.1 with 81.512, H13 needs a
 procedure from list H1 or H2, 00.781 to 00.785 with their names. Up to ten codes are
 listed, each a button; a longer list is a search within that list, by parts of the name or
-code. One press puts the code in the stay as an ordinary row, without a date (an empty row
+code. The empty search opens on focus, a click or ArrowDown (#580) with the list in code
+order: all of it up to 100 codes, else the first 100. A line on top of the open list says which
+of the two it is, and that typing narrows it. One press puts the code in the stay as an ordinary row, without a date (an empty row
 is used first), focus moves to the result, which is counted again, and the status names the
 code added. When the added procedure does not count yet, the status also asks for what is
 missing: "Podaj też oddział wykonania tej procedury." A hint whose facts are no longer on
 screen adds nothing. The section shows no points, and codes are always in code order.
+
+An empty field for the principal diagnosis or a procedure offers codes that fit the other half
+of the stay already entered (#580), at most eight, as soon as it gets focus. A diagnosis and a
+procedure fit when one condition of a group asks for both. The line above the list names the
+known code and says that this is not a recommendation; nothing is chosen for the user. Typed
+search puts the fitting matches first and marks them "pasuje do 81.512"; when other codes
+match too, at least three of the eight places stay for them. Without a link, or when the
+answer fails, the field works as before. The order is a
+[recorded decision](decisions.md#codes-that-fit-the-other-half-of-the-stay-580-2026-12-31).
+
+The codes come from `POST /api/v1/grouping/fitting-codes`, with `service_date` (today in Poland
+when absent) and either `principal_diagnosis` or `procedures` (1 to 50, the first 50 of a stay).
+The answer has the `characteristics_release_id` in force on that day and every fitting code in
+`codes`, in order, each with `title` (null for a code without one in the dictionary), `matches`
+(how many of the given codes it fits) and `specific` (false for a code known only from long
+lists, which is marked in a search but not offered before typing). A date without
+characteristics gets 422 `no_ruleset_for_date`. The request body holds the codes, so no address
+or log does. The page asks once per set of codes and service date.
+
+All visitors together may ask eight times at once and then four times a second, apart from the
+limit of groupings. One question is worked on at a time, and the next waits up to a second for
+its turn. Past that the answer is `429` `busy`, and the page falls back to the ordinary search
+without a message. One client that uses up the limit therefore takes the suggestions from
+others, but not search, code pages or grouping.
 
 "Kopiuj wynik" under the leading group copies that result as plain text (#519): group
 code and name, points and what they include, applied modifiers and notes, the catalog

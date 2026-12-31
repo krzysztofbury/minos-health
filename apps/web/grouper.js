@@ -3,7 +3,7 @@
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
   var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8, TIP_GAP_PX = 8, TIP_GRACE_MS = 150;
-  var FEW_CODES = 10, MATCHES_SHOWN = 8, NEEDED = { ward: "oddział", date: "datę" };
+  var FEW_CODES = 10, MATCHES_SHOWN = 8, BROWSED_CODES = 100, OTHERS_SHOWN = 3, MAX_KNOWN = 50, NEEDED = { ward: "oddział", date: "datę" };
   // Why: Cloudflare counts a whole hospital behind one address together, so a person sends at most 5 cases in 10 s, and a refused page sends nothing until the block of 10 s ends.
   var SETTLE_MS = 500, SPACING_MS = 2200, BLOCK_S = 10, COPIED_MS = 3000, SAID_MS = 5000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
@@ -20,24 +20,30 @@
   var KINDS = { diagnosis_presence: 1, procedure_presence: 1, procedure_count: 1, patient_age: 1, episode_duration: 1, discharge_mode: 1, all: 1, any: 1 };
   var FACT = { completed_years: "wiek", duration_days: "czas pobytu", discharge_mode: "tryb wypisu" };
   var MODES = { hospitalization: "hospitalizacja", planned: "hospitalizacja planowa", one_day: "leczenie jednego dnia" };
-  var hospital = window.MinosHospital, ownCoefficients = {}, ownTimer = 0;
+  var hospital = window.MinosHospital, ownCoefficients = {}, ownTimer = 0, ownHeard = "";
   var PRODUCT_CLASS = { W: "wyłączony z grupowania (katalog 1w): pominięto procedury z jego okresu", Wpartial: "wyłączony z grupowania (katalog 1w), bez obu dat: procedury z możliwego okresu są nierozstrzygnięte", neutral: "nie wpływa na grupowanie", unknown: "nie ustalono w odczytanych katalogach aktu: wpływ nierozstrzygnięty" };
 
   function el(tag, text, cls) { var node = document.createElement(tag); if (text !== undefined && text !== null) node.textContent = text; if (cls) node.className = cls; return node; }
+  // Why: writing the same text again would drop what the user has selected in it.
+  function put(node, text) { if (node.textContent !== text) node.textContent = text; }
   function byId(id) { return document.getElementById(id); }
   function value(id) { return byId(id).value.trim(); }
   function radio(name) { var checked = form.querySelector("input[name='" + name + "']:checked"); return checked ? checked.value : ""; }
   var plural = window.MinosPlural;
   function points(n) { return window.MinosPoints(n) || "nieustalone"; }
   var SHORT_STAY = { same_day_discharge: "wypis w dniu przyjęcia", one_day_stay: "1 dzień", two_day_stay: "2 dni" };
+  function declaredText(group) { return group.final_points ? (applied(group).length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe"; }
   // Why: a short stay pays less than the group's full value, so the points say which value they are and name the full one.
-  function basis(group) {
-    var base = group.base_points, text = group.final_points ? (applied(group).length ? "z potwierdzonymi modyfikatorami" : "bez modyfikatorów") : "punkty bazowe";
+  function stayText(group, text) {
+    var base = group.base_points;
     if (base.reason !== "short_stay_value" || !Number.isSafeInteger(base.standard_hundredths) || base.standard_hundredths === base.total_hundredths) return text;
     return "krótki pobyt (" + (SHORT_STAY[base.measure] || "skrócony") + "), " + text + "; pełna wartość " + points(base.standard_hundredths);
   }
   function button(parent, text, cls, callback) { var node = el("button", text, cls); node.type = "button"; node.addEventListener("click", callback); parent.append(node); return node; }
   function chip(text, cls) { return el("span", text, "code-chip" + (cls ? " " + cls : "")); }
+
+  // Why: password managers read a search field in a form as a login and cover it with their icon.
+  function notLogin(input) { ["data-1p-ignore", "data-bwignore"].forEach(function (name) { input.setAttribute(name, ""); }); input.setAttribute("data-lpignore", "true"); input.setAttribute("data-form-type", "other"); }
 
   /* Dates are typed as DD.MM.RRRR whatever the browser language; the API receives ISO (datepicker.js). */
   var DATES = window.MinosDates, iso = DATES.iso, isoMonth = DATES.isoMonth, pl = DATES.pl, plMonth = DATES.plMonth, mask = DATES.mask;
@@ -231,7 +237,7 @@
     var row = el("div", undefined, "fact-row code-row"), top = el("div", undefined, "fact-head");
     row.append(top);
     var label = kind === "principal" ? "Rozpoznanie zasadnicze (ICD-10)" : diagnosis ? "Rozpoznanie współistniejące (ICD-10)" : "Procedura (ICD-9)";
-    var search = combobox(row, label, icdSearch(diagnosis ? "icd10-pl" : "icd9-pl", diagnosis ? "np. przepuklina albo K40.9" : "np. operacja przepukliny albo 53.03"));
+    var search = combobox(row, label, icdSearch(diagnosis ? "icd10-pl" : "icd9-pl", diagnosis ? "np. przepuklina albo K40.9" : "np. operacja przepukliny albo 53.03", kind));
     var item = { row: row, search: search, diagnosis: diagnosis, date: null, where: null };
     var details = el("div", undefined, "field-grid fact-details"); row.append(details);
     if (!diagnosis) item.date = dateField(details, "Data wykonania", true);
@@ -258,7 +264,7 @@
     top.append(title); row.append(top);
     var grid = el("div", undefined, "field-grid field-grid-3 fact-details"); row.append(grid);
     var f = field(grid, "Kod produktu", { tip: "Kod produktu rozliczeniowego z raportu, np. 5.52.01.0001363. Rodzaj produktu ustalamy według katalogów aktu obowiązującego w dniu świadczenia." });
-    var input = el("input"); input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 15; input.placeholder = "5.00.00.0000000"; input.autocomplete = "off"; input.spellcheck = false; f.control.append(input);
+    var input = el("input"); input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 15; input.placeholder = "5.00.00.0000000"; input.autocomplete = "off"; input.spellcheck = false; notLogin(input); f.control.append(input);
     var item = { row: row, title: title, code: input, start: dateField(grid, "Początek", true), end: dateField(grid, "Koniec", true) };
     button(top, "Usuń", "link-button", function () { products.splice(products.indexOf(item), 1); row.remove(); renumberProducts(); refresh(0); byId("add-product").focus(); });
     products.push(item); renumberProducts(); byId("products").append(row);
@@ -269,19 +275,24 @@
   function combobox(parent, title, settings) {
     var f = field(parent, title, { tip: settings.tip, control: "search-box" }), input = el("input"), list = el("ul", undefined, "suggestions");
     var hint = el("p", settings.idle, "field-hint"); hint.id = f.id + "-hint"; hint.setAttribute("aria-live", "polite");
-    var id = "list-" + (++nextId), active = -1, options = [], request = null, delay = 0, generation = 0, state = { label: "" }, moved = false;
-    input.type = "text"; input.maxLength = 120; input.spellcheck = false; input.autocomplete = "off"; input.setAttribute("autocorrect", "off"); input.setAttribute("autocapitalize", "none"); input.id = f.id; input.placeholder = settings.placeholder || "";
+    var id = "list-" + (++nextId), active = -1, options = [], request = null, delay = 0, generation = 0, state = { label: "" }, moved = false, headed = false;
+    input.type = "text"; input.maxLength = 120; input.spellcheck = false; input.autocomplete = "off"; input.setAttribute("autocorrect", "off"); input.setAttribute("autocapitalize", "none"); input.id = f.id; input.placeholder = settings.placeholder || ""; notLogin(input);
     input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", id); input.setAttribute("aria-describedby", hint.id);
     list.id = id; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", title); list.hidden = true;
+    // Why: leaving the field closes the list, so neither Tab, which Chrome stops at a scrolling list, nor a press on its heading or scrollbar may take the focus there.
+    list.tabIndex = -1; list.addEventListener("mousedown", function (event) { event.preventDefault(); });
     f.control.append(input, list); f.wrap.insertBefore(hint, f.error);
     function close() { generation++; clearTimeout(delay); if (request) request.abort(); request = null; list.hidden = true; list.replaceChildren(); options = []; active = -1; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
     function choose(hit) { var picked = settings.pick(hit); input.value = picked.value; state.label = picked.label; hint.textContent = picked.hint || picked.label; close(); touched.add(input); if (settings.after) settings.after(); refresh(0); }
-    function show(hits, note) {
+    function show(hits, note, heading) {
       options = hits; list.replaceChildren();
+      // Why: a listbox holds only options, so the heading is for the eye and the hint says it aloud; a longer hint on the screen would move the page under a click.
+      if (heading && hits.length) { var caption = el("li", heading, "suggestions-note"); caption.setAttribute("role", "presentation"); caption.setAttribute("aria-hidden", "true"); list.append(caption); }
       hits.forEach(function (hit, index) { var item = el("li", undefined, "suggestion"); item.id = id + "-" + index; item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false"); settings.render(hit).forEach(function (node) { item.append(node); }); item.addEventListener("pointerdown", function (event) { event.preventDefault(); }); item.addEventListener("click", function () { choose(hit); }); list.append(item); });
-      list.hidden = !hits.length; input.setAttribute("aria-expanded", String(!!hits.length));
+      list.hidden = !hits.length; list.scrollTop = 0; input.setAttribute("aria-expanded", String(!!hits.length));
       fit();
       if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Enter zaznacza, drugi Enter wybiera." : settings.empty);
+      headed = !!heading; if (headed) hint.prepend(el("span", heading + " ", "visually-hidden"));
     }
     // Why: on a phone a list opened low on the screen falls below the fold and the keyboard, so the field rises to the top once; after that the list takes the larger room, below or above.
     function fit() {
@@ -314,21 +325,24 @@
     }
     function reopen() {
       var query = input.value.trim();
-      if (!list.hidden || !window.MinosSuggestable(query)) return;
+      if (!list.hidden) return;
+      if (!query && settings.browse) { var version = generation; settings.browse(function (hits, note, heading) { if (generation === version && list.hidden && input.isConnected) show(hits, note, heading); }); return; }
+      if (!window.MinosSuggestable(query)) return;
       clearTimeout(delay); if (request) request.abort(); request = null;
       // Why: a held key or repeated focus must not become a request burst, so a known answer is reused, empty ones too, and a retry waits for the settle delay.
       if (last.key === keyFor(query) && !last.failed) show(last.hits, last.note); else run(query, settings.delay);
     }
     input.addEventListener("input", function () {
-      close(); state.label = ""; hint.textContent = settings.idle;
+      close(); if (settings.prepare) settings.prepare(); state.label = ""; hint.textContent = settings.idle;
       var query = input.value.trim();
-      if (!query) return;
+      if (!query) { reopen(); return; }
       var exact = settings.exact ? settings.exact(query) : null;
       if (exact) { state.label = exact.label; hint.textContent = exact.hint; }
       if (window.MinosSuggestable(query)) run(query, settings.delay);
     });
     // Why: a field left with unresolved text still asks for a suggestion, so coming back to it offers them again.
     input.addEventListener("focus", function () { if (!state.label) reopen(); });
+    input.addEventListener("click", function () { if (!state.label) reopen(); });
     input.addEventListener("keydown", function (event) {
       if (event.key === "Escape") { if (options.length) event.preventDefault(); close(); return; }
       if (event.key === "ArrowDown" && !options.length && !event.isComposing) { event.preventDefault(); if (!event.repeat) reopen(); return; }
@@ -343,10 +357,11 @@
     });
     function mark(index) {
       active = (index + options.length) % options.length;
-      Array.from(list.children).forEach(function (node, i) { node.setAttribute("aria-selected", String(i === active)); });
-      input.setAttribute("aria-activedescendant", list.children[active].id); list.children[active].scrollIntoView({ block: "nearest" });
+      var rows = list.querySelectorAll("[role=option]");
+      rows.forEach(function (node, i) { node.setAttribute("aria-selected", String(i === active)); });
+      input.setAttribute("aria-activedescendant", rows[active].id); rows[active].scrollIntoView({ block: "nearest" });
     }
-    input.addEventListener("blur", close);
+    input.addEventListener("blur", function () { close(); if (headed && !input.value.trim()) hint.textContent = settings.idle; headed = false; });
     if (window.visualViewport) {
       input.addEventListener("focus", function () { window.visualViewport.addEventListener("resize", fit); });
       input.addEventListener("blur", function () { window.visualViewport.removeEventListener("resize", fit); });
@@ -358,9 +373,54 @@
     var codes = hits.map(function (hit) { return hit.code || ""; });
     return hits.filter(function (hit) { return hit.kind !== "range" && hit.code && !codes.some(function (other) { return other !== hit.code && other.indexOf(hit.code) === 0; }); });
   }
-  function icdSearch(system, placeholder) {
+  // Why: a fit is a mark and an order, never a choice, since only the documentation says which code is right.
+  var fitting = {};
+  function entered(items) { return items.map(code).filter(function (value, at, all) { return CODE.test(value) && all.indexOf(value) === at; }); }
+  function fittingFor(kind, again) {
+    var known = kind === "principal" ? entered(procedures).slice(0, MAX_KNOWN) : kind === "procedure" ? entered([principal]) : [];
+    if (!known.length) return null;
+    var body = {}, day = serviceDate(), kept = fitting[kind];
+    if (day) body.service_date = day;
+    if (kind === "principal") body.procedures = known; else body.principal_diagnosis = known[0];
+    body = JSON.stringify(body);
+    if (kept && kept.key === body && !(kept.failed && again)) return kept;
+    kept = fitting[kind] = { key: body, known: known, codes: [], failed: false, ready: null };
+    kept.ready = window.MinosRequest("/api/v1/grouping/fitting-codes", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", body: body }, { retry: false }).then(function (data) {
+      data.codes.forEach(function (entry, at) {
+        var hit = { code: entry.code, label: entry.title || "", matches: entry.matches, specific: entry.specific, place: at, folded: " " + fold(entry.code + " " + (entry.title || "")).replace(/[^a-z0-9.]+/g, " ") };
+        kept.codes.push(hit);
+      });
+    }).catch(function () { kept.failed = true; });
+    return kept;
+  }
+  function fitText(fits, hit) {
+    var all = fits.known.length;
+    return all === 1 ? "pasuje do " + fits.known[0] : "pasuje do " + hit.matches + " z " + all + " procedur";
+  }
+  // Why: fitting codes lead, yet a search must still reach the code from the documentation when no group links it, so other matches keep room.
+  function fittingFirst(fits, query, hits) {
+    var words = fold(query).replace(/[^a-z0-9.]+/g, " ").trim(), found = new Map(hits.map(function (hit) { return [hit.code, hit.label]; }));
+    var parts = words.split(" ").filter(Boolean);
+    var own = fits.codes.filter(function (hit) { return found.has(hit.code) || (hit.label && parts.length && parts.every(function (word) { return hit.folded.indexOf(" " + word) >= 0; })); });
+    function leads(hit) { return words && (hit.folded.indexOf(" " + words) === 0 || hit.folded.indexOf(" " + fold(hit.code) + " " + words) === 0) ? 0 : 1; }
+    own.sort(function (a, b) { return leads(a) - leads(b) || a.place - b.place; });
+    var others = reportable(hits).filter(function (hit) { return !own.some(function (other) { return other.code.indexOf(hit.code) === 0; }); });
+    own = own.slice(0, MATCHES_SHOWN - Math.min(OTHERS_SHOWN, others.length)).map(function (hit) { return { code: hit.code, label: hit.label || found.get(hit.code), fits: fitText(fits, hit) }; });
+    return own.concat(others).slice(0, MATCHES_SHOWN);
+  }
+  function icdSearch(system, placeholder, kind) {
     return {
-      scope: function () { var release = releases[system]; return (serviceDate() || "") + "|" + (release ? release.release_id : ""); },
+      scope: function () { var release = releases[system], fits = fittingFor(kind); return (serviceDate() || "") + "|" + (release ? release.release_id : "") + "|" + (fits ? fits.key + fits.codes.length : ""); },
+      prepare: function () { fittingFor(kind); },
+      browse: function (show) {
+        var fits = fittingFor(kind, true);
+        if (fits) fits.ready.then(function () {
+          var used = entered([principal].concat(secondary, procedures)), one = fits.known.length === 1;
+          var hits = fits.codes.filter(function (hit) { return hit.label && hit.specific && used.indexOf(hit.code) < 0; }).slice(0, MATCHES_SHOWN).map(function (hit) { return { code: hit.code, label: hit.label, fits: one ? "" : fitText(fits, hit) }; });
+          var said = (one ? "Pasują do " + fits.known[0] : "Pasują do podanych procedur") + " według warunków grup NFZ. To nie zalecenie: wpisz kod z dokumentacji.";
+          if (hits.length && fitting[kind] === fits) show(hits, "", said);
+        });
+      },
       placeholder: placeholder, idle: "Wpisz nazwę lub kod.", empty: "Brak podpowiedzi. Możesz wpisać dokładny kod z dokumentacji.", failed: "Podpowiedzi są chwilowo niedostępne. Możesz wpisać dokładny kod.", delay: 220,
       lookup: function (query, done, fail) {
         var release = releases[system], day = serviceDate(), controller = new AbortController();
@@ -368,11 +428,19 @@
         var body = day ? { system: system, service_date: day, query: query, limit: 10 } : { system: system, release_id: release.release_id, query: query, limit: 10 };
         window.MinosRequest("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", signal: controller.signal, body: JSON.stringify(body) }, { retry: false }).then(function (data) {
           var corrections = data.spelling && Array.isArray(data.spelling.corrections) ? data.spelling.corrections.filter(function (c) { return c.source === "spelling" && !c.typed_kept; }) : [];
-          done(reportable(data.results || []).slice(0, 8), corrections.length ? "Pokazuję podpowiedzi dla: " + corrections.map(function (c) { return c.used; }).join(", ") + "." : "");
-        }).catch(fail);
+          var hits = data.results || [], fits = fittingFor(kind);
+          done(fits && fits.codes.length ? fittingFirst(fits, query, hits) : reportable(hits).slice(0, MATCHES_SHOWN), corrections.length ? "Pokazuję podpowiedzi dla: " + corrections.map(function (c) { return c.used; }).join(", ") + "." : "");
+        }).catch(function () {
+          var fits = controller.signal.aborted ? null : fittingFor(kind), own = fits ? fittingFirst(fits, query, []) : [];
+          if (own.length) done(own); else fail();
+        });
         return controller;
       },
-      render: function (hit) { return [chip(hit.code), el("span", hit.label, "suggestion-label")]; },
+      render: function (hit) {
+        var text = el("span", hit.label, "suggestion-label");
+        if (hit.fits) text.append(el("span", hit.fits, "suggestion-meta suggestion-fits"));
+        return [chip(hit.code), text];
+      },
       pick: function (hit) { return { value: hit.code, label: hit.label }; }
     };
   }
@@ -537,6 +605,8 @@
   }
   function say(text) { if (status.textContent !== text) status.textContent = text; }
   function peek(text) { if (peekText.textContent !== text) peekText.textContent = text; }
+  // Why: the bar grows with its text, and a fixed padding for the longest one would move the page under every field.
+  new ResizeObserver(function () { document.documentElement.style.setProperty("--result-peek-height", peekBox.offsetHeight + "px"); }).observe(peekBox);
   // Why: the bar is a jump within the page, so it moves focus to the result without a history entry or a fragment in the address.
   peekBox.addEventListener("click", function (event) {
     event.preventDefault();
@@ -710,45 +780,69 @@
   }
   function ownKey(group) { return group.catalog + "/" + group.group; }
   function ownCoefficient(group) { return hospital.coefficient(ownCoefficients[ownKey(group)] || ""); }
-  function ownText(group) { return "Ze współczynnikiem szpitala " + ownCoefficients[ownKey(group)].trim().replace(".", ","); }
+  function ownWrong(group) { return !!(ownCoefficients[ownKey(group)] || "").trim() && ownCoefficient(group) === null; }
+  // Why: the summary, the card, the phone bar and the copied text read the same counted value, so no place shows a number of its own.
+  function counted(group, valid) {
+    var own = ownCoefficient(group), some = valid.some(function (other) { return ownCoefficient(other) !== null; });
+    if (own === null) return { own: null, bare: some, total: worth(group), basis: stayText(group, declaredText(group) + (some ? ", bez Twojego współczynnika" : "")) };
+    var total = hospital.total(group, own), value = hospital.written(own), ticked = applied(group);
+    if (total === null) return { own: value, total: total, basis: stayText(group, declaredText(group) + ", Twój współczynnik " + value + " niepoliczony") };
+    var times = ticked.length ? hospital.written(hospital.factor(group, own)) + " (" + ticked.map(function (m) { return modifierName(m).replace(/^modyfikator /, "") + " " + hospital.written(m.coefficient_millionths); }).join(", ") + " i Twój współczynnik " + value + ")" : "Twój współczynnik " + value;
+    return { own: value, total: total, basis: stayText(group, points(group.base_points.total_hundredths) + " z katalogu × " + times) };
+  }
   // Why: one polite live region that is always on the page, filled a moment after the field is left so it does not talk over what takes the focus.
   function ownSay(text) {
-    var region = byId("own-said"); clearTimeout(ownTimer); region.textContent = "";
+    var region = byId("own-said"); clearTimeout(ownTimer); region.textContent = ""; ownHeard = "";
     if (text) ownTimer = setTimeout(function () {
       region.textContent = text;
-      ownTimer = setTimeout(function () { region.textContent = ""; }, SAID_MS);
+      ownTimer = setTimeout(function () { region.textContent = ""; ownHeard = ""; }, SAID_MS);
     }, SETTLE_MS);
   }
-  function ownField(parent, group, several, typing) {
-    var key = ownKey(group), f = field(parent, "Współczynnik Twojego szpitala dla grupy " + group.group, { optional: true }), input = el("input"), told = el("dl", undefined, "own-points");
+  function sayResult(group, valid) {
+    var now = counted(group, valid); if (now.own === null) { ownSay(""); return; }
+    ownSay(group.group + ": " + points(now.total) + ", " + now.basis + "."); ownHeard = ownKey(group);
+  }
+  function ownField(parent, group, valid, typing, repaint) {
+    var key = ownKey(group), f = field(parent, "Współczynnik Twojego szpitala dla grupy " + group.group, { optional: true }), input = el("input"), offer = el("div", undefined, "own-offer"), below = el("div", undefined, "own-below"), passed = "";
     var listed = group.final_points && group.final_points.modifiers.some(function (m) { return m.outcome === "possible" || m.outcome === "applied"; });
-    var hint = el("p", "Liczba od 0,5 do 2, np. 1,2. Zostaje na tej stronie: nie wysyłamy jej ani nie zapisujemy." + (listed ? " Nie wpisuj współczynnika zaznaczonego wyżej, bo policzy się dwa razy." : "") + (several ? " Nie zmienia kolejności grup." : ""), "field-hint");
+    var hint = el("p", "Liczba od 0,5 do 2, np. 1,2. Zostaje na tej stronie: nie wysyłamy jej ani nie zapisujemy." + (listed ? " Nie wpisuj współczynnika zaznaczonego wyżej, bo policzy się dwa razy." : ""), "field-hint");
     f.wrap.classList.add("own-coefficient"); hint.id = f.id + "-hint"; f.wrap.insertBefore(hint, f.error);
-    input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 8; input.autocomplete = "off"; input.placeholder = "np. 1,2"; input.dataset.own = key; input.value = ownCoefficients[key] || "";
+    input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 8; input.autocomplete = "off"; input.placeholder = "np. 1,2"; notLogin(input); input.dataset.own = key;
     f.error.hidden = false; f.error.textContent = "Wpisz liczbę od 0,5 do 2, najwyżej 4 cyfry po przecinku, np. 1,2.";
-    told.setAttribute("aria-live", "polite"); f.control.append(input); f.wrap.insertBefore(told, f.error);
+    f.control.append(input); below.append(f.error, offer); f.wrap.append(below);
     function mark(left) {
-      var wrong = left && !!input.value.trim() && ownCoefficient(group) === null;
+      var wrong = left && ownWrong(group);
       // Why: the unseen error keeps its line, so showing it on the way out of the field does not move what is being pressed.
       f.error.classList.toggle("is-reserved", !wrong);
       input.setAttribute("aria-invalid", String(wrong)); input.setAttribute("aria-describedby", hint.id + (wrong ? " " + f.error.id : ""));
       return wrong;
     }
-    function count() {
-      var own = ownCoefficient(group);
-      told.replaceChildren();
-      if (own === null) return;
-      [["Punkty z katalogu", points(group.base_points.total_hundredths)], [ownText(group) + (applied(group).length ? " i zaznaczonymi modyfikatorami" : ""), points(hospital.total(group, own))]].forEach(function (row) {
-        var pair = el("div"); pair.append(el("dt", row[0]), el("dd", row[1])); told.append(pair);
-      });
-      var origin = el("div"); origin.append(el("dt", "Źródło współczynnika"), el("dd", "podany przez użytkownika")); told.append(origin);
+    function others() { var own = ownCoefficient(group); return own === null ? [] : valid.filter(function (other) { return other !== group && ownCoefficient(other) !== own; }); }
+    // Why: the value is copied, not linked, so a later edit is offered again instead of changing another group unseen.
+    function pass() {
+      var rest = others(), value = hospital.written(ownCoefficient(group)), named = rest.length > 1 ? "pozostałych grup" : rest[0].group;
+      rest.forEach(function (other) { ownCoefficients[ownKey(other)] = value; });
+      passed = "Wpisano " + value + " także dla " + named + "."; ownSay(""); repaint(offer); offer.firstElementChild.focus({ preventScroll: true });
+    }
+    function paint() {
+      var rest = others();
+      if (input.value !== (ownCoefficients[key] || "")) { input.value = ownCoefficients[key] || ""; mark(true); }
+      if (rest.length) passed = "";
+      var text = passed || (rest.length ? "Użyj " + hospital.written(ownCoefficient(group)) + " także dla " + (rest.length > 1 ? "pozostałych grup" : rest[0].group) : "");
+      if (offer.textContent === text) return;
+      offer.replaceChildren();
+      if (passed) { var said = el("p", text, "own-passed"); said.tabIndex = -1; offer.append(said); }
+      else if (text) button(offer, text, "button button-quiet", pass);
     }
     // Why: Chrome also fires change and blur on a focused field that a new answer removes, so it is left only if it is still on the page after the event.
-    function leave() { queueMicrotask(function () { if (input.isConnected && mark(true)) ownSay(f.label.textContent + ": " + f.error.textContent); }); }
-    input.addEventListener("input", function () { ownCoefficients[key] = input.value; ownSay(""); mark(false); count(); });
+    function leave() { queueMicrotask(function () { if (input.isConnected && mark(true)) ownSay(f.label.textContent + ": " + f.error.textContent); if (input.isConnected) repaint(input); }); }
+    input.addEventListener("input", function () {
+      ownCoefficients[key] = input.value; passed = ""; mark(false); repaint(input); sayResult(group, valid);
+    });
     input.addEventListener("change", leave);
     input.addEventListener("blur", leave);
-    mark(typing !== key); count();
+    input.value = ownCoefficients[key] || ""; mark(typing !== key);
+    return { paint: paint, typed: function () { return f.error.classList.contains("is-reserved"); } };
   }
   function modifierBox(parent, group, day) {
     var list = group.final_points ? group.final_points.modifiers.filter(function (m) { return m.outcome === "possible" || m.outcome === "applied"; }) : [];
@@ -792,17 +886,22 @@
   function warn(parent, texts) { texts.forEach(function (text) { parent.append(el("p", text, "group-notice")); }); }
   function applied(group) { return group.final_points ? group.final_points.modifiers.filter(function (m) { return m.outcome === "applied"; }) : []; }
   function worth(group) { return (group.final_points || group.base_points).total_hundredths; }
-  function ownLines(group) { var own = ownCoefficient(group); return own === null ? [] : [ownText(group) + " (podany przez użytkownika): " + points(hospital.total(group, own))]; }
+  function copiedPoints(group, valid) {
+    var now = counted(group, valid), given = "współczynnikiem szpitala " + now.own + " podanym przez użytkownika";
+    if (now.own === null) return points(now.total) + ", " + stayText(group, declaredText(group) + (now.bare ? ", bez współczynnika szpitala" : ""));
+    return points(now.total) + ", " + (now.total === null ? now.basis.replace("Twój współczynnik", "współczynnik szpitala") : applied(group).length ? declaredText(group) + " i " + given : "ze " + given);
+  }
   function resultText(data, valid, note) {
-    var top = valid[0], confirmed = applied(top);
+    var top = valid[0], confirmed = applied(top), own = counted(top, valid).own !== null, bare = points(top.base_points.total_hundredths);
     var lines = ["Grupa JGP: " + top.group + " " + top.title,
-      "Punkty: " + points(worth(top)) + ", " + basis(top) + (worth(top) !== top.base_points.total_hundredths ? "; bazowe " + points(top.base_points.total_hundredths) : "")];
+      "Punkty: " + copiedPoints(top, valid) + (!own && worth(top) !== top.base_points.total_hundredths ? "; bazowe " + bare : "")];
+    if (own) lines.push("Punkty z katalogu: " + bare + ", " + stayText(top, "bez modyfikatorów"));
     if (data.tariff_notice) lines.push(data.tariff_notice);
-    lines = lines.concat(warningTexts(top), ownLines(top));
+    lines = lines.concat(warningTexts(top));
     if (confirmed.length) lines.push("Zastosowano: " + confirmed.map(modifierName).join(", "));
     lines = lines.concat(top.final_points ? top.final_points.notes : [], "Katalog " + top.catalog + (top.product_code ? ", produkt " + top.product_code : ""), note);
-    if (valid.length > 1) lines.push("Inne możliwe grupy: " + valid.slice(1).map(function (group) { return group.group + " " + group.title + " (" + points(worth(group)) + ")"; }).join("; "));
-    valid.slice(1).forEach(function (group) { warningTexts(group).concat(ownLines(group)).forEach(function (text) { lines.push(group.group + ": " + text); }); });
+    if (valid.length > 1) lines.push("Inne możliwe grupy: " + valid.slice(1).map(function (group) { var now = counted(group, valid); return group.group + " " + group.title + " (" + (now.own === null ? points(now.total) + (now.bare ? ", bez współczynnika szpitala" : "") : copiedPoints(group, valid)) + ")"; }).join("; "));
+    valid.slice(1).forEach(function (group) { warningTexts(group).forEach(function (text) { lines.push(group.group + ": " + text); }); });
     lines = lines.concat("", "Dlaczego ta grupa:", reasonLines(top));
     if (routingNote(top)) lines.push(routingNote(top));
     lines.push("", "Dzień świadczenia: " + pl(data.service_date));
@@ -835,6 +934,7 @@
     var entries = hint.codes.map(function (entry) { return { code: entry.code, title: entry.title, folded: fold(entry.code + " " + (entry.title || "")) }; });
     var idle = "Wpisz fragment nazwy lub kod.";
     return {
+      browse: function (show) { show(entries.slice(0, BROWSED_CODES), "", entries.length > BROWSED_CODES ? "Pokazuję pierwsze " + BROWSED_CODES + " z " + entries.length + " kodów. Wpisz fragment nazwy lub kod, aby zawęzić." : "Cała lista według numerów. Możesz też wpisać fragment nazwy lub kod."); },
       placeholder: "nazwa albo kod", idle: idle, empty: "Na tej liście nie ma takiej pozycji.", failed: "", delay: 60,
       lookup: function (query, done) {
         var words = fold(query).split(/\s+/), hits = entries.filter(function (entry) { return words.every(function (word) { return entry.folded.indexOf(word) >= 0; }); });
@@ -893,28 +993,50 @@
     }
     var order = data.ranking.map(function (r) { return r.catalog + "/" + r.group; });
     var groups = data.groups.slice(), valid = order.map(function (key) { return groups.filter(function (g) { return g.catalog + "/" + g.group === key; })[0]; }).filter(Boolean);
-    var n = valid.length, top = valid[0];
+    var n = valid.length, top = valid[0], paints = [], fieldsOf = new Map();
+    // Why: the numbers stand above the field being typed in, so the page scrolls by what a longer line pushes and the field stays under the eyes.
+    function repaint(anchor) {
+      var before = anchor && anchor.getBoundingClientRect().top;
+      paints.forEach(function (paint) { paint(); });
+      var moved = anchor ? anchor.getBoundingClientRect().top - before : 0;
+      if (moved && result.scrollHeight > result.clientHeight && getComputedStyle(result).overflowY === "auto") { result.scrollTop += moved; moved = anchor.getBoundingClientRect().top - before; }
+      if (moved) window.scrollBy({ top: moved, behavior: "instant" });
+    }
     painted = n ? "result" : "none";
     var lead = el("div", undefined, "result-lead" + (n ? "" : " is-empty"));
     if (top) {
-      var note = n > 1 ? "Najwyższa wartość z " + n + " spełniających grup; wybór należy do świadczeniodawcy." : "Jedyna grupa, której obsługiwane warunki są spełnione.";
-      var amount = el("p", undefined, "lead-points"); amount.append(el("strong", points(worth(top))), el("span", basis(top), "lead-basis"));
-      var name = el("p", undefined, "lead-group"); name.append(el("span", top.group, "group-code"), el("span", top.title, "lead-title"));
-      lead.append(amount);
-      if (data.tariff_notice) warn(lead, [data.tariff_notice]);
-      lead.append(name);
-      warn(lead, warningTexts(top));
+      var note = n > 1 ? n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " warunki. Wybór należy do świadczeniodawcy." : "Jedyna grupa, której obsługiwane warunki są spełnione.";
+      if (data.tariff_notice && n > 1) warn(lead, [data.tariff_notice]);
+      var rows = n > 1 ? el("ul", undefined, "lead-rows") : null;
+      valid.forEach(function (group) {
+        var row = rows ? el("li", undefined, "lead-row") : lead, amount = el("p", undefined, "lead-points"), number = el("strong"), based = el("span", undefined, "lead-basis"), skipped = el("p", "Twój współczynnik pominięty: popraw wartość.", "lead-skipped");
+        var name = el("p", undefined, "lead-group"), title = el("span", group.title, "lead-title"); name.append(el("span", group.group, "group-code"), title); amount.append(number, based);
+        if (rows) { row.dataset.group = group.group; title.title = group.title; row.append(name, amount, skipped); rows.append(row); }
+        else { row.append(amount, skipped); if (data.tariff_notice) warn(row, [data.tariff_notice]); row.append(name); warn(row, warningTexts(group)); }
+        paints.push(function () {
+          var now = counted(group, valid), own = fieldsOf.get(group);
+          put(number, points(now.total)); put(based, now.basis); skipped.hidden = !ownWrong(group) || own.typed();
+        });
+      });
+      if (rows) lead.append(rows);
       lead.append(el("p", note, "lead-note"));
-      if (navigator.clipboard) lead.append(copyRow(function () { return resultText(data, valid, note); }));
+      if (navigator.clipboard) lead.append(copyRow(function () { return resultText(data, valid, note.replace(". Wybór", "; wybór")); }));
     } else lead.append(el("p", "Żadna grupa nie spełnia obsługiwanych warunków", "lead-none"), el("p", "Brak grupy w tej ocenie nie dowodzi braku możliwej grupy. Sprawdź kandydatów poniżej.", "lead-note"));
     head.replaceChildren(lead);
-    peek(resultPeek = top ? top.group + " · " + points(worth(top)) + (data.tariff_notice ? ", bazowe" : "") : "Brak grupy");
+    paints.push(function () {
+      var now = top && counted(top, valid);
+      resultPeek = top ? top.group + " · " + points(now.total) + (now.own !== null && now.total !== null ? " z Twoim współczynnikiem" : (data.tariff_notice ? ", bazowe" : "") + (now.bare ? ", bez Twojego współczynnika" : "")) : "Brak grupy";
+      if (!result.classList.contains("is-stale")) peek(resultPeek);
+    });
     finalStatus = status.textContent = n ? "Gotowe: " + n + " " + plural(n, "grupa spełnia", "grupy spełniają", "grup spełnia") + " obsługiwane warunki." : "Gotowe: żadna grupa nie spełnia obsługiwanych warunków.";
     var added = addedCode && data.preparation.procedures.concat(data.preparation.secondary_diagnoses).filter(function (fact) { return fact.code === addedCode; })[0];
     if (added) status.textContent = "Dodano " + addedCode + ". " + (addedNeeds.length && added.outcome === "unresolved" ? "Podaj też " + addedNeeds.map(function (need) { return NEEDED[need]; }).join(" i ") + " wykonania tej procedury. " : "") + finalStatus;
     addedCode = "";
-    var counted = valid.some(function (group) { return applied(group).length; }) ? "punktów z potwierdzonymi modyfikatorami." : "punktów bez modyfikatorów.";
-    if (n) answer.append(el("p", "Kolejność według " + (data.tariff_status === "bound" ? counted : "punktów bazowych."), "group-help"));
+    var ranked = valid.some(function (group) { return applied(group).length; }) ? "punktów z potwierdzonymi modyfikatorami." : "punktów bez modyfikatorów.";
+    if (n) {
+      var ordering = el("p", undefined, "group-help"); answer.append(ordering);
+      paints.push(function () { put(ordering, "Kolejność według " + (data.tariff_status === "bound" ? ranked : "punktów bazowych.") + (n > 1 && valid.some(function (group) { return ownCoefficient(group) !== null; }) ? " Twój współczynnik jej nie zmienia." : "")); });
+    }
     if (!n && data.tariff_notice) warn(answer, [data.tariff_notice]);
     if (data.preparation.products.length) {
       var reported = el("section", undefined, "product-effects"), plist = el("ul");
@@ -943,18 +1065,23 @@
       if (n === 1) { card.classList.add("is-sole"); name2.append(catalog); if (based) name2.append(based); top2.append(name2); }
       else {
         name2.append(el("span", group.group, "group-code"), el("span", group.title, "group-title"), catalog);
-        worth2.append(el("strong", points(worth(group))), el("span", basis(group), "group-help"));
+        var number = el("strong"), said = el("span", undefined, "group-help"); worth2.append(number, said);
         if (based) worth2.append(based);
         top2.append(name2, worth2);
+        paints.push(function () { var now = counted(group, valid); put(number, points(now.total)); put(said, now.basis); });
       }
+      if (based) paints.push(function () { based.hidden = counted(group, valid).own !== null; });
       card.append(top2);
-      if (index === 0 && n > 1) card.append(el("p", "Najwyższa wartość wśród spełniających grup", "badge"));
       if (n > 1) warn(card, warningTexts(group));
       if (group.final_points) group.final_points.notes.forEach(function (note) { card.append(el("p", note, "group-help")); });
-      modifierBox(card, group, data.service_date); ownField(card, group, n > 1, typing);
+      modifierBox(card, group, data.service_date);
+      var own = ownField(card, group, valid, typing, repaint); fieldsOf.set(group, own); paints.push(own.paint);
       explain(card, group, index === 0);
       answer.append(card);
     });
+    repaint();
+    // Why: a sentence about the answer before this one would read out points that no longer stand.
+    if (ownHeard) { var heard = valid.filter(function (group) { return ownKey(group) === ownHeard && ownHeard === typing; })[0]; if (heard) sayResult(heard, valid); else ownSay(""); }
     missingBox(data, groups);
     if (data.near_misses.length) {
       var checks = el("section", undefined, "doc-checks");

@@ -72,7 +72,7 @@ test("a threshold is shown only for the year whose orders were read", () => {
 });
 
 test("a coefficient is a plain number from 0.5 to 2 with a comma or a dot", () => {
-  const cases = [["1,2", 1200000], ["1.2", 1200000], [" 1,05 ", 1050000], ["1", 1000000], ["0,5", 500000], ["2", 2000000], ["2,0000", 2000000], ["1,2345", 1234500], ["0,4999", null], ["2,0001", null], ["", null], ["1,", null], [",9", null], ["12", null], ["-1", null], ["1e0", null], ["1,2,3", null], ["1,23456", null], ["1 2", null], ["１", null]];
+  const cases = [["1,2", 1200000], ["1.2", 1200000], [" 1,05 ", 1050000], ["1", 1000000], ["0,5", 500000], ["2", 2000000], ["2,0000", 2000000], ["1,2345", 1234500], ["0,4999", null], ["2,0001", null], ["", null], ["1,", 1000000], ["0,", null], [",9", null], ["12", null], ["-1", null], ["1e0", null], ["1,2,3", null], ["1,23456", null], ["1 2", null], ["１", null]];
   assert.deepEqual(cases.map(([text]) => [text, coefficient(text)]), cases);
 });
 

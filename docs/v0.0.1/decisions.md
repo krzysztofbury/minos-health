@@ -761,6 +761,53 @@ reuse a symbol.
 - The page counts the points, not the API. The value then needs no field in the public
   contract and never leaves the browser.
 
+Changed by the owner in #580 (2026-12-31). #565 kept the leading points at the catalog result
+and showed the points with the coefficient in rows under the field. The owner typed 0,87 and
+read the unchanged number beside "Kopiuj wynik" as the result, and could not compare H13.
+
+- **The result number includes all the user declared**, the own coefficient too, and never
+  stands without the line that names its parts. The rows under the field are gone.
+- **The order still never follows a typed value.** The groups keep the server's order, and
+  "Najwyższa wartość" and the tint of the first card are gone: a typed value can make them
+  untrue, and they nudge.
+- **The value is passed to other groups by a press, and copied.** Linked fields would change
+  the result of a group the user is not looking at.
+- **A group's own warning stands in its card only** when several groups qualify, so the
+  summary stays one short row per group.
+
+### Codes That Fit The Other Half Of The Stay (#580, 2026-12-31)
+
+The Gruper offers codes for the empty half of a stay. The owner ruled out a hard filter, an
+automatic choice, an order by points and any claim about what is used most often.
+
+- **A diagnosis and a procedure fit when one condition of a group asks for both**, by the
+  characteristics in force on the service date. Lists of secondary diagnoses, and lists under
+  "not" or "when", do not count.
+- **Order**: codes that fit more of the entered procedures; then the narrower group, measured
+  by the longer of its two lists; then at most two codes of one category at a time; then the
+  order of the source.
+- **Why the longer list.** Checked on the characteristics in force on 2026-12-30. By the list
+  that holds the entered code alone, 81.512 offers Felty syndrome first. By the offered list
+  alone, or by the product of both, C18.7 offers a microscopic examination (91.87) before any
+  resection. The longer of the two gives M16.0 and M16.1 for 81.512, colon cancer for 45.74,
+  81.512 for M16.1 and 45.733 for C18.7.
+- **Only lists of up to 100 codes are offered before typing.** A list of hundreds says little
+  about one of them, so those codes are only marked in a search. For K40.9 nothing opens.
+- **Known limit.** The order knows the lists, not medicine: for the knee replacement 81.543 it
+  offers rheumatoid arthritis (M05, M06) before M17.
+- **The answer names every fitting code, with no limit of its own.** 14% of the linked
+  procedures fit more than 1,000 diagnoses. A code cut from the answer would stand in a search
+  without its mark and read as one that does not fit. The size is bounded by the dictionary:
+  the largest answer measured was 494 KB, 75 KB compressed.
+- **A route of its own**, not a field of the search answer: the ordinary search stays as it
+  was, and never waits for the fits.
+- **A limit of its own: eight questions at once, then four a second, one worked on at a time.**
+  A security review stopped search for everyone with two broad questions a second at 0.35 of a
+  core. A shared limit with `POST /api/v1/group` would let a flood of suggestions stop the
+  grouping. The ranking also reads each list once for all entered codes, so the 50 broadest
+  procedures cost about 24 ms of CPU instead of 107. Under the same attacks search and code pages now
+  keep answering at 0.35, 0.5 and 1.0 of a core.
+
 ### Grouping Near Misses, Payload And Abuse Limits (2026-10-08)
 
 Owner decisions while reviewing the #39/#36 grouping interface:
