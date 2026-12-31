@@ -276,6 +276,12 @@ of letting the reader discard data. A test-first probe reproduced that missing
 guard, followed by passing adversarial and private-capture checks. Underreported
 and Excel-maximum dimensions cannot truncate results or expand reader iteration.
 
+The reader must also open what was checked (#544). Preflight refuses a workbook or
+shared-strings part that `[Content_Types].xml` names at another path; a child element
+in a content type, workbook relationship or sheet entry, which openpyxl can read
+instead of the checked attribute; a missing or second sheet list, or an entry in it
+that is not a `sheet`; and a row child that is not a `c` cell.
+
 The reviewed manifest selects the exact filename and exact sheet identity via
 `source_file_id: "icd-9_pl_cm_v_5.90.xlsx#ICD-9_PL "`. Its filename version must
 match the manifest. Unknown sheets, changed headers/merges, populated extra
