@@ -605,6 +605,8 @@
   }
   function say(text) { if (status.textContent !== text) status.textContent = text; }
   function peek(text) { if (peekText.textContent !== text) peekText.textContent = text; }
+  // Why: the bar grows with its text, and a fixed padding for the longest one would move the page under every field.
+  new ResizeObserver(function () { document.documentElement.style.setProperty("--result-peek-height", peekBox.offsetHeight + "px"); }).observe(peekBox);
   // Why: the bar is a jump within the page, so it moves focus to the result without a history entry or a fragment in the address.
   peekBox.addEventListener("click", function (event) {
     event.preventDefault();

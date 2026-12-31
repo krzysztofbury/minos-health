@@ -289,7 +289,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .result-technical pre { max-height: 28rem; padding: 0.75rem; overflow-y: auto; border-radius: var(--radius); background: var(--canvas); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .result-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.25rem; }
 @media (min-width: 60.01rem) { #result-scope { display: none; } }
-@media (max-width: 60rem) { .grouper { grid-template-columns: minmax(0, 1fr); gap: 1rem; } html:has(.result-peek) { scroll-padding-bottom: 8.5rem; } }
+@media (max-width: 60rem) { .grouper { grid-template-columns: minmax(0, 1fr); gap: 1rem; } html:has(.result-peek) { scroll-padding-bottom: max(5.5rem, var(--result-peek-height, 0px)); } }
 @media (max-width: 36rem) {
   .field-grid, .field-grid-3 { grid-template-columns: minmax(0, 1fr); }
   .stay-grid { grid-template: "la" auto "ca" auto "ea" auto "lb" auto "cb" auto "eb" auto "lc" auto "cc" auto "ec" auto / minmax(0, 1fr); }
