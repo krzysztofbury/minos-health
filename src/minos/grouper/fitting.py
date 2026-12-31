@@ -1,0 +1,229 @@
+"""Codes of the other half of a stay that attachment 9 names beside a known code.
+
+A diagnosis and a procedure fit when one condition of a group asks for both. The
+order says how narrow that condition is, never what a stay is worth.
+"""
+
+import sqlite3
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import date
+from typing import final
+
+from minos.domain import jgp_conditions as c
+from minos.domain.grouper_candidates import Catalog, DirectionalIndex, FactKind
+from minos.domain.jgp_ruleset import NoRulesetForDate
+from minos.grouper.pipeline import PreparedSources
+from minos.store.bundle_cache import BundleCache
+from minos.store.grouper_bundle import CharacteristicsGraph
+from minos.store.grouper_rules import code_titles
+from minos.store.search_jgp import selected_manifest
+
+MAX_KNOWN_CODES = 50
+MAX_FITTING_CODES = 1_000
+# Why: a list of hundreds of codes says nothing about one of them, so its codes only mark what the user searches for.
+SPECIFIC_CODES = 100
+# Why: ten subcodes of one disease would push every other fitting disease out of the first eight.
+CATEGORY_TURN = 2
+
+
+@dataclass(frozen=True)
+class JoinedLists:
+    """Two lists of one group of which a stay needs a code each."""
+
+    group: str
+    diagnoses: frozenset[str]
+    procedures: frozenset[str]
+
+    def sides(self, known: FactKind) -> tuple[frozenset[str], frozenset[str]]:
+        if known == "diagnosis":
+            return self.diagnoses, self.procedures
+        return self.procedures, self.diagnoses
+
+
+@dataclass(frozen=True)
+class FittingCode:
+    """`matches` counts the known codes it fits."""
+
+    code: str
+    matches: int
+    specific: bool
+    title: str | None = None
+
+
+@dataclass(frozen=True)
+class FittingCodes:
+    """`total` also counts what lies past MAX_FITTING_CODES."""
+
+    kind: FactKind
+    service_date: date
+    characteristics_release_id: str
+    codes: tuple[FittingCode, ...]
+    total: int
+
+
+type _Leaf = tuple[FactKind, frozenset[str]]
+
+
+def _secondary(node: c.Condition) -> bool:
+    return (
+        isinstance(node.payload, c.Presence | c.Count)
+        and node.payload.role == "secondary"
+    )
+
+
+def joined_lists(
+    graph: CharacteristicsGraph, index: DirectionalIndex
+) -> tuple[JoinedLists, ...]:
+    listed: dict[int, list[_Leaf]] = {
+        item.node: [(item.kind, item.codes)]
+        for group in index.groups
+        for item in group.requirements
+        if item.codes and not _secondary(graph.nodes[item.node])
+    }
+    found: list[JoinedLists] = []
+
+    def leaves(group: str, identity: int) -> list[_Leaf]:
+        node = graph.nodes[identity]
+        if not isinstance(node.payload, c.Expression):
+            return listed.get(identity, [])
+        if node.kind not in ("all", "any"):
+            return []
+        parts = [leaves(group, child) for child in node.payload.children]
+        if node.kind == "all":
+            found.extend(
+                JoinedLists(group, diagnoses, procedures)
+                for i, part in enumerate(parts)
+                for kind, diagnoses in part
+                if kind == "diagnosis"
+                for j, other in enumerate(parts)
+                if i != j
+                for other_kind, procedures in other
+                if other_kind == "procedure"
+            )
+        return [leaf for part in parts for leaf in part]
+
+    for code, _row, roots in graph.groups:
+        for root in roots:
+            _ = leaves(code, root)
+    return tuple(found)
+
+
+def rank_fitting(
+    sheets: Iterable[Sequence[JoinedLists]], kind: FactKind, known: Sequence[str]
+) -> tuple[FittingCode, ...]:
+    """Every code of `kind` that fits a known one, the narrowest condition first.
+
+    Codes that fit more of the known ones lead. Then a group is as narrow as the
+    longer of its two sides, and equal ones keep the order of the source.
+    """
+    given: FactKind = "procedure" if kind == "diagnosis" else "diagnosis"
+    fits: dict[str, set[str]] = {}
+    best: dict[str, tuple[int, int, int]] = {}
+    place = 0
+    for sheet in sheets:
+        groups: dict[str, list[tuple[frozenset[str], frozenset[str]]]] = {}
+        for item in sheet:
+            groups.setdefault(item.group, []).append(item.sides(given))
+        for pairs in groups.values():
+            place += 1
+            for code in known:
+                named = [pair for pair in pairs if code in pair[0]]
+                if not named:
+                    continue
+                width = max(
+                    len({entry for mine, _ in named for entry in mine}),
+                    len({entry for _, others in named for entry in others}),
+                )
+                for position, (_, others) in enumerate(named):
+                    for other in others:
+                        fits.setdefault(other, set()).add(code)
+                        rank = (width, place, position)
+                        best[other] = min(best.get(other, rank), rank)
+    categories = {code.split(".")[0] for code in fits if "." in code}
+    # Why: a category whose subcodes also fit is not the code a report carries.
+    codes = sorted(
+        (code for code in fits if code not in categories),
+        key=lambda code: (-len(fits[code]), best[code], code),
+    )
+    seen: Counter[tuple[int, int, str]] = Counter()
+    turns: dict[str, int] = {}
+    for code in codes:
+        alike = (len(fits[code]), best[code][0], code.split(".")[0])
+        turns[code] = seen[alike] // CATEGORY_TURN
+        seen[alike] += 1
+    codes.sort(
+        key=lambda code: (
+            -len(fits[code]),
+            best[code][0],
+            turns[code],
+            best[code][1:],
+            code,
+        )
+    )
+    return tuple(
+        FittingCode(code, len(fits[code]), best[code][0] <= SPECIFIC_CODES)
+        for code in codes
+    )
+
+
+@final
+class FittingSources:
+    """The joined lists of one verified bundle, built from its sheets on first use."""
+
+    def __init__(self, prepared: PreparedSources) -> None:
+        self._prepared = prepared
+        self._joined: dict[tuple[str, Catalog], tuple[JoinedLists, ...]] = {}
+
+    def sheet(
+        self, connection: sqlite3.Connection, release: str, catalog: Catalog
+    ) -> tuple[JoinedLists, ...]:
+        key = (release, catalog)
+        if key not in self._joined:
+            # Why: two first readers may both build the same value, which costs less than a lock that others wait on.
+            self._joined[key] = joined_lists(
+                *self._prepared.sheet(connection, release, catalog)
+            )
+        return self._joined[key]
+
+
+def fitting_codes(
+    connection: sqlite3.Connection,
+    sources: FittingSources,
+    cache: BundleCache,
+    kind: FactKind,
+    known: Sequence[str],
+    service_date: date,
+) -> FittingCodes:
+    """The caller owns the budget; codes no group links to anything give none."""
+    manifest = selected_manifest(connection, service_date, cache)
+    if manifest is None:
+        raise NoRulesetForDate("no characteristics govern the service date")
+    release = manifest.release_id
+    catalogs: tuple[Catalog, ...] = ("1a", "1ae")
+    ranked = rank_fitting(
+        [
+            sources.sheet(connection, release, catalog)
+            for catalog in catalogs
+            if catalog in manifest.sheets
+        ],
+        kind,
+        tuple(dict.fromkeys(known)),
+    )
+    shown = ranked[:MAX_FITTING_CODES]
+    titles = code_titles(
+        connection,
+        manifest.icd10_release_id if kind == "diagnosis" else manifest.icd9_release_id,
+        [item.code for item in shown],
+    )
+    return FittingCodes(
+        kind,
+        service_date,
+        release,
+        tuple(
+            FittingCode(item.code, item.matches, item.specific, titles.get(item.code))
+            for item in shown
+        ),
+        len(ranked),
+    )

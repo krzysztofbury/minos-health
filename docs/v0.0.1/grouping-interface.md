@@ -210,6 +210,24 @@ code added. When the added procedure does not count yet, the status also asks fo
 missing: "Podaj też oddział wykonania tej procedury." A hint whose facts are no longer on
 screen adds nothing. The section shows no points, and codes are always in code order.
 
+An empty field for the principal diagnosis or a procedure offers codes that fit the other half
+of the stay already entered (#580), at most eight, as soon as it gets focus. A diagnosis and a
+procedure fit when one condition of a group asks for both. The line above the list names the
+known code and says that this is not a recommendation; nothing is chosen for the user. Typed
+search puts the fitting matches first and marks them "pasuje do 81.512"; when other codes
+match too, at least three of the eight places stay for them. Without a link, or when the
+answer fails, the field works as before. The order is a
+[recorded decision](decisions.md#codes-that-fit-the-other-half-of-the-stay-580-2026-12-31).
+
+The codes come from `POST /api/v1/grouping/fitting-codes`, with `service_date` (today in Poland
+when absent) and either `principal_diagnosis` or `procedures` (1 to 50, the first 50 of a stay).
+The answer has the `characteristics_release_id` in force on that day, `total`, and up to 1,000
+`codes` in order, each with `title`, `matches` (how many of the given codes it fits) and
+`specific` (false for a code known only from long lists, which is marked in a search but not
+offered before typing). A date without characteristics gets 422 `no_ruleset_for_date`. The
+request body holds the codes, so no address or log does. The page asks once per set of codes
+and service date.
+
 "Kopiuj wynik" under the leading group copies that result as plain text (#519): group
 code and name, points and what they include, applied modifiers and notes, the catalog
 and product code, the other qualifying groups with their points, the condition

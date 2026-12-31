@@ -3,7 +3,7 @@
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
   var LIST_MIN_PX = 132, LIST_ROW_PX = 44, LIST_GAP_PX = 8, TIP_GAP_PX = 8, TIP_GRACE_MS = 150;
-  var FEW_CODES = 10, MATCHES_SHOWN = 8, BROWSED_CODES = 100, NEEDED = { ward: "oddział", date: "datę" };
+  var FEW_CODES = 10, MATCHES_SHOWN = 8, BROWSED_CODES = 100, OTHERS_SHOWN = 3, MAX_KNOWN = 50, NEEDED = { ward: "oddział", date: "datę" };
   // Why: Cloudflare counts a whole hospital behind one address together, so a person sends at most 5 cases in 10 s, and a refused page sends nothing until the block of 10 s ends.
   var SETTLE_MS = 500, SPACING_MS = 2200, BLOCK_S = 10, COPIED_MS = 3000, SAID_MS = 5000;
   var form = document.getElementById("group-form"), fields = document.getElementById("group-fields");
@@ -237,7 +237,7 @@
     var row = el("div", undefined, "fact-row code-row"), top = el("div", undefined, "fact-head");
     row.append(top);
     var label = kind === "principal" ? "Rozpoznanie zasadnicze (ICD-10)" : diagnosis ? "Rozpoznanie współistniejące (ICD-10)" : "Procedura (ICD-9)";
-    var search = combobox(row, label, icdSearch(diagnosis ? "icd10-pl" : "icd9-pl", diagnosis ? "np. przepuklina albo K40.9" : "np. operacja przepukliny albo 53.03"));
+    var search = combobox(row, label, icdSearch(diagnosis ? "icd10-pl" : "icd9-pl", diagnosis ? "np. przepuklina albo K40.9" : "np. operacja przepukliny albo 53.03", kind));
     var item = { row: row, search: search, diagnosis: diagnosis, date: null, where: null };
     var details = el("div", undefined, "field-grid fact-details"); row.append(details);
     if (!diagnosis) item.date = dateField(details, "Data wykonania", true);
@@ -275,19 +275,22 @@
   function combobox(parent, title, settings) {
     var f = field(parent, title, { tip: settings.tip, control: "search-box" }), input = el("input"), list = el("ul", undefined, "suggestions");
     var hint = el("p", settings.idle, "field-hint"); hint.id = f.id + "-hint"; hint.setAttribute("aria-live", "polite");
-    var id = "list-" + (++nextId), active = -1, options = [], request = null, delay = 0, generation = 0, state = { label: "" }, moved = false;
+    var id = "list-" + (++nextId), active = -1, options = [], request = null, delay = 0, generation = 0, state = { label: "" }, moved = false, headed = false;
     input.type = "text"; input.maxLength = 120; input.spellcheck = false; input.autocomplete = "off"; input.setAttribute("autocorrect", "off"); input.setAttribute("autocapitalize", "none"); input.id = f.id; input.placeholder = settings.placeholder || ""; notLogin(input);
     input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", id); input.setAttribute("aria-describedby", hint.id);
     list.id = id; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", title); list.hidden = true;
     f.control.append(input, list); f.wrap.insertBefore(hint, f.error);
     function close() { generation++; clearTimeout(delay); if (request) request.abort(); request = null; list.hidden = true; list.replaceChildren(); options = []; active = -1; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
     function choose(hit) { var picked = settings.pick(hit); input.value = picked.value; state.label = picked.label; hint.textContent = picked.hint || picked.label; close(); touched.add(input); if (settings.after) settings.after(); refresh(0); }
-    function show(hits, note) {
+    function show(hits, note, heading) {
       options = hits; list.replaceChildren();
+      // Why: a listbox holds only options, so the heading is for the eye and the hint says it aloud; a longer hint on the screen would move the page under a click.
+      if (heading && hits.length) { var caption = el("li", heading, "suggestions-note"); caption.setAttribute("role", "presentation"); caption.setAttribute("aria-hidden", "true"); list.append(caption); }
       hits.forEach(function (hit, index) { var item = el("li", undefined, "suggestion"); item.id = id + "-" + index; item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false"); settings.render(hit).forEach(function (node) { item.append(node); }); item.addEventListener("pointerdown", function (event) { event.preventDefault(); }); item.addEventListener("click", function () { choose(hit); }); list.append(item); });
       list.hidden = !hits.length; input.setAttribute("aria-expanded", String(!!hits.length));
       fit();
       if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Enter zaznacza, drugi Enter wybiera." : settings.empty);
+      headed = !!heading; if (headed) hint.prepend(el("span", heading + " ", "visually-hidden"));
     }
     // Why: on a phone a list opened low on the screen falls below the fold and the keyboard, so the field rises to the top once; after that the list takes the larger room, below or above.
     function fit() {
@@ -321,14 +324,14 @@
     function reopen() {
       var query = input.value.trim();
       if (!list.hidden) return;
-      if (!query && settings.browse) { settings.browse(show); return; }
+      if (!query && settings.browse) { var version = generation; settings.browse(function (hits, note, heading) { if (generation === version && list.hidden && input.isConnected) show(hits, note, heading); }); return; }
       if (!window.MinosSuggestable(query)) return;
       clearTimeout(delay); if (request) request.abort(); request = null;
       // Why: a held key or repeated focus must not become a request burst, so a known answer is reused, empty ones too, and a retry waits for the settle delay.
       if (last.key === keyFor(query) && !last.failed) show(last.hits, last.note); else run(query, settings.delay);
     }
     input.addEventListener("input", function () {
-      close(); state.label = ""; hint.textContent = settings.idle;
+      close(); if (settings.prepare) settings.prepare(); state.label = ""; hint.textContent = settings.idle;
       var query = input.value.trim();
       if (!query) { reopen(); return; }
       var exact = settings.exact ? settings.exact(query) : null;
@@ -352,10 +355,11 @@
     });
     function mark(index) {
       active = (index + options.length) % options.length;
-      Array.from(list.children).forEach(function (node, i) { node.setAttribute("aria-selected", String(i === active)); });
-      input.setAttribute("aria-activedescendant", list.children[active].id); list.children[active].scrollIntoView({ block: "nearest" });
+      var rows = list.querySelectorAll("[role=option]");
+      rows.forEach(function (node, i) { node.setAttribute("aria-selected", String(i === active)); });
+      input.setAttribute("aria-activedescendant", rows[active].id); rows[active].scrollIntoView({ block: "nearest" });
     }
-    input.addEventListener("blur", close);
+    input.addEventListener("blur", function () { close(); if (headed && !input.value.trim()) hint.textContent = settings.idle; headed = false; });
     if (window.visualViewport) {
       input.addEventListener("focus", function () { window.visualViewport.addEventListener("resize", fit); });
       input.addEventListener("blur", function () { window.visualViewport.removeEventListener("resize", fit); });
@@ -367,9 +371,55 @@
     var codes = hits.map(function (hit) { return hit.code || ""; });
     return hits.filter(function (hit) { return hit.kind !== "range" && hit.code && !codes.some(function (other) { return other !== hit.code && other.indexOf(hit.code) === 0; }); });
   }
-  function icdSearch(system, placeholder) {
+  // Why: a fit is a mark and an order, never a choice, since only the documentation says which code is right.
+  var fitting = {};
+  function entered(items) { return items.map(code).filter(function (value, at, all) { return CODE.test(value) && all.indexOf(value) === at; }); }
+  function fittingFor(kind, again) {
+    var known = kind === "principal" ? entered(procedures).slice(0, MAX_KNOWN) : kind === "procedure" ? entered([principal]) : [];
+    if (!known.length) return null;
+    var body = {}, day = serviceDate(), kept = fitting[kind];
+    if (day) body.service_date = day;
+    if (kind === "principal") body.procedures = known; else body.principal_diagnosis = known[0];
+    body = JSON.stringify(body);
+    if (kept && kept.key === body && !(kept.failed && again)) return kept;
+    kept = fitting[kind] = { key: body, known: known, codes: [], byCode: new Map(), failed: false, ready: null };
+    kept.ready = window.MinosRequest("/api/v1/grouping/fitting-codes", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", body: body }, { retry: false }).then(function (data) {
+      data.codes.forEach(function (entry, at) {
+        if (!entry.title) return;
+        var hit = { code: entry.code, label: entry.title, matches: entry.matches, specific: entry.specific, place: at, folded: " " + fold(entry.code + " " + entry.title).replace(/[^a-z0-9.]+/g, " ") };
+        kept.codes.push(hit); kept.byCode.set(hit.code, hit);
+      });
+    }).catch(function () { kept.failed = true; });
+    return kept;
+  }
+  function fitText(fits, hit) {
+    var all = fits.known.length;
+    return all === 1 ? "pasuje do " + fits.known[0] : "pasuje do " + hit.matches + " z " + all + " procedur";
+  }
+  // Why: fitting codes lead, yet a search must still reach the code from the documentation when no group links it, so other matches keep room.
+  function fittingFirst(fits, query, hits) {
+    var words = fold(query).replace(/[^a-z0-9.]+/g, " ").trim(), found = new Set(hits.map(function (hit) { return hit.code; }));
+    var parts = words.split(" ").filter(Boolean);
+    var own = fits.codes.filter(function (hit) { return found.has(hit.code) || (parts.length && parts.every(function (word) { return hit.folded.indexOf(" " + word) >= 0; })); });
+    function leads(hit) { return words && (hit.folded.indexOf(" " + words) === 0 || hit.folded.indexOf(" " + fold(hit.code) + " " + words) === 0) ? 0 : 1; }
+    own.sort(function (a, b) { return leads(a) - leads(b) || a.place - b.place; });
+    var others = reportable(hits).filter(function (hit) { return !own.some(function (other) { return other.code.indexOf(hit.code) === 0; }); });
+    own = own.slice(0, MATCHES_SHOWN - Math.min(OTHERS_SHOWN, others.length)).map(function (hit) { return { code: hit.code, label: hit.label, fits: fitText(fits, hit) }; });
+    return own.concat(others).slice(0, MATCHES_SHOWN);
+  }
+  function icdSearch(system, placeholder, kind) {
     return {
-      scope: function () { var release = releases[system]; return (serviceDate() || "") + "|" + (release ? release.release_id : ""); },
+      scope: function () { var release = releases[system], fits = fittingFor(kind); return (serviceDate() || "") + "|" + (release ? release.release_id : "") + "|" + (fits ? fits.key + fits.codes.length : ""); },
+      prepare: function () { fittingFor(kind); },
+      browse: function (show) {
+        var fits = fittingFor(kind, true);
+        if (fits) fits.ready.then(function () {
+          var used = entered([principal].concat(secondary, procedures)), one = fits.known.length === 1;
+          var hits = fits.codes.filter(function (hit) { return hit.specific && used.indexOf(hit.code) < 0; }).slice(0, MATCHES_SHOWN).map(function (hit) { return { code: hit.code, label: hit.label, fits: one ? "" : fitText(fits, hit) }; });
+          var said = (one ? "Pasują do " + fits.known[0] : "Pasują do podanych procedur") + " według warunków grup NFZ. To nie zalecenie: wpisz kod z dokumentacji.";
+          if (hits.length && fitting[kind] === fits) show(hits, "", said);
+        });
+      },
       placeholder: placeholder, idle: "Wpisz nazwę lub kod.", empty: "Brak podpowiedzi. Możesz wpisać dokładny kod z dokumentacji.", failed: "Podpowiedzi są chwilowo niedostępne. Możesz wpisać dokładny kod.", delay: 220,
       lookup: function (query, done, fail) {
         var release = releases[system], day = serviceDate(), controller = new AbortController();
@@ -377,11 +427,19 @@
         var body = day ? { system: system, service_date: day, query: query, limit: 10 } : { system: system, release_id: release.release_id, query: query, limit: 10 };
         window.MinosRequest("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", signal: controller.signal, body: JSON.stringify(body) }, { retry: false }).then(function (data) {
           var corrections = data.spelling && Array.isArray(data.spelling.corrections) ? data.spelling.corrections.filter(function (c) { return c.source === "spelling" && !c.typed_kept; }) : [];
-          done(reportable(data.results || []).slice(0, 8), corrections.length ? "Pokazuję podpowiedzi dla: " + corrections.map(function (c) { return c.used; }).join(", ") + "." : "");
-        }).catch(fail);
+          var hits = data.results || [], fits = fittingFor(kind);
+          done(fits && fits.codes.length ? fittingFirst(fits, query, hits) : reportable(hits).slice(0, MATCHES_SHOWN), corrections.length ? "Pokazuję podpowiedzi dla: " + corrections.map(function (c) { return c.used; }).join(", ") + "." : "");
+        }).catch(function () {
+          var fits = controller.signal.aborted ? null : fittingFor(kind), own = fits ? fittingFirst(fits, query, []) : [];
+          if (own.length) done(own); else fail();
+        });
         return controller;
       },
-      render: function (hit) { return [chip(hit.code), el("span", hit.label, "suggestion-label")]; },
+      render: function (hit) {
+        var text = el("span", hit.label, "suggestion-label");
+        if (hit.fits) text.append(el("span", hit.fits, "suggestion-meta suggestion-fits"));
+        return [chip(hit.code), text];
+      },
       pick: function (hit) { return { value: hit.code, label: hit.label }; }
     };
   }

@@ -946,6 +946,119 @@ try {
       }
       await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
     },
+    async "fitting codes"() {
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+        const real = window.fetch, json = (value, status = 200) => new Response(JSON.stringify(value), { status });
+        const fit = (code, title, matches = 1, specific = true) => ({ code, title, matches, specific });
+        const fractures = [fit("S72.0", "Złamanie szyjki kości udowej"), fit("S72.1", "Złamanie przezkrętarzowe")];
+        window.hip = [fit("M16.0", "Pierwotna, obustronna koksartroza"), fit("M16.1", "Inne pierwotne koksartrozy"), fit("S79.8", "Inny uraz: złamanie uda", 1, false), ...fractures, fit("X00.0", null), ...Array.from({ length: 8 }, (_, at) => fit("M87." + at, "Martwica " + at))];
+        window.asked = []; window.searched = 0; window.found = [{ code: "M16.1", label: "Inne pierwotne koksartrozy" }, { code: "S02.0", label: "Złamanie kości sklepienia czaszki" }, { code: "S72.1", label: "Złamanie przezkrętarzowe" }, { code: "S12.0", label: "Złamanie pierwszego kręgu szyjnego" }];
+        window.fetch = async (address, options) => {
+          if (address === "/api/v1/grouping/dictionaries") return json({ specialties: { entries: [] }, discharge_modes: { entries: [] }, wards: [] });
+          if (address === "/api/v1/search") { window.searched += 1; return window.down ? json({}, 503) : json({ results: window.found }); }
+          if (address === "/api/v1/grouping/fitting-codes") {
+            const body = JSON.parse(options.body), known = body.procedures || [body.principal_diagnosis];
+            window.asked.push(body);
+            await window.gate;
+            if (known[0] === "99.99") return json({}, 503);
+            if (known.length === 2) return json({ codes: [{ ...fractures[0], matches: 2 }, fractures[1]] });
+            return json({ codes: { "81.512": window.hip, "M16.1": [fit("81.512", "Całkowita wymiana biodra"), fit("00.781", "Operacje biodra")] }[known[0]] || [] });
+          }
+          if (address !== "/api/v1/releases") return real(address, options);
+          return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
+        };
+      })()` });
+      const field = kind => `document.querySelector('#${kind} input[role=combobox]')`, open8 = "document.querySelector('.suggestions:not([hidden])')";
+      const rows = `[...document.querySelectorAll('.suggestions:not([hidden]) [role=option]')].map(row => [row.querySelector('.code-chip').textContent, row.querySelector('.suggestion-fits')?.textContent ?? ''].join(' ').trim())`;
+      const put = (selector, text) => evaluate(`(() => { const box = ${selector}; box.value = ${jsLiteral(text)}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      const quiet = () => evaluate("new Promise(done => setTimeout(done, 60))");
+      const hint = kind => evaluate(`${field(kind)}.closest(".field").querySelector(".field-hint").textContent`);
+      for (const [name, width, height] of [WIDTHS[0], WIDTHS[2]]) {
+        await size(width, height);
+        await open("/gruper");
+        await wait("!document.getElementById('group-fields').disabled");
+        await evaluate(`${field("principal")}.focus()`);
+        await put(field("procedures"), "81.512");
+        assert.deepEqual(await evaluate("window.asked"), [], "an empty stay asks for nothing");
+        await evaluate(`${field("procedures")}.focus(); ${field("principal")}.focus()`);
+        await wait(open8);
+        assert.deepEqual(await evaluate(rows), ["M16.0", "M16.1", "S72.0", "S72.1", "M87.0", "M87.1", "M87.2", "M87.3"], `the empty diagnosis offers eight fitting codes in the order of the answer at ${width}`);
+        assert.equal(await evaluate(`${field("principal")}.value`), "", "nothing is chosen");
+        assert.equal(await evaluate(`(() => { const list = ${open8}, note = list.firstElementChild, box = list.getBoundingClientRect(); return note.textContent.startsWith("Pasują do 81.512") && note.textContent.includes("To nie zalecenie") && note.getAttribute("aria-hidden") === "true" && box.bottom <= innerHeight && box.top >= document.querySelector(".site-header").getBoundingClientRect().bottom; })()`), true, `the list says why and stays on the screen at ${width}`);
+        assert.match(await hint("principal"), /^Pasują do 81\.512 .* Enter zaznacza/, "a screen reader hears the same");
+        await fits(`with fitting codes at ${width}`);
+        await shot(`fitting-${name}`);
+        await key("ArrowDown");
+        assert.equal(await evaluate(`document.getElementById(${field("principal")}.getAttribute("aria-activedescendant")).querySelector(".code-chip").textContent`), "M16.0", "the down arrow marks the first code");
+        await key("ArrowUp");
+        assert.equal(await evaluate(`document.querySelector("[aria-selected=true] .code-chip").textContent`), "M87.3", "and the up arrow goes round to the last");
+        await key("Escape");
+        await key("ArrowDown");
+        await wait(open8);
+        assert.equal(await evaluate("window.asked.length"), 1, "the same question is asked once");
+        await send("Input.insertText", { text: "zła" });
+        await wait("window.searched === 1 && document.querySelector('.suggestion-fits')");
+        assert.deepEqual(await evaluate(rows), ["S72.0 pasuje do 81.512", "S72.1 pasuje do 81.512", "M16.1 pasuje do 81.512", "S79.8 pasuje do 81.512", "S02.0", "S12.0"], `fitting matches lead, titles that start with the words first, are marked and leave the others at ${width}`);
+        await shot(`fitting-typed-${name}`);
+        await evaluate("window.found = ['S02.0', 'S12.0', 'S22.0', 'S32.0', 'S42.0'].map(code => ({ code, label: 'Martwica' })); true");
+        await put(field("principal"), "martwica");
+        await wait(`${rows}.length === 8 && ${rows}[0].startsWith("M87.0")`);
+        assert.deepEqual((await evaluate(rows)).slice(4), ["M87.4 pasuje do 81.512", "S02.0", "S12.0", "S22.0"], "three places stay for codes that do not fit");
+        await evaluate("window.found = [{ code: 'S02.0', label: 'Martwica' }]; true");
+        await put(field("principal"), "martwica ");
+        await wait(`${rows}.at(-1) === "S02.0"`);
+        assert.equal((await evaluate(rows)).filter(row => row.startsWith("M87")).length, 7, "and no place stays empty for them");
+        await evaluate("window.down = true; true");
+        await put(field("principal"), "przezkr");
+        await wait(`${rows}.join() === "S72.1 pasuje do 81.512"`);
+        await evaluate("window.down = false; true");
+        await put(field("principal"), "");
+        await evaluate(`${field("principal")}.blur()`);
+        assert.equal(await hint("principal"), "Wpisz nazwę lub kod.", "an empty field left behind keeps no heading");
+        await put("document.getElementById('discharged')", "14.12.2026");
+        await evaluate(`${field("principal")}.focus()`);
+        await wait(open8);
+        assert.deepEqual(await evaluate("window.asked.map(body => body.service_date ?? null)"), [null, "2026-12-14"], "another service day asks again");
+        await put("document.getElementById('discharged')", "15.12.2026");
+        await evaluate("window.gate = new Promise(done => setTimeout(done, 100)); true");
+        await put(field("principal"), "przezkr");
+        await wait(rows + ".length > 0");
+        assert.equal((await evaluate(rows))[0], "S72.1 pasuje do 81.512", "a field already filled asks for the fits as soon as it is edited");
+        await put(field("principal"), "M16.1");
+        await evaluate("window.gate = new Promise(done => { window.release = done; }); document.getElementById('add-procedure').click(); document.querySelectorAll('#procedures input[role=combobox]')[1].focus(); true");
+        await evaluate(`${field("principal")}.focus(); window.release(); true`);
+        await quiet();
+        assert.equal(await evaluate(`${rows}.some(row => row.startsWith("00.781"))`), false, "a late answer opens nothing in a field already left");
+        await evaluate("document.querySelectorAll('#procedures input[role=combobox]')[1].focus()");
+        await wait(open8);
+        assert.deepEqual(await evaluate(rows), ["00.781"], "a code already entered is not offered again");
+        await put("document.querySelectorAll('#procedures input[role=combobox]')[1]", "00.781");
+        await put(field("principal"), "");
+        await evaluate(`${field("procedures")}.focus(); ${field("principal")}.focus()`);
+        await wait(open8);
+        assert.deepEqual(await evaluate(rows), ["S72.0 pasuje do 2 z 2 procedur", "S72.1 pasuje do 1 z 2 procedur"], "two procedures say how many of them a code fits");
+        await put("document.querySelectorAll('#procedures input[role=combobox]')[1]", "81.512");
+        await evaluate(`${field("procedures")}.focus(); ${field("principal")}.focus()`);
+        await wait(open8);
+        assert.deepEqual([(await evaluate(rows))[0], await evaluate("window.asked.at(-1).procedures")], ["M16.0", ["81.512"]], "a procedure entered twice counts once");
+        await put("document.querySelectorAll('#procedures input[role=combobox]')[1]", "");
+        for (const unlinked of ["99.98", "99.99"]) {
+          await put(field("procedures"), unlinked);
+          await evaluate(`${field("procedures")}.focus(); ${field("principal")}.focus()`);
+          await wait(`window.asked.at(-1).procedures[0] === ${jsLiteral(unlinked)}`);
+          await quiet();
+          assert.deepEqual([await evaluate(`${open8} === null`), await hint("principal")], [true, "Wpisz nazwę lub kod."], `nothing opens for ${unlinked}`);
+        }
+        await put(field("principal"), "martwica");
+        await wait(`${rows}.join() === "S02.0"`);
+        await put(field("procedures"), "81.512");
+        await evaluate(`${field("procedures")}.focus(); ${field("principal")}.focus()`);
+        await wait(`${rows}[0] === "M87.0 pasuje do 81.512"`);
+      }
+      await send("Emulation.setFocusEmulationEnabled", { enabled: false });
+      await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    },
     async "missing code list"() {
       const listed = (count, name) => Array.from({ length: count }, (_, at) => ({ code: `${name}.${String(at).padStart(4, "0")}`, title: `Pozycja ${at}` }));
       const page = await modifierCase(true, [], [], [["H14", listed(48, "00")], ["L81", listed(2749, "N1")]].map(([group, codes]) => ({ catalog: "1a", group, kind: group === "H14" ? "procedure" : "diagnosis", nodes: [1], lists: [], codes, needs: [], explanation: "Dodaj kod tylko z dokumentacji." })));

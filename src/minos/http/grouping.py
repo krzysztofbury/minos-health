@@ -22,6 +22,7 @@ from minos.domain.reference import QueryLimitError, QueryTimeoutError, Reference
 from minos.domain.wards import WARDS
 from minos.grouper.pipeline import PreparedSources, group_request
 from minos.grouper.warmup import Warmup, WarmupCancelled, WarmupStep
+from minos.http.fitting import register_fitting_route
 from minos.http.reference import CapacityError, ReferencePool
 from minos.ingest.grouping_request import (
     MAX_GROUPING_REQUEST_BYTES,
@@ -313,6 +314,7 @@ def register_grouping_routes(
             return failure(503, "unavailable")
 
     app.add_api_route("/api/v1/group", group, methods=["POST"])
+    register_fitting_route(app, prepared, failure=failure)
     cached: list[bytes] = []
 
     async def dictionaries(_request: Request) -> Response:
