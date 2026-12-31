@@ -1181,7 +1181,6 @@ details[open] > summary > .chevron { transform: rotate(45deg); }
   .jgp-source-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.6rem; }
   .jgp-source-list li > :not(:first-child, .jgp-rows) { grid-row: 2; grid-column: 1 / -1; }
   .jgp-source-list li > .badge { grid-row: 3; margin-left: 0; }
-  .jgp-source-list .jgp-rows { justify-self: end; }
 }
 .jgp-source-list .code-chip { min-width: 0; }
 .jgp-release .fold { margin-top: 0.5rem; }
