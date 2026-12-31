@@ -33,6 +33,7 @@ from scripts.processor_host import MIN_FREE_BYTES, ValidationActivator
 from scripts.render_validation_compose import Deployment
 from scripts.validation_host import HostError, swap_identities
 from tests.fixtures.fake_docker import service_config
+from tests.fixtures.host_time import HANG_GUARD_S, ignore_machine_speed
 
 ROOT = Path(__file__).parents[2]
 HOST_PROGRAM = ROOT / "scripts" / "validation_host.py"
@@ -186,7 +187,7 @@ def site(tmp_path: Path) -> tuple[Path, Path, Path]:
     return root, bundle, tmp_path
 
 
-def host_for(site: tuple[Path, Path, Path]) -> Host:
+def host_for(site: tuple[Path, Path, Path], startup_wait_s: float = 5) -> Host:
     root, _, base = site
 
     def call(command: str, params: dict[str, object]) -> dict[str, object]:
@@ -196,19 +197,23 @@ def host_for(site: tuple[Path, Path, Path]) -> Host:
         completed = subprocess.run(
             [sys.executable, "-", command, encoded],
             input=(
-                "import sys, types\nmodule = types.ModuleType('host_fixture')\n"
+                "import sys, types\n"
+                + "from tests.fixtures.host_time import ignore_machine_speed\n"
+                + "module = types.ModuleType('host_fixture')\n"
                 + f"exec({HOST_PROGRAM.read_text()!r}, module.__dict__)\n"
-                # Keep real subprocess/CLI/receipt coverage without five-minute
-                # waits for deliberately unhealthy synthetic containers.
-                + "module.UP_WAIT_TIMEOUT_S = 5\n"
+                # Keep real subprocess/CLI/receipt coverage without polling
+                # deliberately unhealthy synthetic containers 150 times.
+                + f"module.UP_WAIT_TIMEOUT_S = {startup_wait_s}\n"
+                + "ignore_machine_speed(module)\n"
                 # The runner's free memory is not under test (#218); the
                 # headroom refusal asks for more than this fixed host has.
                 + f"module.memory_available_mib = lambda: {FIXTURE_MEMORY_MIB}\n"
                 + "sys.exit(module.main(sys.argv))\n"
             ).encode(),
             capture_output=True,
-            timeout=60,
+            timeout=HANG_GUARD_S,
             check=False,
+            cwd=ROOT,
             env={
                 **os.environ,
                 "PATH": f"{base / 'bin'}:{os.environ['PATH']}",
@@ -220,13 +225,12 @@ def host_for(site: tuple[Path, Path, Path]) -> Host:
     return call
 
 
-def fixed_memory(activator: object, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pin the in-process host's free memory; the runner's is not under test."""
-    monkeypatch.setattr(
-        cast(object, getattr(activator, "_host")),  # noqa: B009 - private host module
-        "memory_available_mib",
-        lambda: FIXTURE_MEMORY_MIB,
-    )
+def fixed_machine(activator: object, monkeypatch: pytest.MonkeyPatch) -> object:
+    """Pin the in-process host's free memory and speed; the runner's are not under test."""
+    module = cast(object, getattr(activator, "_host"))  # noqa: B009 - private host module
+    monkeypatch.setattr(module, "memory_available_mib", lambda: FIXTURE_MEMORY_MIB)
+    ignore_machine_speed(module)
+    return module
 
 
 def docker_state(site: tuple[Path, Path, Path]) -> dict[str, object]:
@@ -1673,7 +1677,7 @@ def test_processor_activator_drives_the_host_transition_in_process(
     monkeypatch.setenv("FAKE_DOCKER_STATE", str(base / "docker-state.json"))
     before = (root / "compose.yaml").read_bytes()
     activator = processor_host.ValidationActivator(root)
-    fixed_memory(activator, monkeypatch)
+    _ = fixed_machine(activator, monkeypatch)
     database = hashlib.sha256((bundle / "minos.db").read_bytes()).hexdigest()
 
     staged_data = activator.stage(bundle, database)
@@ -1703,7 +1707,7 @@ def test_processor_activator_retries_after_a_restored_failed_start(
     _ = (base / "docker-state.json").write_text(json.dumps(state))
     before = (root / "compose.yaml").read_bytes()
     activator = processor_host.ValidationActivator(root)
-    fixed_memory(activator, monkeypatch)
+    _ = fixed_machine(activator, monkeypatch)
     database = hashlib.sha256((bundle / "minos.db").read_bytes()).hexdigest()
 
     first = activator.stage(bundle, database)
@@ -1725,7 +1729,7 @@ def _activator(
     monkeypatch.setenv("PATH", f"{base / 'bin'}:{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_DOCKER_STATE", str(base / "docker-state.json"))
     activator = ValidationActivator(root)
-    fixed_memory(activator, monkeypatch)
+    _ = fixed_machine(activator, monkeypatch)
     return activator
 
 
@@ -1740,6 +1744,65 @@ def _activate_data(activator: ValidationActivator, base: Path, number: int) -> s
     _ = activator.activate(staged_data)
     activator.finish(staged_data, {"operator": "minos-processor"})
     return cast(str, staged_data["stage_key"])
+
+
+def test_a_slow_machine_does_not_fail_a_healthy_data_update(
+    site: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, _, base = site
+    before = (root / "compose.yaml").read_bytes()
+    activator = ValidationActivator(root)
+    monkeypatch.setenv("PATH", f"{base / 'bin'}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(base / "docker-state.json"))
+    module = fixed_machine(activator, monkeypatch)
+    for limit in ("UP_WAIT_TIMEOUT_S", "RETIRE_TIMEOUT_S", "DOCKER_TIMEOUT_S"):
+        monkeypatch.setattr(module, limit, 0.001)
+
+    stage = _activate_data(activator, base, 0)
+
+    assert activator.rollback(stage)["status"] == "restored"
+    assert (root / "compose.yaml").read_bytes() == before
+
+
+def test_a_slow_machine_does_not_fail_a_healthy_release(
+    site: tuple[Path, Path, Path],
+) -> None:
+    host = host_for(site, startup_wait_s=0.001)
+
+    assert host("activate", staged(site, host))["status"] == "activated"
+
+
+def test_a_slow_exit_after_the_last_output_is_not_a_failed_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = fixed_machine(ValidationActivator(tmp_path), monkeypatch)
+    command = cast(Callable[..., dict[str, object]], vars(module)["bounded_command"])
+
+    record = command(
+        ["sh", "-c", "exec >&- 2>&-; sleep 0.3"],
+        timeout_s=0.01,
+    )
+
+    assert record["status"] == "completed"
+
+
+def test_a_failed_save_leaves_the_docker_stand_in_state_whole(
+    site: tuple[Path, Path, Path],
+) -> None:
+    _, _, base = site
+    before = docker_state(site)
+
+    # Why: a call killed by a timeout stops in the same place, but not every time.
+    refused = subprocess.run(
+        ["sh", "-c", 'ulimit -f 0; exec "$0" ps -aq --no-trunc', base / "bin/docker"],
+        capture_output=True,
+        timeout=HANG_GUARD_S,
+        check=False,
+        env={**os.environ, "FAKE_DOCKER_STATE": str(base / "docker-state.json")},
+    )
+
+    assert b"File too large" in refused.stderr
+    assert docker_state(site) == before
 
 
 @pytest.mark.parametrize("updates", [1, 2, 3])

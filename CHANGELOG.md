@@ -382,6 +382,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The tests of the release tools no longer fail on an overloaded machine (Refs #556). They ran
+  a healthy stand-in release against real time limits, such as 60 s to retire the old API,
+  and reported a failed activation or rollback when one expired. In the tests of the reference
+  release and the data update only the tool's own waits now pass time; the tools and their
+  limits are unchanged. A stand-in `docker` call that is killed no longer damages its state.
 - The real-Nginx route test no longer fails because Docker still lists its container after a
   successful stop (Refs #475), as daemons before 28.3 can (moby issue 50133). It waits up to
   30 s for the container to be removed, running or not, and reports a failed `docker stop`
