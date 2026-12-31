@@ -26,8 +26,8 @@ const PAGES = [
 ];
 // Text the visitor must never see: Cloudflare email obfuscation output.
 const FORBIDDEN_TEXT = ["[email protected]", "[email protected]"];
-const ANALYTICS_SCRIPTS = ["/plausible-init.js", "https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js"];
-const ALLOWED_SCRIPT_HOSTS = new Set([host, "plausible.io"]);
+const ANALYTICS_SCRIPTS = ["/plausible-init.js"];
+const ALLOWED_SCRIPT_HOSTS = new Set([host]);
 
 await mkdir(output, { recursive: true });
 const chrome = launchChrome(chromium, "site-audit-", [

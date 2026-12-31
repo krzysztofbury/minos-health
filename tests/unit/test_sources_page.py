@@ -485,6 +485,7 @@ def _assert_exact_routes(port: int) -> None:
     assert sources.endswith("STATUS:200")
     lowered = sources.lower()
     assert "content-type: text/html" in lowered
+    assert "script-src 'self';" in lowered
     assert "connect-src 'self' https://plausible.io" in lowered
     assert "style-src 'self'" in lowered
     assert "font-src 'self'" in lowered
