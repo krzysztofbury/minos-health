@@ -487,7 +487,7 @@ try {
       const only = all.find(text => folded.filter(other => other.includes(text.toLowerCase())).length === 1);
       await send("Input.insertText", { text: only });
       await key("Enter");
-      await wait("location.pathname.includes('/zakres/')");
+      await wait("location.pathname.includes('/zakres/') && Boolean(document.getElementById('jgp-scope-value'))");
       assert.equal(await evaluate("document.getElementById('jgp-scope-value').textContent"), only, "Enter opens the only match");
       await open("/");
       assert.equal(await evaluate("document.querySelector('label[for=ward-select]').innerText"), "Mój oddział (tylko JGP)");
@@ -846,31 +846,35 @@ try {
         }
         return words;
       })`);
+      const starts = selector => evaluate(`new Set([...document.querySelectorAll(${jsLiteral(selector)})].map(node => Math.round(node.getBoundingClientRect().left))).size`);
+      const unbroken = "Pneumonoultramicroscopicsilicovolcanoconiosis".repeat(2);
       const below = (row, chip, label) => evaluate(`[...new Set([...document.querySelectorAll(${jsLiteral(row)})].filter(node => node.checkVisibility() && node.querySelector(${jsLiteral(chip)}) && node.querySelector(${jsLiteral(label)})).map(node => node.querySelector(${jsLiteral(label)}).getBoundingClientRect().top >= node.querySelector(${jsLiteral(chip)}).getBoundingClientRect().bottom))]`);
       const table = `<div class="fold-body jgp-statistics"><div class="table-scroll"><table class="jgp-statistics-levels"><tbody><tr><td>SZPITAL PULMONOLOGICZNY</td><td>38\u00a0144</td><td>301\u00a0002\u00a0962</td></tr></tbody></table></div><div class="table-scroll"><table class="jgp-statistics-months"><tbody><tr><td>10.2026</td><td>7\u00a0983</td><td>66\u00a0528\u00a0248</td><td>10.2026 (dane wstępne)</td></tr></tbody></table></div></div>`;
+      const nested = `<div class="fold-body" id="nested"><ul class="code-list"><li class="code-block"><span class="result-label">Nowotwory</span><ul class="code-list"><li class="code-block"><span class="result-label">Nowotwory krwi</span><ul class="code-list"><li><a class="code-link" href="/"><span class="code-chip">2A20</span> <span class="result-label">Nowotwory mieloproliferacyjne</span></a></li><li><a class="code-link" href="/"><span class="code-chip">2A21.0Z</span> <span class="result-label">Nowe guzy</span></a></li></ul></li></ul></li></ul></div>`;
       const pages = {
         "/": {},
         "/slowniki": {},
         "/slowniki/icd-10": { labels: ".tree-label", rows: [".tree-text", ".code-chip", ".tree-label"] },
         "/slowniki/icd-9": { labels: ".tree-label", rows: [".tree-text", ".code-chip", ".tree-label"] },
         "/slowniki/icd-9/AA": { labels: ".code-link .result-label", rows: [".code-link", ".code-chip", ".result-label"], widest: 320 },
-        "/jgp": { labels: ".jgp-name" },
-        "/jgp/H21": { extra: table },
-        [`${day}/listy/1a/1/1`]: { source: ".jgp-source-list li > span:not(.code-chip, .badge, .jgp-rows)" },
-        "/zrodla": {},
+        "/slowniki/icd-9/88": { into: ".answer-main", extra: nested },
+        "/jgp": { labels: ".jgp-name", dated: true },
+        "/jgp/H21": { into: ".answer-main", extra: table, dated: true },
+        [`${day}/listy/1a/1/1`]: { source: ".jgp-source-list li > span:not(.code-chip, .badge, .jgp-rows)", widths: [320, 340, 360, 390] },
+        "/zrodla": { widths: [320, 344, 355, 360, 390] },
         "/regulamin": {},
         "/polityka-prywatnosci": {},
         "/dla-agentow": {},
-        "/gruper": {},
+        "/gruper": { dated: true },
       };
-      for (const [route, { labels, rows, extra, source, widest = 390 }] of Object.entries(pages)) {
+      for (const [route, { labels, rows, into, extra, source, dated, widest = 390, widths = [320, 360, 390] }] of Object.entries(pages)) {
         await size(320, 800);
         await open(route);
         if (labels) await wait(`document.querySelector(${jsLiteral(labels)})`);
         if (route === "/zrodla") await wait("document.querySelector('.graph .node-name')");
         await evaluate("document.querySelectorAll('main details').forEach(node => { node.open = true; })");
-        if (extra) await evaluate(`document.querySelector(".answer-main").insertAdjacentHTML("beforeend", ${jsLiteral(extra)})`);
-        for (const width of [320, 360, 390]) {
+        if (extra) await evaluate(`document.querySelector(${jsLiteral(into)}).insertAdjacentHTML("beforeend", ${jsLiteral(extra)})`);
+        for (const width of widths) {
           await size(width, 800);
           for (const rootSize of ["", "20px"]) {
             const where = `${route} at ${width} ${rootSize || "16px"}`;
@@ -884,14 +888,46 @@ try {
             if (route === "/") assert.deepEqual(await whole(".start-link"), [], `the shortcuts keep words whole: ${where}`);
             if (route === "/zrodla") {
               assert.deepEqual(await evaluate("[...document.querySelectorAll('.graph-node')].filter(node => node.checkVisibility()).flatMap(node => [...node.querySelectorAll('.node-name, .node-status')].filter(label => { const range = document.createRange(); range.selectNodeContents(label.lastChild); return [...range.getClientRects()].some(line => line.right > node.getBoundingClientRect().right); }).map(label => label.textContent))"), [], `no label leaves its box: ${where}`);
+              if (!rootSize) assert.equal(await evaluate("parseFloat(getComputedStyle(document.querySelector('.node-name')).fontSize) > 12"), true, `the default text size keeps the steps as large as before: ${where}`);
               assert.deepEqual(await whole(".node-name"), [], `every step keeps its name whole: ${where}`);
             }
             if (route === "/dla-agentow") assert.deepEqual(await whole(".mcp-table th"), [], `the headings of the tool tables keep words whole: ${where}`);
-            if (extra) {
+            if (extra === nested) {
+              assert.deepEqual(await whole("#nested .result-label"), [], `names in a nested code list stay whole: ${where}`);
+              assert.equal(await evaluate("(() => { const [chip, label] = document.querySelector('#nested li:last-child > .code-link').children; return label.getBoundingClientRect().top >= chip.getBoundingClientRect().bottom; })()"), Boolean(rootSize) && width === 320, `a short nested name stands beside its code where there is room: ${where}`);
+              if (width === 390 && !rootSize) {
+                assert.equal(await starts("#nested .code-link .result-label"), 1, `nested names start at one edge: ${where}`);
+                assert.equal(await evaluate("[...document.querySelectorAll('#nested .code-link')].every(({ children: [chip, label] }) => label.getBoundingClientRect().left - chip.getBoundingClientRect().right > 5)"), true, `a gap parts a nested code from its name: ${where}`);
+              }
+              await name("#nested li:last-child > .code-link .result-label", unbroken);
+              assert.deepEqual(await pageWidth(), [width, width], `an endless nested name breaks: ${where}`);
+              await name("#nested li:last-child > .code-link .result-label", "Nowe guzy");
+            }
+            if (dated) {
+              await evaluate("document.querySelector('.picker-button').click()");
+              await wait("document.querySelector('.picker')?.checkVisibility()");
+              assert.deepEqual(await pageWidth(), [width, width], `the open calendar fits the screen: ${where}`);
+              assert.equal(await evaluate("(() => { const box = document.querySelector('.picker').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && [...document.querySelectorAll('.picker button')].every(node => { const { left, right } = node.getBoundingClientRect(); return left >= box.left && right <= box.right; }); })()"), true, `every day and both arrows of the calendar are on the screen: ${where}`);
+              if (!rootSize) assert.equal(await evaluate("document.querySelector('.picker').offsetWidth"), 300, `the default text size keeps the calendar as wide as before: ${where}`);
+              await key("Escape");
+              await wait("!document.querySelector('.picker')?.checkVisibility()");
+            }
+            if (extra === table) {
               assert.deepEqual(await whole(".jgp-statistics td + td, .jgp-statistics-months td"), [], `numbers and dates of the statistics stay whole: ${where}`);
               assert.equal(await evaluate("(() => { const box = document.querySelector('.jgp-statistics-levels').parentElement; return box.scrollWidth <= box.clientWidth; })()"), true, `the hospital levels show every column: ${where}`);
             }
             if (source) {
+              await name(source, "Przeszczep kostny");
+              assert.deepEqual(await evaluate("[...new Set([...document.querySelectorAll('.jgp-source-list li')].map(row => row.querySelector('.jgp-rows').getBoundingClientRect().top < row.querySelector('.code-chip').getBoundingClientRect().bottom))]"), [true], `the row number stays on the line of the code: ${where}`);
+              const atRight = () => evaluate("[...document.querySelectorAll('.jgp-source-list li')].every(row => Math.abs(row.querySelector('.jgp-rows').getBoundingClientRect().right - row.getBoundingClientRect().right) < 1)");
+              assert.equal(await atRight(), true, `row numbers end at the right edge: ${where}`);
+              if (width === 320) assert.equal(await starts(".jgp-source-list :is(.code-chip, .badge)"), 1, `marks stand under the codes: ${where}`);
+              if (width > 320 && !rootSize) assert.equal(await starts(`.jgp-source-list li:first-child > :is(span:not(.code-chip, .badge, .jgp-rows), .badge)`), 1, `names and marks start at one edge: ${where}`);
+              await name(source, unbroken);
+              assert.deepEqual(await pageWidth(), [width, width], `an endless name breaks: ${where}`);
+              await name(source, "Przeszczep kostny (heterogenny), wewnątrzczaszkowego");
+              assert.deepEqual(await whole(source), [], `names in a JGP list stay whole: ${where}`);
+              assert.equal(await atRight(), true, `a row number on a line of its own ends at the right edge: ${where}`);
               await name(source, "Operacja prostej przepukliny pachwinowej (wszczep)");
               assert.equal(await evaluate(`[...document.querySelectorAll(".jgp-source-list li")].every(row => {
                 const parts = [...row.children].map(node => {

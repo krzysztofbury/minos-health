@@ -113,8 +113,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
   split numbers and words: the monthly JGP statistics scroll in their own box when they do
   not fit, and the argument tables on the MCP page keep words whole. On the page of a JGP
   procedure list the mark "brak odpowiednika w wybranym słowniku" no longer covers the
-  name, and on a phone 320px wide the name has a line of its own. A long word in the
-  dictionary trees wraps instead of leaving its row.
+  name, the row number moves to a line of its own where a long word would run into it,
+  and on a phone 320px wide the name has a line of its own. A long word in the
+  dictionary trees wraps instead of leaving its row. The open calendar and the sources
+  graph fit there too.
 - A release that waits for the owner no longer holds up merges to `main` (Refs #539).
   `deploy_validation` and `deploy_watcher` accept the newest commit of remote `main` or
   an older one, with the same publish and CI proof for that exact commit, and `plan`
