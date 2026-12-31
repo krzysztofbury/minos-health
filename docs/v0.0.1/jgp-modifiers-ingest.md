@@ -177,8 +177,9 @@ These explanations still need owner acceptance before an overlay uses them.
 
 NFZ will not answer these questions (#129). The owner decided that MODTAR as
 published wins (`decisions.md`, Tariff Assumptions Without NFZ Answers), so
-each pair below follows the dictionary and final points carry a `#129` note.
-The table is kept as the record of the differences.
+each pair below follows the dictionary. Final points carry a note only for the
+differences still visible in generation 105 (`decisions.md`, Notes Next To Final
+Points). The table is kept as the record of the differences.
 
 
 | Service date / governing catalog | Symbols | Question for source clarification |

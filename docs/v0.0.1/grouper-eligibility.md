@@ -102,9 +102,12 @@ of 2026-10-07 (`decisions.md`):
 - Several applicable coefficients add up by the order's formula,
   `[sum(Wi) - (n - 1)] x (Wg + Wopl)`, days above the limit included
   ([sources](decisions.md#several-coefficients-on-one-stay-2026-12-30)); the total is
-  exact and rounded half-up once to 0.01 point. Services from January to August carry a note that the 14/2026
-  food-standard ratio is not computed, and the #129 group/symbol pairs carry a
-  note that they follow MODTAR rather than the act.
+  exact and rounded half-up once to 0.01 point.
+- Notes next to the points are Polish (#571,
+  [sources](decisions.md#notes-next-to-final-points-2026-12-31)): the 14/2026
+  food-standard correction for services until August, a declared modifier that is not
+  counted, two declared modifiers that give no total, and the pairs that only MODTAR
+  gives (`M5` with Q16E, `17.1` with S21 to S23) while they are possible or applied.
 
 ## Evidence
 

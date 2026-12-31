@@ -97,7 +97,6 @@
     "src/minos/grouper/products.py": 5,
     "src/minos/grouper/registry.py": 1,
     "src/minos/grouper/szp_2026.py": 16,
-    "src/minos/grouper/tariff.py": 1,
     "src/minos/grouper/trace.py": 1,
     "src/minos/grouper/warmup.py": 7,
     "src/minos/http/app.py": 44,

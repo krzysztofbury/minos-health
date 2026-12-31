@@ -640,6 +640,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
   A declared modifier outside its clause is reported as rejected, with the reason, and
   adds nothing. The other modifiers, groups and base points are unchanged. Website, API,
   MCP and command line share the change.
+- The notes next to the points are Polish and carry no issue numbers (Refs #571), on the
+  website, in the copied result, the API, MCP and command line. Notes that warned of
+  nothing are gone, such as the one on PZF13 and `17.10`. The website says "z
+  potwierdzonymi modyfikatorami" only where a modifier counts: before, it also said so
+  after a later change of the case left out or rejected the ticked one.
 - The watcher image builds again (Refs #574). It pins Alpine `sqlite-libs` 3.54.1-r2,
   because Alpine 3.23 no longer serves 3.54.1-r1 and the build stopped at the package
   layer. Alpine's r2 also backports the fixes for CVE-2026-154739 and CVE-2026-154740.

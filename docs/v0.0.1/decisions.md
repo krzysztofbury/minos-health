@@ -575,7 +575,9 @@ These owner assumptions replace the answers and unblock #35:
 - MODTAR as published wins. NFZ's settlement systems apply MODTAR, so it
   reflects what is paid. The six differences in #129 (DU58, Q16E, S21-S23,
   robotic groups under 17.18, PZA04/PZF13, PZD04A) follow the dictionary and are
-  shown as known risks next to the affected answers.
+  shown as known risks next to the affected answers. Since #571 the note appears only
+  where the difference can still be seen ([Notes Next To Final
+  Points](#notes-next-to-final-points-2026-12-31)).
 - Generation 102 (published 2026-09-24) binds every 2026 catalog from that
   knowledge date; earlier knowledge dates stay unbound. On 2026-10-13 (#184)
   generation 103 (published 2026-10-09) replaced it under the same rule, from
@@ -651,6 +653,25 @@ declared by the caller.
 - Section 17(8) speaks of the contract mode for `M14`. That is a fact about the contract,
   so it stays with the caller.
 
+### Notes Next To Final Points (2026-12-31)
+
+Found while building #571. `final_points.notes` reaches the Gruper card, the copied result,
+the API, MCP and the command line, and held English working notes with issue numbers.
+
+- The notes are Polish at their source, so every channel says the same. The field stays a
+  list of strings.
+- A declared modifier that MODTAR does not give the group is named as not counted. Two
+  declared modifiers that give no total are explained. Services until August name the
+  food-standard correction of 14/2026 section 2, which Minos does not count.
+- A pair that MODTAR gives and the order does not plainly give (`M5` with Q16E, `17.1`
+  with S21 to S23) is named while the modifier is possible or applied. The other
+  differences of #129 get no note. Generation 105 gives `17.10` and `17.11` to PZA04 and
+  PZF13 all year and to PZD04A from July, inside the order's range PZA01-PZL13. Where
+  MODTAR gives no modifier (DU58 with `M5`, the robotic groups with `17.18`, PZD04A until
+  June) there is nothing to tick.
+- Undetermined base points carry no note: the points already read as undetermined, with
+  their reason.
+
 ### Several Coefficients On One Stay (2026-12-30)
 
 Source check for #563. The rule for a stay with more than one coefficient ("zbieg
@@ -694,8 +715,10 @@ the hospital itself: a count, a share or a waiting time. Contract scope, referen
 patient age and the kind of operation give no line of their own. A line that exists does
 name the patient's side of its clause where the page would otherwise invite a tick for a
 stay the clause does not raise: under 18 for `17.16*`, 18 or over for `17.12`, and the
-listed principal diagnosis for `M_po_*`, `KON-P2` and `KON-JG`. The engine checks none of
-these for those symbols, so it still offers the box.
+listed principal diagnosis for `M_po_*`, `KON-P2` and `KON-JG`. Since #571 the engine also
+checks these from the encounter
+([Modifier Conditions Checked From The Stay](#modifier-conditions-checked-from-the-stay-2026-12-30)),
+so the box appears only for a stay that meets them.
 
 | Modifiers | Condition read in | Text |
 | --- | --- | --- |
