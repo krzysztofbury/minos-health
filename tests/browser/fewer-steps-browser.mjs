@@ -812,6 +812,8 @@ try {
           await evaluate(`(() => { const own = document.querySelector("input[data-own]"); own.value = "1,9999"; own.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector(".own-offer button").click(); })()`);
           assert.deepEqual(await evaluate("[document.querySelector('.lead-points').textContent.replace(/\\u00a0/g, ' '), document.querySelector('.own-offer').textContent, [...document.querySelectorAll('.lead-basis')].filter(node => node.textContent.includes('współczynnik 1,9999; pełna')).length]"), ["1 975 209,87 pktkrótki pobyt (wypis w dniu przyjęcia), 987 654,32 pkt z katalogu × Twój współczynnik 1,9999; pełna wartość 999 999,99 pkt", "Wpisano 1,9999 także dla pozostałych grup.", 5], `the longest numbers carry the value to every group ${where}`);
           assert.deepEqual(await pageWidth(), [width, width], `nor with the longest numbers ${where}`);
+          assert.ok(await evaluate("document.getElementById('result-peek').offsetHeight <= parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom)"), `the longest phone bar stays within the scroll padding ${where}`);
+          assert.ok(await evaluate("[...document.querySelectorAll('.lead-row .lead-title')].every(node => Math.round(node.offsetHeight / parseFloat(getComputedStyle(node).lineHeight)) === 2)"), `a long group name takes two lines in the summary ${where}`);
           assert.equal(await evaluate(`[...document.querySelectorAll(".lead-row strong, .lead-row .lead-basis, .lead-note, .verdict-points strong, .verdict-points .group-help, .own-passed")].every(${uncut})`), true, `every number and its basis show whole ${where}`);
           await evaluate("document.querySelector('.verdict-group').scrollIntoView({ block: 'center' })");
           await shot(`narrow-result-${width}-${rootSize || "16px"}`);
@@ -961,7 +963,7 @@ try {
             const body = JSON.parse(options.body), known = body.procedures || [body.principal_diagnosis];
             window.asked.push(body);
             await window.gate;
-            if (known[0] === "99.99") return json({}, 503);
+            if (known[0] === "99.99") return json({ error: { code: "busy" } }, 429);
             if (known.length === 2) return json({ codes: [{ ...fractures[0], matches: 2 }, fractures[1]] });
             return json({ codes: { "81.512": window.hip, "M16.1": [fit("81.512", "Całkowita wymiana biodra"), fit("00.781", "Operacje biodra")] }[known[0]] || [] });
           }
@@ -997,9 +999,16 @@ try {
         await key("ArrowDown");
         await wait(open8);
         assert.equal(await evaluate("window.asked.length"), 1, "the same question is asked once");
+        const order = `[...document.querySelectorAll("a[href], button, input, select, summary, [tabindex='0']")].filter(node => node.checkVisibility() && !node.disabled && node.tabIndex >= 0)`;
+        await key("Tab");
+        assert.deepEqual(await evaluate(`[document.activeElement === ${order}[${order}.indexOf(${field("principal")}) + 1], ${open8} === null]`), [true, true], `Tab goes from the open list straight to the next control at ${width}`);
+        await evaluate(`${field("principal")}.focus()`);
+        await wait(open8);
+        assert.ok(await evaluate(`(() => { const list = ${open8}; list.scrollTop = 999; return list.scrollTop > 0; })()`), `the open list scrolls at ${width}`);
         await send("Input.insertText", { text: "zła" });
         await wait("window.searched === 1 && document.querySelector('.suggestion-fits')");
         assert.deepEqual(await evaluate(rows), ["S72.0 pasuje do 81.512", "S72.1 pasuje do 81.512", "M16.1 pasuje do 81.512", "S79.8 pasuje do 81.512", "S02.0", "S12.0"], `fitting matches lead, titles that start with the words first, are marked and leave the others at ${width}`);
+        assert.equal(await evaluate(`${open8}.scrollTop`), 0, `a new list starts at its first code at ${width}`);
         await shot(`fitting-typed-${name}`);
         await evaluate("window.found = ['S02.0', 'S12.0', 'S22.0', 'S32.0', 'S42.0'].map(code => ({ code, label: 'Martwica' })); true");
         await put(field("principal"), "martwica");
@@ -1079,7 +1088,12 @@ try {
         const all = await evaluate(rows);
         assert.deepEqual([all.length, all], [48, [...all].sort()], `an empty list search offers the whole list by number at ${width}`);
         assert.equal(await evaluate("(() => { const list = document.querySelector('.missing-box .suggestions:not([hidden])').getBoundingClientRect(); return list.height >= 132 && list.top >= document.querySelector('.site-header').getBoundingClientRect().bottom && list.bottom <= innerHeight; })()"), true, `the open list stays on the screen at ${width}`);
+        const heading = at => evaluate(`(() => { const list = ${field(at)}.parentElement.querySelector(".suggestions"), note = list.firstElementChild, box = note.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return hit === note && box.top >= list.getBoundingClientRect().top ? note.textContent : ""; })()`);
+        assert.equal(await heading(0), "Cała lista według numerów. Możesz też wpisać fragment nazwy lub kod.", `the open list says on its top that it is whole at ${width}`);
         await fits(`with the open list at ${width}`);
+        const spots = await evaluate(`(() => { const box = document.querySelector('.missing-box .suggestions:not([hidden])').getBoundingClientRect(); return [[box.left + 40, box.top + 20], [box.right - 6, box.bottom - 20]]; })()`);
+        for (const [x, y] of spots) for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+        assert.equal((await evaluate(rows)).length, 48, `a press on the heading or the scrollbar leaves the list open at ${width}`);
         await shot(`missing-list-${name}`);
         await key("ArrowUp");
         assert.equal(await evaluate(`(() => { const row = document.getElementById(${field(0)}.getAttribute("aria-activedescendant")), box = row.getBoundingClientRect(), list = row.parentElement.getBoundingClientRect(); return row.querySelector(".code-chip").textContent === "00.0047" && box.top >= list.top - 1 && box.bottom <= list.bottom + 1; })()`), true, `the last code is in reach of the keyboard at ${width}`);
@@ -1099,6 +1113,7 @@ try {
         await evaluate(`${field(1)}.focus()`);
         assert.equal((await evaluate(rows)).length, 100, `a very long list offers its first codes at ${width}`);
         assert.match(await evaluate(`${field(1)}.closest(".field").querySelector(".field-hint").textContent`), /^Pokazuję pierwsze 100 z 2749 kodów\. Wpisz fragment nazwy lub kod, aby zawęzić\./, "and says that typing narrows it");
+        assert.equal(await heading(1), "Pokazuję pierwsze 100 z 2749 kodów. Wpisz fragment nazwy lub kod, aby zawęzić.", `also to the eye, on top of the open list at ${width}`);
       }
       assert.deepEqual(await evaluate("[...document.querySelectorAll('.grouper input[role=combobox], .grouper input[data-own]')].filter(input => !input.hasAttribute('data-1p-ignore')).map(input => input.id)"), [], "a password manager is asked to stay out of the code and coefficient fields");
       await page.done();
@@ -1188,6 +1203,7 @@ try {
         await wait("document.getElementById('own-said').textContent");
         assert.equal(await announced(), "F72: 3 538,29 pkt, 4 067 pkt z katalogu × Twój współczynnik 0,87.", `one sentence once typing settles at ${width}`);
         assert.ok(await evaluate(`${own("F72")}.getBoundingClientRect().height >= 44 && document.querySelector('.own-offer button').getBoundingClientRect().height >= 44`), `room for a finger at ${width}`);
+        assert.ok(await evaluate(`document.querySelector(".own-offer button").getBoundingClientRect().top - ${own("F72")}.closest(".field").querySelector(".field-hint").getBoundingClientRect().bottom <= 12`), `the offer stands right under the hint at ${width}`);
         assert.ok(await evaluate("(() => { const bar = document.getElementById('result-peek'); return !bar.checkVisibility() || bar.offsetHeight <= parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom); })()"), `the longer bar stays within the scroll padding at ${width}`);
         await fits(`with a hospital coefficient at ${width}`);
         await shot(`hospital-coefficient-${name}`);

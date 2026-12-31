@@ -279,6 +279,8 @@
     input.type = "text"; input.maxLength = 120; input.spellcheck = false; input.autocomplete = "off"; input.setAttribute("autocorrect", "off"); input.setAttribute("autocapitalize", "none"); input.id = f.id; input.placeholder = settings.placeholder || ""; notLogin(input);
     input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-expanded", "false"); input.setAttribute("aria-controls", id); input.setAttribute("aria-describedby", hint.id);
     list.id = id; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", title); list.hidden = true;
+    // Why: leaving the field closes the list, so neither Tab, which Chrome stops at a scrolling list, nor a press on its heading or scrollbar may take the focus there.
+    list.tabIndex = -1; list.addEventListener("mousedown", function (event) { event.preventDefault(); });
     f.control.append(input, list); f.wrap.insertBefore(hint, f.error);
     function close() { generation++; clearTimeout(delay); if (request) request.abort(); request = null; list.hidden = true; list.replaceChildren(); options = []; active = -1; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); }
     function choose(hit) { var picked = settings.pick(hit); input.value = picked.value; state.label = picked.label; hint.textContent = picked.hint || picked.label; close(); touched.add(input); if (settings.after) settings.after(); refresh(0); }
@@ -287,7 +289,7 @@
       // Why: a listbox holds only options, so the heading is for the eye and the hint says it aloud; a longer hint on the screen would move the page under a click.
       if (heading && hits.length) { var caption = el("li", heading, "suggestions-note"); caption.setAttribute("role", "presentation"); caption.setAttribute("aria-hidden", "true"); list.append(caption); }
       hits.forEach(function (hit, index) { var item = el("li", undefined, "suggestion"); item.id = id + "-" + index; item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false"); settings.render(hit).forEach(function (node) { item.append(node); }); item.addEventListener("pointerdown", function (event) { event.preventDefault(); }); item.addEventListener("click", function () { choose(hit); }); list.append(item); });
-      list.hidden = !hits.length; input.setAttribute("aria-expanded", String(!!hits.length));
+      list.hidden = !hits.length; list.scrollTop = 0; input.setAttribute("aria-expanded", String(!!hits.length));
       fit();
       if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Enter zaznacza, drugi Enter wybiera." : settings.empty);
       headed = !!heading; if (headed) hint.prepend(el("span", heading + " ", "visually-hidden"));
@@ -799,13 +801,13 @@
     ownSay(group.group + ": " + points(now.total) + ", " + now.basis + "."); ownHeard = ownKey(group);
   }
   function ownField(parent, group, valid, typing, repaint) {
-    var key = ownKey(group), f = field(parent, "Współczynnik Twojego szpitala dla grupy " + group.group, { optional: true }), input = el("input"), offer = el("div", undefined, "own-offer"), passed = "";
+    var key = ownKey(group), f = field(parent, "Współczynnik Twojego szpitala dla grupy " + group.group, { optional: true }), input = el("input"), offer = el("div", undefined, "own-offer"), below = el("div", undefined, "own-below"), passed = "";
     var listed = group.final_points && group.final_points.modifiers.some(function (m) { return m.outcome === "possible" || m.outcome === "applied"; });
     var hint = el("p", "Liczba od 0,5 do 2, np. 1,2. Zostaje na tej stronie: nie wysyłamy jej ani nie zapisujemy." + (listed ? " Nie wpisuj współczynnika zaznaczonego wyżej, bo policzy się dwa razy." : ""), "field-hint");
     f.wrap.classList.add("own-coefficient"); hint.id = f.id + "-hint"; f.wrap.insertBefore(hint, f.error);
     input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 8; input.autocomplete = "off"; input.placeholder = "np. 1,2"; notLogin(input); input.dataset.own = key;
     f.error.hidden = false; f.error.textContent = "Wpisz liczbę od 0,5 do 2, najwyżej 4 cyfry po przecinku, np. 1,2.";
-    f.control.append(input); f.wrap.append(offer);
+    f.control.append(input); below.append(f.error, offer); f.wrap.append(below);
     function mark(left) {
       var wrong = left && ownWrong(group);
       // Why: the unseen error keeps its line, so showing it on the way out of the field does not move what is being pressed.
@@ -930,7 +932,7 @@
     var entries = hint.codes.map(function (entry) { return { code: entry.code, title: entry.title, folded: fold(entry.code + " " + (entry.title || "")) }; });
     var idle = "Wpisz fragment nazwy lub kod.";
     return {
-      browse: function (show) { show(entries.slice(0, BROWSED_CODES), entries.length > BROWSED_CODES ? "Pokazuję pierwsze " + BROWSED_CODES + " z " + entries.length + " kodów. Wpisz fragment nazwy lub kod, aby zawęzić." : "Cała lista według numerów. Możesz też wpisać fragment nazwy lub kod."); },
+      browse: function (show) { show(entries.slice(0, BROWSED_CODES), "", entries.length > BROWSED_CODES ? "Pokazuję pierwsze " + BROWSED_CODES + " z " + entries.length + " kodów. Wpisz fragment nazwy lub kod, aby zawęzić." : "Cała lista według numerów. Możesz też wpisać fragment nazwy lub kod."); },
       placeholder: "nazwa albo kod", idle: idle, empty: "Na tej liście nie ma takiej pozycji.", failed: "", delay: 60,
       lookup: function (query, done) {
         var words = fold(query).split(/\s+/), hits = entries.filter(function (entry) { return words.every(function (word) { return entry.folded.indexOf(word) >= 0; }); });

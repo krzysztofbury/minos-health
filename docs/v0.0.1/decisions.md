@@ -798,9 +798,15 @@ automatic choice, an order by points and any claim about what is used most often
 - **The answer names every fitting code, with no limit of its own.** 14% of the linked
   procedures fit more than 1,000 diagnoses. A code cut from the answer would stand in a search
   without its mark and read as one that does not fit. The size is bounded by the dictionary:
-  the largest answer measured was 471 KB, 72 KB compressed.
+  the largest answer measured was 494 KB, 75 KB compressed.
 - **A route of its own**, not a field of the search answer: the ordinary search stays as it
   was, and never waits for the fits.
+- **A limit of its own: eight questions at once, then four a second, one worked on at a time.**
+  A security review stopped search for everyone with two broad questions a second at 0.35 of a
+  core. A shared limit with `POST /api/v1/group` would let a flood of suggestions stop the
+  grouping. The ranking also reads each list once for all entered codes, so the 50 broadest
+  procedures cost about 24 ms of CPU instead of 107. Under the same attacks search and code pages now
+  keep answering at 0.35, 0.5 and 1.0 of a core.
 
 ### Grouping Near Misses, Payload And Abuse Limits (2026-10-08)
 

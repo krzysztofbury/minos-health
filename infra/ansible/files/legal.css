@@ -112,7 +112,8 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .lead-row:first-child { padding-top: 0; }
 .lead-row .lead-group { margin: 0; }
 .lead-row .group-code { flex: none; }
-.lead-row .lead-title { display: block; min-width: 0; color: var(--ink-soft); font-size: var(--text-sm); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.lead-row .lead-title { min-width: 0; color: var(--ink-soft); font-size: var(--text-sm); font-weight: 400; }
+@media (min-width: 60.01rem) { .lead-row .lead-title { display: block; text-overflow: ellipsis; white-space: nowrap; } }
 /* Why: seven digits at a 20 px text size are wider than a 320 px screen, and a number must not break. */
 .lead-row strong, .page-grouper .verdict-points strong { font-size: min(var(--text-xl), 6.8vw); }
 .lead-note { margin: 0.4rem 0 0; color: var(--ink-soft); font-size: var(--text-sm); }
@@ -238,7 +239,8 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .own-coefficient { margin-block: 1rem 0; }
 .own-coefficient .control { max-width: 9rem; }
 .own-coefficient .field-error.is-reserved { visibility: hidden; }
-.own-offer:not(:empty) { margin-top: -0.35rem; }
+.own-below { display: grid; align-items: start; }
+.own-below > * { grid-area: 1 / 1; min-width: 0; }
 .own-offer .button { min-height: 44px; padding: 0.35rem 0.85rem; font-size: var(--text-sm); text-align: left; }
 .own-passed { margin: 0; font-size: var(--text-sm); font-weight: 600; }
 .own-passed:focus { outline: none; }
@@ -287,7 +289,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .result-technical pre { max-height: 28rem; padding: 0.75rem; overflow-y: auto; border-radius: var(--radius); background: var(--canvas); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .result-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.25rem; }
 @media (min-width: 60.01rem) { #result-scope { display: none; } }
-@media (max-width: 60rem) { .grouper { grid-template-columns: minmax(0, 1fr); gap: 1rem; } html:has(.result-peek) { scroll-padding-bottom: 5.5rem; } }
+@media (max-width: 60rem) { .grouper { grid-template-columns: minmax(0, 1fr); gap: 1rem; } html:has(.result-peek) { scroll-padding-bottom: 8.5rem; } }
 @media (max-width: 36rem) {
   .field-grid, .field-grid-3 { grid-template-columns: minmax(0, 1fr); }
   .stay-grid { grid-template: "la" auto "ca" auto "ea" auto "lb" auto "cb" auto "eb" auto "lc" auto "cc" auto "ec" auto / minmax(0, 1fr); }

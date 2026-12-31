@@ -2,9 +2,11 @@
 
 import asyncio
 import json
-from collections.abc import Callable
+import time
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from datetime import date
-from typing import Annotated, ClassVar, Self, cast
+from typing import Annotated, ClassVar, Self, cast, final
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
@@ -25,9 +27,13 @@ from minos.domain.reference import (
 from minos.grouper.fitting import MAX_KNOWN_CODES, FittingSources, fitting_codes
 from minos.grouper.pipeline import PreparedSources
 from minos.http.reference import CapacityError, ReferencePool
+from minos.store.query_budget import DEFAULT_SECONDS
 
 FITTING_SCHEMA = "minos.fitting-codes.v1"
 MAX_FITTING_REQUEST_BYTES = 4096
+FITTINGS_PER_SECOND = 4.0
+FITTING_BURST = 8.0
+FITTING_WAIT_SECONDS = 1.0
 FITTING_NOTICE = (
     "Kody, których charakterystyka grup NFZ wymaga razem z podanym kodem. "
     "To nie zalecenie: wpisz tylko kod zgodny z dokumentacją."
@@ -51,12 +57,55 @@ class FittingRequest(BaseModel):
         return self
 
 
+@final
+class FittingAdmission:
+    """A fixed rate and one worker for all visitors together, apart from groupings.
+
+    The bucket bounds the CPU this route takes from search, and also how many
+    questions can wait, so no count of its own is needed. Used only on the event
+    loop, so it needs no lock.
+    """
+
+    def __init__(self) -> None:
+        self._tokens = FITTING_BURST
+        self._at = time.monotonic()
+        self._worker = asyncio.Semaphore(1)
+
+    def admits(self) -> bool:
+        now = time.monotonic()
+        self._tokens = min(
+            FITTING_BURST, self._tokens + (now - self._at) * FITTINGS_PER_SECOND
+        )
+        self._at = now
+        if self._tokens < 1:
+            return False
+        self._tokens -= 1
+        return True
+
+    @asynccontextmanager
+    async def worker(self) -> AsyncGenerator[float]:
+        """The seconds spent waiting for the worker, held for the block."""
+        began = time.monotonic()
+        try:
+            async with asyncio.timeout(FITTING_WAIT_SECONDS):
+                _ = await self._worker.acquire()
+        except TimeoutError:
+            raise CapacityError from None
+        try:
+            yield time.monotonic() - began
+        finally:
+            self._worker.release()
+
+
 def find_fitting(
-    pool: ReferencePool, sources: FittingSources, body: bytes
-) -> dict[str, object]:
+    pool: ReferencePool,
+    sources: FittingSources,
+    body: bytes,
+    seconds: float = DEFAULT_SECONDS,
+) -> bytes:
     asked = FittingRequest.model_validate_json(body)
     day = asked.service_date or today_in_poland()
-    with pool.borrow() as lease:
+    with pool.borrow(seconds=seconds) as lease:
         found = fitting_codes(
             lease.connection,
             sources,
@@ -67,7 +116,7 @@ def find_fitting(
             else asked.procedures or [],
             day,
         )
-    return {
+    answer = {
         "schema": FITTING_SCHEMA,
         "kind": found.kind,
         "service_date": found.service_date.isoformat(),
@@ -83,6 +132,7 @@ def find_fitting(
         ],
         "explanation": FITTING_NOTICE,
     }
+    return json.dumps(answer, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 def register_fitting_route(
@@ -92,6 +142,7 @@ def register_fitting_route(
     failure: Callable[[int, str], JSONResponse],
 ) -> None:
     sources = FittingSources(prepared)
+    admission = FittingAdmission()
 
     async def fitting(request: Request) -> Response:
         if (
@@ -99,6 +150,8 @@ def register_fitting_route(
             != "application/json"
         ):
             return failure(415, "json_required")
+        if not admission.admits():
+            return failure(429, "busy")
         body = bytearray()
         try:
             async with asyncio.timeout(2):
@@ -109,12 +162,14 @@ def register_fitting_route(
         except TimeoutError:
             return failure(408, "request_timeout")
         try:
-            answer = await run_in_threadpool(
-                find_fitting,
-                cast(ReferencePool, app.state.pool),
-                sources,
-                bytes(body),
-            )
+            async with admission.worker() as waited:
+                answer = await run_in_threadpool(
+                    find_fitting,
+                    cast(ReferencePool, app.state.pool),
+                    sources,
+                    bytes(body),
+                    DEFAULT_SECONDS - waited,
+                )
         except ValidationError:
             return failure(400, "invalid_request")
         except NoRulesetForDate:
@@ -127,9 +182,6 @@ def register_fitting_route(
             return failure(422, "limit_exceeded")
         except ArtifactError, GrouperError, OSError, TimeZoneUnavailable:
             return failure(503, "unavailable")
-        return Response(
-            json.dumps(answer, ensure_ascii=False, separators=(",", ":")).encode(),
-            media_type="application/json",
-        )
+        return Response(answer, media_type="application/json")
 
     app.add_api_route("/api/v1/grouping/fitting-codes", fitting, methods=["POST"])

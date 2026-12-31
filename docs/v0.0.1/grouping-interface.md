@@ -204,7 +204,8 @@ kodu" names the group and the source lists (#566): for M16.1 with 81.512, H13 ne
 procedure from list H1 or H2, 00.781 to 00.785 with their names. Up to ten codes are
 listed, each a button; a longer list is a search within that list, by parts of the name or
 code. The empty search opens on focus, a click or ArrowDown (#580) with the list in code
-order: all of it up to 100 codes, else the first 100 and a line that typing narrows it. One press puts the code in the stay as an ordinary row, without a date (an empty row
+order: all of it up to 100 codes, else the first 100. A line on top of the open list says which
+of the two it is, and that typing narrows it. One press puts the code in the stay as an ordinary row, without a date (an empty row
 is used first), focus moves to the result, which is counted again, and the status names the
 code added. When the added procedure does not count yet, the status also asks for what is
 missing: "Podaj też oddział wykonania tej procedury." A hint whose facts are no longer on
@@ -227,6 +228,12 @@ The answer has the `characteristics_release_id` in force on that day and every f
 lists, which is marked in a search but not offered before typing). A date without
 characteristics gets 422 `no_ruleset_for_date`. The request body holds the codes, so no address
 or log does. The page asks once per set of codes and service date.
+
+All visitors together may ask eight times at once and then four times a second, apart from the
+limit of groupings. One question is worked on at a time, and the next waits up to a second for
+its turn. Past that the answer is `429` `busy`, and the page falls back to the ordinary search
+without a message. One client that uses up the limit therefore takes the suggestions from
+others, but not search, code pages or grouping.
 
 "Kopiuj wynik" under the leading group copies that result as plain text (#519): group
 code and name, points and what they include, applied modifiers and notes, the catalog

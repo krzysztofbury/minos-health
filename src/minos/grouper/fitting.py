@@ -115,8 +115,8 @@ def rank_fitting(
     longer of its two sides, and equal ones keep the order of the source.
     """
     given: FactKind = "procedure" if kind == "diagnosis" else "diagnosis"
-    fits: dict[str, set[str]] = {}
-    best: dict[str, tuple[int, int, int]] = {}
+    # Why: broad codes share most lists, so each list is read once for all known codes that reach it, or fifty broad ones take a tenth of a second.
+    reached: dict[frozenset[str], tuple[tuple[int, int, int], int]] = {}
     place = 0
     for sheet in sheets:
         groups: dict[str, list[tuple[frozenset[str], frozenset[str]]]] = {}
@@ -124,34 +124,43 @@ def rank_fitting(
             groups.setdefault(item.group, []).append(item.sides(given))
         for pairs in groups.values():
             place += 1
-            for code in known:
-                named = [pair for pair in pairs if code in pair[0]]
-                if not named:
-                    continue
+            askers: dict[tuple[int, ...], int] = {}
+            for bit, code in enumerate(known):
+                named = tuple(at for at, (mine, _) in enumerate(pairs) if code in mine)
+                if named:
+                    askers[named] = askers.get(named, 0) | 1 << bit
+            for named, asking in askers.items():
                 width = max(
-                    len({entry for mine, _ in named for entry in mine}),
-                    len({entry for _, others in named for entry in others}),
+                    len(frozenset[str]().union(*(pairs[at][side] for at in named)))
+                    for side in (0, 1)
                 )
-                for position, (_, others) in enumerate(named):
-                    for other in others:
-                        fits.setdefault(other, set()).add(code)
-                        rank = (width, place, position)
-                        best[other] = min(best.get(other, rank), rank)
+                for position, at in enumerate(named):
+                    others = pairs[at][1]
+                    rank = (width, place, position)
+                    lowest, before = reached.get(others, (rank, 0))
+                    reached[others] = min(lowest, rank), before | asking
+    best: dict[str, tuple[int, int, int]] = {}
+    askers_of: dict[str, int] = {}
+    for others, (rank, asking) in reached.items():
+        for other in others:
+            best[other] = min(best.get(other, rank), rank)
+            askers_of[other] = askers_of.get(other, 0) | asking
+    fits = {code: asking.bit_count() for code, asking in askers_of.items()}
     categories = {code.split(".")[0] for code in fits if "." in code}
     # Why: a category whose subcodes also fit is not the code a report carries.
     codes = sorted(
         (code for code in fits if code not in categories),
-        key=lambda code: (-len(fits[code]), best[code], code),
+        key=lambda code: (-fits[code], best[code], code),
     )
     seen: Counter[tuple[int, int, str]] = Counter()
     turns: dict[str, int] = {}
     for code in codes:
-        alike = (len(fits[code]), best[code][0], code.split(".")[0])
+        alike = (fits[code], best[code][0], code.split(".")[0])
         turns[code] = seen[alike] // CATEGORY_TURN
         seen[alike] += 1
     codes.sort(
         key=lambda code: (
-            -len(fits[code]),
+            -fits[code],
             best[code][0],
             turns[code],
             best[code][1:],
@@ -159,8 +168,7 @@ def rank_fitting(
         )
     )
     return tuple(
-        FittingCode(code, len(fits[code]), best[code][0] <= SPECIFIC_CODES)
-        for code in codes
+        FittingCode(code, fits[code], best[code][0] <= SPECIFIC_CODES) for code in codes
     )
 
 

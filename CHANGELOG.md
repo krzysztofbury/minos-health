@@ -69,7 +69,7 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 - The list in "Brakuje jednego kodu" opens by itself (Refs #580): focus, a click or the down
   arrow in the empty search shows the codes by number, all of them up to 100, else the first
-  100. Before, nothing showed until something was typed. Password managers are asked to leave
+  100, and a line on top of the list says so. Before, nothing showed until something was typed. Password managers are asked to leave
   the code and coefficient fields of the Gruper alone.
 - The Gruper offers codes that fit the other half of the stay (Refs #580). With 81.512
   entered, the empty principal diagnosis opens with M16.0, M16.1 and S72.0 among eight codes;
@@ -77,7 +77,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   first and say "pasuje do 81.512", and other matches stay. The order follows how narrow the
   group's lists are, never points, and nothing is chosen for the user. A new route,
   `POST /api/v1/grouping/fitting-codes`, answers from the characteristics in force on the
-  service date.
+  service date. It has a limit of its own for all visitors together, so it cannot take search
+  or grouping down; past it the field works as before.
 - The result of the Gruper includes the hospital's own coefficient (Refs #580). With 0.87 on
   H14, the summary, the card, the phone bar and the copied text read 12,193.05 points, and a
   line under the number says "14 015 pkt z katalogu × Twój współczynnik 0,87". Before, the
