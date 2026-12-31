@@ -723,6 +723,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
   step (Refs #524). It pressed while the box's `toggle` handler or the dictionary tree
   could still move the page. The forced-colors and dark-theme steps now wait for the
   tree, the open box, the handler's count and the end of the box's animations.
+- The opinion box browser check no longer presses beside the box when a page's data
+  arrives late (Refs #548). Its page opening now waits for the footer's data versions
+  and, in a dictionary, for the tree, so every step that runs with JavaScript
+  starts after that data is shown.
 - A monthly JGP report that declares an unknown encoding is refused as
   `report_rejected_by_parser` instead of ending in a traceback, and a report whose
   publication date lies after its capture is refused (Refs #365).

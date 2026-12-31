@@ -52,11 +52,14 @@ try {
     for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await new Promise(resolve => setTimeout(resolve, 50)); }
     throw new Error("opinion browser condition timed out: " + expression);
   };
-  const open = async route => {
+  // Why: pages fetch their data after load, and the answer moves the box away from a press already aimed at it (#524, #548).
+  const DATA_SHOWN = "document.getElementById('data-versions').textContent.startsWith('Dane: ') && (!document.getElementById('tree') || document.querySelector('#tree > li'))";
+  const open = async (route, ready = DATA_SHOWN) => {
     await send("Page.navigate", { url: "about:blank" });
     await wait("location.href === 'about:blank'");
     await send("Page.navigate", { url: origin + route });
     await wait(`location.pathname === '${route}' && document.readyState === 'complete' && document.fonts.status === 'loaded' && ${stylesheetsApplied}`);
+    await wait(ready);
   };
   const size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 500 });
   const press = async (selector, down = 0.5) => {
@@ -80,9 +83,7 @@ try {
   const focused = () => evaluate("document.activeElement.textContent.trim()");
   const events = () => evaluate(`(window.plausible.q || []).map(call => window.plausible.o.transformRequest({ n: call[0], u: location.href, d: "minoshealth.pl", r: document.referrer || null, ...(call[1]?.interactive === false ? { i: false } : {}) })).filter(Boolean).map(sent => sent.n + " " + new URL(sent.u).pathname + (sent.i === false ? "" : " counts against bounces"))`);
   const isOpen = () => evaluate("document.getElementById('opinion').open");
-  // Why: the dictionary tree and the toggle handler both arrive late and move what the next press aims at (#524).
   const openByClick = async () => {
-    await wait("document.querySelector('#tree > li')");
     await click("#opinion > summary");
     await wait("document.getElementById('opinion').open && (window.plausible.q || []).length === 1");
     await settled();
@@ -260,7 +261,7 @@ try {
   await send("Network.setBlockedURLs", { urls: [TRACKER] });
 
   await send("Emulation.setScriptExecutionDisabled", { value: true });
-  await open("/slowniki/icd-10");
+  await open("/slowniki/icd-10", "true");
   await click("#opinion > summary");
   await wait("document.getElementById('opinion').open");
   assert.ok(await visible("#opinion a") && await visible("#opinion-address"));
