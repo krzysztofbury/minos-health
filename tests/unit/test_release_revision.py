@@ -669,8 +669,12 @@ def test_a_tag_named_main_is_not_fetched_in_place_of_the_branch(
 
 
 def test_a_branch_name_that_is_not_utf8_does_not_stop_a_release(
-    newest_tool: _Repository, validation: Tool
+    newest_tool: _Repository, validation: Tool, tmp_path: Path
 ) -> None:
+    try:
+        (tmp_path / os.fsdecode(b"\xff")).touch()
+    except OSError:
+        pytest.skip("the file system refuses a name that is not UTF-8")
     newest = newest_tool.main[-1]
     ref = os.fsdecode(b"refs/heads/\xff/refs/heads/main")
     _ = _git(newest_tool.upstream, "update-ref", ref, newest_tool.main[0])
