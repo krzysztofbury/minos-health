@@ -401,7 +401,21 @@ def test_every_validation_page_loads_the_shared_script_from_the_edge() -> None:
     assert "location = /site.js {" in _routes()
 
 
-@pytest.mark.parametrize("suite", ["plausible", "site"])
+def test_every_script_the_grouper_page_loads_is_built_and_routed() -> None:
+    from scripts.build_validation_edge import (
+        _routes,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    files = render_site("validation")
+    page = files["grouper.html"].decode()
+    loaded: list[str] = re.findall(r'<script defer src="/([a-z]+\.js)"', page)
+    assert loaded.index("hospital.js") < loaded.index("grouper.js")
+    for name in loaded:
+        assert name in files
+        assert f"location = /{name} {{" in _routes(), name
+
+
+@pytest.mark.parametrize("suite", ["hospital", "plausible", "site"])
 def test_page_script_suite(suite: str) -> None:
     node = shutil.which("node")
     if node is None:
