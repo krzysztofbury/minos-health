@@ -14,7 +14,7 @@ _GIT_TESTS = (
 )
 _HOOK = """#!/bin/sh
 test ! -e {environment} || exit 1
-env > {environment}
+env | grep '^GIT_' > {environment}
 exec {pytest} > {output} 2>&1
 """
 
@@ -85,6 +85,7 @@ def test_a_commit_hook_test_run_leaves_the_linked_worktree_repository_alone(
         line.partition("=")[0] for line in environment.read_text().splitlines()
     }
     assert passed_on >= {"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"}
+    assert all(name.startswith("GIT_") for name in passed_on)
     report = output.read_text()
     assert (main / ".git" / "config").read_bytes() == config, report
     assert _git(worktree, "ls-files", "--stage") == index, report

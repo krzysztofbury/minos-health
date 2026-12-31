@@ -26,7 +26,7 @@ from minos.store.artifact import ArtifactManifest, canonical_json, file_identity
 from minos.store.bundle_cache import BundleCache
 from minos.store.jgp_search import build_group_index
 from minos.store.name_dictionary import dictionary_for
-from minos.store.name_index import NAME_INDEX_VERSION, store_index
+from minos.store.name_index import NAME_INDEX_VERSION, load_index, store_index
 from minos.store.name_index_build import build_name_indexes
 from minos.store.name_search import (
     answer_name,
@@ -283,11 +283,6 @@ ALTERED: list[tuple[str, Edit, str]] = [
     ("lemma_starts", lambda value: value[:-4], "mismatched lengths"),
     ("lemma_words", _far, "out of range"),
     ("lemma_words", _negative, "out of range"),
-    (
-        "lemma_words",
-        lambda _value: bytes(4 * 400_001),
-        "exceeds its bound",
-    ),
 ]
 
 
@@ -630,6 +625,42 @@ def test_the_build_refuses_an_index_that_startup_would(
         pytest.raises(ArtifactError, match=message),
     ):
         store_index(connection, "catalog", _CATALOG, columns)
+
+
+# Why: written out, so a loosened constant in the code fails too (#494).
+_LOAD_LIMITS = [
+    ("words", 32 * 1024 * 1024, "not sorted"),
+    ("lemmas", 32 * 1024 * 1024, "not sorted"),
+    ("postings", 16_000_000, "mismatched lengths"),
+    ("posting_starts", 16_000_004, "mismatched lengths"),
+    ("norms", 3_200_000, "invalid norm"),
+    ("lemma_starts", 1_600_004, "mismatched lengths"),
+    ("lemma_words", 1_600_000, "mismatched lengths"),
+    ("documents", 1_600_000, "mismatched lengths"),
+    ("owners", 1_600_000, "mismatched lengths"),
+]
+
+
+# Why: not through startup, whose own limit on `words` would refuse it first.
+@pytest.mark.parametrize("over", [0, 1], ids=["at", "over"])
+@pytest.mark.parametrize(
+    ("column", "limit", "content_refusal"),
+    _LOAD_LIMITS,
+    ids=[column for column, _limit, _refusal in _LOAD_LIMITS],
+)
+def test_load_refuses_a_column_only_over_its_size_limit(
+    column: str, limit: int, content_refusal: str, over: int
+) -> None:
+    with closing(_fixture_database()) as connection:
+        _ = _store_fixture(connection)
+        changed = connection.execute(
+            f"UPDATE name_index SET {column}=zeroblob(?) WHERE kind='dictionary'",
+            (limit + over,),
+        )
+        assert changed.rowcount == 1
+        message = "exceeds its bound" if over else content_refusal
+        with pytest.raises(ArtifactError, match=message):
+            _ = load_index(connection, "dictionary", _RELEASE, "pl")
 
 
 def test_a_shared_document_reaches_all_its_concepts_from_a_stored_index() -> None:
