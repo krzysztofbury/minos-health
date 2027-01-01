@@ -54,7 +54,7 @@ signed-release and deployment-acceptance gates remain #41/#27.
   marked as given by the user. The value stays on the page: it is not sent or saved. With the
   field empty every result is as before. The API, MCP and command line do not change.
 - The Gruper says when it has no modifiers for the service date (Refs #527), as for
-  every date from 2027-01-01: the points are base points only, and NFZ orders newer
+  every date from 2028-01-01: the points are base points only, and NFZ orders newer
   than the one it names, the order in force for that date, may change points and
   scopes. The website shows it under the points and in the copied result; the API and
   MCP answers carry it as `tariff_notice`, `null` when modifiers are bound. When no
@@ -67,6 +67,15 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Changed
 
+- The Gruper counts final points for service dates in 2027 (Refs #527). It uses the NFZ
+  modifier table for 2027 (MODTAR generation 106, published 2026-12-31), and 2026 dates keep
+  generation 105 and their results. A catalog can now hold one modifier set per year, and
+  the service date picks it. The notice about missing modifiers stays for dates from
+  2028-01-01. In API and MCP answers `sources.tariff_bindings` names only the set of the
+  service date's year.
+- Reference schema 15 is the only bundle format (Refs #527). This version refuses a schema 14
+  bundle and the version before it refuses schema 15, so the image and the bundle are
+  released, and rolled back, together.
 - Every page runs a fixed copy of Plausible's script from our own site (Refs #473). Before,
   the script came from `plausible.io` without a pinned version, also on the Gruper. The copy
   is Plausible's published package `@plausible-analytics/tracker` 0.4.7, unchanged; a check

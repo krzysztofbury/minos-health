@@ -381,7 +381,7 @@ class DatasetManifest(BaseModel):
     def validate_modifier_bindings(self) -> Self:
         catalogs = {item.release_id: item for item in self.catalogs}
         modifiers = {item.release_id: item for item in self.modifiers}
-        seen: set[str] = set()
+        seen: set[tuple[str, int]] = set()
         candidates = {item.catalog_release_id for item in self.modifier_candidates}
         for binding in self.modifier_bindings:
             catalog = catalogs.get(binding.catalog_release_id)
@@ -391,11 +391,11 @@ class DatasetManifest(BaseModel):
                     "MODTAR binding requires explicit catalog and modifier pins"
                 )
             if (
-                binding.catalog_release_id in seen
-                or binding.catalog_release_id in candidates
-            ):
+                binding.catalog_release_id,
+                modifier.year,
+            ) in seen or binding.catalog_release_id in candidates:
                 raise ValueError("catalog has duplicate or pending MODTAR binding")
-            if catalog.service_from.year != modifier.year:
+            if modifier.year < catalog.service_from.year:
                 raise ValueError("MODTAR binding has an incompatible year")
             if binding.reviewed_on < catalog.published_on:
                 raise ValueError("MODTAR review predates catalog publication")
@@ -407,7 +407,7 @@ class DatasetManifest(BaseModel):
                 < date.fromisoformat(modifier.display.published_on)
             ):
                 raise ValueError("MODTAR binding predates dictionary publication")
-            seen.add(binding.catalog_release_id)
+            seen.add((binding.catalog_release_id, modifier.year))
         return self
 
     @model_validator(mode="after")

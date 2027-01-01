@@ -562,7 +562,14 @@ def test_real_pinned_final_points_apply_declared_modifiers_only() -> None:
 
 @pytest.mark.parametrize(
     "day",
-    [date(2026, 5, 1), date(2026, 6, 30), date(2026, 7, 1), date(2026, 12, 14)],
+    [
+        date(2026, 5, 1),
+        date(2026, 6, 30),
+        date(2026, 7, 1),
+        date(2026, 12, 14),
+        date(2027, 1, 1),
+        date(2027, 12, 31),
+    ],
 )
 @pytest.mark.parametrize(
     ("group", "diagnosis", "procedure", "base", "infant", "child"),
@@ -572,7 +579,7 @@ def test_real_pinned_final_points_apply_declared_modifiers_only() -> None:
     ],
 )
 @pytest.mark.jgp_live
-def test_real_pinned_child_modifiers_cover_the_whole_of_2026(
+def test_real_pinned_child_modifiers_cover_every_month(
     group: str,
     diagnosis: str,
     procedure: str,
@@ -582,7 +589,8 @@ def test_real_pinned_child_modifiers_cover_the_whole_of_2026(
     day: date,
 ) -> None:
     """MODTAR 105 adds PZA04 and PZF13 to 17.10 (1.2, ages 0-2) and 17.11 (1.1,
-    ages 3-8) for months 1-6; months 7-12 have them since generation 103 (#559).
+    ages 3-8) for months 1-6; months 7-12 have them since generation 103 (#559), and
+    generation 106 gives them for 2027 (#527).
     Standard values: PZA04 7988.00, PZF13 14600.00."""
     admitted = day - timedelta(days=5)
     symbols = frozenset({"17.10", "17.11"})
@@ -662,6 +670,8 @@ def test_real_pinned_modifiers_add_up_by_the_formula_of_the_order(day: date) -> 
         (date(2026, 9, 30), 406700, []),
         (date(2026, 10, 1), 569380, ["applied"]),
         (date(2026, 12, 14), 569380, ["applied"]),
+        (date(2027, 1, 1), 569380, ["applied"]),
+        (date(2027, 12, 31), 569380, ["applied"]),
     ],
 )
 @pytest.mark.jgp_live
@@ -669,7 +679,7 @@ def test_real_pinned_bilateral_hernia_modifier_comes_from_the_dictionary_once(
     day: date, total: int, outcomes: list[str], symbol: str
 ) -> None:
     """MODTAR 104 gives M17 (1.4) to F72 for months 10-12 (section 17(6a), from
-    2026-10-01 by 102/2026 section 4(4)). F72 standard value 4067.00 x 1.4 =
+    2026-10-01 by 102/2026 section 4(4)) and MODTAR 106 for all of 2027. F72 standard value 4067.00 x 1.4 =
     5693.80. The symbol used before generation 104 keeps that result (#537)."""
     adult = replace(_hernia(day), product_reporting="complete")
     adult = replace(
@@ -704,14 +714,15 @@ def test_real_pinned_bilateral_hernia_modifier_comes_from_the_dictionary_once(
         (date(2026, 12, 16), "4500", set[str]()),
         (date(2027, 1, 6), "4580", set[str]()),
         (date(2027, 1, 6), "4500", {"H22", "H23"}),
+        (date(2028, 1, 6), "4500", {"H22", "H23"}),
     ],
 )
 @pytest.mark.jgp_live
-def test_real_pinned_2027_rows_warn_general_surgery_and_lack_modifiers(
+def test_real_pinned_2027_rows_warn_general_surgery_and_2028_lacks_modifiers(
     day: date, department: str, warned: set[str]
 ) -> None:
     """102/2026 section 4(5): from 2027-01-01 rows H22 and H23 drop the scope
-    "chirurgia ogólna", H83 keeps it. The bound MODTAR covers 2026 only."""
+    "chirurgia ogólna", H83 keeps it. The bound MODTAR covers 2026 and 2027."""
     admitted = day - timedelta(days=2)
     case = Encounter(
         admitted,
@@ -734,7 +745,7 @@ def test_real_pinned_2027_rows_warn_general_surgery_and_lack_modifiers(
     notice = grouping_answer(manifest, request, outcome)["tariff_notice"]
     assert (
         notice is None
-        if day.year == 2026
+        if day.year < 2028
         else str(notice).endswith(
             " Według zarządzenia NFZ 102/2026. Nowsze mogą zmienić punkty i zakresy."
         )
@@ -745,7 +756,50 @@ def test_real_pinned_2027_rows_warn_general_surgery_and_lack_modifiers(
         for catalog, group in outcome.result.ranking
         if outcome.result.unlisted_wards[(catalog, group)]
     } == warned
-    assert outcome.tariff_bound is (day.year == 2026)
+    assert outcome.tariff_bound is (day.year < 2028)
+
+
+@pytest.mark.parametrize(
+    ("day", "generation"),
+    [
+        (date(2026, 12, 23), 105),
+        (date(2026, 12, 31), 105),
+        (date(2027, 1, 2), 106),
+        (date(2027, 1, 6), 106),
+        (date(2027, 12, 31), 106),
+    ],
+)
+@pytest.mark.jgp_live
+def test_real_pinned_hernia_keeps_its_points_and_modifiers_over_new_year(
+    day: date, generation: int
+) -> None:
+    """The example of #527: K40.9 with 53.03 gives F72, 4067.00, and two modifiers,
+    17.18 (1.17) and M17 (1.4); MODTAR 106 has for 2027 what 105 has for December."""
+    admitted = day - timedelta(days=3)
+    case = Encounter(
+        admitted,
+        day,
+        "hospitalization",
+        Diagnosis("K40.9", hospitalization_level=True),
+        (WardStay("ward", "4500", admitted, day),),
+        procedures=(Procedure("53.03", admitted, "ward"),),
+        age_completed_years=51,
+        product_reporting="complete",
+    )
+    request = GroupingRequest(case, day, day.replace(day=1), frozenset())
+    with open_reference_bundle(_real_bundle()) as (connection, manifest):
+        outcome = group_request(connection, manifest.dataset, request)
+    assert isinstance(outcome, GroupingOutcome)
+    answer = grouping_answer(manifest, request, outcome)
+    (final,) = outcome.finals
+    assert (final.group, final.total_hundredths) == ("F72", 406700)
+    assert {
+        d.symbol: (d.outcome, d.coefficient_millionths) for d in final.decisions
+    } == {"17.18": ("possible", 1170000), "M17": ("possible", 1400000)}
+    sources = cast(dict[str, object], answer["sources"])
+    (named,) = cast(list[dict[str, object]], sources["tariff_bindings"])
+    assert f"-gen-{generation}-" in str(named["modifier_release_id"])
+    assert answer["tariff_notice"] is None
 
 
 @pytest.mark.parametrize(

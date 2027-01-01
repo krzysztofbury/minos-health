@@ -67,6 +67,13 @@ def _overlay(
     )
 
 
+def _ordered(dataset: DatasetManifest) -> list[ModifierBinding]:
+    return sorted(
+        dataset.modifier_bindings,
+        key=lambda item: (item.catalog_release_id, item.modifier_release_id),
+    )
+
+
 def import_modifier_bindings(
     connection: sqlite3.Connection,
     dataset: DatasetManifest,
@@ -75,9 +82,7 @@ def import_modifier_bindings(
 ) -> None:
     if not connection.in_transaction:
         raise ArtifactError("MODTAR binding import requires a build transaction")
-    for binding in sorted(
-        dataset.modifier_bindings, key=lambda item: item.catalog_release_id
-    ):
+    for binding in _ordered(dataset):
         with verified_source(
             archive, binding.overlay, staging_directory=staging
         ) as source:
@@ -97,9 +102,9 @@ def import_modifier_bindings(
             ),
         )
         _ = connection.executemany(
-            "INSERT INTO modifier_binding_window VALUES (?,?,?)",
+            "INSERT INTO modifier_binding_window VALUES (?,?,?,?)",
             (
-                (binding.catalog_release_id, start, end)
+                (binding.catalog_release_id, binding.modifier_release_id, start, end)
                 for start, end in _windows(overlay)
             ),
         )
@@ -112,12 +117,10 @@ def validate_modifier_bindings(
     rows = cast(
         list[tuple[str, str, str, str, str, str, str, str]],
         connection.execute(
-            "SELECT catalog_release_id,modifier_release_id,overlay_sha256,overlay_json,reviewed_on,knowledge_from,reviewer,evidence FROM modifier_binding ORDER BY catalog_release_id LIMIT 9"
+            "SELECT catalog_release_id,modifier_release_id,overlay_sha256,overlay_json,reviewed_on,knowledge_from,reviewer,evidence FROM modifier_binding ORDER BY catalog_release_id,modifier_release_id LIMIT 9"
         ).fetchall(),
     )
-    expected = sorted(
-        dataset.modifier_bindings, key=lambda item: item.catalog_release_id
-    )
+    expected = _ordered(dataset)
     if len(rows) != len(expected):
         raise ArtifactError("MODTAR binding inventory conflicts")
     for row, binding in zip(rows, expected, strict=True):
@@ -138,12 +141,19 @@ def validate_modifier_bindings(
                 "MODTAR reviewed binding conflicts with legal evidence"
             ) from error
         if connection.execute(
-            "SELECT service_from,service_to FROM modifier_binding_window WHERE catalog_release_id=? ORDER BY service_from,service_to LIMIT 50001",
-            (binding.catalog_release_id,),
+            "SELECT service_from,service_to FROM modifier_binding_window WHERE catalog_release_id=? AND modifier_release_id=? ORDER BY service_from,service_to LIMIT 50001",
+            (binding.catalog_release_id, binding.modifier_release_id),
         ).fetchall() != _windows(overlay):
             raise ArtifactError(
                 "MODTAR binding service windows conflict with legal evidence"
             )
+    if connection.execute(
+        """SELECT 1 FROM modifier_binding_window
+            WHERE (catalog_release_id,modifier_release_id) NOT IN
+                (SELECT catalog_release_id,modifier_release_id FROM modifier_binding)
+            LIMIT 1"""
+    ).fetchone():
+        raise ArtifactError("MODTAR binding window has no reviewed binding")
 
 
 def _windows(overlay: LegalOverlay) -> list[tuple[str, str]]:
@@ -186,10 +196,10 @@ def require_modifier_binding(
 
 @dataclass(frozen=True)
 class ModifierReference:
-    """One catalog release's reviewed MODTAR inputs, validated and reconciled.
+    """One catalog release's reviewed MODTAR inputs of one year, reconciled.
 
     They depend only on the immutable bundle, so a caller holding one verified
-    bundle may reuse them for every service date of that catalog release.
+    bundle may reuse them for every service date of that catalog and year.
     """
 
     modifier_release_id: str
@@ -212,8 +222,8 @@ def load_modifier_reference(
     row = cast(
         tuple[str],
         connection.execute(
-            "SELECT overlay_json FROM modifier_binding WHERE catalog_release_id=?",
-            (catalog_release_id,),
+            "SELECT overlay_json FROM modifier_binding WHERE catalog_release_id=? AND modifier_release_id=?",
+            (catalog_release_id, pin.release_id),
         ).fetchone(),
     )
     overlay = LegalOverlayInput.model_validate_json(row[0]).domain()

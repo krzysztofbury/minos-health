@@ -20,7 +20,7 @@ from minos.domain.reference import (
 from minos.ingest.reference_manifest import DatasetManifest, SourceManifest, utc_text
 from minos.store.search_build import build_search_index
 
-REFERENCE_SCHEMA_VERSION: Literal[14] = 14
+REFERENCE_SCHEMA_VERSION: Literal[15] = 15
 # Why: a bundle records the digest of each file, so a released one never changes.
 MIGRATIONS = (
     "001_reference.sql",
@@ -37,6 +37,7 @@ MIGRATIONS = (
     "012_jgp_statistics.sql",
     "013_name_index.sql",
     "014_shared_records.sql",
+    "015_modifier_years.sql",
 )
 REFERENCE_APPLICATION_ID = 0x4D494E52
 # Every table and view whose rows a bundle's manifest counts.

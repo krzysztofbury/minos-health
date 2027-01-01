@@ -119,7 +119,7 @@ def modifier_reconciliation_lines(
         "",
         "MODTAR source evidence (#46): "
         + (
-            f"{len(dataset.modifier_bindings)} catalog releases have explicit reviewed overlays; other bindings remain unbound."
+            f"{len({item.catalog_release_id for item in dataset.modifier_bindings})} catalog releases have explicit reviewed overlays; other bindings remain unbound."
             if dataset.modifier_bindings
             else "legal review pending; all catalog modifier bindings remain unbound."
         ),

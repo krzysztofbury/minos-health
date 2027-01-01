@@ -74,7 +74,8 @@ of 2026-10-07 (`decisions.md`):
 
 - Without a reviewed MODTAR binding for the service date it raises
   `ModifierBindingUnbound`; base points are never returned as final points.
-  The reviewed conditions selector binds generation 105 to every 2026 catalog
+  The reviewed conditions selector binds generation 105 to every 2026 catalog and
+  generation 106 to the 102/2026 catalog for service dates in 2027
   (see [MODTAR ingest](jgp-modifiers-ingest.md)).
 - Only modifiers mapped to the group on the service date are considered: MODTAR
   rows as published, among them `M17` for section 17(6a) from 2026-10-01. The

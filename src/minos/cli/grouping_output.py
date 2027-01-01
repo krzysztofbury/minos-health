@@ -456,6 +456,11 @@ def grouping_answer(
     }
     not_matched_keys = set(result.candidates.not_matched)
     order = _order_in_force(manifest, source.characteristics_release_id)
+    year_releases = {
+        item.release_id
+        for item in manifest.dataset.modifiers
+        if item.year == request.service_date.year
+    }
     answer.update(
         groups=groups,
         tariff_status=tariff_status,
@@ -503,6 +508,7 @@ def grouping_answer(
                 }
                 for b in manifest.dataset.modifier_bindings
                 if b.catalog_release_id == source.catalog_release_id
+                and b.modifier_release_id in year_releases
             ],
         },
         declared_modifiers=sorted(request.declared_modifiers),
