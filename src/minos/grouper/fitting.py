@@ -1,12 +1,12 @@
-"""Codes of the other half of a stay that attachment 9 names beside a known code.
+"""Codes for the other half of a stay beside a known code.
 
-A diagnosis and a procedure fit when one condition of a group asks for both. The
-order says how narrow that condition is, never what a stay is worth.
+First the codes NFZ reports most often for the same patients, then those that fit:
+one condition of a group asks for both. The order never says what a stay is worth.
 """
 
 import sqlite3
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import final
@@ -16,8 +16,9 @@ from minos.domain.grouper_candidates import Catalog, DirectionalIndex, FactKind
 from minos.domain.jgp_ruleset import NoRulesetForDate
 from minos.grouper.pipeline import PreparedSources
 from minos.store.bundle_cache import BundleCache
+from minos.store.coded_together import CodedTogether, CountsSource, coded_together
 from minos.store.grouper_bundle import CharacteristicsGraph
-from minos.store.grouper_rules import code_titles
+from minos.store.grouper_rules import code_titles, dictionary_codes
 from minos.store.search_jgp import selected_manifest
 
 MAX_KNOWN_CODES = 50
@@ -53,10 +54,14 @@ class FittingCode:
 
 @dataclass(frozen=True)
 class FittingCodes:
+    """The codes that `patients` counts lead `codes`."""
+
     kind: FactKind
     service_date: date
     characteristics_release_id: str
     codes: tuple[FittingCode, ...]
+    patients: Mapping[str, int]
+    counts: CountsSource
 
 
 type _Leaf = tuple[FactKind, frozenset[str]]
@@ -172,14 +177,61 @@ def rank_fitting(
     )
 
 
+def often_together(
+    table: CodedTogether, kind: FactKind, known: Sequence[str]
+) -> dict[str, int]:
+    """Codes of `kind` reported with a known one and their patients, in order.
+
+    The table keeps only the first codes of each known one. A code kept for more of
+    them leads, then one with more patients. Of those counts the largest is shown: a
+    sum would count a patient twice.
+    """
+    given: FactKind = "procedure" if kind == "diagnosis" else "diagnosis"
+    shared: Counter[str] = Counter()
+    patients: dict[str, int] = {}
+    for code in known:
+        for other, count in table.beside(given, code):
+            shared[other] += 1
+            patients[other] = max(patients.get(other, 0), count)
+    return {
+        code: patients[code]
+        for code in sorted(
+            patients, key=lambda code: (-shared[code], -patients[code], code)
+        )
+    }
+
+
+def counted_first(
+    counted: Mapping[str, int], ranked: Sequence[FittingCode]
+) -> tuple[FittingCode, ...]:
+    """Counted codes lead and keep the mark of their fit; the other fits follow."""
+    fits = {item.code: item for item in ranked if item.code in counted}
+    leading = (fits.get(code, FittingCode(code, 0, specific=False)) for code in counted)
+    return *leading, *(item for item in ranked if item.code not in counted)
+
+
+def unreportable(dictionary: Iterable[str], hospital: Iterable[str]) -> frozenset[str]:
+    """Codes that a longer one of the dictionary continues, outside the hospital list."""
+    # Why: a report carries the subcode, and a block such as C64-C68 is no subcode of C64.
+    continued = {
+        code[:end]
+        for code in dictionary
+        if "-" not in code
+        for end in range(1, len(code))
+    }
+    return frozenset(continued.difference(hospital))
+
+
 @final
 class FittingSources:
     """The joined lists of one verified bundle and their titles, built on first use."""
 
     def __init__(self, prepared: PreparedSources) -> None:
+        self.together = coded_together()
         self._prepared = prepared
         self._joined: dict[tuple[str, Catalog], tuple[JoinedLists, ...]] = {}
         self._titles: dict[tuple[str, str], dict[str, str]] = {}
+        self._unreportable: dict[str, frozenset[str]] = {}
 
     def sheet(
         self, connection: sqlite3.Connection, release: str, catalog: Catalog
@@ -212,6 +264,23 @@ class FittingSources:
             self._titles[key] = code_titles(connection, dictionary, named)
         return self._titles[key]
 
+    def unreportable(
+        self, connection: sqlite3.Connection, dictionary: str, kind: FactKind
+    ) -> frozenset[str]:
+        """Codes of the dictionary that a report carries only with a longer one."""
+        if dictionary not in self._unreportable:
+            # Why: the hospital list holds procedures, some spelled like a diagnosis category (F01, K01).
+            hospital = (
+                self._prepared.algorithm(connection).ranks
+                if kind == "procedure"
+                else ()
+            )
+            self._unreportable[dictionary] = unreportable(
+                dictionary_codes(connection, dictionary),
+                (row.code for row in hospital),
+            )
+        return self._unreportable[dictionary]
+
 
 def fitting_codes(
     connection: sqlite3.Connection,
@@ -232,20 +301,36 @@ def fitting_codes(
         for catalog in catalogs
         if catalog in manifest.sheets
     ]
-    ranked = rank_fitting(sheets, kind, tuple(dict.fromkeys(known)))
-    titles = sources.titles(
-        connection,
-        release,
-        manifest.icd10_release_id if kind == "diagnosis" else manifest.icd9_release_id,
-        kind,
-        sheets,
+    named = tuple(dict.fromkeys(known))
+    dictionary = (
+        manifest.icd10_release_id if kind == "diagnosis" else manifest.icd9_release_id
     )
+    left_out = sources.unreportable(connection, dictionary, kind)
+    ranked = tuple(
+        item for item in rank_fitting(sheets, kind, named) if item.code not in left_out
+    )
+    titles = sources.titles(connection, release, dictionary, kind, sheets)
+    reported = often_together(sources.together, kind, named)
+    others = code_titles(connection, dictionary, reported.keys() - titles.keys())
+    # Why: a code reported last year may be gone from the dictionary of these characteristics.
+    patients = {
+        code: count
+        for code, count in reported.items()
+        if (code in titles or code in others) and code not in left_out
+    }
     return FittingCodes(
         kind,
         service_date,
         release,
         tuple(
-            FittingCode(item.code, item.matches, item.specific, titles.get(item.code))
-            for item in ranked
+            FittingCode(
+                item.code,
+                item.matches,
+                item.specific,
+                titles.get(item.code) or others.get(item.code),
+            )
+            for item in counted_first(patients, ranked)
         ),
+        patients,
+        sources.together.source,
     )

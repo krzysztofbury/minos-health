@@ -64,6 +64,13 @@ generated artifact checksum, transformation version, attribution, modification
 notice, license reference, and a statement that the publisher has not endorsed
 Minos.
 
+## Patients By Diagnosis And Procedure
+
+`src/minos/store/coded-together-v1.json` is derived from open data of Narodowy Fundusz Zdrowia,
+<https://dane.gov.pl/pl/dataset/4896>, published under CC0 1.0. Minos adds the counts up over the
+providers and keeps the most frequent codes only. The file names its source, period and checksum.
+NFZ has not endorsed Minos.
+
 ## Statistics
 
 JGP utilization statistics, when integrated, come from the public NFZ API at

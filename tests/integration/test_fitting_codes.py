@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+import sqlite3
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
@@ -19,6 +20,8 @@ from minos.grouper import fitting
 from minos.http import fitting as route
 from minos.http.app import create_app
 from minos.http.reference import LEASE_WAIT_SECONDS
+from minos.store.coded_together import CodedTogether, coded_together
+from minos.store.grouper_rules import dictionary_codes
 from minos.store.query_budget import DEFAULT_SECONDS
 from scripts.build_validation_edge import _routes  # pyright: ignore[reportPrivateUsage]
 from tests.fixtures.grouping_interface import grouping_body, grouping_bundle
@@ -56,13 +59,111 @@ def test_each_half_of_a_stay_offers_the_other(client: TestClient) -> None:
     assert diagnoses.headers["cache-control"] == "no-store"
     answer = cast(dict[str, object], diagnoses.json())
     assert (answer["schema"], answer["kind"], answer["service_date"]) == (
-        "minos.fitting-codes.v1",
+        "minos.fitting-codes.v2",
         "diagnosis",
         DAY,
     )
     assert codes(answer)[0] == ("E11.0", "Wariant zerowy")
     assert "To nie zalecenie" in cast(str, answer["explanation"])
     assert ("100.01", None) in codes(cast(dict[str, object], procedures.json()))
+
+
+def test_counted_codes_of_the_dictionary_in_force_lead_the_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counted = CodedTogether(
+        coded_together().source,
+        {},
+        {"100.01": "Z99.99 900 U99.9 70 E11.2 50", "99.99": "E11.2 30"},
+    )
+    monkeypatch.setattr(fitting, "coded_together", lambda: counted)
+    with TestClient(create_app(grouping_bundle(tmp_path))) as client:
+        linked, unlinked = (
+            cast(
+                dict[str, object],
+                client.post(
+                    ROUTE, json={"service_date": DAY, "procedures": [known]}
+                ).json(),
+            )
+            for known in ("100.01", "99.99")
+        )
+    found = cast(list[dict[str, object]], linked["codes"])
+    assert [(item["code"], item.get("patients")) for item in found][:3] == [
+        ("U99.9", 70),
+        ("E11.2", 50),
+        ("E11.0", None),
+    ]
+    assert [item["matches"] for item in found][:3] == [0, 0, 1]
+    assert found[0]["title"] is not None
+    assert len({str(item["code"]) for item in found}) == len(found)
+    assert [
+        (item["code"], item["matches"], item["specific"], item["patients"])
+        for item in cast(list[dict[str, object]], unlinked["codes"])
+    ] == [("E11.2", 0, False, 30)]
+    assert linked["patients_source"] == {
+        "publisher": "Narodowy Fundusz Zdrowia",
+        "url": "https://dane.gov.pl/pl/dataset/4896",
+        "licence": "CC0 1.0",
+        "period_from": "2025-10",
+        "period_to": "2026-09",
+    }
+
+
+def test_a_code_with_subcodes_is_not_offered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """E11 has subcodes; of procedures, 00.00001 is in the hospital list and A is not.
+
+    The hospital list holds procedures, so it keeps no diagnosis spelled like one, as
+    F01 is in the real ones.
+    """
+    counted = CodedTogether(
+        coded_together().source,
+        {"E11.0": "A 900 00.00001 70"},
+        {"100.01": "E11 900 U99.9 70"},
+    )
+    conditions = {
+        "diagnosis": ("E11", "E11.0", "00.00001"),
+        "procedure": ("A", "A01"),
+    }
+
+    def rank(*asked: object) -> tuple[fitting.FittingCode, ...]:
+        return tuple(
+            fitting.FittingCode(code, 1, specific=True)
+            for code in conditions[cast(str, asked[1])]
+        )
+
+    def longer(connection: sqlite3.Connection, release: str) -> list[str]:
+        return [*dictionary_codes(connection, release), "00.000011"]
+
+    monkeypatch.setattr(fitting, "coded_together", lambda: counted)
+    monkeypatch.setattr(fitting, "rank_fitting", rank)
+    monkeypatch.setattr(fitting, "dictionary_codes", longer)
+    asked = (
+        {"procedures": ["100.01"]},
+        {"procedures": ["99.99"]},
+        {"principal_diagnosis": "E11.0"},
+    )
+    with TestClient(create_app(grouping_bundle(tmp_path))) as client:
+        answers = [
+            cast(
+                dict[str, object],
+                client.post(ROUTE, json={"service_date": DAY} | body).json(),
+            )
+            for body in asked
+        ]
+    found = [
+        [
+            (item["code"], item.get("patients"))
+            for item in cast(list[dict[str, object]], answer["codes"])
+        ]
+        for answer in answers
+    ]
+    assert found == [
+        [("U99.9", 70), ("E11.0", None)],
+        [("E11.0", None)],
+        [("00.00001", 70), ("A01", None)],
+    ]
 
 
 def test_the_service_date_decides_whose_characteristics_answer(

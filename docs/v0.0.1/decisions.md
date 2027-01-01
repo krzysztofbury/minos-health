@@ -780,7 +780,8 @@ read the unchanged number beside "Kopiuj wynik" as the result, and could not com
 ### Codes That Fit The Other Half Of The Stay (#580, 2026-12-31)
 
 The Gruper offers codes for the empty half of a stay. The owner ruled out a hard filter, an
-automatic choice, an order by points and any claim about what is used most often.
+automatic choice, an order by points and any claim about what is used most often. The last of
+these was replaced on 2027-01-01 by the decision below (#597); the other three stand.
 
 - **A diagnosis and a procedure fit when one condition of a group asks for both**, by the
   characteristics in force on the service date. Lists of secondary diagnoses, and lists under
@@ -794,10 +795,12 @@ automatic choice, an order by points and any claim about what is used most often
   resection. The longer of the two gives M16.0 and M16.1 for 81.512, colon cancer for 45.74,
   81.512 for M16.1 and 45.733 for C18.7.
 - **Only lists of up to 100 codes are offered before typing.** A list of hundreds says little
-  about one of them, so those codes are only marked in a search. For K40.9 nothing opens.
-- **Known limit.** The order knows the lists, not medicine: for the knee replacement 81.543 it
-  offers rheumatoid arthritis (M05, M06) before M17.
-- **The answer names every fitting code, with no limit of its own.** 14% of the linked
+  about one of them, so those codes are only marked in a search. For K40.9 the conditions alone
+  open nothing.
+- **Known limit.** The order knows the lists, not medicine: for the knee replacement 81.543 the
+  conditions alone offer rheumatoid arthritis (M05, M06) before M17.
+- **The answer names every fitting code, with no limit of its own** (but for the parent codes
+  of #597 below). 14% of the linked
   procedures fit more than 1,000 diagnoses. A code cut from the answer would stand in a search
   without its mark and read as one that does not fit. The size is bounded by the dictionary:
   the largest answer measured was 494 KB, 75 KB compressed.
@@ -809,6 +812,47 @@ automatic choice, an order by points and any claim about what is used most often
   grouping. The ranking also reads each list once for all entered codes, so the 50 broadest
   procedures cost about 24 ms of CPU instead of 107. Under the same attacks search and code pages now
   keep answering at 0.35, 0.5 and 1.0 of a core.
+
+### Codes Reported For The Same Patients Lead The Suggestions (#597, 2027-01-01)
+
+The owner replaced "no claim about what is used most often" of #580: practitioners asked how
+others code a similar stay, and the conditions alone open nothing for 62% of the linked
+diagnoses. Nothing is chosen for the user and nothing is ordered by points, as before.
+
+- **Source**: NFZ open data, `dane.gov.pl` dataset 4896 (CC0 1.0), patients by provider, main
+  diagnosis and procedure. The NFZ statistics API was dropped: its terms forbid changing the
+  data, and it counts per group only.
+- **Order**: codes among the 12 kept for more of the entered procedures, then those with more
+  patients; after them the codes that only the group conditions give, in the order of #580. With
+  several procedures a code shows the largest of those counts, since a sum would count a patient
+  twice.
+- **Numbers under five are hidden by NFZ and count as nothing**, so a sum is "at least".
+- **Procedures of ICD-9 chapters 00 to 86 only.** Tests, images, consultations and anaesthesia
+  lead every diagnosis otherwise.
+- **A procedure is offered for a diagnosis only when its share there is at least 20 times its
+  share among all patients.** Checked on the whole file, against the pairs that narrow group
+  conditions also name. Without a limit cannulas, monitoring, catheters and consultations hold
+  27.5% of the first places, weighted by patients; at 10 times 3.0%, at 20 times 1.2%. The
+  pairs from the conditions stay at 97.5% at 20 times, as at 5 or 10, and fall to 95.7% at 30.
+  At 10 times 00.94 still leads N20.1. The other direction has no such limit: the diagnoses of
+  a procedure are the answer itself.
+- **The first 12 codes of each direction are kept.** The page shows eight, and some of them may
+  already be entered. The table has 447 KB; a file in this repository may have 500.
+- **The table ships with the application** and is checked against its digest at the start. It
+  belongs to no act and no bundle, so it needs no schema and no file in R2. A code that the
+  dictionary does not have is left out. The dictionary here and below is the one that the group
+  characteristics in force on the service date name, which can be an older edition than the one
+  search uses.
+- **A code with a longer code in that dictionary is not offered**, from
+  the counts or from the conditions, since a report carries the longer one (Q38 gave no group
+  where Q38.1 gave eleven). A procedure in the hospital (SZP) rank list stays. That list keeps
+  no diagnosis: it spells procedures such as F01 and K01 like ICD-10 categories. A block such
+  as C64-C68 makes no code a parent.
+- **The mark of the conditions stays** beside the number ("pasuje do 81.512"): how often and
+  whether a group asks for both are two different facts.
+- **No watcher.** A newer file arrives by running `scripts/build_coded_together.py` again.
+- **Known limits, stated on the page**: the numbers show what is coded often, not what is right;
+  hospitals and outpatient clinics are counted together; a patient of two providers counts twice.
 
 ### Grouping Near Misses, Payload And Abuse Limits (2026-10-08)
 

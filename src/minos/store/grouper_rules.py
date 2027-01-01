@@ -62,6 +62,19 @@ def code_titles(
         )
 
 
+def dictionary_codes(connection: sqlite3.Connection, release_id: str) -> list[str]:
+    """Every code of one dictionary release, its blocks included."""
+    with query_budget(connection):
+        rows = cast(
+            list[tuple[str]],
+            connection.execute(
+                "SELECT lookup_code FROM concept WHERE source_release_id=?",
+                (release_id,),
+            ).fetchall(),
+        )
+    return [code for (code,) in rows]
+
+
 def group_rules(
     connection: sqlite3.Connection,
     graph: CharacteristicsGraph,
