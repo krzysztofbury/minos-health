@@ -211,21 +211,30 @@ code added. When the added procedure does not count yet, the status also asks fo
 missing: "Podaj też oddział wykonania tej procedury." A hint whose facts are no longer on
 screen adds nothing. The section shows no points, and codes are always in code order.
 
-An empty field for the principal diagnosis or a procedure offers codes that fit the other half
-of the stay already entered (#580), at most eight, as soon as it gets focus. A diagnosis and a
-procedure fit when one condition of a group asks for both. The line above the list names the
-known code and says that this is not a recommendation; nothing is chosen for the user. Typed
-search puts the fitting matches first and marks them "pasuje do 81.512"; when other codes
-match too, at least three of the eight places stay for them. Without a link, or when the
-answer fails, the field works as before. The order is a
-[recorded decision](decisions.md#codes-that-fit-the-other-half-of-the-stay-580-2026-12-31).
+An empty field for the principal diagnosis or a procedure offers codes for the other half of the
+stay already entered, at most eight, as soon as it gets focus. First come the codes that NFZ
+reports most often for the same patients (#597), each with its number of patients; then the codes
+that fit (#580): a diagnosis and a procedure fit when one condition of a group asks for both. A
+code that fits says "pasuje do 81.512", with or without a number. The line above the list names
+the known code, the source and the period, and says that a frequent code need not be right; the
+line below it says how patients are counted. Nothing is chosen for the user. A list without
+numbers keeps the line of #580. Typed search puts the same codes first, in the same way; when
+other codes match too, at least three of the eight places stay for them. When there is nothing to
+offer, the line under the field says "Brak podpowiedzi do ..."; when the answer fails, the field
+works as an ordinary search without a message. The order is a recorded decision
+([#597](decisions.md#codes-reported-for-the-same-patients-lead-the-suggestions-597-2027-01-01),
+[#580](decisions.md#codes-that-fit-the-other-half-of-the-stay-580-2026-12-31)).
 
 The codes come from `POST /api/v1/grouping/fitting-codes`, with `service_date` (today in Poland
 when absent) and either `principal_diagnosis` or `procedures` (1 to 50, the first 50 of a stay).
-The answer has the `characteristics_release_id` in force on that day and every fitting code in
-`codes`, in order, each with `title` (null for a code without one in the dictionary), `matches`
-(how many of the given codes it fits) and `specific` (false for a code known only from long
-lists, which is marked in a search but not offered before typing). A date without
+The answer (`minos.fitting-codes.v2`) has the `characteristics_release_id` in force on that day
+and, in `codes`, the codes reported together and then every other fitting code, in the order the
+page shows. Each has `title` (null for a code without one in the dictionary), `matches` (how many
+of the given codes it fits, 0 for a code no group condition links) and `specific` (false for a
+code known only from long lists, which is marked in a search but not offered before typing). A
+code from the NFZ counts also has `patients`; with several procedures it is the largest of its
+counts. `patients_source` names the publisher, the address, the licence and the first and last
+month. A date without
 characteristics gets 422 `no_ruleset_for_date`. The request body holds the codes, so no address
 or log does. The page asks once per set of codes and service date.
 

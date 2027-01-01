@@ -591,7 +591,7 @@ collection, or AOTMiT tariff table was found in the 2026-09-14 audit:
 | `1519`, API Statystyki NFZ - Świadczenia | Live API pointer, `CC BY 4.0` | Existing later utilization source; portal metadata is not the data API |
 | `2581`, Miesięczny raport dot. hospitalizacji JGP | Monthly, verified 2026-08-12, `CC0 1.0` | Best fresh aggregate source for utilization trends and product-level context |
 | `3009`, hospitalizacje rozliczone JGP 2019-2025 | Annual, published 2026-07-09, `CC0 1.0` | Historical JGP, provider, and ICD-9 procedure distributions for plausibility checks and analytics |
-| `4896`, ICD-10 diagnosis plus ICD-9 procedure by provider | Quarterly, updated 2026-06-15, `CC0 1.0` | Optional diagnosis-procedure plausibility context; not a grouper golden-case source |
+| `4896`, ICD-10 diagnosis plus ICD-9 procedure by provider | Quarterly, updated 2026-12-28, `CC0 1.0` | Suggestions of the Gruper, [below](#nfz-patients-by-diagnosis-and-procedure-597); not a grouper golden-case source |
 
 Dataset `1734` (NFZ contracts), CeZ dataset `728` (RPWDL), and broader
 diagnosis-count datasets are potentially useful for future organization or
@@ -721,6 +721,23 @@ The annual dataset `3009` is not used for counts: at its granularity 94.5% of
 times wide. In August 2026, 734 of 740 reported group codes were groups of the
 catalog in force and the other six were groups of earlier Minos catalog
 releases.
+
+## NFZ Patients By Diagnosis And Procedure (#597)
+
+`dane.gov.pl` dataset 4896 (CC0 1.0) counts patients by provider, main diagnosis (ICD-10) and
+procedure (ICD-9), hospital and outpatient care together, over four quarters; NFZ adds a file
+every quarter. The suggestions of the Gruper use resource 3311513, October 2025 to September
+2026: a ZIP of 355,206,641 bytes with one CSV of 6.5 GB, UTF-8, separated by `;`, 35,602,096 rows.
+Numbers under five are written as `<5`.
+
+`scripts/build_coded_together.py` checks the ZIP against the size and SHA-256 it pins, reads the
+CSV as a stream (about a minute) and writes `src/minos/store/coded-together-v1.json`, 457,510
+bytes: the first 12 codes of each diagnosis and of each procedure, with patients added up over
+the providers. Nothing about a provider is kept. The rules are a
+[recorded decision](decisions.md#codes-reported-for-the-same-patients-lead-the-suggestions-597-2027-01-01).
+
+No watcher follows the dataset. For a newer file, download it, change `SOURCE` in the script, run
+the script, and put the digest it prints in `src/minos/store/coded_together.py`.
 
 ## AOTMiT Tariff Signals
 

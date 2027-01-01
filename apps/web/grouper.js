@@ -289,10 +289,12 @@
       // Why: a listbox holds only options, so the heading is for the eye and the hint says it aloud; a longer hint on the screen would move the page under a click.
       if (heading && hits.length) { var caption = el("li", heading, "suggestions-note"); caption.setAttribute("role", "presentation"); caption.setAttribute("aria-hidden", "true"); list.append(caption); }
       hits.forEach(function (hit, index) { var item = el("li", undefined, "suggestion"); item.id = id + "-" + index; item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false"); settings.render(hit).forEach(function (node) { item.append(node); }); item.addEventListener("pointerdown", function (event) { event.preventDefault(); }); item.addEventListener("click", function () { choose(hit); }); list.append(item); });
+      var foot = settings.foot ? settings.foot(hits, heading) : "";
+      if (foot) { var source = el("li", foot, "suggestions-note"); source.setAttribute("role", "presentation"); source.setAttribute("aria-hidden", "true"); list.append(source); }
       list.hidden = !hits.length; list.scrollTop = 0; input.setAttribute("aria-expanded", String(!!hits.length));
       fit();
-      if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Enter zaznacza, drugi Enter wybiera." : settings.empty);
-      headed = !!heading; if (headed) hint.prepend(el("span", heading + " ", "visually-hidden"));
+      if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Enter zaznacza, drugi Enter wybiera." : heading || settings.empty);
+      headed = !!heading; if (headed && hits.length) hint.prepend(el("span", heading + " " + (foot ? foot + " " : ""), "visually-hidden"));
     }
     // Why: on a phone a list opened low on the screen falls below the fold and the keyboard, so the field rises to the top once; after that the list takes the larger room, below or above.
     function fit() {
@@ -384,10 +386,11 @@
     if (kind === "principal") body.procedures = known; else body.principal_diagnosis = known[0];
     body = JSON.stringify(body);
     if (kept && kept.key === body && !(kept.failed && again)) return kept;
-    kept = fitting[kind] = { key: body, known: known, codes: [], failed: false, ready: null };
+    kept = fitting[kind] = { key: body, known: known, codes: [], counts: null, failed: false, ready: null };
     kept.ready = window.MinosRequest("/api/v1/grouping/fitting-codes", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", body: body }, { retry: false }).then(function (data) {
+      kept.counts = data.patients_source;
       data.codes.forEach(function (entry, at) {
-        var hit = { code: entry.code, label: entry.title || "", matches: entry.matches, specific: entry.specific, place: at, folded: " " + fold(entry.code + " " + (entry.title || "")).replace(/[^a-z0-9.]+/g, " ") };
+        var hit = { code: entry.code, label: entry.title || "", matches: entry.matches, specific: entry.specific, patients: entry.patients || 0, place: at, folded: " " + fold(entry.code + " " + (entry.title || "")).replace(/[^a-z0-9.]+/g, " ") };
         kept.codes.push(hit);
       });
     }).catch(function () { kept.failed = true; });
@@ -397,6 +400,14 @@
     var all = fits.known.length;
     return all === 1 ? "pasuje do " + fits.known[0] : "pasuje do " + hit.matches + " z " + all + " procedur";
   }
+  // Why: a frequent code need not fit any group and a fitting one may have no count, so a row names each of the two only when it is true.
+  function offered(fits, hit, label, plain) {
+    var fit = hit.matches && !plain ? fitText(fits, hit) : "", row = { code: hit.code, label: label, fits: fit, patients: "", counts: fits.counts };
+    if (hit.patients) row.patients = hit.patients.toLocaleString("pl-PL", { useGrouping: "always" }) + " pacjentów" + (fit ? "" : " z\u00a0" + (fits.known.length === 1 ? fits.known[0] : "jedną z procedur"));
+    return row;
+  }
+  function month(value) { return value.slice(5) + "." + value.slice(0, 4); }
+  function period(counts) { return "od " + month(counts.period_from) + " do " + month(counts.period_to); }
   // Why: fitting codes lead, yet a search must still reach the code from the documentation when no group links it, so other matches keep room.
   function fittingFirst(fits, query, hits) {
     var words = fold(query).replace(/[^a-z0-9.]+/g, " ").trim(), found = new Map(hits.map(function (hit) { return [hit.code, hit.label]; }));
@@ -405,7 +416,7 @@
     function leads(hit) { return words && (hit.folded.indexOf(" " + words) === 0 || hit.folded.indexOf(" " + fold(hit.code) + " " + words) === 0) ? 0 : 1; }
     own.sort(function (a, b) { return leads(a) - leads(b) || a.place - b.place; });
     var others = reportable(hits).filter(function (hit) { return !own.some(function (other) { return other.code.indexOf(hit.code) === 0; }); });
-    own = own.slice(0, MATCHES_SHOWN - Math.min(OTHERS_SHOWN, others.length)).map(function (hit) { return { code: hit.code, label: hit.label || found.get(hit.code), fits: fitText(fits, hit) }; });
+    own = own.slice(0, MATCHES_SHOWN - Math.min(OTHERS_SHOWN, others.length)).map(function (hit) { return offered(fits, hit, hit.label || found.get(hit.code)); });
     return own.concat(others).slice(0, MATCHES_SHOWN);
   }
   function icdSearch(system, placeholder, kind) {
@@ -415,10 +426,13 @@
       browse: function (show) {
         var fits = fittingFor(kind, true);
         if (fits) fits.ready.then(function () {
+          if (fitting[kind] !== fits || fits.failed) return;
           var used = entered([principal].concat(secondary, procedures)), one = fits.known.length === 1;
-          var hits = fits.codes.filter(function (hit) { return hit.label && hit.specific && used.indexOf(hit.code) < 0; }).slice(0, MATCHES_SHOWN).map(function (hit) { return { code: hit.code, label: hit.label, fits: one ? "" : fitText(fits, hit) }; });
-          var said = (one ? "Pasują do " + fits.known[0] : "Pasują do podanych procedur") + " według warunków grup NFZ. To nie zalecenie: wpisz kod z dokumentacji.";
-          if (hits.length && fitting[kind] === fits) show(hits, "", said);
+          var hits = fits.codes.filter(function (hit) { return hit.label && (hit.patients || hit.specific) && used.indexOf(hit.code) < 0; }).slice(0, MATCHES_SHOWN), counted = hits.some(function (hit) { return hit.patients; });
+          var said = !hits.length ? "Brak podpowiedzi do " + (one ? fits.known[0] : "podanych procedur") + ". Wpisz nazwę lub kod."
+            : counted ? "Najczęściej razem z " + (one ? fits.known[0] : "podanymi procedurami") + ", dane NFZ " + period(fits.counts) + ". Częsty kod nie musi być właściwy: wpisz kod z dokumentacji."
+            : (one ? "Pasują do " + fits.known[0] : "Pasują do podanych procedur") + " według warunków grup NFZ. To nie zalecenie: wpisz kod z dokumentacji.";
+          show(hits.map(function (hit) { return offered(fits, hit, hit.label, one && !counted); }), "", said);
         });
       },
       placeholder: placeholder, idle: "Wpisz nazwę lub kod.", empty: "Brak podpowiedzi. Możesz wpisać dokładny kod z dokumentacji.", failed: "Podpowiedzi są chwilowo niedostępne. Możesz wpisać dokładny kod.", delay: 220,
@@ -436,9 +450,16 @@
         });
         return controller;
       },
+      foot: function (hits, heading) {
+        var counted = hits.filter(function (hit) { return hit.patients; })[0];
+        return counted ? "Liczba pacjentów: " + (heading ? "" : "dane NFZ " + period(counted.counts) + ", ") + "szpitale i poradnie razem. Pacjent leczony w dwóch miejscach liczy się dwa razy." : "";
+      },
       render: function (hit) {
         var text = el("span", hit.label, "suggestion-label");
-        if (hit.fits) text.append(el("span", hit.fits, "suggestion-meta suggestion-fits"));
+        if (hit.patients) {
+          var meta = el("span", hit.patients, "suggestion-meta"); text.append(meta);
+          if (hit.fits) meta.append(" · ", el("span", hit.fits, "suggestion-fits"));
+        } else if (hit.fits) text.append(el("span", hit.fits, "suggestion-meta suggestion-fits"));
         return [chip(hit.code), text];
       },
       pick: function (hit) { return { value: hit.code, label: hit.label }; }

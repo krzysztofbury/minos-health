@@ -183,6 +183,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 .picker-cell.is-selected { border-color: var(--accent); color: #fff; background: var(--accent); }
 .suggestion-meta { display: block; color: var(--muted); font-size: var(--text-xs); }
 .suggestion-fits { color: var(--accent); }
+.suggestion-meta > .suggestion-fits { display: inline-block; }
 .suggestions-note { padding: 0.45rem 0.7rem 0.55rem; color: var(--muted); font-size: var(--text-sm); line-height: 1.4; }
 .page-grouper .suggestion { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
 .page-grouper .suggestions { container: suggestions / inline-size; }

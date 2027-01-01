@@ -1,4 +1,4 @@
-"""Codes that fit the half of a stay already entered. No code enters telemetry."""
+"""Codes for the other half of a stay already entered. No code enters telemetry."""
 
 import asyncio
 import json
@@ -29,14 +29,17 @@ from minos.grouper.pipeline import PreparedSources
 from minos.http.reference import CapacityError, ReferencePool
 from minos.store.query_budget import DEFAULT_SECONDS
 
-FITTING_SCHEMA = "minos.fitting-codes.v1"
+FITTING_SCHEMA = "minos.fitting-codes.v2"
 MAX_FITTING_REQUEST_BYTES = 4096
 FITTINGS_PER_SECOND = 4.0
 FITTING_BURST = 8.0
 FITTING_WAIT_SECONDS = 1.0
 FITTING_NOTICE = (
-    "Kody, których charakterystyka grup NFZ wymaga razem z podanym kodem. "
-    "To nie zalecenie: wpisz tylko kod zgodny z dokumentacją."
+    "Najpierw kody, które świadczeniodawcy najczęściej sprawozdają razem z podanym "
+    "kodem, z liczbą pacjentów (patients) według danych NFZ. Dalej kody, których razem "
+    "z podanym wymaga charakterystyka grup NFZ. Szpitale i poradnie są liczone razem, a "
+    "pacjent leczony u dwóch świadczeniodawców dwa razy. To nie zalecenie: częsty kod "
+    "nie musi być właściwy, wpisz tylko kod zgodny z dokumentacją."
 )
 
 type Code = Annotated[str, Field(pattern=r"^[A-Z0-9][A-Z0-9.\-]{0,15}$")]
@@ -116,20 +119,30 @@ def find_fitting(
             else asked.procedures or [],
             day,
         )
+    codes: list[dict[str, object]] = [
+        {
+            "code": item.code,
+            "title": item.title,
+            "matches": item.matches,
+            "specific": item.specific,
+        }
+        for item in found.codes
+    ]
+    for entry, patients in zip(codes, found.patients.values(), strict=False):
+        entry["patients"] = patients
     answer = {
         "schema": FITTING_SCHEMA,
         "kind": found.kind,
         "service_date": found.service_date.isoformat(),
         "characteristics_release_id": found.characteristics_release_id,
-        "codes": [
-            {
-                "code": item.code,
-                "title": item.title,
-                "matches": item.matches,
-                "specific": item.specific,
-            }
-            for item in found.codes
-        ],
+        "codes": codes,
+        "patients_source": {
+            "publisher": found.counts.publisher,
+            "url": found.counts.dataset_url,
+            "licence": found.counts.licence,
+            "period_from": found.counts.period_from,
+            "period_to": found.counts.period_to,
+        },
         "explanation": FITTING_NOTICE,
     }
     return json.dumps(answer, ensure_ascii=False, separators=(",", ":")).encode()

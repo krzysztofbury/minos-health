@@ -1007,7 +1007,7 @@ try {
       const hits = [{ code: "H13", label: "Endoprotezoplastyka pierwotna", catalog: "1a", href: "/jgp/H13", hospitalization_hundredths: 1123400, match_type: "related_tokens", synonym_source_wording: "endoprotezoplastyka" }, { code: "P01", label: unbroken, match_type: "exact_code" }];
       const lines = [{ code: "N01", label: "Leczenie urazów wielonarządowych", href: "/jgp/N01", hospitalization_hundredths: 1123400, under_18: true }];
       const procedures = { status: "ok", results: [{ code: "81.51", label: "Całkowita wymiana stawu biodrowego", groups: lines, group_count: 1 }, { code: "81.6", label: "Inna operacja", match_type: "exact_code", groups: [], billable_children: [{ code: "81.611", label: "Leczenie urazów wielonarządowych", groups: lines, group_count: 1 }], billable_child_count: 1 }] };
-      await evaluate(`window.realFetch = window.fetch; window.fetch = (address, options) => address === "/api/v1/search" ? Promise.resolve(new Response(JSON.stringify({ results: ${JSON.stringify(hits)}, procedures: ${JSON.stringify(procedures)}, service_date: "2026-12-31", truncated: false }))) : window.realFetch(address, options); document.getElementById("query").value = "endoproteza"; document.getElementById("search-form").requestSubmit();`);
+      await evaluate(`window.realFetch = window.fetch; window.fetch = (address, options) => address === "/api/v1/search" ? Promise.resolve(new Response(JSON.stringify({ results: ${jsLiteral(hits)}, procedures: ${jsLiteral(procedures)}, service_date: "2026-12-31", truncated: false }))) : window.realFetch(address, options); document.getElementById("query").value = "endoproteza"; document.getElementById("search-form").requestSubmit();`);
       await wait(answered);
       for (const width of [320, 360, 390]) {
         await size(width, 800);
@@ -1152,6 +1152,9 @@ try {
         const fit = (code, title, matches = 1, specific = true) => ({ code, title, matches, specific });
         const fractures = [fit("S72.0", "Złamanie szyjki kości udowej"), fit("S72.1", "Złamanie przezkrętarzowe")];
         window.hip = [fit("M16.0", "Pierwotna, obustronna koksartroza"), fit("M16.1", "Inne pierwotne koksartrozy"), fit("S79.8", "Inny uraz: złamanie uda", 1, false), ...fractures, fit("X00.0", null), ...Array.from({ length: 8 }, (_, at) => fit("M87." + at, "Martwica " + at)), ...Array.from({ length: 1500 }, (_, at) => fit("Z" + at, "Pozycja " + at, 1, false)), fit("K56.6", "Niedrożność jelit", 1, false)];
+        const counted = (code, title, patients, matches = 0, specific = false) => ({ ...fit(code, title, matches, specific), patients });
+        const counts = { publisher: "Narodowy Fundusz Zdrowia", url: "https://dane.gov.pl/pl/dataset/4896", licence: "CC0 1.0", period_from: "2025-10", period_to: "2026-09" };
+        const hernias = [counted("K40.9", "Jednostronna lub nieokreślona przepuklina pachwinowa bez niedrożności i zgorzeli", 11435), counted("K66.8", "Inne określone choroby otrzewnej", 1268, 1), fit("K43.9", "Przepuklina brzuszna"), fit("K45.8", "Inna przepuklina", 1, false)];
         window.asked = []; window.searched = 0; window.found = [{ code: "M16.1", label: "Inne pierwotne koksartrozy" }, { code: "S02.0", label: "Złamanie kości sklepienia czaszki" }, { code: "S72.1", label: "Złamanie przezkrętarzowe" }, { code: "S12.0", label: "Złamanie pierwszego kręgu szyjnego" }];
         window.fetch = async (address, options) => {
           if (address === "/api/v1/grouping/dictionaries") return json({ specialties: { entries: [] }, discharge_modes: { entries: [] }, wards: [] });
@@ -1161,8 +1164,9 @@ try {
             window.asked.push(body);
             await window.gate;
             if (known[0] === "99.99") return json({ error: { code: "busy" } }, 429);
+            if (known.join() === "53.03,54.21") return json({ patients_source: counts, codes: [counted("K40.9", "Przepuklina", 11435, 2, true), counted("K66.8", "Inne", 268)] });
             if (known.length === 2) return json({ codes: [{ ...fractures[0], matches: 2 }, fractures[1]] });
-            return json({ codes: { "81.512": window.hip, "M16.1": [fit("81.512", "Całkowita wymiana biodra"), fit("00.781", "Operacje biodra")] }[known[0]] || [] });
+            return json({ patients_source: counts, codes: { "53.03": hernias, "81.512": window.hip, "M16.1": [fit("81.512", "Całkowita wymiana biodra"), fit("00.781", "Operacje biodra")] }[known[0]] || [] });
           }
           if (address !== "/api/v1/releases") return real(address, options);
           return json({ ...await (await real(address, options)).json(), grouping: { available: true } });
@@ -1170,6 +1174,8 @@ try {
       })()` });
       const field = kind => `document.querySelector('#${kind} input[role=combobox]')`, open8 = "document.querySelector('.suggestions:not([hidden])')";
       const rows = `[...document.querySelectorAll('.suggestions:not([hidden]) [role=option]')].map(row => [row.querySelector('.code-chip').textContent, row.querySelector('.suggestion-fits')?.textContent ?? ''].join(' ').trim())`;
+      const marks = `[...document.querySelectorAll('.suggestions:not([hidden]) [role=option]')].map(row => [row.querySelector('.code-chip').textContent, row.querySelector('.suggestion-meta')?.textContent ?? ''].join(': ').replace(/\\u00a0/g, ' '))`;
+      const notes = `[...document.querySelectorAll('.suggestions:not([hidden]) .suggestions-note')].map(note => note.textContent)`;
       const put = (selector, text) => evaluate(`(() => { const box = ${selector}; box.value = ${jsLiteral(text)}; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
       const quiet = () => evaluate("new Promise(done => setTimeout(done, 60))");
       const hint = kind => evaluate(`${field(kind)}.closest(".field").querySelector(".field-hint").textContent`);
@@ -1275,8 +1281,42 @@ try {
           await evaluate(`${field("procedures")}.focus(); ${field("principal")}.focus()`);
           await wait(`window.asked.at(-1).procedures[0] === ${jsLiteral(unlinked)}`);
           await quiet();
-          assert.deepEqual([await evaluate(`${open8} === null`), await hint("principal")], [true, "Wpisz nazwę lub kod."], `nothing opens for ${unlinked}`);
+          assert.deepEqual([await evaluate(`${open8} === null`), await hint("principal")], [true, unlinked === "99.98" ? "Brak podpowiedzi do 99.98. Wpisz nazwę lub kod." : "Wpisz nazwę lub kod."], `nothing opens for ${unlinked}, and the field says so only when the answer is known`);
+          await evaluate(`${field("principal")}.blur()`);
+          assert.equal(await hint("principal"), "Wpisz nazwę lub kod.", "a field left behind says what it takes");
         }
+        const source = "dane NFZ od 10.2025 do 09.2026";
+        await put(field("procedures"), "53.03");
+        await evaluate(`${field("procedures")}.focus(); ${field("principal")}.focus()`);
+        await wait(open8);
+        assert.deepEqual(await evaluate(marks), ["K40.9: 11 435 pacjentów z 53.03", "K66.8: 1 268 pacjentów · pasuje do 53.03", "K43.9: pasuje do 53.03"], `codes reported together lead with their patients, then a narrow fit at ${width}`);
+        assert.deepEqual(await evaluate(notes), [`Najczęściej razem z 53.03, ${source}. Częsty kod nie musi być właściwy: wpisz kod z dokumentacji.`, "Liczba pacjentów: szpitale i poradnie razem. Pacjent leczony w dwóch miejscach liczy się dwa razy."], "the list names the source, the period and its limits");
+        assert.match(await hint("principal"), /^Najczęściej razem z 53\.03, .* dwa razy\. Enter zaznacza/, "a screen reader hears both notes");
+        assert.equal(await evaluate(`${field("principal")}.value`), "", "nothing is chosen");
+        await shot(`coded-together-${name}`);
+        for (const phone of width === 320 ? [320, 390] : [width]) {
+          await size(phone, height);
+          for (const rootSize of ["", "20px"]) {
+            await evaluate(`document.documentElement.style.fontSize = ${jsLiteral(rootSize)}`);
+            await fits(`with patients in the list at ${phone} ${rootSize || "16px"}`);
+            assert.deepEqual(await evaluate(`[${open8}, ...${open8}.querySelectorAll("li, .suggestion-meta")].filter(node => node.scrollWidth > node.clientWidth && node.clientWidth).length`), 0, `no count is cut off at ${phone} ${rootSize || "16px"}`);
+          }
+          await shot(`coded-together-${phone}-20px`);
+        }
+        await evaluate("document.documentElement.style.fontSize = ''");
+        await size(width, height);
+        await evaluate("window.found = [{ code: 'K45.8', label: 'Inna przepuklina' }, { code: 'K42.9', label: 'Przepuklina pępkowa' }]; true");
+        await put(field("principal"), "przepuklina");
+        await wait(`${marks}.length === 4`);
+        assert.deepEqual(await evaluate(marks), ["K43.9: pasuje do 53.03", "K40.9: 11 435 pacjentów z 53.03", "K45.8: pasuje do 53.03", "K42.9: "], "a typed search shows the patients too and marks a fit only where a group asks for both");
+        assert.deepEqual(await evaluate(notes), [`Liczba pacjentów: ${source}, szpitale i poradnie razem. Pacjent leczony w dwóch miejscach liczy się dwa razy.`], "and names their source");
+        await put("document.querySelectorAll('#procedures input[role=combobox]')[1]", "54.21");
+        await put(field("principal"), "");
+        await evaluate(`${field("procedures")}.focus(); ${field("principal")}.focus()`);
+        await wait(open8);
+        assert.deepEqual([await evaluate(marks), (await evaluate(notes))[0].startsWith("Najczęściej razem z podanymi procedurami, ")], [["K40.9: 11 435 pacjentów · pasuje do 2 z 2 procedur", "K66.8: 268 pacjentów z jedną z procedur"], true], "two procedures say that the patients had one of them");
+        await put("document.querySelectorAll('#procedures input[role=combobox]')[1]", "");
+        await evaluate("window.found = [{ code: 'S02.0', label: 'Martwica' }]; true");
         await put(field("principal"), "martwica");
         await wait(`${rows}.join() === "S02.0"`);
         await put(field("procedures"), "81.512");

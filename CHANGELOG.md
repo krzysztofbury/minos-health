@@ -15,6 +15,17 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- The Gruper suggests the codes that NFZ reports most often for the same patients, in both
+  directions (Refs #597). K40.9 now opens 53.04, 53.05 and 53.03, where nothing opened before,
+  and 53.03 opens K40.9. Each such code shows its number of patients, and the list names the
+  source, the period and the limits of the numbers. Codes known only from the group conditions
+  follow and keep the mark "pasuje do ...". When there is nothing to offer, the field says so.
+  The counts come from NFZ open data (`dane.gov.pl` dataset 4896, CC0 1.0, October 2025 to
+  September 2026), reduced to a table of 447 KB that ships with the application: no new bundle,
+  schema or R2 file, and the site never calls `dane.gov.pl`. The answer of
+  `POST /api/v1/grouping/fitting-codes` is now `minos.fitting-codes.v2`: `codes` also holds
+  codes that no group condition links (`matches` 0), counted codes carry `patients`, and
+  `patients_source` names the source and the period.
 - The Gruper says when a group lacks only one procedure or secondary diagnosis (Refs #566).
   For M16.1 with 81.512 it shows that H13 also needs a procedure from list H1 or H2 and names
   00.781 to 00.785; one press adds the chosen code and counts the result again. A list of

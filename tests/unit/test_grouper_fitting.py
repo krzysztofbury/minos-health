@@ -11,12 +11,16 @@ from hypothesis import strategies as st
 from minos.domain import jgp_conditions as c
 from minos.grouper import fitting
 from minos.grouper.fitting import (
+    FittingCode,
     FittingSources,
     JoinedLists,
+    counted_first,
     joined_lists,
+    often_together,
     rank_fitting,
 )
 from minos.grouper.pipeline import PreparedSources
+from minos.store.coded_together import CodedTogether, CountsSource
 from minos.store.grouper_bundle import CharacteristicsGraph, index_from_graph
 
 
@@ -198,3 +202,52 @@ def test_kept_titles_belong_to_one_act_and_one_dictionary(
                 "K51.0": "icd10 K51.0",
             }
     assert read == ["icd10", "icd9", "icd10"]
+
+
+SOURCE = CountsSource("NFZ", "url", "CC0 1.0", "file", 1, "0", "2025-10", "2026-09")
+TOGETHER = CodedTogether(
+    SOURCE,
+    {"K40.9": "53.04 27525 53.05 17727"},
+    {
+        "53.03": "K40.9 11435 K66.8 268 K40.2 130",
+        "54.21": "N73.6 900 K66.8 400 K40.9 7",
+    },
+)
+
+
+def test_codes_reported_together_are_ordered_by_patients_in_both_directions() -> None:
+    assert list(often_together(TOGETHER, "procedure", ["K40.9"]).items()) == [
+        ("53.04", 27525),
+        ("53.05", 17727),
+    ]
+    assert list(often_together(TOGETHER, "diagnosis", ["53.03"]).items()) == [
+        ("K40.9", 11435),
+        ("K66.8", 268),
+        ("K40.2", 130),
+    ]
+    assert often_together(TOGETHER, "diagnosis", ["99.99"]) == {}
+
+
+@pytest.mark.parametrize("known", [["53.03", "54.21"], ["54.21", "53.03"]])
+def test_a_code_reported_with_both_procedures_leads_with_its_larger_count(
+    known: list[str],
+) -> None:
+    """A sum would count a patient who had both procedures twice."""
+    assert list(often_together(TOGETHER, "diagnosis", known).items()) == [
+        ("K40.9", 11435),
+        ("K66.8", 400),
+        ("N73.6", 900),
+        ("K40.2", 130),
+    ]
+
+
+def test_counted_codes_lead_keep_their_fit_and_are_not_repeated() -> None:
+    ranked = (
+        FittingCode("M05.0", 1, specific=True),
+        FittingCode("M17.1", 1, specific=True),
+    )
+    assert counted_first({"M17.0": 709, "M17.1": 262}, ranked) == (
+        FittingCode("M17.0", 0, specific=False),
+        FittingCode("M17.1", 1, specific=True),
+        FittingCode("M05.0", 1, specific=True),
+    )

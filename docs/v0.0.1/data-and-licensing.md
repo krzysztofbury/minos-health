@@ -15,6 +15,7 @@ under gates are release requirements for the paid product.
 | ICD-9 PL (NFZ files) | none stated on the NFZ page | Same Art. 4 argument. A stale dane.gov.pl dataset (v5.39, 2018) declares `CC0 1.0`; extrapolating that to current versions is inference (NIEPEWNE). |
 | CZS `MODTAR` (JGP tariff modifiers) | none stated on CZS | Machine-readable NFZ dictionary derived from cited provisions of the governing order. Treat under the same pending Art. 4 and attribution review; the legal text remains controlling. |
 | ICD-10 PL (RSK `00CD10`) | `CC BY-NC-SA 3.0 IGO` quoted in RSK metadata | The license sentence grammatically attaches to the WHO 2019 English edition; whether the Polish translation itself is under it is ambiguous. Treated as NC-constrained until resolved. |
+| NFZ patients by diagnosis and procedure (`dane.gov.pl` dataset 4896) | `CC0 1.0` | Free to change and redistribute. A reduced table ships with the application and names its source, period and the SHA-256 of the file (#597). |
 | NFZ statistics API | portal terms | Open data: attribution to api.nfz.gov.pl required, 10 requests/s per IP, no data modification, no warranty. |
 
 ## The Strategic Consequence
