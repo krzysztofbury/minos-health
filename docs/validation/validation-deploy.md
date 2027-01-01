@@ -288,7 +288,34 @@ and, for the watcher, its own successful CI run on `main`.
 newest commit of `main`, because they compare a pin with the file there. They too read it
 only from the ref named exactly `refs/heads/main`.
 
+### Release That Reads Only Schema 15 (#527)
+
+This release moves the image and the bundle together: the image before it reads only
+schema 14, this one only schema 15. Every step on the host needs the owner's word. This
+order follows from the code and from the schema 14 release; it was not rehearsed for 15.
+
+- **Before.** Copy the three new archive files (generation 106 as XML, its version page and
+  the reviewed overlay) to R2, each only if it is not there yet. Then build the bundle from
+  the merged revision. `plan` refuses a schema 14 bundle with `bundle manifest is refused:
+  reference bundle has schema 14, but this version reads only schema 15`, before it contacts
+  the host.
+- **Release.** One `deploy` with the new revision and the new bundle. Never one without the
+  other: the API does not start on a bundle of the other schema. The processor runs in the
+  live API image with the live bundle, so it moves with them; it has no step of its own. The
+  watcher opens no reference bundle and needs no release.
+- **After.** A verdict names the live database, so an update that waits for activation is
+  judged again on the next run.
+- **Way back.** `rollback --revision <live_stage>` restores the previous image with its
+  schema 14 bundle, which `prune --keep 1` keeps. After data updates repeat `inspect` and
+  `rollback`, one step each, until `live_revision` is the previous revision. Stays in 2027
+  then show base points and the notice again.
+- **If the pair is mixed** the processor stops with `failed: live_schema` on the
+  `data-update` monitor and changes nothing.
+
 ### Release That Reads Only Schema 14 (#497)
+
+History: this was the release before schema 15.
+
 
 The image and the bundle no longer have to move together: the live bundle already is
 schema 14, a rebuild from the same manifest gives the same bytes, and both images read

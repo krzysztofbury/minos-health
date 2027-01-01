@@ -13,7 +13,7 @@ from minos.ingest.reference_manifest import DatasetManifest
 from minos.store.artifact import canonical_json, dataset_identity
 
 CONDITIONS_VALIDATOR_SHA256 = (
-    "fae6bbe18b63305bb07b4b29dd732f6c1da904b7db60b1ea6480242fac913fbc"
+    "e58bcbf86190b2e011bcebad5c19db294458f253ef69a6f21db0dcf66bb73390"
 )
 _KEY = "conditions_check"
 

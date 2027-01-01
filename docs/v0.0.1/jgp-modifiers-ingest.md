@@ -15,12 +15,14 @@ archive. It records reviewer, review date, knowledge-start date and evidence.
 Pending candidates cannot coexist with a reviewed binding for the same catalog.
 There is no latest selection or automatic promotion from candidate to binding.
 
-A catalog release has at most one binding, and the binding's MODTAR year must
-equal the catalog's first service year. A catalog still in force in the next
-calendar year therefore stays unbound for that year. This fails safe; binding a
-second MODTAR year needs a key of catalog and MODTAR release before any such
-catalog is reviewed. For such a date the Gruper answers with base points and a
-`tariff_notice` that says the modifiers are missing (#527).
+A catalog release has at most one binding for each MODTAR year, from the catalog's
+first service year on (#527, reference schema 15). The key is the catalog and the
+MODTAR release, and the reader takes the set whose reviewed window holds the service
+date and whose year is the year of that date. So a catalog still in force after New
+Year keeps its 2026 set for 2026 dates and uses the 2027 set from 2027-01-01. The
+build refuses a second set for the same year, a year before the catalog, and a year
+in which the catalog does not govern. For a year without a reviewed set the Gruper
+answers with base points and a `tariff_notice` that says the modifiers are missing.
 
 The bundle stores the complete overlay and its independently reconstructed date
 windows. Build-time and open-time checks reconcile every dictionary mapping,
@@ -429,7 +431,7 @@ With the records for months 7-12 from generation 103, both groups now have both
 modifiers for all of 2026, which answers the January-June question
 [above](#narrowed-clarification-queue). Grouping covers service dates from
 2026-05-01, so its answers change for May and June only. It is still the table for
-2026; the modifiers for 2027 remain #527.
+2026; generation 106 [below](#generation-106-2027-01-01-527) is the one for 2027.
 
 All three 2026 catalogs now bind generation 105 from knowledge date 2026-12-29
 with overlay `9eda8cac...` (1,622 rows, reconciled against the real catalog
@@ -447,4 +449,37 @@ uv run python -m scripts.build_modtar_overlay \
   --modifiers manifests/sources/jgp-modtar-reference.json --generation 105 \
   --archive-root data/archive --catalog-bundle data/bundles/<conditions-bundle> \
   --reviewed-on 2026-12-30
+```
+
+### Generation 106 (2027-01-01, #527)
+
+Generation 106 is the first table for 2027: page 7543, label 202768, published and
+valid from 2026-12-31. It was fetched on 2027-01-01. It holds 843 modifiers, each with
+one period for months 1-12 and one group, all active, with no inactive empty record.
+Compared by symbol, citation, coefficient and group, every month of 2027 equals
+December 2026 in generation 105. `M17` (1.4) covers F72 and F73 for the whole year.
+
+The catalog of 102/2026 (in force from 2026-10-01, with no end date) now has two sets:
+generation 105 for 2026 and generation 106 for 2027, from knowledge date 2026-12-31,
+with overlay `526e938a...` (843 rows, reconciled against the real catalog windows, no
+supplement). The two earlier 2026 catalogs keep generation 105 alone. Service dates from
+2028-01-01 stay unbound and keep the notice.
+
+Section 4(2) and (3) of 102/2026 keep section 17(3), (4), (8), (19) and (20) in their
+former wording until the first day of the month after NFZ publishes the values of the
+quality indicators in 2027. Generation 106 states those coefficients for all twelve
+months, so a newer generation is to be expected after that day, and it will need its own
+review. Whether NFZ has published the values was not checked. Section 17(1), (10), (11), (12) and (15) and section 19(7), whose
+conditions the engine checks from the stay, have the same text in the act in force for
+2027.
+
+The catalog and characteristics knowledge horizons moved to 2027-01-01. On that day the
+BAW projection had no amendment of 46/2026/DSOZ after 102/2026, and the pinned catalog
+and attachment 9 workbooks matched their checksums at the same URLs.
+
+```sh
+uv run python -m scripts.build_modtar_overlay \
+  --modifiers manifests/sources/jgp-modtar-reference.json --generation 106 \
+  --archive-root data/archive --catalog-bundle data/bundles/<conditions-bundle> \
+  --reviewed-on 2027-01-01
 ```

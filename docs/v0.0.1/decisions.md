@@ -589,7 +589,9 @@ These owner assumptions replace the answers and unblock #35:
   F73, months 10-12. On 2026-12-30 (#559) generation 105 (published 2026-12-29)
   replaced it under the same rule, from knowledge date 2026-12-29: it equals 104
   plus PZA04 and PZF13 in 17.10 and 17.11 for months 1-6, which settles that #129
-  difference for January-June too.
+  difference for January-June too. On 2027-01-01 (#527) generation 106 (published
+  2026-12-31) was bound beside it, under the same rule, for service dates in 2027; see
+  [A Modifier Set For Each Year](#a-modifier-set-for-each-year-527-2027-01-01).
 - Section 17(6a) (simultaneous bilateral inguinal hernia, F72/F73, 1.4, from
   2026-10-01) is missing from MODTAR but undisputed. It is a separately
   attributed legal supplement that the caller must declare. Generation 104
@@ -2328,7 +2330,8 @@ Sixth step of the same plan: what a cleanup on the host keeps.
 
 Last step of the same plan. The owner confirmed on 2026-12-24 that the bundle with a
 full copy of every release is no longer needed for a rollback, so the code that built,
-read and compared it is gone. Reference schema 14 is the only format.
+read and compared it is gone. Reference schema 14 became the only format; since #527 it
+is [schema 15](#a-modifier-set-for-each-year-527-2027-01-01), under the same rules.
 
 - **The build has one path.** It applies all 14 migrations to every dataset, and a
   table without data stays empty. The migrations are frozen, `014_shared_records.sql`
@@ -2355,6 +2358,24 @@ read and compared it is gone. Reference schema 14 is the only format.
   and a release of both.
 - **Rejected:** removing the fields and rebuilding the bundle (a release of data that
   changes no answer), and keeping a reader for old bundles only to report on them.
+
+### A Modifier Set For Each Year (#527, 2027-01-01)
+
+The catalog of 102/2026 stays in force in 2027, and NFZ publishes MODTAR per year. A
+bundle could hold one modifier set per catalog, so 2027 had base points only. The owner
+decided on 2027-01-01 to change the bundle format and bind generation 106 for 2027.
+
+- **The key is the catalog and the MODTAR release.** `015_modifier_years.sql` adds the
+  MODTAR release to the key of `modifier_binding` and `modifier_binding_window`. Nothing
+  else in the format changes. Rejected: the year as the key, which is already a column of
+  the MODTAR release and would be stored twice.
+- **One set per catalog and year.** The manifest check refuses a second one, so a date
+  never has two answers. A newer generation still replaces the older one of its year.
+- **The service date picks the set.** An answer names in `sources.tariff_bindings` only
+  the sets of the service date's year. 2026 dates keep generation 105.
+- **Schema 15 is the only format.** The image reads only 15 and the image before it only
+  14, so the image and the bundle move together, forward and back. The order is in the
+  [deployment procedure](../validation/validation-deploy.md#release-that-reads-only-schema-15-527).
 
 ### Fewer Steps In Search, Grouper, Filters And Menus (#519, 2026-12-24)
 

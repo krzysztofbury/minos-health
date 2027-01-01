@@ -84,30 +84,28 @@ def test_a_warm_cache_answers_each_date_like_the_database(
         )
 
 
-def write_two_bindings(
-    connection: sqlite3.Connection, windows: dict[str, tuple[str, str]]
-) -> None:
-    """The fixture bundle binds one release only, so two are written by hand."""
+type Bound = tuple[str, str, int, tuple[str, str]]
+
+
+def write_bindings(connection: sqlite3.Connection, *bindings: Bound) -> None:
+    """The fixture bundle binds one release only, so more are written by hand."""
     _ = connection.executescript(
         "".join(reference_sql("migrations/" + name) for name in MIGRATIONS)
     )
-    for catalog, release, generation in (
-        ("catalog-a", "modtar-a", 1),
-        ("catalog-b", "modtar-b", 2),
-    ):
+    for generation, (catalog, release, year, window) in enumerate(bindings, 1):
         manifest = json.dumps({"display": {"label": release}})
         _ = connection.execute(
-            "INSERT INTO modifier_release VALUES (?,?,'{}',2026,?,'SZP',?)",
-            (release, manifest, generation, "0" * 64),
+            "INSERT INTO modifier_release VALUES (?,?,'{}',?,?,'SZP',?)",
+            (release, manifest, year, generation, "0" * 64),
         )
         _ = connection.execute(
             """INSERT INTO modifier_binding
             VALUES (?,?,?,'{}','2026-01-01','2026-01-01',?,?)""",
-            (catalog, release, str(generation) * 64, catalog, catalog),
+            (catalog, release, str(generation) * 64, release, release),
         )
         _ = connection.execute(
-            "INSERT INTO modifier_binding_window VALUES (?,?,?)",
-            (catalog, *windows[catalog]),
+            "INSERT INTO modifier_binding_window VALUES (?,?,?,?)",
+            (catalog, release, *window),
         )
 
 
@@ -115,7 +113,11 @@ def test_releases_sharing_a_cache_each_keep_their_own_modifiers() -> None:
     day = date(2026, 7, 1)
     year = ("2026-01-01", "2026-12-31")
     with closing(sqlite3.connect(":memory:")) as connection:
-        write_two_bindings(connection, {"catalog-a": year, "catalog-b": year})
+        write_bindings(
+            connection,
+            ("catalog-a", "modtar-a", 2026, year),
+            ("catalog-b", "modtar-b", 2026, year),
+        )
         cache = BundleCache()
         for catalog in ("catalog-a", "catalog-b", "catalog-a"):
             expected = modifier_binding(connection, catalog, day, day)
@@ -138,16 +140,34 @@ def test_a_binding_covers_only_its_own_window_within_its_year(
 ) -> None:
     """The second window covers both edges of the first and runs past its MODTAR year."""
     with closing(sqlite3.connect(":memory:")) as connection:
-        write_two_bindings(
+        write_bindings(
             connection,
-            {
-                "catalog-a": ("2026-04-01", "2026-09-30"),
-                "catalog-b": ("2026-01-01", "2027-01-31"),
-            },
+            ("catalog-a", "modtar-a", 2026, ("2026-04-01", "2026-09-30")),
+            ("catalog-b", "modtar-b", 2026, ("2026-01-01", "2027-01-31")),
         )
         for cache in (None, BundleCache()):
             bound = modifier_binding(connection, catalog, day, date(2027, 6, 1), cache)
             assert (None if bound is None else bound["release_id"]) == release
+
+
+def test_the_years_of_one_catalog_sharing_a_cache_keep_their_own_modifiers() -> None:
+    """The first window runs past its MODTAR year, so the year decides as well."""
+    with closing(sqlite3.connect(":memory:")) as connection:
+        write_bindings(
+            connection,
+            ("catalog-a", "modtar-a", 2026, ("2026-01-01", "2027-01-31")),
+            ("catalog-a", "modtar-b", 2027, ("2027-01-01", "2027-12-31")),
+        )
+        cache = BundleCache()
+        for day, release in (
+            (date(2026, 12, 31), "modtar-a"),
+            (date(2027, 1, 1), "modtar-b"),
+            (date(2026, 12, 31), "modtar-a"),
+        ):
+            bound = modifier_binding(connection, "catalog-a", day, day, cache)
+            assert bound == modifier_binding(connection, "catalog-a", day, day)
+            assert bound is not None
+            assert (bound["release_id"], bound["reviewer"]) == (release, release)
 
 
 def test_a_caller_cannot_change_the_cached_calendar(bound_bundle: Path) -> None:

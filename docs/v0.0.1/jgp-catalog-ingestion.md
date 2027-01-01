@@ -222,6 +222,8 @@ stay the same:
 5. Move both knowledge horizons to the review date, with its evidence.
 6. Leave the modifiers unbound until a MODTAR of the release's first service year is
    reviewed. A release that starts on 1 January can bind the MODTAR of that year.
+   A release still in force in the next year gets that year's MODTAR as a second
+   binding (#527).
 
 ### Modifiers
 

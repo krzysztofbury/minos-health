@@ -1,9 +1,10 @@
 """Write the owner-assumed MODTAR overlay into the content-addressed archive.
 
 Owner decision 2026-10-07 (docs/v0.0.1/decisions.md): MODTAR as published wins
-and binds every 2026 catalog (generation 102, 103 from 2026-10-13, #184, then
-104 from 2026-12-28, #537, then 105 from 2026-12-30, #559). Section 17(6a) is a
-separately attributed supplement for a generation that lacks the rule. The overlay is
+and binds every catalog of its year (2026: generation 102, 103 from 2026-10-13,
+#184, then 104 from 2026-12-28, #537, then 105 from 2026-12-30, #559; 2027:
+generation 106 from 2027-01-01, #527). Section 17(6a) is a separately attributed
+supplement for a generation that lacks the rule. The overlay is
 deterministic: the same pinned XML and catalog windows always give the same bytes
 and digest.
 """
@@ -13,7 +14,7 @@ import calendar
 import hashlib
 import json
 import tempfile
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
 from typing import cast, final
@@ -57,21 +58,28 @@ SECTION_17_6A = LegalProvision(
 )
 
 
-def missing_provisions(published: tuple[Mapping, ...]) -> tuple[LegalProvision, ...]:
-    """The supplement, unless the dictionary states the same rule itself."""
-    symbol = RENAMED_SYMBOLS[SECTION_17_6A.symbol]
+def missing_provisions(
+    published: tuple[Mapping, ...], year: int
+) -> tuple[LegalProvision, ...]:
+    """The supplement, unless the dictionary of `year` states the same rule itself."""
+    rule = replace(
+        SECTION_17_6A,
+        service_from=max(SECTION_17_6A.service_from, date(year, 1, 1)),
+        service_to=date(year, 12, 31),
+    )
+    symbol = RENAMED_SYMBOLS[rule.symbol]
     found = {mapping[2:] for mapping in published if mapping[0] == symbol}
     if not found:
-        return (SECTION_17_6A,)
+        return (rule,)
     same = {
         (
             "A",
-            SECTION_17_6A.service_from.month,
-            SECTION_17_6A.service_to.month,
-            SECTION_17_6A.coefficient_text,
+            rule.service_from.month,
+            rule.service_to.month,
+            rule.coefficient_text,
             group,
         )
-        for group in SECTION_17_6A.groups
+        for group in rule.groups
     }
     if found != same:
         raise SourceError("published section 17(6a) differs from the reviewed one")
@@ -122,7 +130,7 @@ def overlay(
         reviewed_on,
         (EVIDENCE,),
         tuple(rows),
-        missing_provisions(mappings(release)),
+        missing_provisions(mappings(release), manifest.year),
     )
     return reconcile_legal_overlay(release, result, catalog_windows=windows)
 

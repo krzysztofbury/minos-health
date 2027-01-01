@@ -784,7 +784,7 @@ retain the last good release and produce an actionable Telegram alert.
   re-pinning would rename the release without a content change.
 - MODTAR: generation 103 is pinned and bound (see `jgp-modifiers-ingest.md`);
   generation 104 replaced it on 2026-12-28 (#537) and generation 105 on 2026-12-30
-  (#559).
+  (#559). Generation 106, the first for 2027, joined it on 2027-01-01 (#527).
 - Monitoring coverage: the public BAW projection lists parent documents and
   selected files, not the 30 pinned product-catalog attachments. Their
   freshness follows from the parent document and attachment metadata, which

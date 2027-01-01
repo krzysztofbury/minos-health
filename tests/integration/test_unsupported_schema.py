@@ -27,7 +27,7 @@ from tests.integration.test_processor import (
     _Run,  # pyright: ignore[reportPrivateUsage]
 )
 
-REASON = "reference bundle has schema 13, but this version reads only schema 14"
+REASON = "reference bundle has schema 14, but this version reads only schema 15"
 
 
 def _labelled(bundle: Path, version: int) -> Path:
@@ -41,20 +41,20 @@ def _labelled(bundle: Path, version: int) -> Path:
 @pytest.fixture
 def previous(tmp_path: Path) -> Path:
     _, bundle = icd10._live(tmp_path)  # pyright: ignore[reportPrivateUsage]
-    return _labelled(bundle, 13)
+    return _labelled(bundle, 14)
 
 
 def test_a_manifest_that_names_no_format_builds_the_only_one(tmp_path: Path) -> None:
     dataset, _ = icd10._live(tmp_path)  # pyright: ignore[reportPrivateUsage]
     assert (dataset.record_storage, dataset.name_index) == (None, None)
     built = build_reference_artifact(dataset, tmp_path, tmp_path / "built")
-    assert built.schema_version == 14
+    assert built.schema_version == 15
     assert built.row_counts["node_record"] > 0
 
 
-@pytest.mark.parametrize("version", [2, 13])
+@pytest.mark.parametrize("version", [2, 14])
 def test_an_older_bundle_is_refused_by_name(previous: Path, version: int) -> None:
-    reason = REASON.replace("13", str(version))
+    reason = REASON.replace("14", str(version))
     with pytest.raises(UnsupportedSchemaError, match=f"^{re.escape(reason)}$"):
         with open_reference_bundle(_labelled(previous, version)):
             pytest.fail("a bundle of another schema was opened")
@@ -90,9 +90,9 @@ def test_the_right_number_does_not_excuse_another_schema(
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ("PRAGMA user_version = 13", "incompatible reference schema version"),
+        ("PRAGMA user_version = 14", "incompatible reference schema version"),
         (
-            "DELETE FROM schema_migration WHERE version = 14",
+            "DELETE FROM schema_migration WHERE version = 15",
             "incompatible reference migration checksum",
         ),
         (
@@ -228,7 +228,7 @@ def test_the_processor_reports_an_older_live_bundle_apart_from_a_broken_one(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _, bundle = icd9._live(tmp_path)  # pyright: ignore[reportPrivateUsage]
-    run = _Run(tmp_path, _labelled(bundle, 13))
+    run = _Run(tmp_path, _labelled(bundle, 14))
     assert run(capsys) == (1, {"version": 1, "failed": "live_schema"})
     _ = (bundle / "manifest.json").write_text("{}")
     assert run(capsys) == (1, {"version": 1, "failed": "live_bundle"})
