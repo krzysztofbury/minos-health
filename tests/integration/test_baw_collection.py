@@ -131,6 +131,14 @@ def _nfz_page(title: str, body: str) -> bytes:
 
 
 _REDIRECT_BODY = b"<html><body>Object moved</body></html>"
+_MODTAR_PATH = "/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp"
+
+
+def _outpatient_page(year: int | str) -> bytes:
+    return (
+        f'<ul><li><a href="{_MODTAR_PATH}/7370">{year} - AOS - Kody ({year}65)</a></li>'
+        f'<li><a href="{_MODTAR_PATH}/7364">{year} - SZP - Kody ({year}64)</a></li></ul>'
+    ).encode()
 
 
 def _czs_transport(state: dict[str, bool]) -> httpx.MockTransport:
@@ -145,8 +153,14 @@ def _czs_transport(state: dict[str, bool]) -> httpx.MockTransport:
                 302,
                 content=_REDIRECT_BODY if state.get("redirect_body") else b"",
                 headers={
-                    "location": "/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp/7364"
+                    "location": f"{_MODTAR_PATH}/{7370 if state.get('outpatient_current') else 7364}"
                 },
+            )
+        if request.url.path.endswith("/WersjeSlownikow/Index/7370"):
+            return httpx.Response(
+                200,
+                content=_outpatient_page(asked_year),
+                headers={"content-type": "text/html"},
             )
         if request.url.path.endswith("/WersjeSlownikow/Index/7364"):
 
@@ -696,12 +710,16 @@ def _setup(
     return store, orchestrator, calls, database
 
 
-@pytest.mark.parametrize("redirect_body", [False, True])
+@pytest.mark.parametrize(
+    ("redirect_body", "outpatient_current"),
+    [(False, False), (True, False), (False, True)],
+)
 @pytest.mark.parametrize("document_id", [43942, 45000])
 def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
     tmp_path: Path,
     document_id: int,
     redirect_body: bool,
+    outpatient_current: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def _no_sleep(_seconds: float) -> None:
@@ -752,7 +770,10 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
     listing_pages: list[int] = []
     revised_detail = False
     revised_jgp_file = False
-    czs_state: dict[str, bool] = {"redirect_body": redirect_body}
+    czs_state: dict[str, bool] = {
+        "redirect_body": redirect_body,
+        "outpatient_current": outpatient_current,
+    }
     eli_state: dict[str, bool] = {}
     nfz_clock_shift_ms = [0]
 
@@ -996,14 +1017,23 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
             "effective_from": "2026-09-24",
             "redirect_sha256": redirect_sha256,
             "redirect_status": 302,
-            "redirect_location": "/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp/7364",
+            "redirect_location": f"{_MODTAR_PATH}/{7370 if outpatient_current else 7364}",
         }
+        outpatient_page = _outpatient_page(watcher_year)
         assert _query(
             database,
             "SELECT ob.blob_role, ob.sha256, b.size_bytes FROM observation_blobs AS ob JOIN blobs AS b ON b.sha256 = ob.sha256 WHERE ob.observation_id = (SELECT observation_id FROM observations WHERE observation_kind = 'czs_modtar_display')",
         ) == (
             [("current_version_redirect", redirect_sha256, len(_REDIRECT_BODY))]
             if redirect_body
+            else [
+                (
+                    "current_version_page",
+                    hashlib.sha256(outpatient_page).hexdigest(),
+                    len(outpatient_page),
+                )
+            ]
+            if outpatient_current
             else []
         )
         assert _query(

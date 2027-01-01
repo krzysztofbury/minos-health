@@ -182,8 +182,9 @@ def test_modtar_redirect_with_an_empty_body_keeps_only_its_location() -> None:
         302, content=b"", headers={"content-length": "0", "location": _LIVE_LOCATION}
     )
     with _redirect_client(response) as client:
-        display, redirect, _ = fetch_display_version(client, _LIVE_VERSION)
+        display, redirect, _, current = fetch_display_version(client, _LIVE_VERSION)
 
+    assert current is None
     assert display.page_id == 7418
     assert (redirect.body, redirect.headers) == (b"", {"location": _LIVE_LOCATION})
 
@@ -205,3 +206,194 @@ def test_modtar_redirect_still_rejects_other_status_target_or_size(
     with _redirect_client(response) as client:
         with pytest.raises(CzsSourceError, match=reason):
             _ = fetch_display_version(client, _LIVE_VERSION)
+
+
+_FIXTURES = Path(__file__).parents[1] / "fixtures"
+_OUTPATIENT_PAGE = (_FIXTURES / "czs_modtar_version_7549.html").read_text("utf-8")
+_HOSPITAL_PAGE = (_FIXTURES / "czs_modtar_version_7543.html").read_text("utf-8")
+_HOSPITAL_VERSION = CzsVersion("MODTAR", 106, "2026-12-31T12:04:16", 2027, "SZP")
+
+
+def _fetch_from_site(
+    version: CzsVersion, current: int, pages: dict[int, str]
+) -> tuple[ModtarDisplay, str, bytes, bytes | None]:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/WersjeSlownikow/MainDictionary":
+            location = f"{_LIVE_LOCATION.rsplit('/', 1)[0]}/{current}"
+            return httpx.Response(302, content=b"", headers={"location": location})
+        return httpx.Response(
+            200,
+            content=pages[int(request.url.path.rsplit("/", 1)[1])].encode(),
+            headers={"content-type": "text/html; charset=utf-8"},
+        )
+
+    with create_czs_client(transport=httpx.MockTransport(handler)) as client:
+        display, redirect, info, listing = fetch_display_version(client, version)
+    return (
+        display,
+        redirect.headers["location"],
+        info.body,
+        None if listing is None else listing.body,
+    )
+
+
+def test_modtar_display_finds_the_hospital_page_behind_a_newer_outpatient_one() -> None:
+    display, location, info, listing = _fetch_from_site(
+        _HOSPITAL_VERSION, 7549, {7549: _OUTPATIENT_PAGE, 7543: _HOSPITAL_PAGE}
+    )
+
+    assert display == ModtarDisplay(7543, "202768", 106, "2026-12-31", "2026-12-31")
+    assert location.endswith("/7549")
+    assert info == _HOSPITAL_PAGE.encode()
+    assert listing == _OUTPATIENT_PAGE.encode()
+
+
+def test_modtar_display_reads_the_current_hospital_page_without_another_one() -> None:
+    display, _, info, listing = _fetch_from_site(
+        _HOSPITAL_VERSION, 7543, {7543: _HOSPITAL_PAGE}
+    )
+
+    assert (display.page_id, display.label) == (7543, "202768")
+    assert (info, listing) == (_HOSPITAL_PAGE.encode(), None)
+
+
+def test_modtar_display_skips_a_late_correction_of_the_previous_year() -> None:
+    corrected = _HOSPITAL_PAGE.replace("7549", "7560").replace(
+        "2027 - AOS - Kody modyfikator&#xF3;w taryfy jgp (202770)",
+        "2026 - SZP - Kody modyfikator&#xF3;w taryfy jgp (202671)",
+    )
+    display, _, _, listing = _fetch_from_site(
+        _HOSPITAL_VERSION, 7560, {7560: corrected, 7543: _HOSPITAL_PAGE}
+    )
+
+    assert (display.page_id, display.label) == (7543, "202768")
+    assert listing == corrected.encode()
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        (">202768</div>", ">202668</div>", "display label is invalid"),
+        (">202768</div>", ">202769</div>", "menu label conflicts"),
+        (">106</div>", ">107</div>", "SOAP generation"),
+        (">12/31/2026</div>", ">12/30/2026</div>", "conflicts with generation"),
+        ("PobierzXml?nrGen=106", "PobierzXml?nrGen=107", "pinned XML"),
+    ],
+)
+def test_modtar_display_refuses_a_contradiction_on_the_listed_hospital_page(
+    old: str, new: str, reason: str
+) -> None:
+    assert old in _HOSPITAL_PAGE
+    with pytest.raises(CzsSourceError, match=reason):
+        _ = _fetch_from_site(
+            _HOSPITAL_VERSION,
+            7549,
+            {7549: _OUTPATIENT_PAGE, 7543: _HOSPITAL_PAGE.replace(old, new)},
+        )
+
+
+def test_modtar_display_refuses_a_newer_hospital_version_than_the_service() -> None:
+    newer = _OUTPATIENT_PAGE.replace("2027 - AOS -", "2027 - SZP -")
+    assert newer != _OUTPATIENT_PAGE
+    with pytest.raises(CzsSourceError, match="SOAP generation"):
+        _ = _fetch_from_site(
+            _HOSPITAL_VERSION, 7549, {7549: newer, 7543: _HOSPITAL_PAGE}
+        )
+
+
+@pytest.mark.parametrize(
+    ("replacements", "newer_id"),
+    [
+        ([("2027 - KOS-Z -", "2027 - SZP -")], 7544),
+        (
+            [
+                ('/7530"', '/7545"'),
+                ("2026 - SZP - Kody modyfikator&#xF3;w", "2027 - SZP - Kody"),
+            ],
+            7545,
+        ),
+    ],
+    ids=["listed-above", "listed-below"],
+)
+def test_modtar_display_takes_only_the_newest_listed_hospital_version(
+    replacements: list[tuple[str, str]], newer_id: int
+) -> None:
+    newer = _OUTPATIENT_PAGE
+    for old, new in replacements:
+        assert old in newer
+        newer = newer.replace(old, new, 1)
+    page_107 = _HOSPITAL_PAGE.replace("106", "107").replace("7543", str(newer_id))
+    with pytest.raises(CzsSourceError, match="SOAP generation"):
+        _ = _fetch_from_site(
+            _HOSPITAL_VERSION,
+            7549,
+            {7549: newer, newer_id: page_107, 7543: _HOSPITAL_PAGE},
+        )
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        ("2027 - AOS -", "AOS -", "SOAP generation"),
+        ("2027 - SZP -", "SZP -", "lists no page"),
+        (
+            "</ul>",
+            '<a href="/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp/7543">'
+            + "2027 - AOS - Kody (202768)</a></ul>",
+            "in two ways",
+        ),
+        ("2027 - KOS-Z -", "2027 - KOS-Z - " + "x" * 257, "exceeds its bound"),
+    ],
+)
+def test_modtar_display_refuses_a_menu_that_does_not_name_both_versions(
+    old: str, new: str, reason: str
+) -> None:
+    assert _OUTPATIENT_PAGE.count(old) == 1
+    with pytest.raises(CzsSourceError, match=reason):
+        _ = _fetch_from_site(
+            _HOSPITAL_VERSION,
+            7549,
+            {7549: _OUTPATIENT_PAGE.replace(old, new), 7543: _HOSPITAL_PAGE},
+        )
+
+
+def test_modtar_display_ignores_menu_links_of_other_dictionaries() -> None:
+    other = (
+        '<a href="/ICD9/SlownikPrimary/7999">2027 - SZP - Kody (202799)</a>'
+        '<a href="https://example.net/SlownikModyfikatorowTaryfJgp/7998">'
+        "2027 - SZP - Kody (202798)</a>"
+    )
+    display, _, _, _ = _fetch_from_site(
+        _HOSPITAL_VERSION, 7549, {7549: other + _OUTPATIENT_PAGE, 7543: _HOSPITAL_PAGE}
+    )
+
+    assert display.page_id == 7543
+
+
+@pytest.mark.parametrize("rejected", [7549, 7543])
+def test_modtar_display_requires_html_from_both_version_pages(rejected: int) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/WersjeSlownikow/MainDictionary":
+            location = _LIVE_LOCATION.replace("7418", "7549")
+            return httpx.Response(302, content=b"", headers={"location": location})
+        page = int(request.url.path.rsplit("/", 1)[1])
+        return httpx.Response(
+            200,
+            content={7549: _OUTPATIENT_PAGE, 7543: _HOSPITAL_PAGE}[page].encode(),
+            headers={"content-type": "text/plain" if page == rejected else "text/html"},
+        )
+
+    with create_czs_client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(CzsSourceError, match="not HTML"):
+            _ = fetch_display_version(client, _HOSPITAL_VERSION)
+
+
+@pytest.mark.parametrize(
+    ("extra_bytes", "page_id"), [(256 * 1024, 7543), (0, 2_147_483_648)]
+)
+def test_modtar_display_refuses_a_page_outside_its_size_or_number_bound(
+    extra_bytes: int, page_id: int
+) -> None:
+    body = _HOSPITAL_PAGE.replace("7543", str(page_id)).encode() + b" " * extra_bytes
+    with pytest.raises(CzsSourceError, match="outside its bound"):
+        _ = parse_display_page(body, page_id, _HOSPITAL_VERSION)
