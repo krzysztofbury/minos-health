@@ -1954,8 +1954,8 @@ discarded. Structured events use route templates, request IDs, status classes,
 timings, result counts, and dataset versions. Any future query analytics
 require a separate privacy design and accepted decision.
 
-The public site loads Plausible directly, not through a tag manager, on every
-public page (#459) for sanitized pageviews and the tracker's related aggregate
+The public site sends to Plausible directly, not through a tag manager, from
+every public page (#459) for sanitized pageviews and the tracker's related aggregate
 engagement duration and scroll-depth measurements. The accepted configuration uses no cookies, local
 storage, persistent identifiers, advertising, user IDs, medical values, or
 custom event properties. No URL sent to a server may carry a medical query.
@@ -1967,6 +1967,15 @@ history and every copy of the link. Automatic
 form, download, and outbound-link tracking remain disabled; any custom event
 requires a documented property allowlist and privacy review. The only custom
 events are the seven of the opinion box below; none has a property.
+
+The tracker is a fixed copy served from our own site (#473). Plausible's
+published package `@plausible-analytics/tracker` is vendored unchanged, and
+`scripts/build_catalog_assets.py` checks its SHA-256 and joins it with our rules
+from `apps/web/plausible-init.js` into the served `/plausible-init.js`, an ES
+module. `script-src` allows only our own site, so an outside script cannot run
+on the pages where encounter facts are typed; `connect-src` still allows the
+events. The copy is not updated on a schedule: the
+[vendor README](../../apps/web/vendor/README.md) says when and how.
 
 `plausible-init.js` records the canonical path the server wrote into the page,
 never the typed address, and only when it matches the public route allowlist:

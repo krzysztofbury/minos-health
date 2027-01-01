@@ -3,6 +3,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { waitForDevToolsPort } from "./devtools-port.mjs";
 import { launchChrome } from "./launch-chrome.mjs";
+import { recordAnalytics } from "./record-analytics.mjs";
 import { stylesheetsApplied } from "./stylesheets-applied.mjs";
 
 const [, , executable, url, output] = process.argv;
@@ -81,16 +82,19 @@ try {
   };
   const visible = selector => call(function (wanted) { return document.querySelector(wanted).checkVisibility(); }, selector);
   const focused = () => evaluate("document.activeElement.textContent.trim()");
-  const events = () => evaluate(`(window.plausible.q || []).map(call => window.plausible.o.transformRequest({ n: call[0], u: location.href, d: "minoshealth.pl", r: document.referrer || null, ...(call[1]?.interactive === false ? { i: false } : {}) })).filter(Boolean).map(sent => sent.n + " " + new URL(sent.u).pathname + (sent.i === false ? "" : " counts against bounces"))`);
+  const COUNTED = "window.analyticsSent.filter(sent => sent.n !== 'pageview' && sent.n !== 'engagement')";
+  const pageviews = () => evaluate("window.analyticsSent.filter(sent => sent.n === 'pageview').map(sent => new URL(sent.u).pathname)");
+  const events = () => evaluate(`${COUNTED}.map(sent => sent.n + " " + new URL(sent.u).pathname + (sent.i === false ? "" : " counts against bounces"))`);
   const isOpen = () => evaluate("document.getElementById('opinion').open");
   const openByClick = async () => {
     await click("#opinion > summary");
-    await wait("document.getElementById('opinion').open && (window.plausible.q || []).length === 1");
+    await wait(`document.getElementById('opinion').open && ${COUNTED}.length === 1`);
     await settled();
   };
 
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
   await send("Network.setBlockedURLs", { urls: [TRACKER] });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: recordAnalytics });
   await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
 
   for (const [name, width, height] of [["desktop", 1440, 1000], ["phone", 390, 844], ["narrow", 320, 640]]) {
@@ -99,6 +103,7 @@ try {
       await open(route);
       assert.equal(await isOpen(), false, route);
       assert.deepEqual(await events(), [], route);
+      assert.deepEqual(await pageviews(), [route === "/nie-ma-takiej-strony" ? "/404" : route], route);
       assert.ok(await visible("#opinion > summary > .chevron"), `${route} shows the disclosure arrow`);
       await click("#opinion > summary");
       await wait("document.getElementById('opinion').open");
@@ -112,7 +117,7 @@ try {
     await open("/slowniki/icd-10");
     await evaluate("document.querySelector('#opinion > summary').focus()");
     await key("Enter", 13, "\r");
-    await wait("document.getElementById('opinion').open && (window.plausible.q || []).length === 1");
+    await wait(`document.getElementById('opinion').open && ${COUNTED}.length === 1`);
     for (const label of ["Kodowanie", "Lekarz / lekarka"]) {
       await key("Tab", 9);
       assert.equal(await focused(), label);
@@ -133,7 +138,7 @@ try {
     await wait("document.getElementById('opinion-copied').textContent === 'Skopiowano'");
     await evaluate("document.querySelector('#opinion a').addEventListener('click', event => event.preventDefault())");
     await click("#opinion a"); await click("#opinion a");
-    await wait("(window.plausible.q || []).length >= 3");
+    await wait(`${COUNTED}.length >= 3`);
     assert.deepEqual(await events(), ["Opinia: otwarcie /slowniki", "Opinia: rola lekarz /slowniki", "Opinia: e-mail /slowniki"]);
     await evaluate("document.getElementById('opinion').scrollIntoView()");
     await shot(name);
@@ -153,7 +158,7 @@ try {
     assert.ok(await evaluate("(() => { const box = document.querySelector('#opinion > summary').getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; })()"));
     assert.equal(await evaluate("location.href"), before);
     assert.ok(await visible("#results"));
-    await wait("(window.plausible.q || []).length === 1");
+    await wait(`${COUNTED}.length === 1`);
     assert.deepEqual(await events(), ["Opinia: otwarcie /"]);
     await click(".opinion-open");
     await settled();
@@ -238,12 +243,13 @@ try {
   for (const [signal, value] of [["doNotTrack", "'1'"], ["globalPrivacyControl", "true"]]) {
     const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `Object.defineProperty(Navigator.prototype, "${signal}", { get: () => ${value}, configurable: true });` });
     await open("/");
+    await evaluate("document.getElementById('opinion').addEventListener('toggle', () => { window.boxToggled = true; }); true");
     await click("#opinion > summary");
-    await wait("document.getElementById('opinion').open");
+    await wait("window.boxToggled === true");
     assert.equal(await visible("#opinion-roles"), false, signal);
     assert.ok(await visible("#opinion a"), signal);
-    await wait("(window.plausible.q || []).length === 1");
     assert.deepEqual(await events(), [], signal);
+    assert.deepEqual(await pageviews(), ["/"], signal);
     await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
   }
 

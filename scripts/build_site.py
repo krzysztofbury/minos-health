@@ -28,10 +28,7 @@ JGP_PAGE_SHELL = ROOT / "src/minos/http/page_shell_jgp.html"
 SOURCES_PAGE_SHELL = ROOT / "src/minos/http/page_shell_sources.html"
 SOURCES_CONTENT = ROOT / "src/minos/http/source_catalog.html"
 type Mode = Literal["maintenance", "validation"]
-PLAUSIBLE = (
-    '    <script defer src="/plausible-init.js"></script>\n'
-    + '    <script async src="https://plausible.io/js/pa-NFvtUdLPyyrZ5D9U4M1M9.js"></script>\n'
-)
+PLAUSIBLE = '    <script type="module" src="/plausible-init.js"></script>\n'
 SITE_SCRIPTS = (
     '    <script defer src="/opinion.js"></script>\n'
     + '    <script defer src="/site.js"></script>\n'
