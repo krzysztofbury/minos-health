@@ -799,7 +799,8 @@ these was replaced on 2027-01-01 by the decision below (#597); the other three s
   open nothing.
 - **Known limit.** The order knows the lists, not medicine: for the knee replacement 81.543 the
   conditions alone offer rheumatoid arthritis (M05, M06) before M17.
-- **The answer names every fitting code, with no limit of its own.** 14% of the linked
+- **The answer names every fitting code, with no limit of its own** (but for the parent codes
+  of #597 below). 14% of the linked
   procedures fit more than 1,000 diagnoses. A code cut from the answer would stand in a search
   without its mark and read as one that does not fit. The size is bounded by the dictionary:
   the largest answer measured was 494 KB, 75 KB compressed.
@@ -840,6 +841,11 @@ diagnoses. Nothing is chosen for the user and nothing is ordered by points, as b
 - **The table ships with the application** and is checked against its digest at the start. It
   belongs to no act and no bundle, so it needs no schema and no file in R2. A code that the
   dictionary of the service date does not have is left out.
+- **A code with a longer code in the dictionary of the service date is not offered**, from
+  the counts or from the conditions, since a report carries the longer one (Q38 gave no group
+  where Q38.1 gave eleven). A procedure in the hospital (SZP) rank list stays. That list keeps
+  no diagnosis: it spells procedures such as F01 and K01 like ICD-10 categories. A block such
+  as C64-C68 makes no code a parent.
 - **The mark of the conditions stays** beside the number ("pasuje do 81.512"): how often and
   whether a group asks for both are two different facts.
 - **No watcher.** A newer file arrives by running `scripts/build_coded_together.py` again.

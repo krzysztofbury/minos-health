@@ -221,7 +221,8 @@ period, and says that a frequent code need not be right; above procedures it beg
 since of ICD-9 only chapters 00 to 86 are counted. The line below the list says how patients are
 counted. Nothing is chosen for the user. A list without numbers keeps the line of #580. Typed
 search puts the same codes first, in the same way; when other codes match too, at least three of
-the eight places stay for them. When there is nothing to offer, the line under the field says "Brak
+the eight places stay for them. There the line below the list also names the source and the period
+and says that a frequent code need not be right. When there is nothing to offer, the line under the field says "Brak
 podpowiedzi do ..."; when every suggestion is already entered, it says nothing new; when the answer
 fails, the field works as an ordinary search without a message. The order is a recorded decision
 ([#597](decisions.md#codes-reported-for-the-same-patients-lead-the-suggestions-597-2027-01-01),
@@ -231,7 +232,8 @@ The codes come from `POST /api/v1/grouping/fitting-codes`, with `service_date` (
 when absent) and either `principal_diagnosis` or `procedures` (1 to 50, the first 50 of a stay).
 The answer (`minos.fitting-codes.v2`) has the `characteristics_release_id` in force on that day
 and, in `codes`, the codes reported together and then every other fitting code, in the order the
-page shows. Each has `title` (null for a code without one in the dictionary), `matches` (how many
+page shows. A code that has longer codes in the dictionary of that day is left out of both, since a
+report carries the longer one; a procedure in the hospital (SZP) rank list stays. Each has `title` (null for a code without one in the dictionary), `matches` (how many
 of the given codes it fits, 0 for a code no group condition links) and `specific` (false for a code
 known only from long lists, which is marked in a search but not offered before typing). A code from
 the NFZ counts also has `patients`; with several procedures it is the largest of its counts among

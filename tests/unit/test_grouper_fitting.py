@@ -251,3 +251,25 @@ def test_counted_codes_lead_keep_their_fit_and_are_not_repeated() -> None:
         FittingCode("M17.1", 1, specific=True),
         FittingCode("M05.0", 1, specific=True),
     )
+
+
+def test_a_code_with_longer_codes_is_left_out_unless_the_hospital_list_has_it() -> None:
+    """C64 is a code of its own: the block C64-C68 is no subcode of it."""
+    dictionary = [
+        "C64",
+        "C64-C68",
+        "K02",
+        "K02.1",
+        "86.11",
+        "86.111",
+        "01.24",
+        "01.241",
+    ]
+    assert fitting.unreportable(dictionary, ["01.24", "47.01"]) >= {"K02", "86.11"}
+    assert not fitting.unreportable(dictionary, ["01.24"]) & {
+        "C64",
+        "K02.1",
+        "86.111",
+        "01.24",
+        "01.241",
+    }

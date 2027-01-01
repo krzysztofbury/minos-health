@@ -18,7 +18,7 @@ from minos.grouper.pipeline import PreparedSources
 from minos.store.bundle_cache import BundleCache
 from minos.store.coded_together import CodedTogether, CountsSource, coded_together
 from minos.store.grouper_bundle import CharacteristicsGraph
-from minos.store.grouper_rules import code_titles
+from minos.store.grouper_rules import code_titles, dictionary_codes
 from minos.store.search_jgp import selected_manifest
 
 MAX_KNOWN_CODES = 50
@@ -210,6 +210,18 @@ def counted_first(
     return *leading, *(item for item in ranked if item.code not in counted)
 
 
+def unreportable(dictionary: Iterable[str], hospital: Iterable[str]) -> frozenset[str]:
+    """Codes that a longer one of the dictionary continues, outside the hospital list."""
+    # Why: a report carries the subcode, and a block such as C64-C68 is no subcode of C64.
+    continued = {
+        code[:end]
+        for code in dictionary
+        if "-" not in code
+        for end in range(1, len(code))
+    }
+    return frozenset(continued.difference(hospital))
+
+
 @final
 class FittingSources:
     """The joined lists of one verified bundle and their titles, built on first use."""
@@ -219,6 +231,7 @@ class FittingSources:
         self._prepared = prepared
         self._joined: dict[tuple[str, Catalog], tuple[JoinedLists, ...]] = {}
         self._titles: dict[tuple[str, str], dict[str, str]] = {}
+        self._unreportable: dict[str, frozenset[str]] = {}
 
     def sheet(
         self, connection: sqlite3.Connection, release: str, catalog: Catalog
@@ -251,6 +264,23 @@ class FittingSources:
             self._titles[key] = code_titles(connection, dictionary, named)
         return self._titles[key]
 
+    def unreportable(
+        self, connection: sqlite3.Connection, dictionary: str, kind: FactKind
+    ) -> frozenset[str]:
+        """Codes of the dictionary that a report carries only with a longer one."""
+        if dictionary not in self._unreportable:
+            # Why: the hospital list holds procedures, some spelled like a diagnosis category (F01, K01).
+            hospital = (
+                self._prepared.algorithm(connection).ranks
+                if kind == "procedure"
+                else ()
+            )
+            self._unreportable[dictionary] = unreportable(
+                dictionary_codes(connection, dictionary),
+                (row.code for row in hospital),
+            )
+        return self._unreportable[dictionary]
+
 
 def fitting_codes(
     connection: sqlite3.Connection,
@@ -272,9 +302,12 @@ def fitting_codes(
         if catalog in manifest.sheets
     ]
     named = tuple(dict.fromkeys(known))
-    ranked = rank_fitting(sheets, kind, named)
     dictionary = (
         manifest.icd10_release_id if kind == "diagnosis" else manifest.icd9_release_id
+    )
+    left_out = sources.unreportable(connection, dictionary, kind)
+    ranked = tuple(
+        item for item in rank_fitting(sheets, kind, named) if item.code not in left_out
     )
     titles = sources.titles(connection, release, dictionary, kind, sheets)
     reported = often_together(sources.together, kind, named)
@@ -283,7 +316,7 @@ def fitting_codes(
     patients = {
         code: count
         for code, count in reported.items()
-        if code in titles or code in others
+        if (code in titles or code in others) and code not in left_out
     }
     return FittingCodes(
         kind,

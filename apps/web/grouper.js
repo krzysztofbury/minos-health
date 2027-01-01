@@ -454,7 +454,7 @@
       },
       foot: function (hits, heading) {
         var counted = hits.filter(function (hit) { return hit.patients; })[0];
-        return counted ? "Liczba pacjentów: " + (heading ? "" : "dane NFZ " + period(counted.counts) + ", ") + "szpitale i poradnie razem. Pacjent leczony w dwóch miejscach liczy się dwa razy." : "";
+        return counted ? "Liczba pacjentów: " + (heading ? "" : "dane NFZ " + period(counted.counts) + ", ") + "szpitale i poradnie razem. Pacjent leczony w dwóch miejscach liczy się dwa razy." + (heading ? "" : " Częsty kod nie musi być właściwy.") : "";
       },
       render: function (hit) {
         var text = el("span", hit.label, "suggestion-label");

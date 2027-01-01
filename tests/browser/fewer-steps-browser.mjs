@@ -1330,7 +1330,9 @@ try {
         await put(field("principal"), "przepuklina");
         await wait(`${marks}.length === 4`);
         assert.deepEqual(await evaluate(marks), ["K43.9: pasuje do 53.03", "K40.9: 11 435 pacjentów z 53.03", "K45.8: pasuje do 53.03", "K42.9: "], "a typed search shows the patients too and marks a fit only where a group asks for both");
-        assert.deepEqual(await evaluate(notes), [`Liczba pacjentów: ${source}, szpitale i poradnie razem. Pacjent leczony w dwóch miejscach liczy się dwa razy.`], "and names their source");
+        assert.deepEqual(await evaluate(notes), [`Liczba pacjentów: ${source}, szpitale i poradnie razem. Pacjent leczony w dwóch miejscach liczy się dwa razy. Częsty kod nie musi być właściwy.`], "and names their source and limits");
+        await shot(`coded-together-typed-${name}`);
+        if (width === 320) await fits("with the typed search notes at 320");
         await put("document.querySelectorAll('#procedures input[role=combobox]')[1]", "54.21");
         await put(field("principal"), "");
         await evaluate(`${field("procedures")}.focus(); ${field("principal")}.focus()`);
