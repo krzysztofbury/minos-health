@@ -52,6 +52,33 @@ def test_a_file_of_another_shape_is_refused(rows: list[list[str]]) -> None:
         _ = add_up(rows)
 
 
+@pytest.mark.parametrize(
+    ("diagnosis", "procedure"),
+    [
+        ("", "53.03"),
+        ("K40.9 ", "53.03"),
+        ("K40. 9", "53.03"),
+        ("K409", "53.03"),
+        ("K40.9", ""),
+        ("K40.9", "53 .03"),
+        ("K40.9", "53.03 1"),
+        ("K40.9", "53."),
+    ],
+)
+def test_a_value_without_the_shape_of_a_code_stops_the_build(
+    diagnosis: str, procedure: str
+) -> None:
+    with pytest.raises(ValueError, match="not a code"):
+        _ = add_up([list(COLUMNS), row(diagnosis, procedure, "<5")])
+
+
+def test_the_shapes_of_the_pinned_file_are_codes() -> None:
+    procedures = ["53.03", "99.99999", "100.01", "11", "100", "Q", "AA", "O35", "V101"]
+    diagnoses = ["A09", "A99.9", "K39.10"]
+    rows = [row(diagnosis, code, "5") for diagnosis in diagnoses for code in procedures]
+    assert len(add_up([list(COLUMNS), *rows])) == len(rows)
+
+
 def test_a_procedure_of_twenty_times_the_average_share_is_typical() -> None:
     """Of 2,000 patients 100 have K40.9: a share 20 times the average is 1 in 1."""
     typical = {("K40.9", "53.03"): 100, ("I10", "89.00"): 1900}

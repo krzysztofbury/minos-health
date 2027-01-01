@@ -840,8 +840,10 @@ diagnoses. Nothing is chosen for the user and nothing is ordered by points, as b
   already be entered. The table has 447 KB; a file in this repository may have 500.
 - **The table ships with the application** and is checked against its digest at the start. It
   belongs to no act and no bundle, so it needs no schema and no file in R2. A code that the
-  dictionary of the service date does not have is left out.
-- **A code with a longer code in the dictionary of the service date is not offered**, from
+  dictionary does not have is left out. The dictionary here and below is the one that the group
+  characteristics in force on the service date name, which can be an older edition than the one
+  search uses.
+- **A code with a longer code in that dictionary is not offered**, from
   the counts or from the conditions, since a report carries the longer one (Q38 gave no group
   where Q38.1 gave eleven). A procedure in the hospital (SZP) rank list stays. That list keeps
   no diagnosis: it spells procedures such as F01 and K01 like ICD-10 categories. A block such

@@ -289,12 +289,17 @@
       // Why: a listbox holds only options, so the heading is for the eye and the hint says it aloud; a longer hint on the screen would move the page under a click.
       if (heading && hits.length) { var caption = el("li", heading, "suggestions-note"); caption.setAttribute("role", "presentation"); caption.setAttribute("aria-hidden", "true"); list.append(caption); }
       hits.forEach(function (hit, index) { var item = el("li", undefined, "suggestion"); item.id = id + "-" + index; item.setAttribute("role", "option"); item.setAttribute("aria-selected", "false"); settings.render(hit).forEach(function (node) { item.append(node); }); item.addEventListener("pointerdown", function (event) { event.preventDefault(); }); item.addEventListener("click", function () { choose(hit); }); list.append(item); });
-      var foot = settings.foot ? settings.foot(hits, heading) : "";
+      var foot = settings.foot ? settings.foot(hits) : "";
       if (foot) { var source = el("li", foot, "suggestions-note"); source.setAttribute("role", "presentation"); source.setAttribute("aria-hidden", "true"); list.append(source); }
       list.hidden = !hits.length; list.scrollTop = 0; input.setAttribute("aria-expanded", String(!!hits.length));
       fit();
-      if (!state.label) hint.textContent = (note ? note + " " : "") + (hits.length ? "Enter zaznacza, drugi Enter wybiera." : heading || settings.empty);
-      headed = !!heading; if (headed && hits.length) hint.prepend(el("span", heading + " " + (foot ? foot + " " : ""), "visually-hidden"));
+      // Why: leaving an empty code field puts its idle text back, so a longer line under an open list would wrap on a phone and move the next control under a press.
+      var keys = "Enter zaznacza, drugi Enter wybiera.", still = !!heading && settings.still;
+      if (!state.label) hint.textContent = (note ? note + " " : "") + (!hits.length ? heading || settings.empty : still ? settings.idle : keys);
+      headed = !!heading;
+      var spoken = hits.length ? [heading, foot, still ? keys : ""].filter(Boolean).join(" ") : "", earlier = hint.querySelector(".visually-hidden");
+      if (earlier) earlier.remove();
+      if (spoken) hint.prepend(el("span", spoken + " ", "visually-hidden"));
     }
     // Why: on a phone a list opened low on the screen falls below the fold and the keyboard, so the field rises to the top once; after that the list takes the larger room, below or above.
     function fit() {
@@ -431,13 +436,14 @@
           var offerable = fits.codes.filter(function (hit) { return hit.label && (hit.patients || hit.specific); });
           var hits = offerable.filter(function (hit) { return used.indexOf(hit.code) < 0; }).slice(0, MATCHES_SHOWN), counted = hits.some(function (hit) { return hit.patients; });
           if (offerable.length && !hits.length) return;
-          var said = !hits.length ? "Brak podpowiedzi do " + (one ? fits.known[0] : "podanych procedur") + ". Wpisz nazwę lub kod."
-            : counted ? (kind === "procedure" ? "Zabiegi najczęściej" : "Najczęściej") + " razem z " + (one ? fits.known[0] : "podanymi procedurami") + ", dane NFZ " + period(fits.counts) + ". Częsty kod nie musi być właściwy: wpisz kod z dokumentacji."
+          // Why: leaving the field puts the idle text back, so a line that wrapped would move the next control under a press.
+          var said = !hits.length ? "Brak podpowiedzi. Wpisz kod."
+            : counted ? (kind === "procedure" ? "Zabiegi najczęściej" : "Najczęściej") + " razem z " + (one ? fits.known[0] : "podanymi procedurami") + " (dane NFZ). Wpisz kod z dokumentacji."
             : (one ? "Pasują do " + fits.known[0] : "Pasują do podanych procedur") + " według warunków grup NFZ. To nie zalecenie: wpisz kod z dokumentacji.";
           show(hits.map(function (hit) { return offered(fits, hit, hit.label, one && !counted); }), "", said);
         });
       },
-      placeholder: placeholder, idle: "Wpisz nazwę lub kod.", empty: "Brak podpowiedzi. Możesz wpisać dokładny kod z dokumentacji.", failed: "Podpowiedzi są chwilowo niedostępne. Możesz wpisać dokładny kod.", delay: 220,
+      placeholder: placeholder, idle: "Wpisz nazwę lub kod.", still: true, empty: "Brak podpowiedzi. Możesz wpisać dokładny kod z dokumentacji.", failed: "Podpowiedzi są chwilowo niedostępne. Możesz wpisać dokładny kod.", delay: 220,
       lookup: function (query, done, fail) {
         var release = releases[system], day = serviceDate(), controller = new AbortController();
         if (!release) return null;
@@ -452,15 +458,15 @@
         });
         return controller;
       },
-      foot: function (hits, heading) {
+      foot: function (hits) {
         var counted = hits.filter(function (hit) { return hit.patients; })[0];
-        return counted ? "Liczba pacjentów: " + (heading ? "" : "dane NFZ " + period(counted.counts) + ", ") + "szpitale i poradnie razem. Pacjent leczony w dwóch miejscach liczy się dwa razy." + (heading ? "" : " Częsty kod nie musi być właściwy.") : "";
+        return counted ? "Dane NFZ " + period(counted.counts) + ", szpitale i poradnie razem. Częsty kod nie musi być właściwy. Pacjent leczony w dwóch miejscach liczy się dwa razy." : "";
       },
       render: function (hit) {
         var text = el("span", hit.label, "suggestion-label");
         if (hit.patients) {
-          var meta = el("span", hit.patients, "suggestion-meta"); text.append(meta);
-          if (hit.fits) meta.append(" · ", el("span", hit.fits, "suggestion-fits"));
+          var meta = el("span", hit.patients, "suggestion-meta suggestion-counted"); text.append(meta);
+          if (hit.fits) meta.append(" ", el("span", hit.fits, "suggestion-fits"));
         } else if (hit.fits) text.append(el("span", hit.fits, "suggestion-meta suggestion-fits"));
         return [chip(hit.code), text];
       },

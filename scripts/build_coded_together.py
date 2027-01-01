@@ -53,6 +53,10 @@ LAST_CHAPTER = 86
 # Why: at 20 times the average share cannulas and monitoring lose the first places, while the pairs that group conditions also name stay (decision record of #597).
 TYPICAL_TIMES = 20
 KEPT = 12
+# Why: a line of the table is split at spaces, so a blank or spaced value would fail a question instead of the build.
+DIAGNOSIS_CODE = re.compile(r"[A-Z][0-9]{2}(\.[0-9]{1,2})?")
+# Why: beside ICD-9 numbers the file holds letter codes such as Q, AA, O35 and V101.
+PROCEDURE_CODE = re.compile(r"[0-9]{2,3}(\.[0-9]{1,5})?|[A-Z]{1,2}[0-9]{0,3}")
 
 type Pairs = Mapping[tuple[str, str], int]
 
@@ -63,15 +67,23 @@ def add_up(rows: Iterable[list[str]]) -> Pairs:
     if tuple(next(lines, ())) != COLUMNS:
         raise ValueError("the file has other columns")
     pairs: Counter[tuple[str, str]] = Counter()
+    diagnoses: set[str] = set()
+    procedures: set[str] = set()
     for line in lines:
         if len(line) != len(COLUMNS):
             raise ValueError("a row has another number of columns")
+        diagnoses.add(line[4])
+        procedures.add(line[5])
         patients = line[7]
         if patients == HIDDEN:
             continue
         if re.fullmatch(r"[0-9]+", patients) is None:
             raise ValueError("a row has no number of patients")
         pairs[line[4], line[5]] += int(patients)
+    for codes, shape in ((diagnoses, DIAGNOSIS_CODE), (procedures, PROCEDURE_CODE)):
+        for code in codes:
+            if shape.fullmatch(code) is None:
+                raise ValueError(f"not a code: {code!r}")
     return pairs
 
 

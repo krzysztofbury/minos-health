@@ -312,7 +312,7 @@ def fitting_codes(
     titles = sources.titles(connection, release, dictionary, kind, sheets)
     reported = often_together(sources.together, kind, named)
     others = code_titles(connection, dictionary, reported.keys() - titles.keys())
-    # Why: a code reported last year may be gone from the dictionary of the service date.
+    # Why: a code reported last year may be gone from the dictionary of these characteristics.
     patients = {
         code: count
         for code, count in reported.items()

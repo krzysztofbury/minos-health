@@ -731,7 +731,8 @@ every quarter. The suggestions of the Gruper use resource 3311513, October 2025 
 Numbers under five are written as `<5`.
 
 `scripts/build_coded_together.py` checks the ZIP against the size and SHA-256 it pins, reads the
-CSV as a stream (about a minute) and writes `src/minos/store/coded-together-v1.json`, 457,510
+CSV as a stream (about two minutes), refuses a diagnosis or procedure that does not have the shape
+of a code and writes `src/minos/store/coded-together-v1.json`, 457,510
 bytes: the first 12 codes of each diagnosis and of each procedure, with patients added up over
 the providers. Nothing about a provider is kept. The rules are a
 [recorded decision](decisions.md#codes-reported-for-the-same-patients-lead-the-suggestions-597-2027-01-01).
