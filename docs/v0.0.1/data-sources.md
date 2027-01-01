@@ -311,6 +311,18 @@ form and to be real calendar dates, stores them as ISO dates, and still
 requires the publication date to equal the SOAP generation date, the technical
 generation to equal the SOAP generation and the page to link the pinned XML.
 
+The current version entry point names the newest `MODTAR` page of any year and grouper
+type. On 2026-12-31 NFZ published generation `106` for hospital stays (SZP), `107` for
+KOS-Z and `108` for outpatient care (AOS), all for 2027, so the entry point led to the
+AOS page 7549 while SOAP named `106` (issue #592). Every version-info page lists all
+versions with year, grouper type and label, such as `2027 - SZP - ... (202768)` for page
+7543. When that list says that the current page belongs to another year or grouper type,
+the watcher reads the newest listed page of the requested year and SZP, applies every
+check above to it and requires its label to equal the listed one. It archives the page
+it came from as the `current_version_page` blob of the `czs_modtar_display` observation,
+whose `redirect_location` still records where the entry point led. When the list does
+not name the current page, that page itself is checked, as before.
+
 The newer issued amendment `102/2026/DSOZ` (BAW document `44041`, signed
 2026-09-23, valid from 2026-09-24) and its consolidated act (BAW document
 `44042`) supersede the `74/2026`-only snapshot for current legal review.

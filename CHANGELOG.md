@@ -418,6 +418,12 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The NFZ watcher no longer fails as `source_drift` when the newest modifier dictionary on
+  the NFZ dictionary site is not the hospital one (Refs #592). On 2026-12-31 NFZ published
+  the 2027 dictionaries for hospital stays, KOS-Z and outpatient care in that order, and the
+  site's current version became the outpatient one. The watcher now finds the newest hospital
+  version of its year in the list on that page, checks it as before (year, generation,
+  publication date and file link) and archives both pages. The fix needs a watcher release.
 - The tests that activate or roll back a reference release or a data update no longer depend on
   machine speed (Refs #556). They ran a healthy stand-in release against real time limits, such
   as 60 s to retire the old API, and reported a failed activation or rollback when one expired.
