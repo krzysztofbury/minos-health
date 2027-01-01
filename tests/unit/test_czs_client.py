@@ -301,15 +301,33 @@ def test_modtar_display_refuses_a_newer_hospital_version_than_the_service() -> N
         )
 
 
-def test_modtar_display_takes_only_the_newest_listed_hospital_version() -> None:
-    newer = _OUTPATIENT_PAGE.replace("2027 - KOS-Z -", "2027 - SZP -")
-    assert newer != _OUTPATIENT_PAGE
-    page_107 = _HOSPITAL_PAGE.replace("106", "107").replace("7543", "7544")
+@pytest.mark.parametrize(
+    ("replacements", "newer_id"),
+    [
+        ([("2027 - KOS-Z -", "2027 - SZP -")], 7544),
+        (
+            [
+                ('/7530"', '/7545"'),
+                ("2026 - SZP - Kody modyfikator&#xF3;w", "2027 - SZP - Kody"),
+            ],
+            7545,
+        ),
+    ],
+    ids=["listed-above", "listed-below"],
+)
+def test_modtar_display_takes_only_the_newest_listed_hospital_version(
+    replacements: list[tuple[str, str]], newer_id: int
+) -> None:
+    newer = _OUTPATIENT_PAGE
+    for old, new in replacements:
+        assert old in newer
+        newer = newer.replace(old, new, 1)
+    page_107 = _HOSPITAL_PAGE.replace("106", "107").replace("7543", str(newer_id))
     with pytest.raises(CzsSourceError, match="SOAP generation"):
         _ = _fetch_from_site(
             _HOSPITAL_VERSION,
             7549,
-            {7549: newer, 7544: page_107, 7543: _HOSPITAL_PAGE},
+            {7549: newer, newer_id: page_107, 7543: _HOSPITAL_PAGE},
         )
 
 
