@@ -1314,7 +1314,7 @@ try {
               await fits(`with patients in the list at ${phone} ${rootSize || "16px"}`);
               assert.deepEqual(await evaluate(`[${open8}, ...${open8}.querySelectorAll("li, .suggestion-meta")].filter(node => node.scrollWidth > node.clientWidth && node.clientWidth).length`), 0, `no count is cut off at ${phone} ${rootSize || "16px"}`);
               // Why: the dot is drawn left of the mark, so a mark that starts its line has it clipped and no line ends with one.
-              for (const [below, placed] of await evaluate(`[...${open8}.querySelectorAll(".suggestion-counted > .suggestion-fits")].map(mark => { const row = mark.parentElement, box = row.getBoundingClientRect(), own = mark.getBoundingClientRect(), below = own.top > box.top + 1, left = own.left - box.left; return [below, getComputedStyle(row).overflowX === "hidden" && getComputedStyle(mark, "::before").content === '"·"' && !row.textContent.includes("·") && (below ? left < 1 : left > 8)]; })`)) {
+              for (const [below, placed] of await evaluate(`[...${open8}.querySelectorAll(".suggestion-counted > .suggestion-fits")].map(mark => { const row = mark.parentElement, box = row.getBoundingClientRect(), own = mark.getBoundingClientRect(), below = own.top > box.top + 1, left = own.left - box.left; return [below, getComputedStyle(row).overflowX === "hidden" && getComputedStyle(mark, "::before").content === '"·" / ""' && !row.textContent.includes("·") && (below ? left < 1 : left > 8)]; })`)) {
                 assert.ok(placed, `the dot stands only between a count and a mark beside it at ${phone} ${rootSize || "16px"}`);
                 wrapped.add(below);
               }

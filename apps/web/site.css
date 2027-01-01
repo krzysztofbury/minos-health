@@ -186,7 +186,7 @@ code, .code { font-family: var(--font-code); font-variant-numeric: tabular-nums;
 /* Why: the dot before a mark that wrapped falls left of the row and is clipped, so no line ends or starts with one. */
 .suggestion-counted { display: flex; flex-wrap: wrap; column-gap: 0.8em; overflow: hidden; }
 .suggestion-counted > .suggestion-fits { position: relative; }
-.suggestion-counted > .suggestion-fits::before { content: "·"; position: absolute; right: calc(100% + 0.26em); color: var(--muted); }
+.suggestion-counted > .suggestion-fits::before { content: "·"; content: "·" / ""; position: absolute; right: calc(100% + 0.26em); color: var(--muted); }
 .suggestions-note { padding: 0.45rem 0.7rem 0.55rem; color: var(--muted); font-size: var(--text-sm); line-height: 1.4; }
 .page-grouper .suggestion { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
 .page-grouper .suggestions { container: suggestions / inline-size; }
