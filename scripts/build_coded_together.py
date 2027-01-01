@@ -83,7 +83,6 @@ def _operation(code: str) -> bool:
 def _first(found: Mapping[str, int]) -> str:
     """A category gives way to its subcodes, which are what a report carries."""
     categories = {code[:end] for code in found for end in range(1, len(code))}
-    categories |= {code.rstrip(".") for code in categories}
     ranked = sorted(
         (code for code in found if code not in categories),
         key=lambda code: (-found[code], code),

@@ -215,13 +215,15 @@ An empty field for the principal diagnosis or a procedure offers codes for the o
 stay already entered, at most eight, as soon as it gets focus. First come the codes that NFZ
 reports most often for the same patients (#597), each with its number of patients; then the codes
 that fit (#580): a diagnosis and a procedure fit when one condition of a group asks for both. A
-code that fits says "pasuje do 81.512", with or without a number. The line above the list names
-the known code, the source and the period, and says that a frequent code need not be right; the
-line below it says how patients are counted. Nothing is chosen for the user. A list without
-numbers keeps the line of #580. Typed search puts the same codes first, in the same way; when
-other codes match too, at least three of the eight places stay for them. When there is nothing to
-offer, the line under the field says "Brak podpowiedzi do ..."; when the answer fails, the field
-works as an ordinary search without a message. The order is a recorded decision
+code that fits says "pasuje do 81.512", with or without a number; with several procedures a number
+also says "z jedną z procedur". The line above the list names the known code, the source and the
+period, and says that a frequent code need not be right; above procedures it begins with "Zabiegi",
+since of ICD-9 only chapters 00 to 86 are counted. The line below the list says how patients are
+counted. Nothing is chosen for the user. A list without numbers keeps the line of #580. Typed
+search puts the same codes first, in the same way; when other codes match too, at least three of
+the eight places stay for them. When there is nothing to offer, the line under the field says "Brak
+podpowiedzi do ..."; when every suggestion is already entered, it says nothing new; when the answer
+fails, the field works as an ordinary search without a message. The order is a recorded decision
 ([#597](decisions.md#codes-reported-for-the-same-patients-lead-the-suggestions-597-2027-01-01),
 [#580](decisions.md#codes-that-fit-the-other-half-of-the-stay-580-2026-12-31)).
 
@@ -230,13 +232,13 @@ when absent) and either `principal_diagnosis` or `procedures` (1 to 50, the firs
 The answer (`minos.fitting-codes.v2`) has the `characteristics_release_id` in force on that day
 and, in `codes`, the codes reported together and then every other fitting code, in the order the
 page shows. Each has `title` (null for a code without one in the dictionary), `matches` (how many
-of the given codes it fits, 0 for a code no group condition links) and `specific` (false for a
-code known only from long lists, which is marked in a search but not offered before typing). A
-code from the NFZ counts also has `patients`; with several procedures it is the largest of its
-counts. `patients_source` names the publisher, the address, the licence and the first and last
-month. A date without
-characteristics gets 422 `no_ruleset_for_date`. The request body holds the codes, so no address
-or log does. The page asks once per set of codes and service date.
+of the given codes it fits, 0 for a code no group condition links) and `specific` (false for a code
+known only from long lists, which is marked in a search but not offered before typing). A code from
+the NFZ counts also has `patients`; with several procedures it is the largest of its counts among
+the procedures whose 12 kept codes include it. `patients_source` names the publisher, the address,
+the licence and the first and last month. A date without characteristics gets 422
+`no_ruleset_for_date`. The request body holds the codes, so no address or log does. The page asks
+once per set of codes and service date.
 
 All visitors together may ask eight times at once and then four times a second, apart from the
 limit of groupings. One question is worked on at a time, and the next waits up to a second for

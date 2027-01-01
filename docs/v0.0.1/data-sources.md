@@ -736,8 +736,14 @@ bytes: the first 12 codes of each diagnosis and of each procedure, with patients
 the providers. Nothing about a provider is kept. The rules are a
 [recorded decision](decisions.md#codes-reported-for-the-same-patients-lead-the-suggestions-597-2027-01-01).
 
-No watcher follows the dataset. For a newer file, download it, change `SOURCE` in the script, run
-the script, and put the digest it prints in `src/minos/store/coded_together.py`.
+No watcher follows the dataset. For a newer file:
+
+1. Download it, change `SOURCE` in the script, run the script, and put the digest it prints in
+   `src/minos/store/coded_together.py`. Correct the figures of this section.
+2. Update the expected codes and counts in `tests/unit/test_coded_together.py`.
+3. Change the period and the file date, written by hand on `/zrodla`
+   (`apps/web/site/pages/sources.html`), and render the copies with
+   `uv run python scripts/build_site.py`.
 
 ## AOTMiT Tariff Signals
 

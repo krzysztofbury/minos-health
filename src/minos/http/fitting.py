@@ -119,17 +119,17 @@ def find_fitting(
             else asked.procedures or [],
             day,
         )
-    codes: list[dict[str, object]] = [
-        {
+    codes: list[dict[str, object]] = []
+    for item in found.codes:
+        entry: dict[str, object] = {
             "code": item.code,
             "title": item.title,
             "matches": item.matches,
             "specific": item.specific,
         }
-        for item in found.codes
-    ]
-    for entry, patients in zip(codes, found.patients.values(), strict=False):
-        entry["patients"] = patients
+        if item.code in found.patients:
+            entry["patients"] = found.patients[item.code]
+        codes.append(entry)
     answer = {
         "schema": FITTING_SCHEMA,
         "kind": found.kind,

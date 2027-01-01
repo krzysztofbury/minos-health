@@ -403,7 +403,7 @@
   // Why: a frequent code need not fit any group and a fitting one may have no count, so a row names each of the two only when it is true.
   function offered(fits, hit, label, plain) {
     var fit = hit.matches && !plain ? fitText(fits, hit) : "", row = { code: hit.code, label: label, fits: fit, patients: "", counts: fits.counts };
-    if (hit.patients) row.patients = hit.patients.toLocaleString("pl-PL", { useGrouping: "always" }) + " pacjentów" + (fit ? "" : " z\u00a0" + (fits.known.length === 1 ? fits.known[0] : "jedną z procedur"));
+    if (hit.patients) row.patients = hit.patients.toLocaleString("pl-PL", { useGrouping: "always" }) + " pacjentów" + (fits.known.length > 1 ? " z\u00a0jedną z procedur" : fit ? "" : " z\u00a0" + fits.known[0]);
     return row;
   }
   function month(value) { return value.slice(5) + "." + value.slice(0, 4); }
@@ -428,9 +428,11 @@
         if (fits) fits.ready.then(function () {
           if (fitting[kind] !== fits || fits.failed) return;
           var used = entered([principal].concat(secondary, procedures)), one = fits.known.length === 1;
-          var hits = fits.codes.filter(function (hit) { return hit.label && (hit.patients || hit.specific) && used.indexOf(hit.code) < 0; }).slice(0, MATCHES_SHOWN), counted = hits.some(function (hit) { return hit.patients; });
+          var offerable = fits.codes.filter(function (hit) { return hit.label && (hit.patients || hit.specific); });
+          var hits = offerable.filter(function (hit) { return used.indexOf(hit.code) < 0; }).slice(0, MATCHES_SHOWN), counted = hits.some(function (hit) { return hit.patients; });
+          if (offerable.length && !hits.length) return;
           var said = !hits.length ? "Brak podpowiedzi do " + (one ? fits.known[0] : "podanych procedur") + ". Wpisz nazwę lub kod."
-            : counted ? "Najczęściej razem z " + (one ? fits.known[0] : "podanymi procedurami") + ", dane NFZ " + period(fits.counts) + ". Częsty kod nie musi być właściwy: wpisz kod z dokumentacji."
+            : counted ? (kind === "procedure" ? "Zabiegi najczęściej" : "Najczęściej") + " razem z " + (one ? fits.known[0] : "podanymi procedurami") + ", dane NFZ " + period(fits.counts) + ". Częsty kod nie musi być właściwy: wpisz kod z dokumentacji."
             : (one ? "Pasują do " + fits.known[0] : "Pasują do podanych procedur") + " według warunków grup NFZ. To nie zalecenie: wpisz kod z dokumentacji.";
           show(hits.map(function (hit) { return offered(fits, hit, hit.label, one && !counted); }), "", said);
         });

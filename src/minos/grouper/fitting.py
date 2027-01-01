@@ -54,7 +54,7 @@ class FittingCode:
 
 @dataclass(frozen=True)
 class FittingCodes:
-    """The codes that `patients` counts lead `codes` and keep its order."""
+    """The codes that `patients` counts lead `codes`."""
 
     kind: FactKind
     service_date: date
@@ -182,8 +182,9 @@ def often_together(
 ) -> dict[str, int]:
     """Codes of `kind` reported with a known one and their patients, in order.
 
-    Codes reported with more of the known ones lead, then those with more patients.
-    Of several counts the largest is kept: a sum would count a patient twice.
+    The table keeps only the first codes of each known one. A code kept for more of
+    them leads, then one with more patients. Of those counts the largest is shown: a
+    sum would count a patient twice.
     """
     given: FactKind = "procedure" if kind == "diagnosis" else "diagnosis"
     shared: Counter[str] = Counter()

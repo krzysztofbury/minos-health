@@ -821,9 +821,10 @@ diagnoses. Nothing is chosen for the user and nothing is ordered by points, as b
 - **Source**: NFZ open data, `dane.gov.pl` dataset 4896 (CC0 1.0), patients by provider, main
   diagnosis and procedure. The NFZ statistics API was dropped: its terms forbid changing the
   data, and it counts per group only.
-- **Order**: codes reported with more of the entered procedures, then those with more patients;
-  after them the codes that only the group conditions give, in the order of #580. With several
-  procedures a code shows the largest of its counts, since a sum would count a patient twice.
+- **Order**: codes among the 12 kept for more of the entered procedures, then those with more
+  patients; after them the codes that only the group conditions give, in the order of #580. With
+  several procedures a code shows the largest of those counts, since a sum would count a patient
+  twice.
 - **Numbers under five are hidden by NFZ and count as nothing**, so a sum is "at least".
 - **Procedures of ICD-9 chapters 00 to 86 only.** Tests, images, consultations and anaesthesia
   lead every diagnosis otherwise.
