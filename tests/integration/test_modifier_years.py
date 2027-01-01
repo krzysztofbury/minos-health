@@ -14,7 +14,7 @@ from minos.cli.grouping_output import grouping_answer
 from minos.domain.grouper_rules import ModifierBindingUnbound
 from minos.domain.grouping_request import GroupingOutcome, GroupingRequest
 from minos.domain.jgp_modifiers import LegalMapping, LegalOverlay, mappings
-from minos.domain.reference import ArtifactError
+from minos.domain.reference import ArtifactError, SourceError
 from minos.grouper.pipeline import PreparedSources, final_points
 from minos.ingest.jgp_modifier_binding_manifest import LegalOverlayInput
 from minos.ingest.jgp_modifiers import parse_modifiers
@@ -24,6 +24,13 @@ from minos.store.artifact import canonical_json
 from minos.store.jgp_ruleset import resolve_ruleset
 from minos.store.reference import open_reference_bundle
 from tests.fixtures.grouper import encounter
+from tests.fixtures.jgp_catalog import (
+    ROWS_1A,
+    ROWS_1AE,
+    Row,
+    catalog_workbook,
+    stage_catalog,
+)
 from tests.integration.test_conditions_receipt import reseal
 from tests.integration.test_grouper_bundle import (
     _valid_a01,  # pyright: ignore[reportPrivateUsage]
@@ -31,6 +38,7 @@ from tests.integration.test_grouper_bundle import (
 from tests.integration.test_jgp_modifier_binding import binding_dataset
 
 NEXT_YEAR = "modtar-synthetic-2027"
+SUCCESSOR = "jgp-catalog-successor"
 NEXT_KNOWN = date(2026, 12, 31)
 NEXT_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
 <komunikat typ="CZS-PUB" wersja="1.1" kod_slow="MODTAR" rok="2027" nr-gen="106"
@@ -49,8 +57,11 @@ def _archive(root: Path, content: bytes) -> dict[str, object]:
     return {"sha256": digest, "size_bytes": len(content)}
 
 
-def _two_years(root: Path) -> dict[str, object]:
-    """The 2026 fixture and, for the same catalog, a reviewed set for 2027."""
+def _two_years(root: Path, governing: str | None = None) -> dict[str, object]:
+    """The 2026 fixture and, for the same catalog, a reviewed set for 2027.
+
+    `governing` names another catalog in the 2027 overlay.
+    """
     base = binding_dataset(root)
     catalog = base.catalogs[0].release_id
     release = parse_modifiers(BytesIO(NEXT_XML), year=2027, generation=106)
@@ -58,7 +69,7 @@ def _two_years(root: Path) -> dict[str, object]:
         2027,
         106,
         "SZP",
-        (catalog,),
+        (governing or catalog,),
         NEXT_KNOWN,
         ("Synthetic review for 2027",),
         tuple(
@@ -238,6 +249,58 @@ def test_a_catalog_cannot_hold_modifiers_of_a_year_before_it(tmp_path: Path) -> 
     cast(list[dict[str, object]], data["modifiers"])[0]["year"] = 2025
     with pytest.raises(ValueError, match="incompatible year"):
         _ = _dataset(data)
+
+
+def test_a_catalog_cannot_hold_modifiers_of_a_year_it_does_not_govern(
+    tmp_path: Path,
+) -> None:
+    data = _two_years(tmp_path, governing=SUCCESSOR)
+    catalogs = cast(list[dict[str, object]], data["catalogs"])
+    sheets: dict[str, tuple[Row, ...]] = {
+        "nfz-1a-74-2026": ROWS_1A[:2],
+        "nfz-1ae-74-2026": ROWS_1AE,
+    }
+    successor = stage_catalog(
+        tmp_path,
+        catalog_workbook(sheets),
+        sheets=sheets,
+        release={
+            "release_id": SUCCESSOR,
+            "baw_document_id": 45000,
+            "document_url": "https://baw.nfz.gov.pl/NFZ/document/45000/Synthetic",
+            "act_date": date(2026, 12, 1),
+            "entry_into_force": date(2026, 12, 2),
+            "published_on": date(2026, 12, 1),
+            "service_from": date(2027, 1, 1),
+            "supersedes": catalogs[0]["release_id"],
+        },
+    )
+    catalogs.append(successor.model_dump(mode="json"))
+    with pytest.raises(SourceError, match="does not cover the selected catalog"):
+        _ = build_reference_artifact(_dataset(data), tmp_path, tmp_path / "bundle")
+
+
+@pytest.mark.parametrize(
+    ("catalog", "release"),
+    [
+        ("'another-catalog'", "modifier_release_id"),
+        ("catalog_release_id", "'another-release'"),
+    ],
+)
+def test_a_window_without_its_binding_is_refused(
+    tmp_path: Path, catalog: str, release: str
+) -> None:
+    bundle = tmp_path / "bundle"
+    _ = build_reference_artifact(_dataset(_two_years(tmp_path)), tmp_path, bundle)
+    reseal(
+        bundle,
+        "INSERT INTO modifier_binding_window"
+        + f" SELECT {catalog},{release},'2028-01-01','2028-12-31'"
+        + f" FROM modifier_binding WHERE modifier_release_id='{NEXT_YEAR}'",
+    )
+    with pytest.raises(ArtifactError, match="window has no reviewed binding"):
+        with open_reference_bundle(bundle):
+            pytest.fail("a window without a binding was opened")
 
 
 @pytest.mark.parametrize(

@@ -147,6 +147,13 @@ def validate_modifier_bindings(
             raise ArtifactError(
                 "MODTAR binding service windows conflict with legal evidence"
             )
+    if connection.execute(
+        """SELECT 1 FROM modifier_binding_window
+            WHERE (catalog_release_id,modifier_release_id) NOT IN
+                (SELECT catalog_release_id,modifier_release_id FROM modifier_binding)
+            LIMIT 1"""
+    ).fetchone():
+        raise ArtifactError("MODTAR binding window has no reviewed binding")
 
 
 def _windows(overlay: LegalOverlay) -> list[tuple[str, str]]:

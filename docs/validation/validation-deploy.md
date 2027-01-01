@@ -316,7 +316,6 @@ order follows from the code and from the schema 14 release; it was not rehearsed
 
 History: this was the release before schema 15.
 
-
 The image and the bundle no longer have to move together: the live bundle already is
 schema 14, a rebuild from the same manifest gives the same bytes, and both images read
 it. Use the procedure above with the live bundle. Every step on the host needs the
