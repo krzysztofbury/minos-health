@@ -20,6 +20,12 @@ from minos.ingest.watchers.failure import note_rejected_response
 
 _BASE = "https://slowniki.nfz.gov.pl"
 _ENTRY = _BASE + "/WersjeSlownikow/MainDictionary?kodSlownika=MODTAR"
+_VERSION_PATH = re.compile(
+    r"/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp/([1-9][0-9]{0,9})"
+)
+_MENU_TITLE = re.compile(
+    r"(20[0-9]{2}) - ([A-Z][A-Z-]{1,15}) - [^()]+ \((20[0-9]{3,6})\)"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +35,52 @@ class ModtarDisplay:
     technical_generation: int
     published_date: str
     effective_from: str
+
+
+@dataclass(frozen=True, slots=True)
+class _ListedVersion:
+    page_id: int
+    year: int
+    grouper_type: str
+    label: str
+
+
+@final
+class _VersionMenu(HTMLParser):
+    """Collect the site menu's links that name a version's year and grouper type."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.page_id: int | None = None
+        self.title = ""
+        self.versions: dict[int, _ListedVersion] = {}
+
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != "a":
+            return
+        match = _VERSION_PATH.fullmatch(dict(attrs).get("href") or "")
+        self.page_id = None if match is None else int(match[1])
+        self.title = ""
+
+    @override
+    def handle_data(self, data: str) -> None:
+        if self.page_id is not None:
+            self.title += data
+            if len(self.title) > 256:
+                raise CzsSourceError("CZS version menu title exceeds its bound")
+
+    @override
+    def handle_endtag(self, tag: str) -> None:
+        if tag != "a" or self.page_id is None:
+            return
+        page_id, self.page_id = self.page_id, None
+        title = _MENU_TITLE.fullmatch(" ".join(self.title.split()))
+        if title is None:
+            return
+        listed = _ListedVersion(page_id, int(title[1]), title[2], title[3])
+        if self.versions.setdefault(page_id, listed) != listed:
+            raise CzsSourceError("CZS version menu names one page in two ways")
 
 
 @final
@@ -107,13 +159,43 @@ def _iso_dates(*values: str) -> tuple[str, ...]:
     raise CzsSourceError("CZS display date is invalid")
 
 
-def parse_display_page(body: bytes, page_id: int, version: CzsVersion) -> ModtarDisplay:
-    if not 1 <= len(body) <= 256 * 1024 or not 1 <= page_id <= 2_147_483_647:
+def _page_text(body: bytes) -> str:
+    if not 1 <= len(body) <= 256 * 1024:
         raise CzsSourceError("CZS display version page is outside its bound")
     try:
-        text = body.decode("utf-8", errors="strict")
+        return body.decode("utf-8", errors="strict")
     except UnicodeDecodeError:
         raise CzsSourceError("CZS display version encoding is invalid") from None
+
+
+def _newest_listed(
+    body: bytes, current_page_id: int, version: CzsVersion
+) -> _ListedVersion | None:
+    """Return the selected dictionary's newest page when the current one is another's.
+
+    None means that the menu does not say so, and the current page itself is checked.
+    """
+    menu = _VersionMenu()
+    menu.feed(_page_text(body))
+    menu.close()
+    selection = (version.year, version.grouper_type)
+    current = menu.versions.get(current_page_id)
+    if current is None or (current.year, current.grouper_type) == selection:
+        return None
+    candidates = [
+        listed
+        for listed in menu.versions.values()
+        if (listed.year, listed.grouper_type) == selection
+    ]
+    if not candidates:
+        raise CzsSourceError("CZS version menu lists no page for the selection")
+    return max(candidates, key=lambda listed: listed.page_id)
+
+
+def parse_display_page(body: bytes, page_id: int, version: CzsVersion) -> ModtarDisplay:
+    text = _page_text(body)
+    if not 1 <= page_id <= 2_147_483_647:
+        raise CzsSourceError("CZS display version page is outside its bound")
     if f"/WersjeSlownikow/Index/{page_id}?kod=MODTAR" not in text:
         # The version info page links back to the exact dictionary page.
         if f"/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp/{page_id}" not in text:
@@ -149,7 +231,12 @@ def parse_display_page(body: bytes, page_id: int, version: CzsVersion) -> Modtar
 
 def fetch_display_version(
     client: httpx.Client, version: CzsVersion
-) -> tuple[ModtarDisplay, CzsEvidence, CzsEvidence]:
+) -> tuple[ModtarDisplay, CzsEvidence, CzsEvidence, CzsEvidence | None]:
+    """Return the display, the redirect, its page and the other page that listed it.
+
+    The site's current version is the newest of any grouper type and year, so the last
+    item is that page when it belongs to another dictionary, and None otherwise.
+    """
     if (
         version.code != "MODTAR"
         or version.year is None
@@ -164,10 +251,7 @@ def fetch_display_version(
         if response.status_code != 302:
             raise CzsSourceError("CZS MODTAR current version redirect changed")
         location = cast(str, response.headers.get("location", ""))
-        match = re.fullmatch(
-            r"/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp/([1-9][0-9]{0,9})",
-            location,
-        )
+        match = _VERSION_PATH.fullmatch(location)
         if match is None:
             raise CzsSourceError("CZS MODTAR redirect target is not allowlisted")
         parts: list[bytes] = []
@@ -182,8 +266,19 @@ def fetch_display_version(
             body, "text/html", {"location": location}, hashlib.sha256(body).hexdigest()
         )
     page_id = int(match[1])
+    page = _fetch_version_page(client, page_id)
+    listed = _newest_listed(page.body, page_id, version)
+    if listed is None:
+        return parse_display_page(page.body, page_id, version), redirect, page, None
+    listed_page = _fetch_version_page(client, listed.page_id)
+    display = parse_display_page(listed_page.body, listed.page_id, version)
+    if display.label != listed.label:
+        raise CzsSourceError("CZS version menu label conflicts with its page")
+    return display, redirect, listed_page, page
+
+
+def _fetch_version_page(client: httpx.Client, page_id: int) -> CzsEvidence:
     page = fetch_czs_page(client, f"{_BASE}/WersjeSlownikow/Index/{page_id}?kod=MODTAR")
     if page.media_type != "text/html":
         raise CzsSourceError("CZS version-info response is not HTML")
-    display = parse_display_page(page.body, page_id, version)
-    return display, redirect, page
+    return page

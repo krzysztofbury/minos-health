@@ -581,12 +581,31 @@ class NfzSourceCollector:
                 observations.append(observation)
                 if version.code == "MODTAR":
                     mark_step("nfz:czs_display")
-                    display, redirect, info = fetch_display_version(czs_client, version)
+                    display, redirect, info, current_page = fetch_display_version(
+                        czs_client, version
+                    )
+                    display_blobs: list[ObservationBlob] = []
                     redirect_digest = (
                         self._archive(context, redirect.body, "text/html", archived)
                         if redirect.body
                         else None
                     )
+                    if redirect_digest is not None:
+                        display_blobs.append(
+                            ObservationBlob(
+                                "current_version_redirect", 0, redirect_digest
+                            )
+                        )
+                    if current_page is not None:
+                        display_blobs.append(
+                            ObservationBlob(
+                                "current_version_page",
+                                0,
+                                self._archive(
+                                    context, current_page.body, "text/html", archived
+                                ),
+                            )
+                        )
                     info_digest = self._archive(
                         context, info.body, "text/html", archived
                     )
@@ -610,13 +629,7 @@ class NfzSourceCollector:
                                     dict[str, JsonValue], info.headers
                                 ),
                             },
-                            ()
-                            if redirect_digest is None
-                            else (
-                                ObservationBlob(
-                                    "current_version_redirect", 0, redirect_digest
-                                ),
-                            ),
+                            tuple(display_blobs),
                         )
                     )
                 previous = czs.get(channel)
