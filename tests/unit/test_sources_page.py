@@ -177,9 +177,9 @@ def test_why_data_is_scattered_dates_and_links_every_claim(page: Path) -> None:
     heading, grouped = text.split("A co z dane.gov.pl?")
     assert "<h3" in heading[-80:]
     claims: list[str] = re.findall(r"<li>(.*?)</li>", text, re.S)
-    assert len(claims) == 7
+    assert len(claims) == 8
     assert len(re.findall(r"<li>", heading)) == 3
-    assert len(re.findall(r"<li>", grouped)) == 4
+    assert len(re.findall(r"<li>", grouped)) == 5
     assert "dane.gov.pl" not in " ".join(re.findall(r"<li>(.*?)</li>", heading, re.S))
     for claim in claims:
         assert re.search(r"\b\d{2}\.\d{2}\.\d{4}\b", claim), claim
@@ -193,6 +193,7 @@ def test_why_data_is_scattered_dates_and_links_every_claim(page: Path) -> None:
         "5.39",
         "02.08.2018",
         "dane.gov.pl/pl/dataset/2581,miesieczny-raport-dot-hospitalizacji-jgp",
+        'dane.gov.pl/pl/dataset/4896"',
         "art. 102 ust. 5 pkt 21 i 25 oraz art. 146 ust. 1",
         "pomiar z 10.11.2026",
         "pomiar z 15.12.2026",
