@@ -324,6 +324,8 @@ def test_the_page_panel_names_its_window_and_provisional_months(
     assert "od 07.2025 do 08.2025 (2 mies.)" in html
     assert html.count("(dane wstępne)") == 3
     assert "punkty rozliczone według NFZ, nie punkty bazowe katalogu" in html
+    assert html.count('<div class="table-scroll"') == 2
+    assert html.count('<div class="table-scroll" tabindex="0" role="region"') == 2
 
 
 @pytest.mark.parametrize(

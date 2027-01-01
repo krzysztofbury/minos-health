@@ -163,7 +163,8 @@ def _inputs(tool: MCPTool) -> str:
             + f"<td>{html.escape(_constraints(field))}</td></tr>"
         )
     return (
-        '<div class="table-scroll"><table class="mcp-table"><thead><tr><th>Argument</th>'
+        f'<div class="table-scroll" tabindex="0" role="region" aria-label="Arguments of {html.escape(tool.name)}">'
+        + '<table class="mcp-table"><thead><tr><th>Argument</th>'
         + "<th>Type</th><th>Required</th><th>Default</th><th>Constraints</th></tr></thead><tbody>"
         + "".join(rows)
         + "</tbody></table></div>"
@@ -230,7 +231,7 @@ def reference_html(tools: list[MCPTool]) -> str:
         + '\n        <details class="fold mcp-tool" id="errors"><summary><h3 class="fold-title">Error codes</h3></summary><div class="fold-body">'
         + "<p>Failures return <code>isError: true</code> and"
         + ' <code>{"error": {"code": "…"}}</code>, never input or exception text.</p>'
-        + '<div class="table-scroll"><table class="mcp-table"><thead><tr><th>Code</th>'
+        + '<div class="table-scroll" tabindex="0" role="region" aria-label="Error codes"><table class="mcp-table"><thead><tr><th>Code</th>'
         + f"<th>Meaning</th></tr></thead><tbody>{errors}</tbody></table></div></div></details>"
     )
 
