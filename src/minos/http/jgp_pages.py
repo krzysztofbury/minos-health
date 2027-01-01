@@ -637,7 +637,7 @@ def statistics_section(statistics: dict[str, object]) -> str:
             for level in cast(list[dict[str, object]], mature["levels"])
         )
         parts.append(
-            '<div class="table-scroll"><table class="jgp-statistics-levels"><caption>Według poziomu szpitala '
+            '<div class="table-scroll" tabindex="0" role="region" aria-label="Statystyki według poziomu szpitala"><table class="jgp-statistics-levels"><caption>Według poziomu szpitala '
             + f"(PSZ), {window}</caption><thead><tr><th>Poziom</th>"
             + "<th>Hospitalizacje</th><th>Punkty (pkt)</th></tr></thead>"
             + f"<tbody>{rows}</tbody></table></div>"
@@ -658,7 +658,7 @@ def statistics_section(statistics: dict[str, object]) -> str:
             + "obejmuje; grupa nieobecna w tym raporcie nie miała w tym miesiącu "
             + "rozliczeń. Dane wstępne: raport wydany mniej niż 12 miesięcy po "
             + "miesiącu, NFZ uzupełnia je jeszcze o późne rozliczenia.</p>"
-            + '<div class="table-scroll"><table class="jgp-statistics-months"><thead><tr><th>Miesiąc</th>'
+            + '<div class="table-scroll" tabindex="0" role="region" aria-label="Statystyki według miesięcy"><table class="jgp-statistics-months"><thead><tr><th>Miesiąc</th>'
             + "<th>Hospitalizacje</th><th>Punkty (pkt)</th><th>Raport</th></tr></thead>"
             + f"<tbody>{rows}</tbody></table></div></details>"
         )
