@@ -7,6 +7,7 @@ import time
 import zipfile
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
 from typing import cast, final
@@ -106,6 +107,14 @@ class _Heartbeat:
         assert source_id in ("baw", "nfz")
 
 
+@pytest.fixture(autouse=True)
+def _clock_in_next_years_july(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = time.time_ns
+    july = datetime(datetime.now(UTC).year + 1, 7, 1, tzinfo=UTC)
+    offset = int(july.timestamp()) * 1_000_000_000 - real()
+    monkeypatch.setattr(time, "time_ns", lambda: real() + offset)
+
+
 def _zip_file() -> bytes:
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as archive:
@@ -125,7 +134,12 @@ _REDIRECT_BODY = b"<html><body>Object moved</body></html>"
 
 
 def _czs_transport(state: dict[str, bool]) -> httpx.MockTransport:
+    asked_year = ""
+
     def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal asked_year
+        if criterion := re.search(rb'rok="([0-9]{4})"', request.content):
+            asked_year = criterion[1].decode()
         if request.url.path.endswith("/WersjeSlownikow/MainDictionary"):
             return httpx.Response(
                 302,
@@ -142,7 +156,7 @@ def _czs_transport(state: dict[str, bool]) -> httpx.MockTransport:
             info = (
                 '<a href="/ModyfikatoryTaryfyJgp/SlownikModyfikatorowTaryfJgp/7364">dictionary</a>'
                 + field("Kod słownika", "MODTAR")
-                + field("Nr wersji", "202664")
+                + field("Nr wersji", f"{asked_year}64")
                 + field("Nr wersji technicznej", "102")
                 + field("Data publikacji", "09/24/2026")
                 + field("Obowiązuje od", "09/24/2026")
@@ -163,7 +177,7 @@ def _czs_transport(state: dict[str, bool]) -> httpx.MockTransport:
         if request.method == "POST":
             selector = (
                 f'kod-slownika="{code}" nr-gen="{generation}" data-gen="{timestamp}" fl-obow="T"'
-                + (' rok="2026" typ-grupera="SZP"' if code == "MODTAR" else "")
+                + (f' rok="{asked_year}" typ-grupera="SZP"' if code == "MODTAR" else "")
             )
             soap = (
                 '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"'
@@ -205,7 +219,7 @@ def _czs_transport(state: dict[str, bool]) -> httpx.MockTransport:
             xml_body = (
                 f'<komunikat typ="ICD9" nr_gen="{generation}" symbol="5.90" czas_gen="{timestamp}"><pozycja/>{"<pozycja/>" if state.get("changed_icd9") else ""}</komunikat>'
                 if code == "ICD9"
-                else f'<komunikat typ="CZS-PUB" kod_slow="MODTAR" rok="2026" nr-gen="102" data_gen="{timestamp}"><gruper typ_grupera="SZP"><modyfikatory/></gruper></komunikat>'
+                else f'<komunikat typ="CZS-PUB" kod_slow="MODTAR" rok="{asked_year}" nr-gen="102" data_gen="{timestamp}"><gruper typ_grupera="SZP"><modyfikatory/></gruper></komunikat>'
             )
             return httpx.Response(
                 200, content=xml_body.encode(), headers={"content-type": "text/xml"}
@@ -914,7 +928,9 @@ def test_nfz_order_dispatches_to_baw_graph_or_retained_root_once(
             entry["code"]: entry for entry in entries if entry["channel"] == "czs"
         }
         assert dictionaries["ICD9"]["version"] == "5.90"
-        assert dictionaries["MODTAR"]["version"] == "202664"
+        watcher_year = datetime.fromtimestamp(time.time_ns() // 1_000_000_000, UTC).year
+        assert dictionaries["MODTAR"]["year"] == watcher_year
+        assert dictionaries["MODTAR"]["version"] == f"{watcher_year}64"
         assert dictionaries["MODTAR"]["generation"] == 102
         assert dictionaries["MODTAR"]["generated_at"] == "2026-09-24T10:58:10"
         assert dictionaries["MODTAR"]["publisher_valid_from"] == "2026-09-24"
