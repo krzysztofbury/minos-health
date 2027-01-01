@@ -115,8 +115,11 @@ signed-release and deployment-acceptance gates remain #41/#27.
 - Pages fit a phone 320 to 390px wide with text at 20px (Refs #558). Long words in the
   title of a code or JGP group page and in the name of a chosen JGP scope wrap instead of
   widening the page. Where a list is too narrow for a code beside its name, the name stands
-  below the code: in the Gruper's suggestions, the dictionary trees, the code lists and the
-  JGP catalogue, where the points follow the name. The home shortcuts take one column there.
+  below the code: in the Gruper's suggestions, the dictionary trees, the code lists, the
+  groups of a procedure in the search results and the JGP catalogue, where the points follow
+  the name. In the dictionary trees this also happens at the default text size on phones up to
+  about 350px wide. Search results no longer cut off long titles and marks. The home shortcuts
+  take one column there.
   The open calendar and the sources graph fit there too, and the labels of the graph stay
   larger than at the default text size. Also at the default text size, the JGP statistics no
   longer split numbers, dates and column headings, and the argument tables on the MCP page
@@ -125,8 +128,8 @@ signed-release and deployment-acceptance gates remain #41/#27.
   JGP procedure list the mark "brak odpowiednika w wybranym słowniku" stands on a line below
   the name at every screen width, instead of covering the name and pushing the row number
   under the code. There the row number moves to a line of its own where a long word would
-  run into it, and on a phone 320px wide the name has a line of its own. A long word in the
-  dictionary trees wraps instead of leaving its row.
+  run into it, and on a phone 320px wide the name has a line of its own. A word longer than
+  its line, in a dictionary tree or a search result, breaks instead of leaving its row.
 - A release that waits for the owner no longer holds up merges to `main` (Refs #539).
   `deploy_validation` and `deploy_watcher` accept the newest commit of remote `main` or
   an older one, with the same publish and CI proof for that exact commit, and `plan`

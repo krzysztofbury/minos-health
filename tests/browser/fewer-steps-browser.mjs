@@ -877,8 +877,8 @@ try {
       const pages = {
         "/": {},
         "/slowniki": {},
-        "/slowniki/icd-10": { labels: ".tree-label", rows: [".tree-text", ".code-chip", ".tree-label"] },
-        "/slowniki/icd-9": { labels: ".tree-label", rows: [".tree-text", ".code-chip", ".tree-label"] },
+        "/slowniki/icd-10": { labels: ".tree-label", rows: [".tree-text", ".code-chip", ".tree-label"], stacked: 340, widths: [320, 340, 360, 390] },
+        "/slowniki/icd-9": { labels: ".tree-label", rows: [".tree-text", ".code-chip", ".tree-label"], stacked: 340, widths: [320, 340, 360, 390] },
         "/slowniki/icd-9/AA": { labels: ".code-link .result-label", rows: [".code-link", ".code-chip", ".result-label"], widest: 320 },
         "/slowniki/icd-9/88": { into: ".answer-main", extra: nested, titled: true },
         "/jgp": { labels: ".jgp-name", dated: true },
@@ -891,7 +891,7 @@ try {
         "/dla-agentow": {},
         "/gruper": { dated: true },
       };
-      for (const [route, { labels, rows, into, extra, source, dated, titled, chosen, widest = 390, widths = [320, 360, 390] }] of Object.entries(pages)) {
+      for (const [route, { labels, rows, into, extra, source, dated, titled, chosen, widest = 390, stacked = 0, widths = [320, 360, 390] }] of Object.entries(pages)) {
         await size(320, 800);
         await open(route);
         if (labels) await wait(`document.querySelector(${jsLiteral(labels)})`);
@@ -907,7 +907,15 @@ try {
             assert.deepEqual(await pageWidth(), [width, width], `no wider than the screen: ${where}`);
             if (rows) {
               await name(labels, beside);
-              assert.deepEqual(await below(...rows), [Boolean(rootSize) && width <= widest], `a code stands above its name only with larger text and no room beside it: ${where}`);
+              assert.deepEqual(await below(...rows), [width <= (rootSize ? widest : stacked)], `a code stands above its name only without room beside it: ${where}`);
+            }
+            if (stacked) {
+              if (!rootSize) {
+                await name(labels, "Kryptosporydioza immunologiczna");
+                assert.deepEqual(await whole(labels), [], `names in the tree keep words whole: ${where}`);
+              }
+              await name(labels, unbroken);
+              assert.deepEqual(await pageWidth(), [width, width], `an endless name in the tree breaks: ${where}`);
             }
             if (titled) {
               const title = await evaluate("document.querySelector('.answer-title h1').textContent");
@@ -991,6 +999,29 @@ try {
             }
             if (width === 320 && rootSize) await shot(`page-width-${route.split("/").join("-")}`);
           }
+        }
+      }
+      await size(320, 800);
+      await open("/");
+      await wait("!document.getElementById('query').disabled");
+      const hits = [{ code: "H13", label: "Endoprotezoplastyka pierwotna", catalog: "1a", href: "/jgp/H13", hospitalization_hundredths: 1123400, match_type: "related_tokens", synonym_source_wording: "endoprotezoplastyka" }, { code: "P01", label: unbroken, match_type: "exact_code" }];
+      const lines = [{ code: "N01", label: "Leczenie urazów wielonarządowych", href: "/jgp/N01", hospitalization_hundredths: 1123400, under_18: true }];
+      const procedures = { status: "ok", results: [{ code: "81.51", label: "Całkowita wymiana stawu biodrowego", groups: lines, group_count: 1 }, { code: "81.6", label: "Inna operacja", match_type: "exact_code", groups: [], billable_children: [{ code: "81.611", label: "Leczenie urazów wielonarządowych", groups: lines, group_count: 1 }], billable_child_count: 1 }] };
+      await evaluate(`window.realFetch = window.fetch; window.fetch = (address, options) => address === "/api/v1/search" ? Promise.resolve(new Response(JSON.stringify({ results: ${JSON.stringify(hits)}, procedures: ${JSON.stringify(procedures)}, service_date: "2026-12-31", truncated: false }))) : window.realFetch(address, options); document.getElementById("query").value = "endoproteza"; document.getElementById("search-form").requestSubmit();`);
+      await wait(answered);
+      for (const width of [320, 360, 390]) {
+        await size(width, 800);
+        for (const rootSize of ["", "20px"]) {
+          const where = `${width} ${rootSize || "16px"}`;
+          await evaluate(`document.documentElement.style.fontSize = ${jsLiteral(rootSize)}`);
+          assert.equal(await evaluate("[...document.querySelectorAll('.result-meta .badge')].some(node => node.textContent === 'powiązana procedura: endoprotezoplastyka' && node.checkVisibility())"), true, `the long mark is among the results at ${where}`);
+          assert.deepEqual(await evaluate("[...document.querySelectorAll('.result-group')].filter(box => box.scrollWidth > box.clientWidth).map(box => [box.scrollWidth, box.clientWidth])"), [], `no search result is cut off at ${where}`);
+          assert.deepEqual(await pageWidth(), [width, width], `search results are no wider than the screen at ${where}`);
+          for (const row of [".procedure-group", ".procedure-child"]) assert.deepEqual(await below(row, ".code-chip", ".procedure-group-name"), [Boolean(rootSize) && width <= 360], `a name stands below its code in ${row} only without room beside it at ${where}`);
+          assert.equal(await evaluate("[...document.querySelectorAll('.procedure-child .code-chip')].every(chip => chip.getBoundingClientRect().width < chip.parentElement.getBoundingClientRect().width / 2)"), true, `a code of a procedure stays as narrow as its text at ${where}`);
+          assert.deepEqual(await whole(".procedure-group-name"), [], `the groups of a procedure keep words whole at ${where}`);
+          assert.equal(await evaluate("[...document.querySelectorAll('.procedure-group')].filter(row => row.checkVisibility()).every(row => { const [chip, label, value, age] = [...row.children].map(part => part.getBoundingClientRect()); return chip.width < row.getBoundingClientRect().width / 2 && value.top >= label.bottom && age.top >= value.bottom; })"), true, `code, name, points and mark follow each other at ${where}`);
+          if (width === 320 && rootSize) await shot("page-width-search");
         }
       }
     },
