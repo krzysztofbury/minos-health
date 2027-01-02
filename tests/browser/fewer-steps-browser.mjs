@@ -1653,6 +1653,141 @@ try {
       }
       await page.done();
     },
+    async "grouper sets"() {
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+        const real = window.fetch, json = value => new Response(JSON.stringify(value));
+        window.copiedLinks = [];
+        window.searchCalls = [];
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async text => { window.copiedLinks.push(text); } } });
+        const codes = {
+          "icd10-pl": {
+            "M16.0": { code: "M16.0", kind: "category", label: "Pierwotna koksartroza, obustronna", source_attributes: {} },
+            "K40.9": { code: "K40.9", kind: "category", label: "Przepuklina pachwinowa", source_attributes: {} },
+          },
+          "icd9-pl": {
+            "81.512": { code: "81.512", kind: "classification", label: "Endoprotezoplastyka całkowita biodra", source_attributes: { status: "A", data_od: "2020-01-01" } },
+            "00.781": { code: "00.781", kind: "classification", label: "Powierzchnia stawowa metal-polietylen", source_attributes: { status: "A", data_od: "2020-01-01" } },
+            "53.04": { code: "53.04", kind: "classification", label: "Operacja przepukliny z wszczepem", source_attributes: { status: "A", data_od: "2020-01-01" } },
+            "53.00": { code: "53.00", kind: "classification", label: "Stara procedura", source_attributes: { status: "A", data_od: "2020-01-01", data_do: "2026-12-31" } },
+          },
+        };
+        window.fetch = async (address, options) => {
+          if (address === "/api/v1/releases") return json({ releases: [{ system: "icd10-pl", release_id: "r10", version: "1", count: 10 }, { system: "icd9-pl", release_id: "r9", version: "1", count: 10 }], grouping: { available: true } });
+          if (address === "/api/v1/grouping/dictionaries") return json({
+            specialties: { entries: [{ code: "4580", name: "Oddział chirurgii urazowo-ortopedycznej", section: "Oddziały szpitalne", derived: false }, { code: "4500", name: "Oddział chirurgii ogólnej", section: "Oddziały szpitalne", derived: false }] },
+            discharge_modes: { entries: [] },
+            wards: [{ slug: "ortopedia-i-traumatologia", name: "ortopedia i traumatologia", specialty: "4580" }, { slug: "chirurgia-ogolna", name: "chirurgia ogólna", specialty: "4500" }],
+          });
+          if (address === "/api/v1/grouping/fitting-codes") return json({ schema: "minos.fitting-codes.v2", codes: [], patients_source: null });
+          if (address === "/api/v1/search") {
+            const body = JSON.parse(options.body);
+            window.searchCalls.push(body);
+            const hit = (codes[body.system] || {})[String(body.query || "").toUpperCase()];
+            return json({ results: hit ? [hit] : [] });
+          }
+          if (address === "/api/v1/group") {
+            const body = JSON.parse(options.body);
+            const declared = body.declared_modifiers || [];
+            const modifiers = [{ symbol: "M6", source_citation: "§ 17", outcome: declared.includes("M6") ? "applied" : "possible", coefficient_millionths: 1100000, would_add_hundredths: 100000 }];
+            const total = declared.includes("M6") ? 1100000 : 1000000;
+            const value = hundredths => ({ total_hundredths: hundredths, base_hundredths: hundredths, standard_hundredths: null, reason: "standard_value", measure: "hospitalization", explanation: "Standardowa wartość." });
+            const group = { catalog: "1a", group: "H13", title: "Endoprotezoplastyka pierwotna całkowita biodra", status: "valid", conditions: "met", catalog_row: 1, product_code: "5.51.01.0008013", base_points: value(1000000), final_points: { total_hundredths: total, notes: [], modifiers }, trace: [], roots: [], routing_trace: null, reasons: [], explanations: [] };
+            return json({ schema: "minos.grouping.v1", schema_version: 1, status: "evaluated", tariff_status: "bound", service_date: body.service_date, groups: [group], ranking: [{ catalog: "1a", group: "H13" }], near_misses: [], missing_codes: [], missing_codes_total: 0, not_evaluated: [], limitations: [], preparation: { products: [], procedures: [], secondary_diagnoses: [], trace: [], ward_adjusted_days: 4 }, disclaimer: "Wynik referencyjny.", sources: { catalog_knowledge_as_of: "2027-01-01" }, dataset_id: "x", database_sha256: "x" });
+          }
+          return real(address, options);
+        };
+      })()` });
+      const setField = (selector, text) => evaluate(`(() => { const field = document.querySelector(${jsLiteral(selector)}); field.value = ${jsLiteral(text)}; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+      try {
+        for (const [name, width, height] of [["desktop", 1280, 900], ["narrow", 320, 640]]) {
+          await size(width, height);
+          await open("/gruper");
+          await evaluate("localStorage.clear()");
+          await open("/gruper");
+          await wait("!document.getElementById('group-fields').disabled && document.querySelectorAll('#ready-sets .set-chip').length === 5");
+          await evaluate("window.searchCalls.length = 0; document.querySelector('#ready-sets .set-chip[data-set-id=\"proteza-biodra\"]').click()");
+          await wait("document.querySelector('#principal input').value === 'M16.0' && document.getElementById('set-active-bar').hidden === false && document.querySelector('#principal .field-hint').textContent.includes('koksartroza')");
+          assert.equal(await evaluate("window.searchCalls.length"), 3, `ready set verifies each distinct code once (not 2x) at ${width}`);
+          assert.notEqual(await evaluate("getComputedStyle(document.getElementById('set-invalid-codes')).display"), "none", "live region stays mounted");
+          assert.deepEqual(
+            await evaluate("[document.querySelector('#wards input[role=combobox]').value, Array.from(document.querySelectorAll('#procedures input[role=combobox]')).map(i => i.value), localStorage.length]"),
+            ["4580", ["81.512", "00.781"], 0],
+            `ready set fills fields without touching storage at ${width}`,
+          );
+          assert.match(await evaluate("document.getElementById('set-active-text').textContent"), /Użyto zestawu: Proteza biodra\./);
+          for (const [sel, val] of [["#admitted", "02.01.2027"], ["#discharged", "06.01.2027"], ["#age", "68"]]) await setField(sel, val);
+          await wait("document.querySelector('.result-lead') && !document.querySelector('.grouper-result.is-stale')");
+          await evaluate("document.querySelector('input[data-symbol=\"M6\"]').click()");
+          await wait("document.querySelector('input[data-symbol=\"M6\"]').checked && !document.querySelector('.grouper-result.is-stale')");
+          await setField("input[data-own='1a/H13']", "1,15");
+          assert.match(await evaluate("document.getElementById('set-active-text').textContent"), /\(zmieniono\)/);
+          await evaluate("document.getElementById('save-set-toggle').click()");
+          await wait("!document.getElementById('save-set-panel').hidden");
+          await setField("#set-name-input", "Biodro oddział");
+          await evaluate("document.getElementById('save-set-confirm').click()");
+          await wait("document.getElementById('save-set-panel').hidden && document.querySelectorAll('#own-sets .own-set-row').length === 1");
+          const stored = await evaluate("JSON.parse(localStorage.getItem('minos.grouper.sets.v1'))");
+          assert.equal(stored.sets[0].name, "Biodro oddział");
+          assert.deepEqual(stored.sets[0].modifiers, ["M6"]);
+          assert.deepEqual(stored.sets[0].own, { "1a/H13": "1,15" });
+          assert.equal("admitted_on" in stored.sets[0], false);
+          assert.equal("age" in stored.sets[0], false);
+          assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true, `no horizontal overflow at ${width}`);
+          await shot(`grouper-sets-${name}`);
+          await evaluate("document.querySelector('#own-sets .own-set-rename-btn').click()");
+          await wait("Boolean(document.querySelector('#own-sets .own-set-rename input'))");
+          await setField("#own-sets .own-set-rename input", "Biodro M6");
+          await evaluate("document.querySelector('#own-sets .own-set-rename input').focus()");
+          await key("Enter");
+          await wait("document.querySelector('#own-sets .own-set-apply')?.textContent === 'Biodro M6'");
+          await evaluate("document.querySelector('#own-sets .own-set-actions button').click()");
+          await wait("window.copiedLinks.length > 0");
+          const sharedUrl = await evaluate("window.copiedLinks.at(-1)");
+          assert.match(sharedUrl, /#zestaw=1/);
+          assert.equal(sharedUrl.includes("1,15"), false, "hospital coefficient is never in shared link");
+          assert.equal(sharedUrl.includes("02.01.2027"), false, "dates are never in shared link");
+          await evaluate("document.querySelector('#own-sets .own-set-actions button:last-child').click()");
+          await wait("document.getElementById('own-sets-wrap').hidden && localStorage.length === 0");
+          await open("/gruper#zestaw=1&nazwa=Stary+kod&oddzial=4500&rz=K40.9&p=53.00,99.99");
+          await wait("document.querySelector('#principal input')?.value === 'K40.9' && !document.getElementById('set-active-bar').hidden");
+          for (const [sel, val] of [["#admitted", "02.01.2027"], ["#discharged", "04.01.2027"], ["#age", "55"]]) await setField(sel, val);
+          await wait("document.getElementById('set-invalid-codes').textContent.includes('53.00')");
+          const invalidNotice = await evaluate("document.getElementById('set-invalid-codes').textContent");
+          assert.ok(invalidNotice.includes("53.00") && invalidNotice.includes("99.99"), `invalid codes named: ${invalidNotice}`);
+          assert.deepEqual(
+            await evaluate("Array.from(document.querySelectorAll('#procedures input[role=combobox]')).map(i => i.value)"),
+            ["53.00", "99.99"],
+            "invalid codes are kept in the form, not silently dropped",
+          );
+          assert.equal(await evaluate("localStorage.length"), 0, "opening a shared link writes no storage");
+          if (name === "narrow") {
+            await evaluate("document.getElementById('set-invalid-codes').scrollIntoView({ block: 'center' })");
+            await shot("grouper-sets-invalid-narrow");
+          }
+          for (const [sel, val] of [["#admitted", "02.12.2026"], ["#discharged", "04.12.2026"]]) await setField(sel, val);
+          await wait("document.querySelector('#procedures .field-hint').textContent === 'Stara procedura'");
+          const afterValidDate = await evaluate("document.getElementById('set-invalid-codes').textContent");
+          assert.equal(afterValidDate.includes("53.00"), false, "53.00 is no longer flagged once service date moves into its window");
+          assert.equal(afterValidDate.includes("99.99"), true, "99.99 stays named");
+          await evaluate("document.getElementById('save-shared-set').click()");
+          await wait("!document.getElementById('save-set-panel').hidden");
+          await evaluate("document.getElementById('save-set-confirm').click()");
+          await wait("document.querySelectorAll('#own-sets .own-set-row').length === 1");
+          await evaluate("document.querySelector('#own-sets .own-set-rename-btn').click()");
+          await wait("Boolean(document.querySelector('#own-sets .own-set-rename input')) && document.querySelector('#own-sets .own-set-row').classList.contains('is-active')");
+          await evaluate("document.getElementById('clear-case').click()");
+          await wait("!document.querySelector('#own-sets .own-set-rename input') && document.getElementById('set-invalid-codes').textContent === ''");
+          await evaluate("document.querySelector('#own-sets .own-set-apply').click()");
+          await wait("document.getElementById('set-invalid-codes').textContent.includes('99.99')");
+          await evaluate("document.querySelector('#own-sets .own-set-actions button:last-child').click()");
+          await wait("document.getElementById('set-invalid-codes').textContent === '' && localStorage.length === 0");
+        }
+      } finally {
+        await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+        await evaluate("localStorage.clear()");
+      }
+    },
   };
 
   for (const [name, check] of Object.entries(checks)) {
