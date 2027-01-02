@@ -32,11 +32,12 @@ def _generation(
     start: str | None = None,
     closes: str | None = "2026-10-05",
     version: str = 'symbol="5.90" edycja="5"',
+    rename: tuple[str, str] | None = None,
 ) -> bytes:
     """CZS generation published 2026-10-15.
 
     ``closes`` moves the end of A01 (2026-09-24 in generation 93); ``start``
-    adds one code from that day.
+    adds one code from that day; ``rename`` replaces one existing title.
     """
     text = XML.decode().replace(
         _HEADER, f'czas_pub="2026-10-15T08:00:00" nr_gen="{generation}"'
@@ -44,6 +45,10 @@ def _generation(
     text = text.replace('symbol="5.90" edycja="5"', version)
     if closes is not None:
         text = text.replace('data_do="2026-09-24"', f'data_do="{closes}"')
+    if rename is not None:
+        old_title, new_title = rename
+        assert old_title in text
+        text = text.replace(old_title, new_title, 1)
     if start is not None:
         text = text.replace("</komunikat>", _ADDED.format(start=start))
     return text.encode()
@@ -185,6 +190,31 @@ def test_code_added_a_full_bound_back_governs_from_its_start(tmp_path: Path) -> 
     starts = datetime(2025, 10, 13, 22, tzinfo=UTC)
     assert (previous.valid_to, release.valid_from) == (starts, starts)
     assert previous_workbook.context_for == previous.release_id
+
+
+def test_title_edit_with_backdated_addition_switches_whole_generation_on_earliest_day(
+    tmp_path: Path,
+) -> None:
+    base = canonical_manifest(tmp_path)
+
+    proposed = propose_icd9_release(
+        base,
+        tmp_path,
+        czs_sha256=_archive(
+            tmp_path,
+            _generation(
+                start="2025-10-14",
+                rename=("Synthetic numeric procedure", "Updated numeric procedure"),
+            ),
+        ),
+        fetched_at=datetime(2026, 10, 15, tzinfo=UTC),
+        policy=CzsIcd9Policy.load(_POLICY),
+    )
+
+    *_, release, _companion = proposed.sources
+    previous = proposed.sources[1]
+    starts = datetime(2025, 10, 13, 22, tzinfo=UTC)
+    assert (previous.valid_to, release.valid_from) == (starts, starts)
 
 
 @pytest.mark.parametrize("notice", ["Generation {nr_gen}.", "Version {version!r}."])

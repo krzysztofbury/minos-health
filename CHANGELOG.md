@@ -440,6 +440,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The docstring of `_effective_day` in `minos.ingest.icd9_candidate` now states that the whole
+  ICD-9 generation (titles, statuses, annotations and deletions included) switches on its one
+  earliest cutover day, and an integration test pins that a backdated addition with a title
+  edit still cuts over on that earliest day (Refs #362).
 - The NFZ watcher no longer fails as `source_drift` when the newest modifier dictionary on
   the NFZ dictionary site is not the hospital one (Refs #592). On 2026-12-31 NFZ published
   the 2027 dictionaries for hospital stays, KOS-Z and outpatient care in that order, and the
