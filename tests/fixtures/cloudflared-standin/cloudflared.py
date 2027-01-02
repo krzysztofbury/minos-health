@@ -7,12 +7,22 @@ cloudflared itself. A configuration marked `standin: unready` stands for one
 the real connector cannot serve (#438).
 """
 
+import http.server
 import os
 import sys
 import time
 from pathlib import Path
+from typing import override
 
 READY = Path("/tmp/ready")
+METRICS = (
+    b"# HELP cloudflared_tunnel_total_requests Total requests\n"
+    + b"cloudflared_tunnel_total_requests 7\n"
+    + b"cloudflared_tunnel_request_errors 0\n"
+    + b'cloudflared_tunnel_response_by_code{status_code="200"} 7\n'
+    + b"cloudflared_tunnel_ha_connections 4\n"
+    + b'build_info{hostname="standin.invalid"} 1\n'
+)
 variant = os.environ["STANDIN_VARIANT"]
 arguments = sys.argv[1:]
 if arguments == ["--version"]:
@@ -26,6 +36,25 @@ elif arguments[-1:] == ["run"]:
         refused = True
     if variant != "broken" and not refused:
         READY.touch()
+    if config.is_file():
+
+        class MetricsHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                if self.path != "/metrics":
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; version=0.0.4")
+                self.send_header("Content-Length", str(len(METRICS)))
+                self.end_headers()
+                _ = self.wfile.write(METRICS)
+
+            @override
+            def log_message(self, format: str, *args: object) -> None:
+                del format, args
+
+        http.server.HTTPServer(("127.0.0.1", 2000), MetricsHandler).serve_forever()
     while True:
         time.sleep(3600)
 elif arguments[-1:] == ["ready"]:

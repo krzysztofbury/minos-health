@@ -186,12 +186,13 @@ def main() -> None:
         Literal["plan", "stage", "activate", "rollback", "metrics"], arguments.command
     )
     try:
+        if command != "metrics" and arguments.plan is None:
+            raise DeployError(f"{command} needs --plan")
         host = Host()
         if command == "metrics":
             print(json.dumps(host.call("tunnel-metrics", {}, program=program())))
             return
-        if arguments.plan is None:
-            raise DeployError(f"{command} needs --plan")
+        assert arguments.plan is not None
         path = arguments.plan
         if command == "plan":
             revision = arguments.revision or remote_main()

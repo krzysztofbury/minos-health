@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import cast
+from typing import cast, override
 
 import pytest
 
@@ -720,7 +720,8 @@ def test_metrics_returns_only_allowlisted_counters_without_writing_to_host(
         and helper[helper.index("--entrypoint") + 1] == "/usr/local/bin/python"
     )
     assert "@sha256:" in helper[-3]
-    assert "http://127.0.0.1:2000/metrics" in helper[-1]
+    assert "HTTPConnection('127.0.0.1', 2000" in helper[-1]
+    assert "signal.alarm(" in helper[-1]
 
 
 def test_metrics_refuses_failed_fetch_stopped_tunnel_and_unpinned_helper(
@@ -775,17 +776,111 @@ def test_metrics_refuses_timed_out_fetch(
     "bad_body",
     [
         "",
+        "# only a comment\n",
         "<html><body>502 Bad Gateway</body></html>\n",
         'cloudflared_tunnel_request_errors{host="secret.example"} 1\n',
         'cloudflared_tunnel_response_by_code{status_code="200",host="secret"} 1\n',
         'cloudflared_tunnel_response_by_code{status_code="ok"} 1\n',
+        "cloudflared_tunnel_response_by_code 1\n",
+        "cloudflared_tunnel_request_errors 1\ncloudflared_tunnel_request_errors 2\n",
+        'cloudflared_tunnel_response_by_code{status_code="200"} 1\ncloudflared_tunnel_response_by_code{status_code="200"} 2\n',
         "cloudflared_tunnel_request_errors NaN\n",
+        "cloudflared_tunnel_request_errors +Inf\n",
+        "cloudflared_tunnel_request_errors -Inf\n",
+        "a " + "0" * (tunnel_host.MAX_METRICS_BYTES + 1) + "\n",
         "cloudflared_tunnel_total_requests 1\n" * (tunnel_host.MAX_METRICS_LINES + 1),
     ],
 )
 def test_parse_metrics_rejects_malformed_or_unexpected_labels(bad_body: str) -> None:
     with pytest.raises(validation_host.HostError):
         _ = tunnel_host.parse_metrics(bad_body)
+
+
+def test_metrics_fetch_code_enforces_200_no_redirect_and_byte_bound() -> None:
+    import http.server
+    import threading
+
+    responses: dict[str, tuple[int, bytes, dict[str, str]]] = {
+        "ok": (200, b"cloudflared_tunnel_total_requests 9\n", {}),
+        "redirect": (302, b"", {"Location": "http://127.0.0.1:9/other"}),
+        "error": (500, b"boom", {}),
+        "oversized": (200, b"x" * (tunnel_host.MAX_METRICS_BYTES + 10), {}),
+    }
+    mode = ["ok"]
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            status_code, body, headers = responses[mode[0]]
+            self.send_response(status_code)
+            for k, v in headers.items():
+                self.send_header(k, v)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            _ = self.wfile.write(body)
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            del format, args
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    script = tunnel_host.METRICS_FETCH_CODE.replace("2000", str(port))
+    try:
+        ok = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        assert ok.returncode == 0
+        assert ok.stdout == b"cloudflared_tunnel_total_requests 9\n"
+
+        mode[0] = "redirect"
+        redirect = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        assert redirect.returncode == 3
+
+        mode[0] = "error"
+        error = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        assert error.returncode == 3
+
+        mode[0] = "oversized"
+        oversized = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        assert oversized.returncode == 2
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_non_metrics_cli_command_requires_plan_before_touching_host(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Untouched:
+        def __init__(self) -> None:
+            raise AssertionError("Host must not be constructed before --plan check")
+
+    monkeypatch.setattr(deploy_tunnel, "Host", Untouched)
+    monkeypatch.setattr(sys, "argv", ["deploy_tunnel", "plan"])
+    with pytest.raises(SystemExit) as exited:
+        deploy_tunnel.main()
+    assert exited.value.code == 2
+    assert "plan needs --plan" in capsys.readouterr().out
 
 
 def test_deploy_tunnel_cli_metrics_runs_without_plan(
