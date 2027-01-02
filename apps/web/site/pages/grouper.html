@@ -3,13 +3,48 @@
           <p class="page-meta">JGP / ocena referencyjna</p>
           <h1>Sprawdź grupowanie przypadku</h1>
           <p class="page-lead">Wpisz rozpoznanie, procedury, oddział, daty i wiek. Grupa i punkty pojawią się same; pozostałe fakty mają ustawione wartości domyślne.</p>
-          <p class="group-help">Bez imienia, PESEL i opisu pacjenta. Wpisanych danych nie zapisujemy i nie przekazujemy do analityki (Plausible).</p>
+          <p class="group-help">Bez imienia, PESEL i opisu pacjenta. Danych pobytu nie zapisujemy na serwerze i nie przekazujemy do analityki (Plausible); własne zestawy (bez dat i wieku) zapisujesz tylko w tej przeglądarce.</p>
         </header>
         <p id="group-availability" class="group-help" role="status">Formularz wymaga JavaScript. Dostępne są także API i polecenie <code>minos group</code>.</p>
         <div class="grouper" hidden>
           <form id="group-form" class="grouper-form" aria-label="Fakty przypadku" autocomplete="off" novalidate>
             <fieldset id="group-fields" disabled>
               <legend class="visually-hidden">Fakty przypadku</legend>
+
+              <section class="grouper-section grouper-sets" aria-labelledby="sets-title">
+                <div class="sets-head">
+                  <h2 id="sets-title">Zestawy</h2>
+                  <div class="sets-tools">
+                    <button id="save-set-toggle" class="button button-quiet button-small" type="button" aria-expanded="false" aria-controls="save-set-panel">Zapisz jako zestaw</button>
+                    <button id="share-set-button" class="button button-quiet button-small" type="button">Kopiuj link</button>
+                  </div>
+                </div>
+                <p class="group-help">Jednym kliknięciem wypełnisz powtarzalną część pobytu (oddział, kody, tryb). To skrót do wpisania, nie zalecenie kodowania - wpisuj tylko to, co jest w dokumentacji.</p>
+                <div id="ready-sets" class="set-chips" role="group" aria-label="Gotowe zestawy"></div>
+                <div id="own-sets-wrap" class="own-sets-wrap" hidden>
+                  <h3 class="sets-subtitle">Moje zestawy</h3>
+                  <ul id="own-sets" class="own-sets"></ul>
+                  <p class="field-hint">Zapisane tylko w tej przeglądarce: nie przenoszą się na inne urządzenia i znikają po wyczyszczeniu danych przeglądarki.</p>
+                </div>
+                <div id="save-set-panel" class="save-set-panel" hidden>
+                  <div class="field">
+                    <div class="field-label"><label for="set-name-input">Nazwa nowego zestawu</label></div>
+                    <div class="control"><input id="set-name-input" type="text" maxlength="60" placeholder="np. Proteza biodra - nasz oddział" autocomplete="off" data-1p-ignore="" data-bwignore="" data-lpignore="true" data-form-type="other" aria-describedby="set-name-hint"></div>
+                    <p id="set-name-hint" class="field-hint">Zapisze oddział, tryb hospitalizacji, kody, modyfikatory i współczynnik szpitala. Bez dat i wieku. Zestawy zostają tylko w tej przeglądarce (nie przenoszą się na inne urządzenia i znikają po wyczyszczeniu danych przeglądarki).</p>
+                    <p id="set-name-error" class="field-error" hidden></p>
+                  </div>
+                  <div class="save-set-actions">
+                    <button id="save-set-confirm" class="button button-small" type="button">Zapisz zestaw</button>
+                    <button id="save-set-cancel" class="button button-quiet button-small" type="button">Anuluj</button>
+                  </div>
+                </div>
+                <div id="set-active-bar" class="set-active-bar" hidden>
+                  <p id="set-active-text" class="set-active-text"></p>
+                  <button id="save-shared-set" class="button button-quiet button-small" type="button" hidden>Zapisz w moich zestawach</button>
+                </div>
+                <p id="set-feedback" class="field-hint set-feedback" role="status" aria-live="polite"></p>
+                <p id="set-invalid-codes" class="group-notice" role="status" hidden></p>
+              </section>
 
               <section class="grouper-section" aria-labelledby="codes-title">
                 <h2 id="codes-title">Rozpoznania i procedury</h2>

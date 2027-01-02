@@ -189,10 +189,25 @@ summary has one row per qualifying group in the server's order, which a typed va
 changes, as the line above the cards says. Nothing names a highest group. One press offers
 the value to the other qualifying groups; it is copied, not linked, and offered again after a
 later edit. A value out of range counts as not typed. The page counts the points itself: the
-value is in no request, address or browser storage, "Wyczyść przypadek" and leaving the page
-forget it, and the API answer does not change. It joins the ticked modifiers by the order's
+value is in no request, address or analytics, "Wyczyść przypadek" and leaving the page
+forget it unless saved in an own browser-local set, and the API answer does not change. It joins the ticked modifiers by the order's
 formula. A copied result names it as given by the user and gives the catalog points beside
 it. With modifiers that have no common total the points read "nieustalone".
+
+The builder also offers "Zestawy" (sets, #598) to fill in the repeated part of a stay with
+one click: ward, hospitalization type, principal diagnosis, procedures, secondary diagnoses,
+declared modifiers and, for browser-local own sets, the hospital's own coefficient. A set
+never holds dates, age, discharge mode, settlement products or any patient fact. Five ready
+sets ship with the page (Proteza biodra, Proteza kolana, Przepuklina pachwinowa, Zaćma and
+Pęcherzyk żółciowy), backed by NFZ co-occurrence counts from #597 and clearly framed as a
+typing shortcut rather than coding advice. Users can save the current form as a named own
+set in `localStorage` (`minos.grouper.sets.v1`, up to 30 sets, strictly validated on read
+and cleared when the last set is deleted), rename or delete it, and share any set by a `#`
+URL fragment (`#zestaw=1&...`) without accounts or server storage. Shared links never carry
+dates, age or the hospital's own coefficient. Every field stays editable after applying a
+set, the active set bar names which set was used (and whether it was edited), and any code
+in the set that is not valid in the dictionary on the service date is kept in its field and
+named explicitly rather than silently dropped.
 
 The result lists qualifying groups first,
 then a plain-language condition checklist in catalog vernacular (list labels,
@@ -412,8 +427,11 @@ checks are never mixed into the trace of the actual reported encounter.
   `evaluation_timeout` (504), `unavailable` (503), `request_timeout` (408).
 - No body/query logging, encounter persistence or analytics of its content;
   Plausible counts only the pageview of `/gruper` and the opinion box events
-  (#462), which carry no part of the case. The page writes no
-  localStorage or sessionStorage and reads only `minos.search.ward.v1`. JSON is returned only to the caller. Edge request buffering
+  (#462), which carry no part of the case. By default the page writes no
+  localStorage or sessionStorage and reads only `minos.search.ward.v1`;
+  explicitly saved own sets (#598) stay in `localStorage` (`minos.grouper.sets.v1`)
+  and never include dates, age or patient facts, and shared set links use only
+  the `#` fragment without the hospital's own coefficient. JSON is returned only to the caller. Edge request buffering
   and response buffering are disabled, and request buffers cover the body cap.
   The route rejects URL query parameters. API responses are `no-store`.
 - Every edit marks the painted result stale at once; obsolete responses cannot

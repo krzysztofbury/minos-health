@@ -113,6 +113,21 @@ def test_the_privacy_policy_names_every_opinion_event_group(mode: Mode) -> None:
         assert told in analytics, told
 
 
+@pytest.mark.parametrize("mode", ["maintenance", "validation"])
+def test_the_privacy_policy_names_grouper_sets_storage_and_links(mode: Mode) -> None:
+    page = " ".join(render_site(mode)["privacy-policy.html"].decode().split())
+    storage = page.split("7. Cookies i podobne technologie</h2>")[1].split(
+        "</section>"
+    )[0]
+    grouper = page.split("5. Wyszukiwarka, słowniki, Gruper i serwer MCP</h2>")[
+        1
+    ].split("</section>")[0]
+
+    assert "minos.grouper.sets.v1" in storage
+    assert "współczynnika Twojego szpitala" in grouper
+    assert "nie wysyła fragmentu adresu do serwera" in grouper
+
+
 def test_the_agents_page_states_the_counts_as_the_only_thing_kept_beside_logs() -> None:
     page = " ".join(render_site("validation")["agents.html"].decode().split())
 
@@ -415,13 +430,14 @@ def test_every_script_the_grouper_page_loads_is_built_and_routed() -> None:
     files = render_site("validation")
     page = files["grouper.html"].decode()
     loaded: list[str] = re.findall(r'<script defer src="/([a-z]+\.js)"', page)
-    assert loaded.index("hospital.js") < loaded.index("grouper.js")
+    assert loaded.index("hospital.js") < loaded.index("sets.js")
+    assert loaded.index("sets.js") < loaded.index("grouper.js")
     for name in loaded:
         assert name in files
         assert f"location = /{name} {{" in _routes(), name
 
 
-@pytest.mark.parametrize("suite", ["hospital", "plausible", "site"])
+@pytest.mark.parametrize("suite", ["hospital", "plausible", "sets", "site"])
 def test_page_script_suite(suite: str) -> None:
     node = shutil.which("node")
     if node is None:

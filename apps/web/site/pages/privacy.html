@@ -1,5 +1,5 @@
       <div class="shell page-head">
-        <p class="page-meta">Dokument obowiązuje od 24.12.2026</p>
+        <p class="page-meta">Dokument obowiązuje od 02.01.2027</p>
         <h1>Polityka prywatności</h1>
         <p class="page-lead">Opisujemy tutaj, jakie dane mogą być przetwarzane podczas korzystania z minoshealth.pl. Serwis udostępnia wyszukiwarkę rozpoznań ICD-10 PL, procedur ICD-9 PL i grup JGP, przeglądanie słowników oraz grup JGP z warunkami grupowania i punktami bazowymi, Gruper dla zanonimizowanego pobytu, serwer MCP dla agentów AI, strony informacyjne i publiczny rejestr pochodzenia danych. Nie ma kont, płatności ani obsługi danych pacjentów; Gruper i serwer MCP przetwarzają wyłącznie zanonimizowane fakty kliniczne, w pamięci, bez zapisu.</p>
       </div>
@@ -22,7 +22,7 @@
           <li>zagregowane dane statystyczne o korzystaniu z serwisu,</li>
           <li>dane przekazane dobrowolnie w korespondencji e-mail.</li>
           <li>tekst zapytania o kod lub opis ICD-9 PL, ICD-10 PL albo grupy JGP, przetwarzany chwilowo w celu zwrócenia wyników,</li>
-          <li>wybór filtrów wyszukiwarki i oddziału, zapamiętywany w tej przeglądarce zgodnie z punktem 7.</li>
+          <li>wybór filtrów wyszukiwarki i oddziału oraz własne zestawy w Gruperze, zapamiętywane w tej przeglądarce zgodnie z punktem 7.</li>
         </ul>
         <p>
           Podstawą przetwarzania danych technicznych i statystycznych jest
@@ -146,6 +146,18 @@
           Nie wpisuj danych pozwalających zidentyfikować pacjenta.
         </p>
         <p>
+          Przycisk „Kopiuj link” w sekcji „Zestawy” na stronie „Gruper” tworzy
+          link z nazwą zestawu, kodem oddziału, trybem hospitalizacji, kodami
+          rozpoznań i procedur oraz symbolami modyfikatorów we fragmencie adresu,
+          po znaku „#”. Link nigdy nie zawiera dat, wieku, innych danych o
+          pacjencie ani współczynnika Twojego szpitala. Przeglądarka nie wysyła
+          fragmentu adresu do serwera ani jako strony odsyłającej, a do Plausible
+          trafia wyłącznie ścieżka „/gruper”. Treść zestawu jest jednak widoczna
+          w pasku adresu, w historii przeglądarki i w każdej kopii linku. Otwarcie
+          linku nie zapisuje zestawu w pamięci przeglądarki, dopóki sam tego nie
+          wybierzesz.
+        </p>
+        <p>
           Serwer MCP pod adresem <code>/mcp</code> (opis na stronie
           <a href="/dla-agentow">Dla agentów AI</a>) udostępnia agentom AI te
           same funkcje tylko do odczytu. Argumenty narzędzi przetwarzamy w
@@ -230,6 +242,22 @@
           ten wpis; przycisk „Przywróć domyślne filtry” go nie zmienia. Wpis o
           innym kształcie, z nieznanym oddziałem albo z dłuższym terminem jest
           usuwany, nie stosowany.
+        </p>
+        <p>
+          Na stronie „Gruper” możesz zapisać własne zestawy pól (przycisk „Zapisz
+          jako zestaw”) w localStorage pod kluczem
+          <code>minos.grouper.sets.v1</code>. Zapis powstaje wyłącznie na Twoje
+          polecenie, nigdy automatycznie. Każdy zestaw zawiera jedynie wersję
+          formatu, techniczny identyfikator, wpisaną nazwę, kod oddziału, tryb
+          hospitalizacji, kody rozpoznań i procedur, symbole modyfikatorów oraz
+          ewentualny współczynnik Twojego szpitala. Nigdy nie zapisujemy dat,
+          wieku, danych pacjenta ani wyników grupowania. Zestawy zostają wyłącznie
+          w tej przeglądarce - nie synchronizują się między urządzeniami i znikają
+          po ich usunięciu w Gruperze albo po wyczyszczeniu danych strony w
+          przeglądarce. Usunięcie ostatniego własnego zestawu usuwa cały klucz z
+          localStorage. Uszkodzony lub przekraczający limity wpis jest usuwany, a
+          gdy zapis w przeglądarce jest niedostępny, Gruper nadal działa z
+          gotowymi zestawami.
         </p>
       </section>
 
