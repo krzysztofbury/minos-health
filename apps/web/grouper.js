@@ -1,4 +1,4 @@
-/* One-screen stateless encounter builder. No URL state, storage writes or input logging; typed facts never reach analytics. */
+/* One-screen stateless encounter builder; explicit own sets stay in browser storage and shared links in the # fragment, never patient dates/age or analytics. */
 (function () {
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
@@ -20,7 +20,9 @@
   var KINDS = { diagnosis_presence: 1, procedure_presence: 1, procedure_count: 1, patient_age: 1, episode_duration: 1, discharge_mode: 1, all: 1, any: 1 };
   var FACT = { completed_years: "wiek", duration_days: "czas pobytu", discharge_mode: "tryb wypisu" };
   var MODES = { hospitalization: "hospitalizacja", planned: "hospitalizacja planowa", one_day: "leczenie jednego dnia" };
-  var hospital = window.MinosHospital, ownCoefficients = {}, ownTimer = 0, ownHeard = "";
+  var hospital = window.MinosHospital, sets = window.MinosSets, ownCoefficients = {}, ownTimer = 0, ownHeard = "";
+  var ownSets = [], activeSet = null, renamingId = "", pendingSharedSet = null, setFeedbackTimer = 0, lastSetFeedback = "";
+  var verifyGen = 0, verifiedKey = "", verifyTimer = 0, verifyControllers = [], codeCache = new Map();
   var PRODUCT_CLASS = { W: "wyłączony z grupowania (katalog 1w): pominięto procedury z jego okresu", Wpartial: "wyłączony z grupowania (katalog 1w), bez obu dat: procedury z możliwego okresu są nierozstrzygnięte", neutral: "nie wpływa na grupowanie", unknown: "nie ustalono w odczytanych katalogach aktu: wpływ nierozstrzygnięty" };
 
   function el(tag, text, cls) { var node = document.createElement(tag); if (text !== undefined && text !== null) node.textContent = text; if (cls) node.className = cls; return node; }
@@ -190,6 +192,7 @@
   // Why: an error before the user leaves or changes a field scolds them for typing.
   function showErrors(found) {
     form.querySelectorAll(".field-error").forEach(function (error) {
+      if (error.closest(".grouper-sets")) return;
       var input = byId(error.id.slice(0, -"-error".length));
       var problem = input && found.filter(function (item) { return item.input === input && item.message && touched.has(input); })[0];
       error.hidden = !problem; error.textContent = problem ? problem.message : "";
@@ -590,8 +593,8 @@
         return { code: ward.specialty, everyday: ward.name, slug: ward.slug, folded: fold(ward.name), official: specialtyByCode.get(ward.specialty).folded };
       });
       everyday.forEach(function (ward) { everydayBySlug.set(ward.slug, ward); });
-      dischargeOptions(data.discharge_modes.entries); defaultWard(); refresh(0);
-    }).catch(function () { dischargeOptions(null); refresh(0); });
+      dischargeOptions(data.discharge_modes.entries); defaultWard(); hydrateWardLabels(); applyPendingShared(); refresh(0);
+    }).catch(function () { dischargeOptions(null); applyPendingShared(); refresh(0); });
   }
 
   function code(item) { return item ? item.search.input.value.trim().toUpperCase() : ""; }
@@ -663,7 +666,7 @@
   }
   function reveal(input) { var more = byId("more-facts"); if (more.contains(input)) more.open = true; input.focus(); }
   function refresh(delay) {
-    syncChoices(); wardAgeNotes();
+    syncChoices(); wardAgeNotes(); syncSetActive(); scheduleVerifySetCodes(delay === "again" ? 0 : delay);
     var found = problems();
     showErrors(found);
     clearTimeout(timer); timer = 0;
@@ -834,7 +837,7 @@
   function ownField(parent, group, valid, typing, repaint) {
     var key = ownKey(group), f = field(parent, "Współczynnik Twojego szpitala dla grupy " + group.group, { optional: true }), input = el("input"), offer = el("div", undefined, "own-offer"), below = el("div", undefined, "own-below"), passed = "";
     var listed = group.final_points && group.final_points.modifiers.some(function (m) { return m.outcome === "possible" || m.outcome === "applied"; });
-    var hint = el("p", "Liczba od 0,5 do 2, np. 1,2. Zostaje na tej stronie: nie wysyłamy jej ani nie zapisujemy." + (listed ? " Nie wpisuj współczynnika zaznaczonego wyżej, bo policzy się dwa razy." : ""), "field-hint");
+    var hint = el("p", "Liczba od 0,5 do 2, np. 1,2. Nie wysyłamy jej na serwer ani w linku; zapisuje się tylko w tej przeglądarce, jeśli zapiszesz własny zestaw." + (listed ? " Nie wpisuj współczynnika zaznaczonego wyżej, bo policzy się dwa razy." : ""), "field-hint");
     f.wrap.classList.add("own-coefficient"); hint.id = f.id + "-hint"; f.wrap.insertBefore(hint, f.error);
     input.type = "text"; input.id = f.id; input.inputMode = "decimal"; input.maxLength = 8; input.autocomplete = "off"; input.placeholder = "np. 1,2"; notLogin(input); input.dataset.own = key;
     f.error.hidden = false; f.error.textContent = "Wpisz liczbę od 0,5 do 2, najwyżej 4 cyfry po przecinku, np. 1,2.";
@@ -851,7 +854,7 @@
     function pass() {
       var rest = others(), value = hospital.written(ownCoefficient(group)), named = rest.length > 1 ? "pozostałych grup" : rest[0].group;
       rest.forEach(function (other) { ownCoefficients[ownKey(other)] = value; });
-      passed = "Wpisano " + value + " także dla " + named + "."; ownSay(""); repaint(offer); offer.firstElementChild.focus({ preventScroll: true });
+      passed = "Wpisano " + value + " także dla " + named + "."; ownSay(""); syncSetActive(); repaint(offer); offer.firstElementChild.focus({ preventScroll: true });
     }
     function paint() {
       var rest = others();
@@ -866,7 +869,7 @@
     // Why: Chrome also fires change and blur on a focused field that a new answer removes, so it is left only if it is still on the page after the event.
     function leave() { queueMicrotask(function () { if (input.isConnected && mark(true)) ownSay(f.label.textContent + ": " + f.error.textContent); if (input.isConnected) repaint(input); }); }
     input.addEventListener("input", function () {
-      ownCoefficients[key] = input.value; passed = ""; mark(false); repaint(input); sayResult(group, valid);
+      ownCoefficients[key] = input.value; passed = ""; mark(false); repaint(input); sayResult(group, valid); syncSetActive();
     });
     input.addEventListener("change", leave);
     input.addEventListener("blur", leave);
@@ -1160,30 +1163,403 @@
     if (box) box.focus({ preventScroll: true });
   }
 
+  function currentOwnMap() {
+    var out = {};
+    Object.keys(ownCoefficients).forEach(function (key) {
+      var parsed = hospital.coefficient(ownCoefficients[key] || "");
+      if (parsed !== null) out[key] = hospital.written(parsed);
+    });
+    return out;
+  }
+  function currentSetDraft(includeOwn) {
+    if (!sets) return null;
+    var firstWard = wards.length ? wards[0].search.input.value.trim() : "";
+    return sets.cleanSet({
+      ward: firstWard,
+      hospitalization: radio("hospitalization") || "hospitalization",
+      principal: code(principal),
+      procedures: procedures.map(code).filter(Boolean),
+      secondary: secondary.map(code).filter(Boolean),
+      modifiers: declared.slice(),
+      own: includeOwn ? currentOwnMap() : {}
+    }, { strict: false, requireId: false, requireName: false, includeOwn: includeOwn });
+  }
+  function formHasAnySetInput() {
+    var firstWard = wards.length ? wards[0].search.input.value.trim() : "";
+    return Boolean(firstWard || code(principal) || procedures.some(filled) || secondary.some(filled));
+  }
+  function activeSetEdited() {
+    if (!activeSet) return false;
+    if (wards.length > 1) return true;
+    return !sets.sameFacts(currentSetDraft(true), activeSet.facts);
+  }
+  function hydrateWardLabels() {
+    wards.forEach(function (ward) {
+      var codeValue = ward.search.input.value.trim();
+      if (/^\d{4}$/.test(codeValue) && !ward.search.state.label && specialtyByCode.has(codeValue)) {
+        var picked = wardPick({ code: codeValue, everyday: everydayOf(codeValue) });
+        ward.search.set({ value: picked.value, label: picked.label, hint: picked.hint });
+      }
+    });
+    wardOptions();
+  }
+  function saySetFeedback(text) {
+    var node = byId("set-feedback");
+    if (!node) return;
+    window.clearTimeout(setFeedbackTimer);
+    if (!text) { node.textContent = ""; return; }
+    // Why: VoiceOver skips an identical live-region string, so a repeated notice adds a non-breaking space.
+    var spoken = text === lastSetFeedback ? text + "\u00a0" : text;
+    lastSetFeedback = text;
+    node.textContent = spoken;
+    setFeedbackTimer = window.setTimeout(function () { node.textContent = ""; }, SAID_MS);
+  }
+  function syncSetActive() {
+    var bar = byId("set-active-bar"), text = byId("set-active-text"), saveShared = byId("save-shared-set");
+    if (!bar || !text || !saveShared) return;
+    var readyButtons = byId("ready-sets") ? byId("ready-sets").querySelectorAll(".set-chip") : [];
+    readyButtons.forEach(function (btn) { btn.setAttribute("aria-pressed", String(Boolean(activeSet && activeSet.ready && activeSet.id === btn.dataset.setId))); });
+    var ownRows = byId("own-sets") ? byId("own-sets").querySelectorAll(".own-set-row") : [];
+    ownRows.forEach(function (row) {
+      var isOn = Boolean(activeSet && !activeSet.ready && !activeSet.shared && activeSet.id === row.dataset.setId);
+      row.classList.toggle("is-active", isOn);
+      var applyBtn = row.querySelector(".own-set-apply");
+      if (applyBtn) applyBtn.setAttribute("aria-pressed", String(isOn));
+    });
+    if (!activeSet) { bar.hidden = true; text.textContent = ""; saveShared.hidden = true; return; }
+    var edited = activeSetEdited();
+    var label = activeSet.shared
+      ? "Otwarto zestaw z linku" + (activeSet.name ? ": " + activeSet.name : "")
+      : (activeSet.ready ? "Użyto zestawu: " : "Użyto własnego zestawu: ") + activeSet.name;
+    put(text, label + (edited ? " (zmieniono)" : "") + ". Wszystkie pola możesz zmienić.");
+    saveShared.hidden = !activeSet.shared;
+    bar.hidden = false;
+  }
+  function setSaveError(message, badName) {
+    var input = byId("set-name-input"), err = byId("set-name-error");
+    if (!input || !err) return;
+    err.hidden = !message;
+    err.textContent = message || "";
+    input.setAttribute("aria-invalid", message && badName ? "true" : "false");
+    input.setAttribute("aria-describedby", message ? "set-name-hint set-name-error" : "set-name-hint");
+    if (message) saySetFeedback(message);
+  }
+  function toggleSavePanel(open, prefill) {
+    var panel = byId("save-set-panel"), toggle = byId("save-set-toggle"), input = byId("set-name-input");
+    if (!panel || !toggle || !input) return;
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+    setSaveError("");
+    if (open) {
+      input.value = typeof prefill === "string" ? prefill : (activeSet && activeSet.shared && activeSet.name ? activeSet.name : "");
+      input.focus();
+    }
+  }
+  function shareSet(entry, hadOwn) {
+    if (!sets) return;
+    var fragment = sets.encodeFragment(entry);
+    if (!fragment) {
+      saySetFeedback(sets.hasContent(entry) ? "Zestaw jest zbyt długi, aby zmieścić się w linku." : "Wpisz najpierw co najmniej rozpoznanie, procedurę lub oddział.");
+      return;
+    }
+    if (!navigator.clipboard || !navigator.clipboard.writeText) {
+      saySetFeedback("Kopiowanie do schowka jest niedostępne w tej przeglądarce.");
+      return;
+    }
+    var url = window.location.origin + window.location.pathname + fragment;
+    navigator.clipboard.writeText(url).then(function () {
+      saySetFeedback(hadOwn ? "Skopiowano link do zestawu (bez dat, wieku i współczynnika szpitala)." : "Skopiowano link do zestawu (bez dat i wieku).");
+    }, function () {
+      saySetFeedback("Nie udało się skopiować linku.");
+    });
+  }
+  function persistOwnSets(next) {
+    var saved = sets.save(next);
+    if (!saved.ok) {
+      saySetFeedback(saved.error === "limit" ? "Przekroczono limit zapisanych zestawów w tej przeglądarce." : "Nie udało się zapisać zestawu w tej przeglądarce.");
+      return false;
+    }
+    ownSets = next;
+    renderOwnSets();
+    syncSetActive();
+    return true;
+  }
+  function renderReadySets() {
+    var box = byId("ready-sets");
+    if (!box || !sets) return;
+    box.replaceChildren();
+    sets.READY.forEach(function (entry) {
+      var btn = button(box, entry.name, "set-chip", function () { applySet(entry); });
+      btn.dataset.setId = entry.id;
+      btn.setAttribute("aria-pressed", "false");
+    });
+  }
+  function renderOwnSets() {
+    var wrap = byId("own-sets-wrap"), list = byId("own-sets");
+    if (!wrap || !list) return;
+    list.replaceChildren();
+    wrap.hidden = !ownSets.length;
+    ownSets.forEach(function (entry, index) {
+      var row = el("li", undefined, "own-set-row");
+      row.dataset.setId = entry.id;
+      if (renamingId === entry.id) {
+        var box = el("div", undefined, "own-set-rename");
+        var f = field(box, "Nowa nazwa zestawu");
+        var input = el("input");
+        input.type = "text"; input.id = f.id; input.maxLength = sets.MAX_NAME; input.autocomplete = "off"; input.value = entry.name; notLogin(input);
+        f.control.append(input);
+        var actions = el("div", undefined, "own-set-rename-actions");
+        function commitRename() {
+          var nextName = sets.cleanName(input.value);
+          if (!nextName) {
+            var bad = "Podaj nazwę zestawu (1-" + sets.MAX_NAME + " znaków).";
+            f.error.hidden = false; f.error.textContent = bad;
+            input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", f.error.id);
+            saySetFeedback(bad); input.focus();
+            return;
+          }
+          var updated = ownSets.map(function (item) { return item.id === entry.id ? Object.assign({}, item, { name: nextName }) : item; });
+          var previousRenaming = renamingId;
+          renamingId = "";
+          if (!persistOwnSets(updated)) { renamingId = previousRenaming; return; }
+          if (activeSet && !activeSet.ready && !activeSet.shared && activeSet.id === entry.id) { activeSet.name = nextName; syncSetActive(); }
+          saySetFeedback("Zmieniono nazwę zestawu na: " + nextName + ".");
+          var focused = list.querySelector("[data-set-id='" + entry.id + "'] .own-set-apply");
+          if (focused) focused.focus();
+        }
+        function cancelRename() {
+          renamingId = "";
+          renderOwnSets();
+          var btn = list.querySelector("[data-set-id='" + entry.id + "'] .own-set-rename-btn");
+          if (btn) btn.focus();
+        }
+        input.addEventListener("input", function () {
+          f.error.hidden = true; f.error.textContent = "";
+          input.setAttribute("aria-invalid", "false"); input.removeAttribute("aria-describedby");
+        });
+        input.addEventListener("keydown", function (event) {
+          if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); commitRename(); }
+          else if (event.key === "Escape") { event.preventDefault(); cancelRename(); }
+        });
+        button(actions, "Zapisz nazwę", "button button-small", commitRename);
+        button(actions, "Anuluj", "button button-quiet button-small", cancelRename);
+        box.append(actions);
+        row.append(box);
+        list.append(row);
+        input.focus();
+        input.select();
+        return;
+      }
+      var applyBtn = button(row, entry.name, "own-set-apply", function () { applySet(entry); });
+      applyBtn.setAttribute("aria-pressed", "false");
+      var tools = el("div", undefined, "own-set-actions");
+      var copyBtn = button(tools, "Kopiuj link", "link-button", function () { shareSet(entry, Object.keys(entry.own || {}).length > 0); });
+      copyBtn.setAttribute("aria-label", "Kopiuj link do zestawu: " + entry.name);
+      var renameBtn = button(tools, "Zmień nazwę", "link-button own-set-rename-btn", function () { renamingId = entry.id; renderOwnSets(); });
+      renameBtn.setAttribute("aria-label", "Zmień nazwę zestawu: " + entry.name);
+      var delBtn = button(tools, "Usuń", "link-button", function () {
+        var remaining = ownSets.filter(function (item) { return item.id !== entry.id; });
+        var previousRenaming = renamingId;
+        renamingId = "";
+        if (!persistOwnSets(remaining)) { renamingId = previousRenaming; return; }
+        if (activeSet && !activeSet.ready && !activeSet.shared && activeSet.id === entry.id) {
+          activeSet = null;
+          syncSetActive();
+          verifySetCodes(false);
+        }
+        saySetFeedback("Usunięto zestaw: " + entry.name + ".");
+        var nextBtn = list.querySelectorAll(".own-set-apply")[Math.min(index, remaining.length - 1)];
+        (nextBtn || byId("save-set-toggle")).focus();
+      });
+      delBtn.setAttribute("aria-label", "Usuń zestaw: " + entry.name);
+      row.append(tools);
+      list.append(row);
+    });
+    syncSetActive();
+  }
+  function invalidReasonText(check) {
+    if (check.reason === "status") return " (status " + check.status + " w CZS)";
+    if (check.reason === "before") return " (obowiązuje dopiero od " + pl(check.from) + ")";
+    if (check.reason === "after") return " (obowiązywał do " + pl(check.to) + ")";
+    return "";
+  }
+  function abortVerify() {
+    clearTimeout(verifyTimer); verifyTimer = 0;
+    verifyControllers.forEach(function (controller) { controller.abort(); });
+    verifyControllers = [];
+  }
+  function scheduleVerifySetCodes(wait) {
+    clearTimeout(verifyTimer); verifyTimer = 0;
+    if (!activeSet) { verifySetCodes(false); return; }
+    if (!wait) { verifySetCodes(false); return; }
+    verifyTimer = setTimeout(function () { verifyTimer = 0; verifySetCodes(false); }, wait);
+  }
+  function setBelongs(facts, system, codeValue) {
+    if (!facts) return false;
+    if (system === "icd9-pl") return facts.procedures.indexOf(codeValue) >= 0;
+    return facts.principal === codeValue || facts.secondary.indexOf(codeValue) >= 0;
+  }
+  function verifySetCodes(force) {
+    var notice = byId("set-invalid-codes");
+    if (!notice || !sets) return;
+    if (!activeSet) { abortVerify(); verifyGen++; verifiedKey = ""; put(notice, ""); return; }
+    var facts = activeSet.facts, rows = [];
+    if (principal && CODE.test(code(principal)) && setBelongs(facts, "icd10-pl", code(principal))) rows.push({ item: principal, system: "icd10-pl", code: code(principal) });
+    procedures.forEach(function (item) { var c = code(item); if (CODE.test(c) && setBelongs(facts, "icd9-pl", c)) rows.push({ item: item, system: "icd9-pl", code: c }); });
+    secondary.forEach(function (item) { var c = code(item); if (CODE.test(c) && setBelongs(facts, "icd10-pl", c)) rows.push({ item: item, system: "icd10-pl", code: c }); });
+    var day = serviceDate();
+    var scope = day || ((releases["icd10-pl"] ? releases["icd10-pl"].release_id : "") + "|" + (releases["icd9-pl"] ? releases["icd9-pl"].release_id : ""));
+    var key = scope + "|" + rows.map(function (r) { return r.system + ":" + r.code; }).join(",");
+    if (!force && key === verifiedKey) return;
+    abortVerify();
+    verifiedKey = key;
+    var version = ++verifyGen;
+    if (!rows.length) { put(notice, ""); return; }
+    var unique = [], seen = Object.create(null);
+    rows.forEach(function (r) {
+      var id = r.system + "|" + r.code;
+      if (!seen[id]) { seen[id] = true; unique.push({ id: id, system: r.system, code: r.code }); }
+    });
+    // Why: bound concurrent verification requests so a large set never exhausts the reference API pool.
+    var results = [], nextIndex = 0, workers = Math.min(4, unique.length);
+    function worker() {
+      if (nextIndex >= unique.length || version !== verifyGen) return Promise.resolve();
+      var pair = unique[nextIndex++];
+      var release = releases[pair.system];
+      if (!day && !release) { results.push([pair.id, { valid: true, unverified: true, label: "" }]); return worker(); }
+      var cacheKey = pair.system + "|" + (day || release.release_id) + "|" + pair.code;
+      if (codeCache.has(cacheKey)) { results.push([pair.id, codeCache.get(cacheKey)]); return worker(); }
+      var controller = new AbortController();
+      verifyControllers.push(controller);
+      var body = day ? { system: pair.system, service_date: day, query: pair.code, limit: 5 } : { system: pair.system, release_id: release.release_id, query: pair.code, limit: 5 };
+      return window.MinosRequest("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", signal: controller.signal, body: JSON.stringify(body) }, { retry: false }).then(function (data) {
+        var verdict = sets.checkCodeHit(pair.system, pair.code, data.results || [], day);
+        codeCache.set(cacheKey, verdict);
+        results.push([pair.id, verdict]);
+      }).catch(function () {
+        results.push([pair.id, { valid: true, unverified: true, label: "" }]);
+      }).then(worker);
+    }
+    var jobs = [];
+    for (var w = 0; w < workers; w++) jobs.push(worker());
+    Promise.all(jobs).then(function () {
+      if (version !== verifyGen || !activeSet) return;
+      var byIdMap = new Map(results), invalidList = [], seenInvalid = Object.create(null);
+      rows.forEach(function (r) {
+        var verdict = byIdMap.get(r.system + "|" + r.code);
+        if (!verdict || verdict.unverified) return;
+        if (verdict.valid) {
+          if (code(r.item) === r.code) {
+            r.item.search.set({ value: r.code, label: verdict.label, hint: verdict.label || r.code });
+          }
+          return;
+        }
+        if (code(r.item) === r.code) {
+          var detail = invalidReasonText(verdict);
+          r.item.search.state.label = "";
+          r.item.search.hint.textContent = "Kod " + r.code + (day ? " nie obowiązuje w dniu " + pl(day) : " nie obowiązuje w bieżącym słowniku") + detail + ".";
+        }
+        if (!seenInvalid[r.code]) { seenInvalid[r.code] = true; invalidList.push(r.code + invalidReasonText(verdict)); }
+      });
+      if (!invalidList.length) { put(notice, ""); return; }
+      var when = day ? " w dniu świadczenia " + pl(day) : " w bieżącym słowniku";
+      put(notice, invalidList.length === 1
+        ? "Kod " + invalidList[0] + " z zestawu nie obowiązuje" + when + ". Został w formularzu - sprawdź w dokumentacji."
+        : "Kody " + invalidList.join(", ") + " z zestawu nie obowiązują" + when + ". Zostały w formularzu - sprawdź w dokumentacji.");
+    });
+  }
+  function applySet(entry) {
+    if (!sets || !entry) return;
+    pendingSharedSet = null;
+    [principal].concat(secondary, procedures, wards).filter(Boolean).forEach(function (r) { r.search.close(); });
+    hideTip(true); calendar.close(false);
+    ownCoefficients = entry.own ? Object.assign({}, entry.own) : {};
+    ownSay("");
+    declared = (entry.modifiers || []).slice().sort();
+    addedCode = "";
+    var modeInput = form.querySelector("input[name=hospitalization][value='" + (entry.hospitalization || "hospitalization") + "']");
+    if (modeInput) modeInput.checked = true;
+    wards = []; secondary = []; procedures = []; principal = null;
+    ["wards", "principal", "secondary", "procedures"].forEach(function (id) { byId(id).replaceChildren(); });
+    var firstWard = addWard();
+    if (entry.ward && firstWard) {
+      var official = specialtyByCode.get(entry.ward);
+      var picked = official ? wardPick({ code: entry.ward, everyday: everydayOf(entry.ward) }) : { value: entry.ward, label: "", hint: entry.ward };
+      firstWard.search.set(picked);
+      touched.add(firstWard.search.input);
+    }
+    var mainDiag = addCode("principal");
+    if (entry.principal && mainDiag) {
+      mainDiag.search.set({ value: entry.principal, label: "", hint: entry.principal });
+      touched.add(mainDiag.search.input);
+    }
+    var procCodes = entry.procedures && entry.procedures.length ? entry.procedures : [""];
+    procCodes.forEach(function (procCode) {
+      var item = addCode("procedure");
+      if (procCode && item) {
+        item.search.set({ value: procCode, label: "", hint: procCode });
+        touched.add(item.search.input);
+      }
+    });
+    (entry.secondary || []).forEach(function (secCode) {
+      var item = addCode("secondary");
+      if (secCode && item) {
+        item.search.set({ value: secCode, label: "", hint: secCode });
+        touched.add(item.search.input);
+      }
+    });
+    wardOptions();
+    verifiedKey = "";
+    activeSet = {
+      id: entry.id || "",
+      name: entry.name || "",
+      ready: Boolean(entry.ready),
+      shared: Boolean(entry.shared),
+      facts: sets.cleanSet(entry, { strict: false, requireId: false, requireName: false, includeOwn: true })
+    };
+    toggleSavePanel(false);
+    if (entry.name) saySetFeedback("Wypełniono zestaw: " + entry.name + ".");
+    else if (entry.shared) saySetFeedback("Otwarto zestaw z linku.");
+    refresh(0);
+  }
+  function applyPendingShared() {
+    if (!pendingSharedSet) return;
+    var shared = pendingSharedSet;
+    pendingSharedSet = null;
+    applySet(shared);
+  }
+
   function clearCase() {
     ownCoefficients = {}; ownSay(""); sequence++; wantedKey = null; clearTimeout(timer); timer = 0;
+    var wasRenaming = Boolean(renamingId);
+    activeSet = null; verifiedKey = ""; abortVerify(); verifyGen++; renamingId = "";
     [principal].concat(secondary, procedures, wards).filter(Boolean).forEach(function (r) { r.search.close(); });
     form.reset(); touched = new WeakSet(); wards = []; secondary = []; procedures = []; products = []; principal = null; declared = []; addedCode = "";
     ["wards", "principal", "secondary", "procedures", "products"].forEach(function (id) { byId(id).replaceChildren(); });
-    hideTip(true); calendar.close(false);
+    hideTip(true); calendar.close(false); toggleSavePanel(false);
+    var invalidBox = byId("set-invalid-codes"); if (invalidBox) put(invalidBox, "");
+    if (wasRenaming) renderOwnSets();
     addWard(); addCode("principal"); addCode("procedure"); defaultWard();
-    syncChoices(); paintNeeds(problems());
+    syncChoices(); syncSetActive(); paintNeeds(problems());
   }
 
   form.addEventListener("input", function (event) {
     var target = event.target;
+    if (target.closest && target.closest(".grouper-sets")) return;
     if (target.dataset && target.dataset.symbol) return;
     if (target.type !== "radio") touched.delete(target);
     if (target.classList && !(event.inputType || "").startsWith("delete")) { if (target.classList.contains("date-pl")) mask(target, [2, 2, 4]); else if (target.classList.contains("month-pl")) mask(target, [2, 4]); else if (target.id === "age" || target.id === "discharge-mode") target.value = target.value.replace(/\D/g, ""); }
     refresh(SETTLE_MS);
   });
   form.addEventListener("change", function (event) {
+    if (event.target.closest && event.target.closest(".grouper-sets")) return;
     if (event.target.dataset && event.target.dataset.symbol) return;
     if (event.target.value) touched.add(event.target);
     refresh(event.target.matches("select, input[type=radio]") ? 0 : SETTLE_MS);
   });
   form.addEventListener("focusout", function (event) {
     var target = event.target;
+    if (target.closest && target.closest(".grouper-sets")) return;
     if (!target.matches || !target.matches("input:not([type=radio]), select") || touched.has(target) || !target.value.trim()) return;
     touched.add(target); refresh(SETTLE_MS);
   });
@@ -1198,7 +1574,58 @@
   byId("add-procedure").addEventListener("click", function () { var item = addCode("procedure"); refresh(0); if (item) item.search.input.focus(); });
   byId("add-product").addEventListener("click", function () { var item = addProduct(); refresh(0); if (item) item.code.focus(); });
   form.querySelectorAll("input[name=product-report]").forEach(function (input) { input.addEventListener("change", function () { if (input.value === "present" && !products.length) addProduct(); }); });
-  byId("clear-case").addEventListener("click", function () { clearCase(); principal.search.input.focus(); });
+  byId("clear-case").addEventListener("click", function () {
+    if (sets && sets.decodeFragment(window.location.hash)) window.history.replaceState(null, "", window.location.pathname);
+    clearCase(); principal.search.input.focus();
+  });
+  if (sets) {
+    var loadedSets = sets.load();
+    ownSets = loadedSets.sets;
+    renderReadySets();
+    renderOwnSets();
+    pendingSharedSet = sets.decodeFragment(window.location.hash);
+    byId("save-set-toggle").addEventListener("click", function () { toggleSavePanel(byId("save-set-panel").hidden); });
+    byId("save-shared-set").addEventListener("click", function () { toggleSavePanel(true, activeSet && activeSet.name ? activeSet.name : ""); });
+    byId("save-set-cancel").addEventListener("click", function () { toggleSavePanel(false); byId("save-set-toggle").focus(); });
+    byId("share-set-button").addEventListener("click", function () {
+      var draft = currentSetDraft(false);
+      if (!draft) {
+        saySetFeedback(formHasAnySetInput() ? "Popraw błędne pola lub zmniejsz liczbę kodów w formularzu, aby utworzyć link." : "Wpisz najpierw co najmniej rozpoznanie, procedurę lub oddział.");
+        return;
+      }
+      if (activeSet && activeSet.name && !activeSetEdited()) draft.name = activeSet.name;
+      shareSet(draft, Object.keys(currentOwnMap()).length > 0);
+    });
+    function commitSaveSet() {
+      var name = sets.cleanName(byId("set-name-input").value);
+      if (!name) { setSaveError("Podaj nazwę zestawu (1-" + sets.MAX_NAME + " znaków).", true); byId("set-name-input").focus(); return; }
+      var draft = currentSetDraft(true);
+      if (!draft) {
+        setSaveError(formHasAnySetInput() ? "Popraw błędne pola lub zmniejsz liczbę kodów w formularzu, aby zapisać zestaw." : "Wpisz najpierw co najmniej rozpoznanie, procedurę lub oddział.", false);
+        return;
+      }
+      if (ownSets.length >= sets.MAX_SETS) { setSaveError("Możesz zapisać najwyżej " + sets.MAX_SETS + " własnych zestawów. Usuń jeden, aby dodać nowy.", false); return; }
+      var created = { id: sets.nextId(ownSets), name: name, ward: draft.ward, hospitalization: draft.hospitalization, principal: draft.principal, procedures: draft.procedures, secondary: draft.secondary, modifiers: draft.modifiers, own: draft.own };
+      if (!persistOwnSets(ownSets.concat([created]))) return;
+      activeSet = { id: created.id, name: created.name, ready: false, shared: false, facts: draft };
+      toggleSavePanel(false);
+      syncSetActive();
+      saySetFeedback("Zapisano własny zestaw: " + created.name + ".");
+      byId("save-set-toggle").focus();
+    }
+    byId("save-set-confirm").addEventListener("click", commitSaveSet);
+    byId("set-name-input").addEventListener("input", function () { setSaveError("", false); });
+    byId("set-name-input").addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); commitSaveSet(); }
+      else if (event.key === "Escape") { event.preventDefault(); toggleSavePanel(false); byId("save-set-toggle").focus(); }
+    });
+    window.addEventListener("hashchange", function () {
+      var shared = sets.decodeFragment(window.location.hash);
+      if (!shared) return;
+      if (fields.disabled) pendingSharedSet = shared;
+      else applySet(shared);
+    });
+  }
   window.addEventListener("pagehide", clearCase);
   clearCase();
   // Why: the builder stays hidden without JavaScript, where its controls cannot work.

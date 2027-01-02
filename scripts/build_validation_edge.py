@@ -21,6 +21,7 @@ PAGE_ROUTES = (
 ASSET_ROUTES = (
     "/grouper.js",
     "/hospital.js",
+    "/sets.js",
     "/datepicker.js",
     "/request.js",
     "/retry.js",

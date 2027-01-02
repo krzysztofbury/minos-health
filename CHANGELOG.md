@@ -15,6 +15,16 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- The Gruper lets users fill in a repeated stay with one click from ready and own sets
+  (Refs #598). Five ready sets (Proteza biodra, Proteza kolana, Przepuklina pachwinowa,
+  Zaćma and Pęcherzyk żółciowy, using codes from #597) fill the ward, hospitalization type,
+  principal diagnosis and procedures; every field stays editable and the page names which set
+  was used. Users can save the current form as a named own set in the browser
+  (`localStorage` key `minos.grouper.sets.v1`, without dates or age), rename or delete it,
+  and share any set by a `#` link without accounts or server storage (and without the
+  hospital's own coefficient). Codes that are not valid on the service date are kept in the
+  form and named explicitly. The privacy policy documents the new browser storage and
+  fragment links.
 - The Gruper suggests the codes that NFZ reports most often for the same patients, in both
   directions (Refs #597). K40.9 now opens 53.04, 53.05 and 53.03, where nothing opened before,
   and 53.03 opens K40.9. Each such code shows its number of patients, and the list names the
