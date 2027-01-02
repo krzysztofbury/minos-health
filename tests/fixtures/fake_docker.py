@@ -4,6 +4,7 @@ State lives in the JSON file named by FAKE_DOCKER_STATE so a test can arrange
 containers and images, inject failures and inspect every recorded call.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -35,7 +36,8 @@ def save(state: dict[str, object]) -> None:
         _ = partial.write_text(json.dumps(state, indent=2, sort_keys=True))
         os.replace(partial, target)
     except BaseException:
-        partial.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            partial.unlink(missing_ok=True)
         raise
 
 
@@ -324,15 +326,21 @@ def main(arguments: list[str]) -> int:
 
 
 def _record_crash(arguments: list[str]) -> None:
-    target = state_path()
-    size = target.stat().st_size if target.exists() else -1
-    entry = (
-        f"pid={os.getpid()} args={arguments!r} state_bytes={size}\n"
-        + traceback.format_exc()
-        + "\n"
-    )
-    with error_log_path(target).open("a", encoding="utf-8") as log:
-        _ = log.write(entry)
+    try:
+        target = state_path()
+        try:
+            size = target.stat().st_size
+        except OSError:
+            size = -1
+        entry = (
+            f"pid={os.getpid()} args={arguments!r} state_bytes={size}\n"
+            + traceback.format_exc()
+            + "\n"
+        )
+        with error_log_path(target).open("a", encoding="utf-8") as log:
+            _ = log.write(entry)
+    except KeyError, OSError:
+        return
 
 
 def run_cli(arguments: list[str]) -> int:

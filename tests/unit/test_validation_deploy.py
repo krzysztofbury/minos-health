@@ -227,8 +227,10 @@ def host_for(site: tuple[Path, Path, Path], startup_wait_s: float = 5) -> Host:
         except DeployError as error:
             log = error_log_path(base / "docker-state.json")
             if log.is_file():
-                # Why: pytest prints notes on failure without altering regex assertions on str(error).
-                error.add_note("fake_docker sidecar log:\n" + log.read_text())
+                content = log.read_text(encoding="utf-8", errors="replace")
+                if content:
+                    # Why: pytest prints notes on failure without altering regex assertions on str(error).
+                    error.add_note("fake_docker sidecar log:\n" + content)
             raise
 
     return call
@@ -1534,9 +1536,13 @@ def test_fake_docker_crash_records_sidecar_log_and_attaches_note(
     with pytest.raises(DeployError, match="host inspect refused") as refused:
         _ = host("inspect", {})
 
+    assert "fake_docker sidecar log" not in str(refused.value)
+    assert "JSONDecodeError" not in str(refused.value)
     log = error_log_path(state_file)
     assert log.is_file()
-    logged = log.read_text()
+    logged = log.read_text(encoding="utf-8")
+    assert "pid=" in logged
+    assert "args=['ps'," in logged
     assert "state_bytes=10" in logged
     assert "JSONDecodeError" in logged
     notes = cast(list[str], getattr(refused.value, "__notes__", []))
@@ -1544,6 +1550,46 @@ def test_fake_docker_crash_records_sidecar_log_and_attaches_note(
         "fake_docker sidecar log:" in note and "JSONDecodeError" in note
         for note in notes
     )
+
+
+def test_fake_docker_save_uses_pid_temp_file_and_cleans_up_on_replace_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.fixtures import fake_docker
+
+    target = tmp_path / "docker-state.json"
+    sibling = tmp_path / "docker-state.json.999999.partial"
+    _ = sibling.write_text("other-process")
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(target))
+    seen: list[Path] = []
+
+    def fail_replace(src: Path, dst: Path) -> None:
+        del dst
+        seen.append(Path(src))
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+
+    with pytest.raises(OSError, match="replace failed"):
+        fake_docker.save({"calls": []})
+
+    expected = target.with_name(f"{target.name}.{os.getpid()}.partial")
+    assert seen == [expected]
+    assert not expected.exists()
+    assert sibling.read_text() == "other-process"
+
+
+def test_fake_docker_run_cli_does_not_mask_original_error_when_log_unwritable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.fixtures import fake_docker
+
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(tmp_path / "missing" / "state.json"))
+
+    with pytest.raises(FileNotFoundError) as refused:
+        _ = fake_docker.run_cli(["ps"])
+
+    assert refused.value.__context__ is None
 
 
 @pytest.mark.parametrize("damage", ["extra_file", "symlink", "live_database"])
@@ -1861,6 +1907,8 @@ def test_a_failed_save_leaves_the_docker_stand_in_state_whole(
     )
 
     assert b"File too large" in refused.stderr
+    assert b"_record_crash" not in refused.stderr
+    assert list(base.glob("*.partial")) == []
     assert docker_state(site) == before
 
 
