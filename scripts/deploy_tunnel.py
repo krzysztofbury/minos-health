@@ -48,7 +48,7 @@ class TunnelPlan(BaseModel):
 @final
 class Arguments(argparse.Namespace):
     command: str = ""
-    plan: Path = Path()
+    plan: Path | None = None
     revision: str | None = None
     image: str | None = None
     version: str | None = None
@@ -70,7 +70,7 @@ exec(compile({common!r}, 'validation_host.py', 'exec'), common.__dict__)
 tunnel = types.ModuleType('scripts.tunnel_host')
 exec(compile({tunnel!r}, 'tunnel_host.py', 'exec'), tunnel.__dict__)
 tunnel.CANDIDATE = {config!r}
-common.READ_ONLY = {{**common.READ_ONLY, 'tunnel-inspect': tunnel.inspect}}
+common.READ_ONLY = {{**common.READ_ONLY, 'tunnel-inspect': tunnel.inspect, 'tunnel-metrics': tunnel.metrics}}
 common.MUTATING = {{'stage': tunnel.stage, 'activate': tunnel.activate, 'rollback': tunnel.rollback}}
 sys.exit(common.main(sys.argv))
 """.encode()
@@ -169,9 +169,9 @@ def ingress() -> dict[str, object]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     _ = parser.add_argument(
-        "command", choices=("plan", "stage", "activate", "rollback")
+        "command", choices=("plan", "stage", "activate", "rollback", "metrics")
     )
-    _ = parser.add_argument("--plan", type=Path, required=True)
+    _ = parser.add_argument("--plan", type=Path)
     _ = parser.add_argument("--revision")
     _ = parser.add_argument("--image")
     _ = parser.add_argument("--version")
@@ -182,10 +182,17 @@ def main() -> None:
     )
     arguments = Arguments()
     _ = parser.parse_args(namespace=arguments)
-    command = cast(Literal["plan", "stage", "activate", "rollback"], arguments.command)
-    path = arguments.plan
+    command = cast(
+        Literal["plan", "stage", "activate", "rollback", "metrics"], arguments.command
+    )
     try:
         host = Host()
+        if command == "metrics":
+            print(json.dumps(host.call("tunnel-metrics", {}, program=program())))
+            return
+        if arguments.plan is None:
+            raise DeployError(f"{command} needs --plan")
+        path = arguments.plan
         if command == "plan":
             revision = arguments.revision or remote_main()
             if arguments.public_status is None:

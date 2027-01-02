@@ -149,8 +149,14 @@ Production health, without credentials:
   minos-processor.service`).
 - Deeper state needs the host. `uv run python -m scripts.deploy_validation
   inspect` is read-only (identities, Compose SHA-256, memory, disk, container
-  health and restart counts). Watcher status and bounded logs
-  ([operations](docs/v0.0.1/operations.md#logging)) need SSH over the tailnet.
+  health and restart counts). When investigating a Cloudflare 520 after reading
+  `docker logs` of `cloudflared`, `uv run python -m scripts.deploy_tunnel
+  metrics` reads an allowlisted set of tunnel counters from `cloudflared`'s
+  loopback `/metrics` through a short-lived unprivileged helper container
+  (read-only, no host changes, counters reset when the tunnel is recreated;
+  routine read-only like `inspect` unless restricted by the owner). Watcher
+  status and bounded logs ([operations](docs/v0.0.1/operations.md#logging))
+  need SSH over the tailnet.
   Read-only SSH needs no approval: `docker logs`, `docker ps`, `docker inspect
   --format` of state, health, image or restart fields, `journalctl`, `systemctl
   status` or `list-timers`, `free` and `df`. Environment variables,
@@ -180,7 +186,8 @@ Releases ([validation deployment guide](docs/validation/validation-deploy.md)):
   `activate`, then `rollback --plan` if needed. `deploy_tunnel` also releases
   the cloudflared configuration rendered from its template (#438).
 - Every host-changing command holds `/opt/minos/.validation-deploy.lock`.
-  Read-only: `inspect`, each tool's `plan`, and `prune` without `--apply`.
+  Read-only: `inspect`, `deploy_tunnel metrics`, each tool's `plan`, and
+  `prune` without `--apply`.
   Everything else changes the host, including `verify`, which writes a receipt.
 
 Human gates:

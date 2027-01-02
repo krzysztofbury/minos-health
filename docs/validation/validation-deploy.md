@@ -655,6 +655,26 @@ uv run python -m scripts.deploy_tunnel activate --plan test-output/tunnel/<relea
   bytes and recreates the tunnel, judging the other services as they run at
   rollback time. It works while the live Compose and configuration are each
   the staged previous or candidate file.
+- `metrics` (`uv run python -m scripts.deploy_tunnel metrics`, #440) is a
+  read-only check for triaging Cloudflare 520s after reading `docker logs` of
+  `cloudflared`. It takes no deployment lock, writes nothing on the host, and
+  starts one short-lived unprivileged helper container (`--pull never`,
+  `--network container:<cloudflared>`, `--read-only`, `--user 65532:65532`,
+  `--cap-drop ALL`, `no-new-privileges`, `32m` RAM, `16` PIDs) from the
+  digest-pinned `watcher` image already in the live Compose to fetch
+  `http://127.0.0.1:2000/metrics` with a short timeout. The host script returns
+  only an allowlisted set of counters (`cloudflared_tunnel_total_requests`,
+  `cloudflared_tunnel_request_errors`,
+  `cloudflared_tunnel_response_by_code` by 3-digit `status_code`,
+  `cloudflared_tunnel_ha_connections`,
+  `cloudflared_tunnel_concurrent_requests_per_tunnel`,
+  `cloudflared_tunnel_region_change_restarts_total`,
+  `cloudflared_proxy_connect_streams_errors`, and
+  `cloudflared_tunnel_timer_retries`), with no hostnames, headers or raw text.
+  Counters reset whenever the tunnel container is recreated, so a read is
+  meaningful only between tunnel releases. Routine read-only status (like
+  `deploy_validation inspect`) versus per-run approval is documented in
+  `AGENTS.md`.
 
 There is one tunnel instance, so the public site is unreachable while it
 restarts, up to its 20-second stop grace period plus the new connection.

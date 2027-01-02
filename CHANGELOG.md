@@ -15,6 +15,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- `uv run python -m scripts.deploy_tunnel metrics` reads an allowlisted set of
+  `cloudflared` tunnel counters from the live tunnel's loopback `/metrics` endpoint
+  without modifying the host or publishing a port (Refs #440, #327). It runs one
+  short-lived unprivileged helper container from the digest-pinned `watcher` image
+  already on the host (`--pull never`, `--network container:<cloudflared>`,
+  `--read-only`, `--cap-drop ALL`, `no-new-privileges`, 32 MiB RAM, 16 PIDs) and
+  returns only allowlisted counters and 3-digit `status_code` labels (no hostnames,
+  headers or raw text).
 - The Gruper suggests the codes that NFZ reports most often for the same patients, in both
   directions (Refs #597). K40.9 now opens 53.04, 53.05 and 53.03, where nothing opened before,
   and 53.03 opens K40.9. Each such code shows its number of patients, and the list names the
