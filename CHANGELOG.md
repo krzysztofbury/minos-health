@@ -440,6 +440,10 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Fixed
 
+- The stand-in `docker` fixture for release tool tests now writes its atomic state update via
+  a per-PID temp file and appends any uncaught exception (arguments, state file size and
+  traceback) to a sidecar log that `host_for` attaches to failed `DeployError` exceptions
+  (Refs #293).
 - The NFZ watcher no longer fails as `source_drift` when the newest modifier dictionary on
   the NFZ dictionary site is not the hospital one (Refs #592). On 2026-12-31 NFZ published
   the 2027 dictionaries for hospital stays, KOS-Z and outpatient care in that order, and the

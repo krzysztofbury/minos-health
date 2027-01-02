@@ -34,7 +34,7 @@ from scripts.processor_host import MIN_FREE_BYTES, ValidationActivator
 from scripts.render_validation_compose import Deployment
 from scripts.validation_host import HostError, swap_identities
 from tests.fixtures import host_time
-from tests.fixtures.fake_docker import service_config
+from tests.fixtures.fake_docker import error_log_path, service_config
 from tests.fixtures.host_time import HANG_GUARD_S, ignore_machine_speed
 
 ROOT = Path(__file__).parents[2]
@@ -222,7 +222,16 @@ def host_for(site: tuple[Path, Path, Path], startup_wait_s: float = 5) -> Host:
                 "FAKE_DOCKER_STATE": str(base / "docker-state.json"),
             },
         )
-        return parse_host_answer(completed.stdout.decode(), command)
+        try:
+            return parse_host_answer(completed.stdout.decode(), command)
+        except DeployError as error:
+            log = error_log_path(base / "docker-state.json")
+            if log.is_file():
+                content = log.read_text(encoding="utf-8", errors="replace")
+                if content:
+                    # Why: pytest prints notes on failure without altering regex assertions on str(error).
+                    error.add_note("fake_docker sidecar log:\n" + content)
+            raise
 
     return call
 
@@ -1516,6 +1525,73 @@ def test_data_activation_keeps_the_live_images_and_rolls_back_by_stage(
     assert (root / "compose.yaml").read_bytes() == before
 
 
+def test_fake_docker_crash_records_sidecar_log_and_attaches_note(
+    site: tuple[Path, Path, Path],
+) -> None:
+    _, _, base = site
+    state_file = base / "docker-state.json"
+    _ = state_file.write_text("{truncated")
+    host = host_for(site)
+
+    with pytest.raises(DeployError, match="host inspect refused") as refused:
+        _ = host("inspect", {})
+
+    assert "fake_docker sidecar log" not in str(refused.value)
+    assert "JSONDecodeError" not in str(refused.value)
+    log = error_log_path(state_file)
+    assert log.is_file()
+    logged = log.read_text(encoding="utf-8")
+    assert "pid=" in logged
+    assert "args=['ps'," in logged
+    assert "state_bytes=10" in logged
+    assert "JSONDecodeError" in logged
+    notes = cast(list[str], getattr(refused.value, "__notes__", []))
+    assert any(
+        "fake_docker sidecar log:" in note and "JSONDecodeError" in note
+        for note in notes
+    )
+
+
+def test_fake_docker_save_uses_pid_temp_file_and_cleans_up_on_replace_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.fixtures import fake_docker
+
+    target = tmp_path / "docker-state.json"
+    sibling = tmp_path / "docker-state.json.999999.partial"
+    _ = sibling.write_text("other-process")
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(target))
+    seen: list[Path] = []
+
+    def fail_replace(src: Path, dst: Path) -> None:
+        del dst
+        seen.append(Path(src))
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+
+    with pytest.raises(OSError, match="replace failed"):
+        fake_docker.save({"calls": []})
+
+    expected = target.with_name(f"{target.name}.{os.getpid()}.partial")
+    assert seen == [expected]
+    assert not expected.exists()
+    assert sibling.read_text() == "other-process"
+
+
+def test_fake_docker_run_cli_does_not_mask_original_error_when_log_unwritable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.fixtures import fake_docker
+
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(tmp_path / "missing" / "state.json"))
+
+    with pytest.raises(FileNotFoundError) as refused:
+        _ = fake_docker.run_cli(["ps"])
+
+    assert refused.value.__context__ is None
+
+
 @pytest.mark.parametrize("damage", ["extra_file", "symlink", "live_database"])
 def test_data_stage_refuses_an_unreviewed_bundle(
     site: tuple[Path, Path, Path], damage: str
@@ -1831,6 +1907,8 @@ def test_a_failed_save_leaves_the_docker_stand_in_state_whole(
     )
 
     assert b"File too large" in refused.stderr
+    assert b"_record_crash" not in refused.stderr
+    assert list(base.glob("*.partial")) == []
     assert docker_state(site) == before
 
 
