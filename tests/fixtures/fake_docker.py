@@ -278,6 +278,18 @@ def main(arguments: list[str]) -> int:
                 status = 1
         case ["rm", identifier]:
             del containers[identifier]
+        case ["run", "--rm", "--pull", "never", "--network", network, *rest] if (
+            network.startswith("container:") and rest[-2:-1] == ["-c"]
+        ):
+            target_id = network.removeprefix("container:")
+            if target_id not in containers or state.get("fail_metrics"):
+                status = 1
+            elif state.get("timeout_metrics"):
+                import time
+
+                time.sleep(float(cast(int | float, state["timeout_metrics"])))
+            else:
+                output = [cast(str, state.get("cloudflared_metrics", ""))]
         case ["run", "--rm", *rest] if rest[-1] == "--version":
             output = [
                 f"cloudflared version {state['cloudflared_version']} (built fixture)"

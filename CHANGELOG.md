@@ -15,6 +15,14 @@ signed-release and deployment-acceptance gates remain #41/#27.
 
 ### Added
 
+- `uv run python -m scripts.deploy_tunnel metrics` reads an allowlisted set of
+  `cloudflared` tunnel counters from the live tunnel's loopback `/metrics` endpoint
+  without modifying the host or publishing a port (Refs #440, #327). It runs one
+  short-lived unprivileged helper container from the digest-pinned `watcher` image
+  already on the host (`--pull never`, `--network container:<cloudflared>`,
+  `--read-only`, `--cap-drop ALL`, `no-new-privileges`, 32 MiB RAM, 16 PIDs) and
+  returns only allowlisted counters and 3-digit `status_code` labels (no hostnames,
+  headers or raw text).
 - The Gruper lets users fill in a repeated stay with one click from ready and own sets
   (Refs #598). Five ready sets (Proteza biodra, Proteza kolana, Przepuklina pachwinowa,
   Zaćma and Pęcherzyk żółciowy, using codes from #597) fill the ward, hospitalization type,

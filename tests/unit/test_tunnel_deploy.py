@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import cast
+from typing import cast, override
 
 import pytest
 
@@ -619,3 +619,292 @@ def test_stage_refuses_when_the_rerendered_bytes_differ_from_the_plan(
     with pytest.raises(SystemExit):
         deploy_tunnel.main()
     assert "differs from the plan" in capsys.readouterr().out
+
+
+SAMPLE_METRICS = """# HELP cloudflared_tunnel_total_requests Amount of requests proxied through all the tunnels
+# TYPE cloudflared_tunnel_total_requests counter
+cloudflared_tunnel_total_requests 142
+# HELP cloudflared_tunnel_request_errors Count of error proxying to origin
+# TYPE cloudflared_tunnel_request_errors counter
+cloudflared_tunnel_request_errors 2
+# HELP cloudflared_tunnel_response_by_code Count of responses by status code
+# TYPE cloudflared_tunnel_response_by_code counter
+cloudflared_tunnel_response_by_code{status_code="200"} 135
+cloudflared_tunnel_response_by_code{status_code="502"} 5
+# HELP cloudflared_tunnel_ha_connections Number of active ha connections
+# TYPE cloudflared_tunnel_ha_connections gauge
+cloudflared_tunnel_ha_connections 4
+# HELP cloudflared_tunnel_concurrent_requests_per_tunnel Concurrent requests proxied through each tunnel
+# TYPE cloudflared_tunnel_concurrent_requests_per_tunnel gauge
+cloudflared_tunnel_concurrent_requests_per_tunnel 1
+# HELP cloudflared_proxy_connect_streams_errors Total count of failure to establish and acknowledge connections
+# TYPE cloudflared_proxy_connect_streams_errors counter
+cloudflared_proxy_connect_streams_errors 0
+# HELP cloudflared_tunnel_region_change_restarts_total Restarts on region change
+# TYPE cloudflared_tunnel_region_change_restarts_total counter
+cloudflared_tunnel_region_change_restarts_total 0
+# HELP cloudflared_tunnel_timer_retries Retries
+# TYPE cloudflared_tunnel_timer_retries counter
+cloudflared_tunnel_timer_retries 3
+cloudflared_tunnel_server_locations{connection_id="0",edge_location="waw01"} 1
+build_info{goversion="go1.27.5",hostname="internal.example.invalid"} 1
+go_gc_duration_seconds_sum NaN
+"""
+
+
+def test_metrics_returns_only_allowlisted_counters_without_writing_to_host(
+    tunnel: tuple[Path, Path, Path],
+) -> None:
+    root, _, base = tunnel
+    before_root = sorted(str(p.relative_to(root)) for p in root.rglob("*"))
+    before_compose = (root / "compose.yaml").read_bytes()
+    before_config = live_config(tunnel).read_bytes()
+    state = docker_state(tunnel)
+    state["cloudflared_metrics"] = SAMPLE_METRICS
+    _ = (base / "docker-state.json").write_text(json.dumps(state))
+
+    result = call(tunnel, "tunnel-metrics", {"root": str(root)})
+
+    assert result == {
+        "event": "tunnel_metrics",
+        "container_id": "cloudflared-0",
+        "restarts": 0,
+        "health": "healthy",
+        "metrics": {
+            "cloudflared_proxy_connect_streams_errors": 0,
+            "cloudflared_tunnel_concurrent_requests_per_tunnel": 1,
+            "cloudflared_tunnel_ha_connections": 4,
+            "cloudflared_tunnel_region_change_restarts_total": 0,
+            "cloudflared_tunnel_request_errors": 2,
+            "cloudflared_tunnel_response_by_code": {"200": 135, "502": 5},
+            "cloudflared_tunnel_timer_retries": 3,
+            "cloudflared_tunnel_total_requests": 142,
+        },
+    }
+    serialized = json.dumps(result)
+    assert "internal.example.invalid" not in serialized
+    assert "waw01" not in serialized
+    assert "build_info" not in serialized
+    assert sorted(str(p.relative_to(root)) for p in root.rglob("*")) == before_root
+    assert not (root / ".validation-deploy.lock").exists()
+    assert (root / "compose.yaml").read_bytes() == before_compose
+    assert live_config(tunnel).read_bytes() == before_config
+
+    run_calls = [
+        entry
+        for entry in cast(list[list[str]], docker_state(tunnel)["calls"])
+        if entry[:2] == ["run", "--rm"]
+    ]
+    assert len(run_calls) == 1
+    helper = run_calls[0]
+    assert helper[:15] == [
+        "run",
+        "--rm",
+        "--pull",
+        "never",
+        "--network",
+        "container:cloudflared-0",
+        "--read-only",
+        "--user",
+        tunnel_host.USER,
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges:true",
+        "--memory",
+        "32m",
+    ]
+    assert "--pids-limit" in helper and helper[helper.index("--pids-limit") + 1] == "16"
+    assert (
+        "--entrypoint" in helper
+        and helper[helper.index("--entrypoint") + 1] == "/usr/local/bin/python"
+    )
+    assert "@sha256:" in helper[-3]
+    assert "HTTPConnection('127.0.0.1', 2000" in helper[-1]
+    assert "signal.alarm(" in helper[-1]
+
+
+def test_metrics_refuses_failed_fetch_stopped_tunnel_and_unpinned_helper(
+    tunnel: tuple[Path, Path, Path],
+) -> None:
+    root, _, base = tunnel
+    state = docker_state(tunnel)
+    state["fail_metrics"] = True
+    _ = (base / "docker-state.json").write_text(json.dumps(state))
+    with pytest.raises(DeployError, match="docker run failed"):
+        _ = call(tunnel, "tunnel-metrics", {"root": str(root)})
+
+    state = docker_state(tunnel)
+    state["fail_metrics"] = False
+    cast(dict[str, dict[str, object]], state["containers"])["cloudflared-0"][
+        "health"
+    ] = "exited"
+    _ = (base / "docker-state.json").write_text(json.dumps(state))
+    with pytest.raises(DeployError, match="not running"):
+        _ = call(tunnel, "tunnel-metrics", {"root": str(root)})
+
+    state = docker_state(tunnel)
+    cast(dict[str, dict[str, object]], state["containers"])["cloudflared-0"][
+        "health"
+    ] = "healthy"
+    _ = (base / "docker-state.json").write_text(json.dumps(state))
+    _, document = validation_host.load_compose(root / "compose.yaml")
+    cast(dict[str, dict[str, object]], document["services"])["watcher"]["image"] = (
+        "ghcr.io/krzysztofbury/minos-health-watcher:latest"
+    )
+    _ = (root / "compose.yaml").write_bytes(validation_host.canonical(document))
+    with pytest.raises(DeployError, match="pinned by digest"):
+        _ = call(tunnel, "tunnel-metrics", {"root": str(root)})
+
+
+def test_metrics_refuses_timed_out_fetch(
+    tunnel: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, _, base = tunnel
+    state = docker_state(tunnel)
+    state["timeout_metrics"] = 2
+    _ = (base / "docker-state.json").write_text(json.dumps(state))
+    monkeypatch.setenv("PATH", f"{base / 'bin'}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_DOCKER_STATE", str(base / "docker-state.json"))
+    monkeypatch.setattr(tunnel_host, "METRICS_TIMEOUT_S", 0.2)
+
+    with pytest.raises(validation_host.HostError, match="timed out"):
+        _ = tunnel_host.metrics(validation_host.Layout(root, "minos"), {})
+
+
+@pytest.mark.parametrize(
+    "bad_body",
+    [
+        "",
+        "# only a comment\n",
+        "<html><body>502 Bad Gateway</body></html>\n",
+        'cloudflared_tunnel_request_errors{host="secret.example"} 1\n',
+        'cloudflared_tunnel_response_by_code{status_code="200",host="secret"} 1\n',
+        'cloudflared_tunnel_response_by_code{status_code="ok"} 1\n',
+        "cloudflared_tunnel_response_by_code 1\n",
+        "cloudflared_tunnel_request_errors 1\ncloudflared_tunnel_request_errors 2\n",
+        'cloudflared_tunnel_response_by_code{status_code="200"} 1\ncloudflared_tunnel_response_by_code{status_code="200"} 2\n',
+        "cloudflared_tunnel_request_errors NaN\n",
+        "cloudflared_tunnel_request_errors +Inf\n",
+        "cloudflared_tunnel_request_errors -Inf\n",
+        "a " + "0" * (tunnel_host.MAX_METRICS_BYTES + 1) + "\n",
+        "cloudflared_tunnel_total_requests 1\n" * (tunnel_host.MAX_METRICS_LINES + 1),
+    ],
+)
+def test_parse_metrics_rejects_malformed_or_unexpected_labels(bad_body: str) -> None:
+    with pytest.raises(validation_host.HostError):
+        _ = tunnel_host.parse_metrics(bad_body)
+
+
+def test_metrics_fetch_code_enforces_200_no_redirect_and_byte_bound() -> None:
+    import http.server
+    import threading
+
+    responses: dict[str, tuple[int, bytes, dict[str, str]]] = {
+        "ok": (200, b"cloudflared_tunnel_total_requests 9\n", {}),
+        "redirect": (302, b"", {"Location": "http://127.0.0.1:9/other"}),
+        "error": (500, b"boom", {}),
+        "oversized": (200, b"x" * (tunnel_host.MAX_METRICS_BYTES + 10), {}),
+    }
+    mode = ["ok"]
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            status_code, body, headers = responses[mode[0]]
+            self.send_response(status_code)
+            for k, v in headers.items():
+                self.send_header(k, v)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            _ = self.wfile.write(body)
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            del format, args
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    script = tunnel_host.METRICS_FETCH_CODE.replace("2000", str(port))
+    try:
+        ok = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        assert ok.returncode == 0
+        assert ok.stdout == b"cloudflared_tunnel_total_requests 9\n"
+
+        mode[0] = "redirect"
+        redirect = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        assert redirect.returncode == 3
+
+        mode[0] = "error"
+        error = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        assert error.returncode == 3
+
+        mode[0] = "oversized"
+        oversized = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        assert oversized.returncode == 2
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_non_metrics_cli_command_requires_plan_before_touching_host(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Untouched:
+        def __init__(self) -> None:
+            raise AssertionError("Host must not be constructed before --plan check")
+
+    monkeypatch.setattr(deploy_tunnel, "Host", Untouched)
+    monkeypatch.setattr(sys, "argv", ["deploy_tunnel", "plan"])
+    with pytest.raises(SystemExit) as exited:
+        deploy_tunnel.main()
+    assert exited.value.code == 2
+    assert "plan needs --plan" in capsys.readouterr().out
+
+
+def test_deploy_tunnel_cli_metrics_runs_without_plan(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[tuple[str, dict[str, object]]] = []
+
+    class StubHost:
+        def call(
+            self,
+            command: str,
+            params: dict[str, object],
+            *,
+            program: bytes | None = None,
+        ) -> dict[str, object]:
+            assert program is not None and b"tunnel-metrics" in program
+            seen.append((command, params))
+            return {"event": "tunnel_metrics", "metrics": {}}
+
+    monkeypatch.setattr(deploy_tunnel, "Host", StubHost)
+    monkeypatch.setattr(sys, "argv", ["deploy_tunnel", "metrics"])
+    deploy_tunnel.main()
+    assert seen == [("tunnel-metrics", {})]
+    assert json.loads(capsys.readouterr().out) == {
+        "event": "tunnel_metrics",
+        "metrics": {},
+    }

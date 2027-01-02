@@ -266,6 +266,41 @@ def main(output: Path, tag: str) -> None:
         assert config.read_bytes() == LIVE_CONFIG
         assert running_config() == LIVE_CONFIG
         assert tunnel_host.baseline(layout) == preserved
+
+        helper_base = next(
+            line.split()[1]
+            for line in (STANDIN / "Dockerfile").read_text().splitlines()
+            if line.startswith("FROM ")
+        )
+        # Why: BuildKit caches FROM layers without populating the local image store that --pull never reads.
+        _ = subprocess.run(
+            ["docker", "pull", "-q", helper_base],
+            check=True,
+            timeout=120,
+            capture_output=True,
+        )
+        metrics_compose = copy.deepcopy(previous)
+        cast(dict[str, dict[str, object]], metrics_compose["services"])["watcher"][
+            "image"
+        ] = helper_base
+        validation_host.write_private(
+            layout.compose, validation_host.canonical(metrics_compose)
+        )
+        try:
+            metrics = call(
+                "tunnel-metrics", {"root": str(root), "project": layout.project}
+            )
+        finally:
+            validation_host.write_private(layout.compose, original)
+        assert metrics["event"] == "tunnel_metrics", metrics
+        assert metrics["metrics"] == {
+            "cloudflared_tunnel_ha_connections": 4,
+            "cloudflared_tunnel_request_errors": 0,
+            "cloudflared_tunnel_response_by_code": {"200": 7},
+            "cloudflared_tunnel_total_requests": 7,
+        }, metrics
+        assert "standin.invalid" not in json.dumps(metrics)
+        assert tunnel_host.baseline(layout) == preserved
         print(
             json.dumps(
                 {
@@ -276,6 +311,7 @@ def main(output: Path, tag: str) -> None:
                     "config_failed_activation_recovery": "passed",
                     "config_failed_recovery_then_rollback": "passed",
                     "config_activation_and_rollback": "passed",
+                    "tunnel_metrics": "passed",
                     "preserved_containers": len(preserved),
                     "seconds": round(time.monotonic() - started, 2),
                 }

@@ -10,6 +10,7 @@ release (#274).
 
 import copy
 import json
+import math
 import os
 import re
 import stat
@@ -19,6 +20,7 @@ from typing import NamedTuple, cast
 from scripts import validation_host as host
 
 IMAGE = re.compile(r"docker\.io/cloudflare/cloudflared@sha256:[0-9a-f]{64}")
+CONTAINER_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 VERSION = re.compile(r"20[0-9]{2}\.[0-9]{1,2}\.[0-9]{1,3}")
 COMMAND = ["tunnel", "--config", "/etc/cloudflared/config.yml", "run"]
 CONFIG_TARGET = "/etc/cloudflared/config.yml"
@@ -29,7 +31,36 @@ SERVICES = {"edge", "watcher", "uptime-kuma", "cloudflared"}
 PRESERVED = SERVICES - {"cloudflared"}
 # A single tunnel instance: the public site is unreachable while it restarts.
 WAIT_TIMEOUT_S = 120
+METRICS_TIMEOUT_S = 10
 MAX_CONFIG_BYTES = 64 * 1024
+MAX_METRICS_BYTES = 512 * 1024
+MAX_METRICS_LINES = 4096
+METRICS_ALLOWLIST: dict[str, frozenset[str]] = {
+    "cloudflared_proxy_connect_streams_errors": frozenset(),
+    "cloudflared_tunnel_concurrent_requests_per_tunnel": frozenset(),
+    "cloudflared_tunnel_ha_connections": frozenset(),
+    "cloudflared_tunnel_region_change_restarts_total": frozenset(),
+    "cloudflared_tunnel_request_errors": frozenset(),
+    "cloudflared_tunnel_response_by_code": frozenset({"status_code"}),
+    "cloudflared_tunnel_timer_retries": frozenset(),
+    "cloudflared_tunnel_total_requests": frozenset(),
+}
+_PROM_LINE = re.compile(
+    r"^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(.*)\})?\s+"
+    + r"([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?|[+-]?Inf|NaN)(?:\s+\d+)?$"
+)
+_STATUS_CODE_LABEL = re.compile(r'^\s*status_code="([0-9]{3})"\s*$')
+METRICS_FETCH_CODE = (
+    "import http.client, signal, sys; "
+    + "signal.alarm(8); "
+    + "c = http.client.HTTPConnection('127.0.0.1', 2000, timeout=5); "
+    + "c.request('GET', '/metrics'); "
+    + "r = c.getresponse(); "
+    + "sys.exit(3) if r.status != 200 else None; "
+    + f"b = r.read({MAX_METRICS_BYTES + 1}); "
+    + f"sys.exit(2) if len(b) > {MAX_METRICS_BYTES} else sys.stdout.buffer.write(b)"
+)
+RUNNING_HEALTH = ("none", "starting", "unhealthy", "healthy")
 PREVIOUS_CONFIG = "previous-config.yml"
 CANDIDATE_CONFIG = "candidate-config.yml"
 CANDIDATE: bytes | None = None
@@ -144,6 +175,122 @@ def inspect(layout: host.Layout, _: dict[str, object]) -> dict[str, object]:
         "compose_sha256": host.sha256_bytes(content),
         "live_config_sha256": host.sha256_bytes(config),
         "image": service(current)["image"],
+    }
+
+
+def _metric_number(raw: str) -> int | float:
+    parsed = float(raw)
+    host.require(math.isfinite(parsed), "cloudflared metric value is not finite")
+    return int(parsed) if parsed.is_integer() else parsed
+
+
+def parse_metrics(raw: str) -> dict[str, object]:
+    """Parse Prometheus text format and return only allowlisted cloudflared counters."""
+    host.require(
+        len(raw.encode("utf-8", errors="replace")) <= MAX_METRICS_BYTES,
+        "cloudflared metrics output exceeds size limit",
+    )
+    lines = raw.replace("\r\n", "\n").split("\n")
+    host.require(
+        len(lines) <= MAX_METRICS_LINES,
+        "cloudflared metrics output exceeds line limit",
+    )
+    seen = False
+    scalars: dict[str, int | float] = {}
+    by_code: dict[str, int | float] = {}
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        matched = _PROM_LINE.fullmatch(stripped)
+        host.require(matched is not None, "cloudflared metrics response is invalid")
+        assert matched is not None
+        seen = True
+        name, labels, raw_value = matched.groups()
+        allowed_labels = METRICS_ALLOWLIST.get(name)
+        if allowed_labels is None:
+            continue
+        number = _metric_number(raw_value)
+        if not allowed_labels:
+            host.require(
+                labels is None or not labels.strip(),
+                f"unexpected labels on {name}",
+            )
+            host.require(name not in scalars, f"duplicate sample for {name}")
+            scalars[name] = number
+            continue
+        label_match = (
+            _STATUS_CODE_LABEL.fullmatch(labels) if labels is not None else None
+        )
+        host.require(label_match is not None, f"unexpected labels on {name}")
+        assert label_match is not None
+        code = label_match.group(1)
+        host.require(code not in by_code, f"duplicate sample for {name}")
+        by_code[code] = number
+    host.require(seen, "cloudflared metrics response is empty")
+    result: dict[str, object] = {key: scalars[key] for key in sorted(scalars)}
+    if by_code:
+        result["cloudflared_tunnel_response_by_code"] = {
+            code: by_code[code] for code in sorted(by_code)
+        }
+    return result
+
+
+def metrics(layout: host.Layout, _params: dict[str, object]) -> dict[str, object]:
+    """Read allowlisted counters from cloudflared's loopback /metrics endpoint."""
+    del _params
+    _, current = host.load_compose(layout.compose)
+    services = cast(dict[str, dict[str, object]], current["services"])
+    watcher = services.get("watcher")
+    helper_image = watcher.get("image") if isinstance(watcher, dict) else None
+    host.require(
+        isinstance(helper_image, str)
+        and host.IMAGE_REFERENCE.fullmatch(helper_image) is not None,
+        "watcher helper image must be pinned by digest",
+    )
+    tunnels = [row for row in host.containers(layout) if row[0] == "cloudflared"]
+    host.require(len(tunnels) == 1, "cloudflared container is missing or duplicated")
+    _, container_id, restarts, health = tunnels[0]
+    host.require(
+        CONTAINER_ID.fullmatch(container_id) is not None,
+        "cloudflared container identity is invalid",
+    )
+    host.require(health in RUNNING_HEALTH, "cloudflared container is not running")
+    # Why: cloudflared is distroless and listens only on its own loopback, so a short-lived unprivileged helper shares only its network namespace.
+    raw = host.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--pull",
+            "never",
+            "--network",
+            f"container:{container_id}",
+            "--read-only",
+            "--user",
+            USER,
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges:true",
+            "--memory",
+            "32m",
+            "--pids-limit",
+            "16",
+            "--entrypoint",
+            "/usr/local/bin/python",
+            cast(str, helper_image),
+            "-c",
+            METRICS_FETCH_CODE,
+        ],
+        METRICS_TIMEOUT_S,
+    )
+    return {
+        "event": "tunnel_metrics",
+        "container_id": container_id,
+        "restarts": int(restarts),
+        "health": health,
+        "metrics": parse_metrics(raw),
     }
 
 
