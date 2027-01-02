@@ -272,6 +272,13 @@ def main(output: Path, tag: str) -> None:
             for line in (STANDIN / "Dockerfile").read_text().splitlines()
             if line.startswith("FROM ")
         )
+        # Why: BuildKit caches FROM layers without populating the local image store that --pull never reads.
+        _ = subprocess.run(
+            ["docker", "pull", "-q", helper_base],
+            check=True,
+            timeout=120,
+            capture_output=True,
+        )
         metrics_compose = copy.deepcopy(previous)
         cast(dict[str, dict[str, object]], metrics_compose["services"])["watcher"][
             "image"
