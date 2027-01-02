@@ -34,7 +34,7 @@ from scripts.processor_host import MIN_FREE_BYTES, ValidationActivator
 from scripts.render_validation_compose import Deployment
 from scripts.validation_host import HostError, swap_identities
 from tests.fixtures import host_time
-from tests.fixtures.fake_docker import service_config
+from tests.fixtures.fake_docker import error_log_path, service_config
 from tests.fixtures.host_time import HANG_GUARD_S, ignore_machine_speed
 
 ROOT = Path(__file__).parents[2]
@@ -222,7 +222,14 @@ def host_for(site: tuple[Path, Path, Path], startup_wait_s: float = 5) -> Host:
                 "FAKE_DOCKER_STATE": str(base / "docker-state.json"),
             },
         )
-        return parse_host_answer(completed.stdout.decode(), command)
+        try:
+            return parse_host_answer(completed.stdout.decode(), command)
+        except DeployError as error:
+            log = error_log_path(base / "docker-state.json")
+            if log.is_file():
+                # Why: pytest prints notes on failure without altering regex assertions on str(error).
+                error.add_note("fake_docker sidecar log:\n" + log.read_text())
+            raise
 
     return call
 
@@ -1514,6 +1521,29 @@ def test_data_activation_keeps_the_live_images_and_rolls_back_by_stage(
     assert not any(call[0] == "pull" for call in calls)
     assert restored["status"] == "restored"
     assert (root / "compose.yaml").read_bytes() == before
+
+
+def test_fake_docker_crash_records_sidecar_log_and_attaches_note(
+    site: tuple[Path, Path, Path],
+) -> None:
+    _, _, base = site
+    state_file = base / "docker-state.json"
+    _ = state_file.write_text("{truncated")
+    host = host_for(site)
+
+    with pytest.raises(DeployError, match="host inspect refused") as refused:
+        _ = host("inspect", {})
+
+    log = error_log_path(state_file)
+    assert log.is_file()
+    logged = log.read_text()
+    assert "state_bytes=10" in logged
+    assert "JSONDecodeError" in logged
+    notes = cast(list[str], getattr(refused.value, "__notes__", []))
+    assert any(
+        "fake_docker sidecar log:" in note and "JSONDecodeError" in note
+        for note in notes
+    )
 
 
 @pytest.mark.parametrize("damage", ["extra_file", "symlink", "live_database"])

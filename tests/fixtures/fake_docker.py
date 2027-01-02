@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import sys
+import traceback
 from pathlib import Path
 from typing import cast
 
@@ -17,15 +18,25 @@ def state_path() -> Path:
     return Path(os.environ["FAKE_DOCKER_STATE"])
 
 
+def error_log_path(path: Path | None = None) -> Path:
+    target = state_path() if path is None else path
+    return target.with_name(target.name + ".errors.log")
+
+
 def load() -> dict[str, object]:
     return cast(dict[str, object], json.loads(state_path().read_text()))
 
 
 def save(state: dict[str, object]) -> None:
-    # Why: a call killed mid-write would leave a state no later call can read.
-    partial = state_path().with_suffix(".partial")
-    _ = partial.write_text(json.dumps(state, indent=2, sort_keys=True))
-    os.replace(partial, state_path())
+    # Why: a call killed mid-write or racing another PID must not leave unreadable state.
+    target = state_path()
+    partial = target.with_name(f"{target.name}.{os.getpid()}.partial")
+    try:
+        _ = partial.write_text(json.dumps(state, indent=2, sort_keys=True))
+        os.replace(partial, target)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
 
 
 def image_id(state: dict[str, object], reference: str) -> str:
@@ -312,5 +323,26 @@ def main(arguments: list[str]) -> int:
     return status
 
 
+def _record_crash(arguments: list[str]) -> None:
+    target = state_path()
+    size = target.stat().st_size if target.exists() else -1
+    entry = (
+        f"pid={os.getpid()} args={arguments!r} state_bytes={size}\n"
+        + traceback.format_exc()
+        + "\n"
+    )
+    with error_log_path(target).open("a", encoding="utf-8") as log:
+        _ = log.write(entry)
+
+
+def run_cli(arguments: list[str]) -> int:
+    try:
+        return main(arguments)
+    except Exception:
+        # Why: validation_host discards docker stderr, so a sidecar log keeps the crash trace.
+        _record_crash(arguments)
+        raise
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(run_cli(sys.argv[1:]))
