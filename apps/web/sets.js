@@ -87,8 +87,13 @@
   function cleanSet(input, options) {
     options = options || {};
     if (!input || typeof input !== "object" || Array.isArray(input)) return null;
-    if (options.strict && Object.keys(input).sort().join(",") !== ITEM_KEYS) return null;
-    var id = options.requireId ? (typeof input.id === "string" && SET_ID.test(input.id) ? input.id : "") : (typeof input.id === "string" && SET_ID.test(input.id) ? input.id : "");
+    if (options.strict) {
+      if (Object.keys(input).sort().join(",") !== ITEM_KEYS) return null;
+      if (typeof input.ward !== "string" || typeof input.hospitalization !== "string" || typeof input.principal !== "string") return null;
+      if (!Array.isArray(input.procedures) || !Array.isArray(input.secondary) || !Array.isArray(input.modifiers)) return null;
+      if (!input.own || typeof input.own !== "object" || Array.isArray(input.own)) return null;
+    }
+    var id = typeof input.id === "string" && SET_ID.test(input.id) ? input.id : "";
     if (options.requireId && !id) return null;
     var name = options.requireName ? cleanName(input.name) : (typeof input.name === "string" && input.name.trim() ? cleanName(input.name) : "");
     if (options.requireName && !name) return null;
@@ -161,7 +166,7 @@
         if (data && typeof data === "object" && !Array.isArray(data)
           && Object.keys(data).sort().join(",") === "sets,version"
           && data.version === 1 && Array.isArray(data.sets) && data.sets.length <= MAX_SETS) {
-          var seen = {}, list = [], valid = true;
+          var seen = Object.create(null), list = [], valid = true;
           for (var i = 0; i < data.sets.length; i++) {
             var item = cleanSet(data.sets[i], { strict: true, requireId: true, requireName: true, includeOwn: true });
             if (!item || seen[item.id]) { valid = false; break; }
@@ -179,7 +184,7 @@
   function save(sets, storage) {
     if (!Array.isArray(sets) || sets.length > MAX_SETS) return { ok: false, error: "limit" };
     if (!sets.length) return removeStorage(storage) ? { ok: true } : { ok: false, error: "write" };
-    var seen = {}, out = [];
+    var seen = Object.create(null), out = [];
     for (var i = 0; i < sets.length; i++) {
       var item = cleanSet(sets[i], { strict: false, requireId: true, requireName: true, includeOwn: true });
       if (!item || seen[item.id]) return { ok: false, error: "invalid" };
@@ -197,7 +202,7 @@
   }
 
   function nextId(existing) {
-    var used = {};
+    var used = Object.create(null);
     (existing || []).forEach(function (item) { if (item && item.id) used[item.id] = true; });
     for (var n = 1; n <= MAX_SETS + 100; n++) {
       var candidate = "z" + n;
@@ -275,6 +280,9 @@
     STORAGE_KEY: STORAGE_KEY,
     MAX_SETS: MAX_SETS,
     MAX_NAME: MAX_NAME,
+    MAX_CODES: MAX_CODES,
+    MAX_OWN: MAX_OWN,
+    MAX_BYTES: MAX_BYTES,
     READY: READY,
     cleanName: cleanName,
     cleanSet: cleanSet,

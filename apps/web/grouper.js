@@ -1,4 +1,4 @@
-/* One-screen stateless encounter builder. No URL state, storage writes or input logging; typed facts never reach analytics. */
+/* One-screen stateless encounter builder; explicit own sets stay in browser storage and shared links in the # fragment, never patient dates/age or analytics. */
 (function () {
   "use strict";
   var CODE = /^(?=.*\d)[A-Z0-9][A-Z0-9.\-]{0,15}$/, PRODUCT = /^\d\.\d{2}\.\d{2}\.\d{7}$/;
@@ -22,7 +22,7 @@
   var MODES = { hospitalization: "hospitalizacja", planned: "hospitalizacja planowa", one_day: "leczenie jednego dnia" };
   var hospital = window.MinosHospital, sets = window.MinosSets, ownCoefficients = {}, ownTimer = 0, ownHeard = "";
   var ownSets = [], activeSet = null, renamingId = "", pendingSharedSet = null, setFeedbackTimer = 0, lastSetFeedback = "";
-  var verifyGen = 0, verifiedKey = "", codeCache = new Map();
+  var verifyGen = 0, verifiedKey = "", verifyTimer = 0, verifyControllers = [], codeCache = new Map();
   var PRODUCT_CLASS = { W: "wyłączony z grupowania (katalog 1w): pominięto procedury z jego okresu", Wpartial: "wyłączony z grupowania (katalog 1w), bez obu dat: procedury z możliwego okresu są nierozstrzygnięte", neutral: "nie wpływa na grupowanie", unknown: "nie ustalono w odczytanych katalogach aktu: wpływ nierozstrzygnięty" };
 
   function el(tag, text, cls) { var node = document.createElement(tag); if (text !== undefined && text !== null) node.textContent = text; if (cls) node.className = cls; return node; }
@@ -192,6 +192,7 @@
   // Why: an error before the user leaves or changes a field scolds them for typing.
   function showErrors(found) {
     form.querySelectorAll(".field-error").forEach(function (error) {
+      if (error.closest(".grouper-sets")) return;
       var input = byId(error.id.slice(0, -"-error".length));
       var problem = input && found.filter(function (item) { return item.input === input && item.message && touched.has(input); })[0];
       error.hidden = !problem; error.textContent = problem ? problem.message : "";
@@ -665,7 +666,7 @@
   }
   function reveal(input) { var more = byId("more-facts"); if (more.contains(input)) more.open = true; input.focus(); }
   function refresh(delay) {
-    syncChoices(); wardAgeNotes(); syncSetActive(); verifySetCodes(false);
+    syncChoices(); wardAgeNotes(); syncSetActive(); scheduleVerifySetCodes(delay === "again" ? 0 : delay);
     var found = problems();
     showErrors(found);
     clearTimeout(timer); timer = 0;
@@ -853,7 +854,7 @@
     function pass() {
       var rest = others(), value = hospital.written(ownCoefficient(group)), named = rest.length > 1 ? "pozostałych grup" : rest[0].group;
       rest.forEach(function (other) { ownCoefficients[ownKey(other)] = value; });
-      passed = "Wpisano " + value + " także dla " + named + "."; ownSay(""); repaint(offer); offer.firstElementChild.focus({ preventScroll: true });
+      passed = "Wpisano " + value + " także dla " + named + "."; ownSay(""); syncSetActive(); repaint(offer); offer.firstElementChild.focus({ preventScroll: true });
     }
     function paint() {
       var rest = others();
@@ -1183,6 +1184,15 @@
       own: includeOwn ? currentOwnMap() : {}
     }, { strict: false, requireId: false, requireName: false, includeOwn: includeOwn });
   }
+  function formHasAnySetInput() {
+    var firstWard = wards.length ? wards[0].search.input.value.trim() : "";
+    return Boolean(firstWard || code(principal) || procedures.some(filled) || secondary.some(filled));
+  }
+  function activeSetEdited() {
+    if (!activeSet) return false;
+    if (wards.length > 1) return true;
+    return !sets.sameFacts(currentSetDraft(true), activeSet.facts);
+  }
   function hydrateWardLabels() {
     wards.forEach(function (ward) {
       var codeValue = ward.search.input.value.trim();
@@ -1217,8 +1227,7 @@
       if (applyBtn) applyBtn.setAttribute("aria-pressed", String(isOn));
     });
     if (!activeSet) { bar.hidden = true; text.textContent = ""; saveShared.hidden = true; return; }
-    var draft = currentSetDraft(true);
-    var edited = !sets.sameFacts(draft, activeSet.facts);
+    var edited = activeSetEdited();
     var label = activeSet.shared
       ? "Otwarto zestaw z linku" + (activeSet.name ? ": " + activeSet.name : "")
       : (activeSet.ready ? "Użyto zestawu: " : "Użyto własnego zestawu: ") + activeSet.name;
@@ -1226,13 +1235,14 @@
     saveShared.hidden = !activeSet.shared;
     bar.hidden = false;
   }
-  function setSaveError(message) {
+  function setSaveError(message, badName) {
     var input = byId("set-name-input"), err = byId("set-name-error");
     if (!input || !err) return;
     err.hidden = !message;
     err.textContent = message || "";
-    input.setAttribute("aria-invalid", message ? "true" : "false");
+    input.setAttribute("aria-invalid", message && badName ? "true" : "false");
     input.setAttribute("aria-describedby", message ? "set-name-hint set-name-error" : "set-name-hint");
+    if (message) saySetFeedback(message);
   }
   function toggleSavePanel(open, prefill) {
     var panel = byId("save-set-panel"), toggle = byId("save-set-toggle"), input = byId("set-name-input");
@@ -1302,13 +1312,16 @@
         function commitRename() {
           var nextName = sets.cleanName(input.value);
           if (!nextName) {
-            f.error.hidden = false; f.error.textContent = "Podaj nazwę zestawu (1-" + sets.MAX_NAME + " znaków).";
-            input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", f.error.id); input.focus();
+            var bad = "Podaj nazwę zestawu (1-" + sets.MAX_NAME + " znaków).";
+            f.error.hidden = false; f.error.textContent = bad;
+            input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", f.error.id);
+            saySetFeedback(bad); input.focus();
             return;
           }
           var updated = ownSets.map(function (item) { return item.id === entry.id ? Object.assign({}, item, { name: nextName }) : item; });
+          var previousRenaming = renamingId;
           renamingId = "";
-          if (!persistOwnSets(updated)) return;
+          if (!persistOwnSets(updated)) { renamingId = previousRenaming; return; }
           if (activeSet && !activeSet.ready && !activeSet.shared && activeSet.id === entry.id) { activeSet.name = nextName; syncSetActive(); }
           saySetFeedback("Zmieniono nazwę zestawu na: " + nextName + ".");
           var focused = list.querySelector("[data-set-id='" + entry.id + "'] .own-set-apply");
@@ -1317,10 +1330,13 @@
         function cancelRename() {
           renamingId = "";
           renderOwnSets();
-          syncSetActive();
           var btn = list.querySelector("[data-set-id='" + entry.id + "'] .own-set-rename-btn");
           if (btn) btn.focus();
         }
+        input.addEventListener("input", function () {
+          f.error.hidden = true; f.error.textContent = "";
+          input.setAttribute("aria-invalid", "false"); input.removeAttribute("aria-describedby");
+        });
         input.addEventListener("keydown", function (event) {
           if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); commitRename(); }
           else if (event.key === "Escape") { event.preventDefault(); cancelRename(); }
@@ -1343,8 +1359,14 @@
       renameBtn.setAttribute("aria-label", "Zmień nazwę zestawu: " + entry.name);
       var delBtn = button(tools, "Usuń", "link-button", function () {
         var remaining = ownSets.filter(function (item) { return item.id !== entry.id; });
-        if (activeSet && !activeSet.ready && !activeSet.shared && activeSet.id === entry.id) activeSet = null;
-        if (!persistOwnSets(remaining)) return;
+        var previousRenaming = renamingId;
+        renamingId = "";
+        if (!persistOwnSets(remaining)) { renamingId = previousRenaming; return; }
+        if (activeSet && !activeSet.ready && !activeSet.shared && activeSet.id === entry.id) {
+          activeSet = null;
+          syncSetActive();
+          verifySetCodes(false);
+        }
         saySetFeedback("Usunięto zestaw: " + entry.name + ".");
         var nextBtn = list.querySelectorAll(".own-set-apply")[Math.min(index, remaining.length - 1)];
         (nextBtn || byId("save-set-toggle")).focus();
@@ -1353,74 +1375,102 @@
       row.append(tools);
       list.append(row);
     });
+    syncSetActive();
   }
-  function invalidReasonText(check, day) {
+  function invalidReasonText(check) {
     if (check.reason === "status") return " (status " + check.status + " w CZS)";
     if (check.reason === "before") return " (obowiązuje dopiero od " + pl(check.from) + ")";
     if (check.reason === "after") return " (obowiązywał do " + pl(check.to) + ")";
-    return day ? "" : "";
+    return "";
+  }
+  function abortVerify() {
+    clearTimeout(verifyTimer); verifyTimer = 0;
+    verifyControllers.forEach(function (controller) { controller.abort(); });
+    verifyControllers = [];
+  }
+  function scheduleVerifySetCodes(wait) {
+    clearTimeout(verifyTimer); verifyTimer = 0;
+    if (!activeSet) { verifySetCodes(false); return; }
+    if (!wait) { verifySetCodes(false); return; }
+    verifyTimer = setTimeout(function () { verifyTimer = 0; verifySetCodes(false); }, wait);
+  }
+  function setBelongs(facts, system, codeValue) {
+    if (!facts) return false;
+    if (system === "icd9-pl") return facts.procedures.indexOf(codeValue) >= 0;
+    return facts.principal === codeValue || facts.secondary.indexOf(codeValue) >= 0;
   }
   function verifySetCodes(force) {
     var notice = byId("set-invalid-codes");
     if (!notice || !sets) return;
-    if (!activeSet) { verifyGen++; verifiedKey = ""; notice.hidden = true; notice.textContent = ""; return; }
-    var rows = [];
-    if (principal && CODE.test(code(principal))) rows.push({ item: principal, system: "icd10-pl", code: code(principal) });
-    procedures.forEach(function (item) { if (CODE.test(code(item))) rows.push({ item: item, system: "icd9-pl", code: code(item) }); });
-    secondary.forEach(function (item) { if (CODE.test(code(item))) rows.push({ item: item, system: "icd10-pl", code: code(item) }); });
+    if (!activeSet) { abortVerify(); verifyGen++; verifiedKey = ""; put(notice, ""); return; }
+    var facts = activeSet.facts, rows = [];
+    if (principal && CODE.test(code(principal)) && setBelongs(facts, "icd10-pl", code(principal))) rows.push({ item: principal, system: "icd10-pl", code: code(principal) });
+    procedures.forEach(function (item) { var c = code(item); if (CODE.test(c) && setBelongs(facts, "icd9-pl", c)) rows.push({ item: item, system: "icd9-pl", code: c }); });
+    secondary.forEach(function (item) { var c = code(item); if (CODE.test(c) && setBelongs(facts, "icd10-pl", c)) rows.push({ item: item, system: "icd10-pl", code: c }); });
     var day = serviceDate();
     var scope = day || ((releases["icd10-pl"] ? releases["icd10-pl"].release_id : "") + "|" + (releases["icd9-pl"] ? releases["icd9-pl"].release_id : ""));
     var key = scope + "|" + rows.map(function (r) { return r.system + ":" + r.code; }).join(",");
     if (!force && key === verifiedKey) return;
+    abortVerify();
     verifiedKey = key;
     var version = ++verifyGen;
-    if (!rows.length) { notice.hidden = true; notice.textContent = ""; return; }
-    var unique = [], seen = {};
+    if (!rows.length) { put(notice, ""); return; }
+    var unique = [], seen = Object.create(null);
     rows.forEach(function (r) {
       var id = r.system + "|" + r.code;
       if (!seen[id]) { seen[id] = true; unique.push({ id: id, system: r.system, code: r.code }); }
     });
-    Promise.all(unique.map(function (pair) {
+    // Why: bound concurrent verification requests so a large set never exhausts the reference API pool.
+    var results = [], nextIndex = 0, workers = Math.min(4, unique.length);
+    function worker() {
+      if (nextIndex >= unique.length || version !== verifyGen) return Promise.resolve();
+      var pair = unique[nextIndex++];
       var release = releases[pair.system];
-      if (!day && !release) return Promise.resolve([pair.id, { valid: true, unverified: true, label: "" }]);
+      if (!day && !release) { results.push([pair.id, { valid: true, unverified: true, label: "" }]); return worker(); }
       var cacheKey = pair.system + "|" + (day || release.release_id) + "|" + pair.code;
-      if (codeCache.has(cacheKey)) return Promise.resolve([pair.id, codeCache.get(cacheKey)]);
+      if (codeCache.has(cacheKey)) { results.push([pair.id, codeCache.get(cacheKey)]); return worker(); }
+      var controller = new AbortController();
+      verifyControllers.push(controller);
       var body = day ? { system: pair.system, service_date: day, query: pair.code, limit: 5 } : { system: pair.system, release_id: release.release_id, query: pair.code, limit: 5 };
-      return window.MinosRequest("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", body: JSON.stringify(body) }, { retry: false }).then(function (data) {
+      return window.MinosRequest("/api/v1/search", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit", signal: controller.signal, body: JSON.stringify(body) }, { retry: false }).then(function (data) {
         var verdict = sets.checkCodeHit(pair.system, pair.code, data.results || [], day);
         codeCache.set(cacheKey, verdict);
-        return [pair.id, verdict];
+        results.push([pair.id, verdict]);
       }).catch(function () {
-        return [pair.id, { valid: true, unverified: true, label: "" }];
-      });
-    })).then(function (entries) {
+        results.push([pair.id, { valid: true, unverified: true, label: "" }]);
+      }).then(worker);
+    }
+    var jobs = [];
+    for (var w = 0; w < workers; w++) jobs.push(worker());
+    Promise.all(jobs).then(function () {
       if (version !== verifyGen || !activeSet) return;
-      var byIdMap = new Map(entries), invalidList = [], seenInvalid = {};
+      var byIdMap = new Map(results), invalidList = [], seenInvalid = Object.create(null);
       rows.forEach(function (r) {
         var verdict = byIdMap.get(r.system + "|" + r.code);
         if (!verdict || verdict.unverified) return;
         if (verdict.valid) {
-          if (verdict.label && !r.item.search.state.label && code(r.item) === r.code) {
-            r.item.search.set({ value: r.code, label: verdict.label });
+          if (code(r.item) === r.code) {
+            r.item.search.set({ value: r.code, label: verdict.label, hint: verdict.label || r.code });
           }
           return;
         }
         if (code(r.item) === r.code) {
-          var detail = invalidReasonText(verdict, day);
-          r.item.search.hint.textContent = "Kod " + r.code + (day ? " nie obowiązuje w dniu " + pl(day) : " nie występuje w bieżącym słowniku") + detail + ".";
+          var detail = invalidReasonText(verdict);
+          r.item.search.state.label = "";
+          r.item.search.hint.textContent = "Kod " + r.code + (day ? " nie obowiązuje w dniu " + pl(day) : " nie obowiązuje w bieżącym słowniku") + detail + ".";
         }
-        if (!seenInvalid[r.code]) { seenInvalid[r.code] = true; invalidList.push(r.code + invalidReasonText(verdict, day)); }
+        if (!seenInvalid[r.code]) { seenInvalid[r.code] = true; invalidList.push(r.code + invalidReasonText(verdict)); }
       });
-      if (!invalidList.length) { notice.hidden = true; notice.textContent = ""; return; }
+      if (!invalidList.length) { put(notice, ""); return; }
       var when = day ? " w dniu świadczenia " + pl(day) : " w bieżącym słowniku";
-      notice.textContent = invalidList.length === 1
+      put(notice, invalidList.length === 1
         ? "Kod " + invalidList[0] + " z zestawu nie obowiązuje" + when + ". Został w formularzu - sprawdź w dokumentacji."
-        : "Kody " + invalidList.join(", ") + " z zestawu nie obowiązują" + when + ". Zostały w formularzu - sprawdź w dokumentacji.";
-      notice.hidden = false;
+        : "Kody " + invalidList.join(", ") + " z zestawu nie obowiązują" + when + ". Zostały w formularzu - sprawdź w dokumentacji.");
     });
   }
   function applySet(entry) {
     if (!sets || !entry) return;
+    pendingSharedSet = null;
     [principal].concat(secondary, procedures, wards).filter(Boolean).forEach(function (r) { r.search.close(); });
     hideTip(true); calendar.close(false);
     ownCoefficients = entry.own ? Object.assign({}, entry.own) : {};
@@ -1459,6 +1509,7 @@
       }
     });
     wardOptions();
+    verifiedKey = "";
     activeSet = {
       id: entry.id || "",
       name: entry.name || "",
@@ -1467,9 +1518,9 @@
       facts: sets.cleanSet(entry, { strict: false, requireId: false, requireName: false, includeOwn: true })
     };
     toggleSavePanel(false);
-    syncSetActive();
+    if (entry.name) saySetFeedback("Wypełniono zestaw: " + entry.name + ".");
+    else if (entry.shared) saySetFeedback("Otwarto zestaw z linku.");
     refresh(0);
-    verifySetCodes(true);
   }
   function applyPendingShared() {
     if (!pendingSharedSet) return;
@@ -1480,12 +1531,14 @@
 
   function clearCase() {
     ownCoefficients = {}; ownSay(""); sequence++; wantedKey = null; clearTimeout(timer); timer = 0;
-    activeSet = null; verifiedKey = ""; verifyGen++; renamingId = "";
+    var wasRenaming = Boolean(renamingId);
+    activeSet = null; verifiedKey = ""; abortVerify(); verifyGen++; renamingId = "";
     [principal].concat(secondary, procedures, wards).filter(Boolean).forEach(function (r) { r.search.close(); });
     form.reset(); touched = new WeakSet(); wards = []; secondary = []; procedures = []; products = []; principal = null; declared = []; addedCode = "";
     ["wards", "principal", "secondary", "procedures", "products"].forEach(function (id) { byId(id).replaceChildren(); });
     hideTip(true); calendar.close(false); toggleSavePanel(false);
-    var invalidBox = byId("set-invalid-codes"); if (invalidBox) { invalidBox.hidden = true; invalidBox.textContent = ""; }
+    var invalidBox = byId("set-invalid-codes"); if (invalidBox) put(invalidBox, "");
+    if (wasRenaming) renderOwnSets();
     addWard(); addCode("principal"); addCode("procedure"); defaultWard();
     syncChoices(); syncSetActive(); paintNeeds(problems());
   }
@@ -1536,16 +1589,22 @@
     byId("save-set-cancel").addEventListener("click", function () { toggleSavePanel(false); byId("save-set-toggle").focus(); });
     byId("share-set-button").addEventListener("click", function () {
       var draft = currentSetDraft(false);
-      if (!draft) { saySetFeedback("Wpisz najpierw co najmniej rozpoznanie, procedurę lub oddział."); return; }
-      if (activeSet && activeSet.name) draft.name = activeSet.name;
+      if (!draft) {
+        saySetFeedback(formHasAnySetInput() ? "Popraw błędne pola lub zmniejsz liczbę kodów w formularzu, aby utworzyć link." : "Wpisz najpierw co najmniej rozpoznanie, procedurę lub oddział.");
+        return;
+      }
+      if (activeSet && activeSet.name && !activeSetEdited()) draft.name = activeSet.name;
       shareSet(draft, Object.keys(currentOwnMap()).length > 0);
     });
     function commitSaveSet() {
       var name = sets.cleanName(byId("set-name-input").value);
-      if (!name) { setSaveError("Podaj nazwę zestawu (1-" + sets.MAX_NAME + " znaków)."); byId("set-name-input").focus(); return; }
+      if (!name) { setSaveError("Podaj nazwę zestawu (1-" + sets.MAX_NAME + " znaków).", true); byId("set-name-input").focus(); return; }
       var draft = currentSetDraft(true);
-      if (!draft) { setSaveError("Wpisz najpierw co najmniej rozpoznanie, procedurę lub oddział."); return; }
-      if (ownSets.length >= sets.MAX_SETS) { setSaveError("Możesz zapisać najwyżej " + sets.MAX_SETS + " własnych zestawów. Usuń jeden, aby dodać nowy."); return; }
+      if (!draft) {
+        setSaveError(formHasAnySetInput() ? "Popraw błędne pola lub zmniejsz liczbę kodów w formularzu, aby zapisać zestaw." : "Wpisz najpierw co najmniej rozpoznanie, procedurę lub oddział.", false);
+        return;
+      }
+      if (ownSets.length >= sets.MAX_SETS) { setSaveError("Możesz zapisać najwyżej " + sets.MAX_SETS + " własnych zestawów. Usuń jeden, aby dodać nowy.", false); return; }
       var created = { id: sets.nextId(ownSets), name: name, ward: draft.ward, hospitalization: draft.hospitalization, principal: draft.principal, procedures: draft.procedures, secondary: draft.secondary, modifiers: draft.modifiers, own: draft.own };
       if (!persistOwnSets(ownSets.concat([created]))) return;
       activeSet = { id: created.id, name: created.name, ready: false, shared: false, facts: draft };
@@ -1555,14 +1614,16 @@
       byId("save-set-toggle").focus();
     }
     byId("save-set-confirm").addEventListener("click", commitSaveSet);
-    byId("set-name-input").addEventListener("input", function () { setSaveError(""); });
+    byId("set-name-input").addEventListener("input", function () { setSaveError("", false); });
     byId("set-name-input").addEventListener("keydown", function (event) {
       if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); commitSaveSet(); }
       else if (event.key === "Escape") { event.preventDefault(); toggleSavePanel(false); byId("save-set-toggle").focus(); }
     });
     window.addEventListener("hashchange", function () {
       var shared = sets.decodeFragment(window.location.hash);
-      if (shared && !fields.disabled) applySet(shared);
+      if (!shared) return;
+      if (fields.disabled) pendingSharedSet = shared;
+      else applySet(shared);
     });
   }
   window.addEventListener("pagehide", clearCase);

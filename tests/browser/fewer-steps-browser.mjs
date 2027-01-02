@@ -1658,6 +1658,7 @@ try {
       const { identifier } = await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
         const real = window.fetch, json = value => new Response(JSON.stringify(value));
         window.copiedLinks = [];
+        window.searchCalls = [];
         Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async text => { window.copiedLinks.push(text); } } });
         const codes = {
           "icd10-pl": {
@@ -1681,6 +1682,7 @@ try {
           if (address === "/api/v1/grouping/fitting-codes") return json({ schema: "minos.fitting-codes.v2", codes: [], patients_source: null });
           if (address === "/api/v1/search") {
             const body = JSON.parse(options.body);
+            window.searchCalls.push(body);
             const hit = (codes[body.system] || {})[String(body.query || "").toUpperCase()];
             return json({ results: hit ? [hit] : [] });
           }
@@ -1704,8 +1706,10 @@ try {
           await evaluate("localStorage.clear()");
           await open("/gruper");
           await wait("!document.getElementById('group-fields').disabled && document.querySelectorAll('#ready-sets .set-chip').length === 5");
-          await evaluate("document.querySelector('#ready-sets .set-chip[data-set-id=\"proteza-biodra\"]').click()");
-          await wait("document.querySelector('#principal input').value === 'M16.0' && document.getElementById('set-active-bar').hidden === false");
+          await evaluate("window.searchCalls.length = 0; document.querySelector('#ready-sets .set-chip[data-set-id=\"proteza-biodra\"]').click()");
+          await wait("document.querySelector('#principal input').value === 'M16.0' && document.getElementById('set-active-bar').hidden === false && document.querySelector('#principal .field-hint').textContent.includes('koksartroza')");
+          assert.equal(await evaluate("window.searchCalls.length"), 3, `ready set verifies each distinct code once (not 2x) at ${width}`);
+          assert.notEqual(await evaluate("getComputedStyle(document.getElementById('set-invalid-codes')).display"), "none", "live region stays mounted");
           assert.deepEqual(
             await evaluate("[document.querySelector('#wards input[role=combobox]').value, Array.from(document.querySelectorAll('#procedures input[role=combobox]')).map(i => i.value), localStorage.length]"),
             ["4580", ["81.512", "00.781"], 0],
@@ -1748,7 +1752,7 @@ try {
           await open("/gruper#zestaw=1&nazwa=Stary+kod&oddzial=4500&rz=K40.9&p=53.00,99.99");
           await wait("document.querySelector('#principal input')?.value === 'K40.9' && !document.getElementById('set-active-bar').hidden");
           for (const [sel, val] of [["#admitted", "02.01.2027"], ["#discharged", "04.01.2027"], ["#age", "55"]]) await setField(sel, val);
-          await wait("!document.getElementById('set-invalid-codes').hidden");
+          await wait("document.getElementById('set-invalid-codes').textContent.includes('53.00')");
           const invalidNotice = await evaluate("document.getElementById('set-invalid-codes').textContent");
           assert.ok(invalidNotice.includes("53.00") && invalidNotice.includes("99.99"), `invalid codes named: ${invalidNotice}`);
           assert.deepEqual(
@@ -1761,6 +1765,23 @@ try {
             await evaluate("document.getElementById('set-invalid-codes').scrollIntoView({ block: 'center' })");
             await shot("grouper-sets-invalid-narrow");
           }
+          for (const [sel, val] of [["#admitted", "02.12.2026"], ["#discharged", "04.12.2026"]]) await setField(sel, val);
+          await wait("document.querySelector('#procedures .field-hint').textContent === 'Stara procedura'");
+          const afterValidDate = await evaluate("document.getElementById('set-invalid-codes').textContent");
+          assert.equal(afterValidDate.includes("53.00"), false, "53.00 is no longer flagged once service date moves into its window");
+          assert.equal(afterValidDate.includes("99.99"), true, "99.99 stays named");
+          await evaluate("document.getElementById('save-shared-set').click()");
+          await wait("!document.getElementById('save-set-panel').hidden");
+          await evaluate("document.getElementById('save-set-confirm').click()");
+          await wait("document.querySelectorAll('#own-sets .own-set-row').length === 1");
+          await evaluate("document.querySelector('#own-sets .own-set-rename-btn').click()");
+          await wait("Boolean(document.querySelector('#own-sets .own-set-rename input')) && document.querySelector('#own-sets .own-set-row').classList.contains('is-active')");
+          await evaluate("document.getElementById('clear-case').click()");
+          await wait("!document.querySelector('#own-sets .own-set-rename input') && document.getElementById('set-invalid-codes').textContent === ''");
+          await evaluate("document.querySelector('#own-sets .own-set-apply').click()");
+          await wait("document.getElementById('set-invalid-codes').textContent.includes('99.99')");
+          await evaluate("document.querySelector('#own-sets .own-set-actions button:last-child').click()");
+          await wait("document.getElementById('set-invalid-codes').textContent === '' && localStorage.length === 0");
         }
       } finally {
         await send("Page.removeScriptToEvaluateOnNewDocument", { identifier });

@@ -82,6 +82,27 @@ test("storage rejects tampered records carrying extra patient fields or bad boun
         own: { "1a/F72": "9,9" },
       }],
     }),
+    JSON.stringify({
+      version: 1,
+      sets: [{
+        id: "z1", name: "Test", ward: "4500", hospitalization: "hospitalization",
+        principal: { pesel: "123" }, procedures: ["53.04"], secondary: [], modifiers: [], own: {},
+      }],
+    }),
+    JSON.stringify({
+      version: 1,
+      sets: [{
+        id: "z1", name: "Test", ward: "4500", hospitalization: 999,
+        principal: "K40.9", procedures: null, secondary: [], modifiers: [], own: null,
+      }],
+    }),
+    JSON.stringify({
+      version: 1,
+      sets: [
+        { id: "z1", name: "A", ward: "4500", hospitalization: "hospitalization", principal: "K40.9", procedures: [], secondary: [], modifiers: [], own: {} },
+        { id: "z1", name: "B", ward: "4500", hospitalization: "hospitalization", principal: "K40.9", procedures: [], secondary: [], modifiers: [], own: {} },
+      ],
+    }),
     "{not json",
   ];
   for (const raw of badEntries) {
@@ -90,6 +111,23 @@ test("storage rejects tampered records carrying extra patient fields or bad boun
     assert.deepEqual(loaded, { ok: true, sets: [], cleared: true });
     assert.deepEqual(storage.keys(), []);
   }
+});
+
+test("storage enforces MAX_SETS, MAX_BYTES and unique IDs on save", () => {
+  const storage = memoryStorage();
+  const make = n => ({ id: "z" + n, name: "Zestaw " + n, ward: "4500", hospitalization: "hospitalization", principal: "K40.9", procedures: ["53.04"], secondary: [], modifiers: [], own: {} });
+  const tooMany = Array.from({ length: sets.MAX_SETS + 1 }, (_, i) => make(i + 1));
+  assert.deepEqual(plain(sets.save(tooMany, storage)), { ok: false, error: "limit" });
+  assert.deepEqual(plain(sets.save([make(1), make(1)], storage)), { ok: false, error: "invalid" });
+  const big = Array.from({ length: 25 }, (_, i) => ({
+    ...make(i + 1),
+    name: "N".repeat(60),
+    procedures: Array.from({ length: 20 }, (_, j) => `53.${String(j).padStart(2, "0")}`),
+    secondary: Array.from({ length: 20 }, (_, j) => `E11.${j}`),
+    modifiers: Array.from({ length: 20 }, (_, j) => `MOD_${j}`),
+  }));
+  assert.deepEqual(plain(sets.save(big, storage)), { ok: false, error: "limit" });
+  assert.deepEqual(storage.keys(), []);
 });
 
 test("storage read and write errors are reported without throwing", () => {
