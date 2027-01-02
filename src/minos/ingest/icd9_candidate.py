@@ -274,11 +274,12 @@ def _entries(archive_root: Path, source: SourceManifest) -> dict[str, _Entry]:
 def _effective_day(
     previous: dict[str, _Entry], current: dict[str, _Entry], published_on: date
 ) -> date:
-    """The earliest day any change applies to, never later than publication.
+    """The single cutover day for the whole generation, never later than publication.
 
-    An added code applies from its `data_od`; changed procedure dates apply
-    from the earlier of the old and new bound. A title, status or annotation
-    change carries no date, so it applies from publication.
+    An added code brings in its `data_od`, and changed procedure dates bring in
+    the earlier of the old and new bound. The whole generation - titles,
+    statuses, annotations and deletions included - switches on that one earliest
+    day; without an earlier date, publication is the cutover day.
     """
     if previous == current:
         raise CandidateRejected("history", "release_content_unchanged")
